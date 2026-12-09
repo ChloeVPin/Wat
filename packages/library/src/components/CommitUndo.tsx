@@ -1,13 +1,12 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { action, defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { timeAgo } from "@wat/tools/format";
 import { cn } from "cn";
 import { arr, bool, mutation, nodes, obj, oneOf, str } from "../util";
-import { Badge } from "../ui/badge";
-import { Item, ItemContent, ItemDescription, ItemTitle } from "../ui/item";
-import { Skeleton as UiSkeleton } from "../ui/skeleton";
-import { Check, Lede, Page, RunButton, Skeleton, Title } from "./shared";
+import { InkBox, PenCircle, RED } from "../ink/ink";
+import { InkPlaceholder } from "../ink/ink";
+import { Check, Lede, Page, RunButton, RunOutcome, Skeleton, Title, type Outcome } from "./shared";
 import { Notice } from "./basics";
 
 const EFFECTS = ["keep-staged", "keep-unstaged", "message-only", "discard", "revert"] as const;
@@ -41,7 +40,7 @@ export const UndoOption = defineComponent({
     const recommended = bool(props.recommended);
     return (
       <li className="flex flex-col gap-1">
-        {mutation(props.result).status !== "success" && <p className="text-sm text-muted-foreground">{FATE[effect]}</p>}
+        <span className="sr-only">{FATE[effect]}</span>
         <RunButton
           label={str(props.label, "…")}
           command={str(props.command)}
@@ -102,7 +101,8 @@ export const CommitUndo = defineComponent({
     if (!targetRef.current && commits[0]) targetRef.current = commits[0];
     const target = targetRef.current;
 
-    const doneOption = options.find((o) => mutation(o.props.result).status === "success");
+    const [outcome, setOutcome] = useState<Outcome | null>(null);
+    const doneOption = outcome?.phase === "done" ? options.find((o) => str(o.props.label) === outcome.label) : undefined;
     const stillThere = !!target && commits.some((c) => c.sha === target.sha);
     const doneEffect = doneOption ? oneOf(doneOption.props.effect, EFFECTS, "keep-staged") : null;
     const undone = !!doneOption && (doneEffect === "message-only" || doneEffect === "revert" || !stillThere);
@@ -114,8 +114,8 @@ export const CommitUndo = defineComponent({
             <Skeleton w="70%" h={22} />
             <Skeleton w="50%" />
           </header>
-          <UiSkeleton className="h-28 w-full" />
-          <UiSkeleton className="h-9 w-full" />
+          <InkPlaceholder className="h-28 w-full" />
+          <InkPlaceholder className="h-12 w-full" />
           <span className="sr-only">{streaming ? "Building the screen" : "Reading the last commits"}</span>
         </Page>
       );
@@ -142,7 +142,7 @@ export const CommitUndo = defineComponent({
       title = `Your last commit includes ${list(secrets)}.`;
       lede = target.pushed
         ? `It was pushed to ${upstream || "the remote"}. Treat those keys as leaked: rotate them, then fix the history.`
-        : "It hasn't been pushed. Nothing has left this machine.";
+        : "Not pushed yet, so nothing has left this machine.";
     } else {
       title = "Undo your last commit";
       lede = target.pushed
@@ -154,63 +154,57 @@ export const CommitUndo = defineComponent({
 
     const gone = undone && doneEffect !== "message-only" && doneEffect !== "revert";
     return (
+      <RunOutcome.Provider value={setOutcome}>
       <Page data-tone={undone ? "ok" : secrets.length ? "bad" : "info"}>
         <header className="flex flex-col gap-1.5">
           <Title aria-live="polite" className="flex items-start gap-2">
-            {undone && <Check className="mt-1 size-5 shrink-0" />}
+            {undone && <Check className="mt-1 size-6 shrink-0" />}
             {title}
           </Title>
           {lede && <Lede className={cn(!undone && secrets.length > 0 && target.pushed && "text-destructive")}>{lede}</Lede>}
         </header>
 
-        <ol className="flex flex-col" aria-label={`Recent commits on ${branch || "this branch"}`}>
-          <Item asChild variant="outline" size="sm" className={cn("items-start", gone && "border-dashed opacity-60")}>
-            <li>
-              <ItemContent className="min-w-0">
-                <ItemTitle className="w-full">
-                  <span className={cn("truncate", gone && "line-through")}>{target.subject}</span>
-                  <Badge variant={target.pushed ? "secondary" : "outline"} className="ml-auto">{gone ? "undone" : target.pushed ? "pushed" : "not pushed"}</Badge>
-                </ItemTitle>
-                <ItemDescription className="text-xs">
-                  <span className="font-mono">{target.short}</span>, {timeAgo(target.at)}
-                  {branch && <> on <span className="font-mono">{branch}</span></>}
-                </ItemDescription>
-                {target.files.length > 0 && (
-                  <ul className="mt-2 flex flex-col gap-1 border-t pt-2" aria-label="Files in this commit">
-                    {target.files.slice(0, 8).map((f) => (
-                      <li key={f.path} className="flex items-center gap-2 text-xs">
-                        <span className={cn("w-3 font-mono font-semibold", f.status === "A" ? "text-ok" : f.status === "D" ? "text-destructive" : "text-muted-foreground")} aria-label={statusWord(f.status)}>
-                          {f.status}
-                        </span>
-                        <span className={cn("truncate font-mono", f.secret ? "font-semibold text-foreground" : "text-muted-foreground")}>{f.path}</span>
-                        {f.secret && !undone && <Badge variant="destructive" className="ml-auto">secrets</Badge>}
-                      </li>
-                    ))}
-                    {target.files.length > 8 && <li className="text-xs text-muted-foreground">and {target.files.length - 8} more</li>}
-                  </ul>
-                )}
-              </ItemContent>
-            </li>
-          </Item>
-          {rest.map((c) => (
-            <li key={c.sha} className="flex items-baseline gap-3 border-b px-4 py-2 text-sm last:border-b-0">
-              <span className="font-mono text-xs text-muted-foreground">{c.short}</span>
-              <span className="min-w-0 flex-1 truncate">{c.subject}</span>
-              <span className="shrink-0 text-xs text-muted-foreground">{timeAgo(c.at)}</span>
-            </li>
+        {/* The commit as a note stuck on the page, with the ones before it peeking out behind. */}
+        <div className="relative isolate mx-3 mt-1 mb-3" aria-label={`Last commit on ${branch || "this branch"}`}>
+          {rest.slice(0, 2).map((c, i) => (
+            <InkBox key={c.sha} stroke="var(--ink-soft)" weight={1.1} radius={6} className="absolute inset-0" style={{ transform: `translate(${(i + 1) * 7}px, ${(i + 1) * 7}px) rotate(${i ? 1.2 : -0.6}deg)`, zIndex: -1 - i }} aria-hidden="true" />
           ))}
-        </ol>
+          <InkBox fill="wash" tone={gone ? "var(--paper)" : "var(--hl-wash)"} dashed={gone} radius={6} className={cn("-rotate-1 px-5 py-4", gone && "text-muted-foreground")}>
+            <p className="flex items-baseline justify-between gap-3">
+              <span className={cn("truncate text-xl font-bold", gone && "line-through decoration-pen decoration-2")}>{target.subject}</span>
+              {(gone || target.pushed) && <span className={cn("shrink-0 text-sm font-semibold", gone ? "text-muted-foreground" : "text-pen")}>{gone ? "undone" : "pushed"}</span>}
+            </p>
+            {target.files.length > 0 && (
+              <ul className="mt-3 flex flex-col gap-2" aria-label="Files in this commit">
+                {target.files.slice(0, 5).map((f) => (
+                  <li key={f.path} className="flex items-center gap-3 font-mono text-[13px]">
+                    {f.secret && !undone ? (
+                      <>
+                        <PenCircle className="font-bold">{f.path}</PenCircle>
+                        <span className="ml-2 font-sans text-[15px] font-semibold text-pen">secrets!</span>
+                      </>
+                    ) : (
+                      <span className="truncate text-muted-foreground">{f.path}</span>
+                    )}
+                  </li>
+                ))}
+                {target.files.length > 5 && <li className="text-sm text-muted-foreground">and {target.files.length - 5} more</li>}
+              </ul>
+            )}
+          </InkBox>
+        </div>
 
         {notes.length > 0 && <div className="flex flex-col gap-2">{renderNode(notes)}</div>}
 
         {options.length > 0 ? (
-          <ul className="flex flex-col gap-4" aria-label="Ways to undo">
+          <ul className={undone ? "hidden" : "flex flex-col gap-3"} aria-label="Ways to undo">
             {renderNode(undone && doneOption ? [doneOption] : options)}
           </ul>
         ) : streaming ? (
-          <UiSkeleton className="h-9 w-full" aria-hidden="true" />
+          <InkPlaceholder className="h-12 w-full" />
         ) : null}
       </Page>
+      </RunOutcome.Provider>
     );
   },
 });

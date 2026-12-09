@@ -8,62 +8,66 @@
 
 :root {
   --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.48 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --warn: oklch(0.666 0.179 58.318);
-  --ok: oklch(0.527 0.154 150.069);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
+  /* A developer's notebook: cool paper, pencil-dark ink, duck-yellow highlighter, red pen. */
+  --paper: #fbfaf6;
+  --paper-line: #eef0f3;
+  --ink: #262a33;
+  --ink-soft: #717887;
+  --hl: #ffcf33;
+  --hl-wash: #fff1b8;
+  --pen: #d9412c;
+  --tick: #26915a;
+  --biro: #3b5bdb;
+  --beak: #f08a24;
+
+  --secondary: #f0efe9;
+  --muted: #f0efe9;
+  --accent: #f0efe9;
+  --border: #d9d8d0;
+  --input: #c9c8c0;
+  --warn: #b97a00;
 }
 [data-theme="dark"] {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --warn: oklch(0.828 0.189 84.429);
-  --ok: oklch(0.792 0.209 151.711);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
+  /* The same notebook at night: slate page, chalk ink. */
+  --paper: #1d2027;
+  --paper-line: #23262e;
+  --ink: #ecebe4;
+  --ink-soft: #9aa1ae;
+  --hl: #f5c211;
+  --hl-wash: #4a3f12;
+  --pen: #ff7a66;
+  --tick: #5fd08f;
+  --biro: #8aa2ff;
+  --beak: #ff9d3d;
+  --secondary: #2a2e37;
+  --muted: #2a2e37;
+  --accent: #2a2e37;
+  --border: #3a3f4a;
+  --input: #4a505c;
+  --warn: #f5c211;
+}
+
+/* Aliases onto the shadcn token names. Declared on the themed element too, so they
+   re-resolve against that theme's ink and paper. */
+:root, [data-theme] {
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card: var(--paper);
+  --card-foreground: var(--ink);
+  --popover: var(--paper);
+  --popover-foreground: var(--ink);
+  --primary: var(--ink);
+  --primary-foreground: var(--paper);
+  --secondary-foreground: var(--ink);
+  --muted-foreground: var(--ink-soft);
+  --accent-foreground: var(--ink);
+  --destructive: var(--pen);
+  --ring: var(--biro);
+  --ok: var(--tick);
 }
 
 @theme inline {
-  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Shantell Sans Variable", "Comic Neue", ui-rounded, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -85,11 +89,11 @@
   --color-ring: var(--ring);
   --color-warn: var(--warn);
   --color-ok: var(--ok);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-hl: var(--hl);
+  --color-pen: var(--pen);
+  --color-biro: var(--biro);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -98,9 +102,24 @@
 
 @layer base {
   * { @apply border-border outline-ring/50; }
-  .wat-root { @apply bg-background text-foreground font-sans antialiased; font-feature-settings: "ss01", "cv11"; }
+  .wat-root {
+    @apply text-foreground font-sans antialiased;
+    font-variation-settings: "BNCE" 0, "INFM" 0, "SPAC" 0;
+    background-color: var(--paper);
+    background-image: linear-gradient(var(--paper-line) 1px, transparent 1px), linear-gradient(90deg, var(--paper-line) 1px, transparent 1px);
+    background-size: 22px 22px;
+    background-position: -1px -1px;
+  }
   .wat-root button:not(:disabled) { cursor: default; }
+  .wat-wobble { filter: url(#wat-wobble); }
+  .wat-root :focus-visible { outline: 2px solid var(--biro); outline-offset: 2px; border-radius: 6px; }
 }
+
+@keyframes wat-poof { to { opacity: 0; transform: translateY(-26px) scale(0.85); } }
+@keyframes wat-hop { 0% { transform: translate(var(--from-x, 0), var(--from-y, 0)); } 55% { transform: translate(calc(var(--from-x, 0) * 0.4), calc(var(--from-y, 0) - 26px)); } 100% { transform: none; } }
+@keyframes wat-bob { 50% { transform: translateY(-2px); } }
+@keyframes wat-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes wat-fade { to { opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) {
   .wat-root *, .wat-root *::before, .wat-root *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

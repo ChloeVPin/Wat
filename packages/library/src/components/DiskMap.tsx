@@ -5,10 +5,9 @@ import { formatBytes, tildify } from "@wat/tools/format";
 import { cn } from "cn";
 import { arr, mutation, num, obj, plural, str, strs } from "../util";
 import { squarify } from "../treemap";
-import { Button } from "../ui/button";
-import { Checkbox } from "../ui/checkbox";
-import { Skeleton as UiSkeleton } from "../ui/skeleton";
-import { Lede, Page, RunButton, Skeleton, useRolling } from "./shared";
+import { draw, InkCheck, seedOf, Sketch, Underline, HL, INK, SOFT } from "../ink/ink";
+import { InkPlaceholder } from "../ink/ink";
+import { Check, Lede, Page, RunButton, Skeleton, useRolling } from "./shared";
 
 type Item = { path: string; kind: string; project: string; bytes: number; staleDays: number };
 
@@ -28,6 +27,31 @@ function readItems(v: unknown): Item[] {
 }
 
 const stale = (d: number) => (d >= 365 ? `${(d / 365).toFixed(1).replace(/\.0$/, "")} yr` : d >= 60 ? `${Math.round(d / 30)} mo` : `${d} d`);
+
+const VISIBLE = 5;
+const fit = (s: string, n: number) => (s.length <= n ? s : s.slice(0, Math.max(1, n - 1)) + "…");
+
+/** The map, inked: picked folders are scribbled in with highlighter, the rest left blank. */
+function Tiles({ rects, selected }: { rects: { item: Item; x: number; y: number; w: number; h: number }[]; selected: Set<string> }) {
+  const key = rects.map((r) => (selected.has(r.item.path) ? "1" : "0")).join("");
+  const shapes = useMemo(
+    () =>
+      rects.flatMap(({ item, x, y, w, h }) => {
+        const seed = seedOf(item.path);
+        const on = selected.has(item.path);
+        const big = w * h > 900;
+        return [
+          draw.rect(x + 2, y + 2, Math.max(2, w - 4), Math.max(2, h - 4), {
+            seed, roughness: big ? 0.9 : 0.5, strokeWidth: big ? 1.4 : 1, stroke: on ? INK : SOFT,
+            fill: on ? HL : undefined, fillStyle: big ? "hachure" : "solid", hachureGap: 4.5, fillWeight: 2.2, hachureAngle: -50 + (seed % 5) * 6,
+          }),
+        ];
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rects, key],
+  );
+  return <Sketch shapes={shapes} />;
+}
 
 const MAP_W = 392;
 const MAP_H = 168;
@@ -72,7 +96,7 @@ export const DiskMap = defineComponent({
     const setAll = (pred: (i: Item) => boolean) => field.setValue(items.filter(pred).map((i) => i.path));
 
     const [showAll, setShowAll] = useState(false);
-    const visible = showAll ? items : items.slice(0, 8);
+    const visible = showAll ? items : items.slice(0, VISIBLE);
     const rects = useMemo(() => squarify(items, (i) => i.bytes, MAP_W, MAP_H), [items]);
     const rollingTotal = useRolling(totalBytes);
     const loading = items.length === 0 && !freed;
@@ -89,8 +113,8 @@ export const DiskMap = defineComponent({
             <Skeleton w="45%" h={40} />
             <Skeleton w="65%" />
           </header>
-          <UiSkeleton className="h-40 w-full" />
-          <UiSkeleton className="h-9 w-full" />
+          <InkPlaceholder className="h-40 w-full" />
+          <InkPlaceholder className="h-12 w-full" />
           <span className="sr-only">{streaming ? "Building the screen" : "Measuring folders"}</span>
         </Page>
       );
@@ -98,89 +122,87 @@ export const DiskMap = defineComponent({
 
     const allDone = freed > 0 && selected.size === 0;
     const [bigNum, bigUnit] = formatBytes(allDone ? freed : selectedBytes).split(" ");
+    const linkCls = "underline decoration-ink-soft/60 underline-offset-4";
     return (
       <Page data-tone={freed > 0 ? "ok" : "info"}>
-        <header className="flex flex-col gap-2">
-          <p className="flex items-baseline gap-2" aria-live="polite">
-            <span className={cn("text-5xl leading-none font-semibold tracking-tighter tabular-nums", allDone && "text-ok")}>{bigNum}</span>
-            <span className="text-lg font-medium text-muted-foreground">{bigUnit} {allDone ? "freed" : "selected"}</span>
+        <header className="flex flex-col gap-1">
+          <p className="flex items-baseline gap-2.5" aria-live="polite">
+            {allDone && <Check className="size-8 self-center" />}
+            <Underline className="text-6xl leading-none font-extrabold tracking-tight tabular-nums">{bigNum}</Underline>
+            <span className="text-2xl font-bold">{bigUnit}</span>
+            <span className="text-lg text-muted-foreground">{allDone ? "freed" : selected.size ? "of old junk" : "selected"}</span>
           </p>
-          <Lede>
+          <Lede className="mt-1">
             {freed > 0
-              ? `Everything is in the Trash until you empty it. ${formatBytes(rollingTotal)} of dev junk left.`
+              ? "It's all in the Trash until you empty it."
               : staleCount > 0
-                ? `${formatBytes(rollingTotal)} of dev junk found. ${plural(staleCount, "folder")} untouched for 90+ days ${staleCount === 1 ? "is" : "are"} already selected. All of it can be rebuilt.`
-                : `${formatBytes(rollingTotal)} of dev junk found, all recently used, so nothing is selected.`}
+                ? `${plural(staleCount, "folder")} you haven't touched in 3 months. All of it rebuilds itself.`
+                : "Everything here was used recently, so nothing is picked."}
           </Lede>
         </header>
 
         {items.length > 0 && (
           <>
-            <div className="flex flex-col gap-2">
-              <div className="relative w-full overflow-hidden rounded-md" style={{ aspectRatio: `${MAP_W} / ${MAP_H}` }} role="group" aria-label="Folders by size">
-                {rects.map(({ item, x, y, w, h }) => {
-                  const on = selected.has(item.path);
-                  const roomy = w > 64 && h > 34;
-                  return (
-                    <button
-                      key={item.path}
-                      type="button"
-                      className="absolute border border-background p-0 outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring"
-                      style={{ left: `${(x / MAP_W) * 100}%`, top: `${(y / MAP_H) * 100}%`, width: `${(w / MAP_W) * 100}%`, height: `${(h / MAP_H) * 100}%` }}
-                      aria-pressed={on}
-                      aria-label={`${item.project} ${KIND_LABEL[item.kind] ?? item.kind}, ${formatBytes(item.bytes)}`}
-                      title={`${tildify(item.path)}, ${formatBytes(item.bytes)}`}
-                      onClick={() => toggle(item.path)}
-                    >
-                      <span className={cn("absolute inset-0 rounded-[3px] transition-colors duration-150", on ? "bg-primary" : "bg-muted")} />
-                      {roomy && (
-                        <span className={cn("absolute inset-0 flex flex-col items-start justify-end p-1.5 text-left text-[11px] leading-tight", on ? "text-primary-foreground" : "text-muted-foreground")}>
-                          <span className="w-full truncate font-medium">{item.project || KIND_LABEL[item.kind]}</span>
-                          <span className="tabular-nums opacity-70">{formatBytes(item.bytes)}</span>
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="relative w-full" style={{ aspectRatio: `${MAP_W} / ${MAP_H}` }} role="group" aria-label="Folders by size">
+              <svg viewBox={`0 0 ${MAP_W} ${MAP_H}`} className="absolute inset-0 size-full overflow-visible" aria-hidden="true">
+                <Tiles rects={rects} selected={selected} />
+                {rects.map(({ item, x, y, w, h }) =>
+                  w > 70 && h > 36 ? (
+                    <g key={item.path} style={{ fontFamily: "var(--font-sans)" }}>
+                      <text x={x + 8} y={y + h - 22} style={{ fontSize: 12, fontWeight: 700, fill: INK, paintOrder: "stroke", stroke: "var(--paper)", strokeWidth: 3 }}>{fit(item.project || KIND_LABEL[item.kind] || "", Math.floor((w - 12) / 6.6))}</text>
+                      <text x={x + 8} y={y + h - 8} style={{ fontSize: 11, fill: INK, paintOrder: "stroke", stroke: "var(--paper)", strokeWidth: 3 }}>{formatBytes(item.bytes)}</text>
+                    </g>
+                  ) : null,
+                )}
+              </svg>
+              {rects.map(({ item, x, y, w, h }) => (
+                <button
+                  key={item.path}
+                  type="button"
+                  className="absolute"
+                  style={{ left: `${(x / MAP_W) * 100}%`, top: `${(y / MAP_H) * 100}%`, width: `${(w / MAP_W) * 100}%`, height: `${(h / MAP_H) * 100}%` }}
+                  aria-pressed={selected.has(item.path)}
+                  aria-label={`${item.project} ${KIND_LABEL[item.kind] ?? item.kind}, ${formatBytes(item.bytes)}`}
+                  title={`${tildify(item.path)}, ${formatBytes(item.bytes)}`}
+                  onClick={() => toggle(item.path)}
+                />
+              ))}
             </div>
 
             <div className="flex flex-col">
-              <div className="flex items-center gap-1.5 border-b pb-2" role="group" aria-label="Quick selection">
-                <span className="mr-auto text-sm text-muted-foreground tabular-nums">{selected.size} of {items.length} selected</span>
-                <Button type="button" variant="outline" size="xs" onClick={() => setAll((i) => i.staleDays >= 90)}>90+ days old</Button>
-                <Button type="button" variant="outline" size="xs" onClick={() => setAll(() => true)}>All</Button>
-                <Button type="button" variant="outline" size="xs" onClick={() => setAll(() => false)}>None</Button>
-              </div>
               <ul aria-label="Reclaimable folders">
                 {visible.map((i) => {
                   const on = selected.has(i.path);
+                  const name = i.project || KIND_LABEL[i.kind] || i.kind;
                   return (
-                    <li key={i.path} className="border-b">
-                      <label className="flex items-center gap-3 py-2 text-sm">
-                        <Checkbox checked={on} onCheckedChange={() => toggle(i.path)} />
-                        <span className="min-w-0 flex-1 truncate">
-                          <span className="font-medium">{i.project || KIND_LABEL[i.kind] || i.kind}</span>
-                          {i.project && i.project.toLowerCase() !== (KIND_LABEL[i.kind] ?? i.kind).toLowerCase() && <span className="ml-2 font-mono text-xs text-muted-foreground">{KIND_LABEL[i.kind] ?? i.kind}</span>}
-                        </span>
-                        <span className={cn("w-12 text-right text-xs tabular-nums", i.staleDays >= 90 ? "text-foreground" : "text-muted-foreground")}>{stale(i.staleDays)}</span>
-                        <span className="w-16 text-right font-medium tabular-nums">{formatBytes(i.bytes)}</span>
+                    <li key={i.path}>
+                      <label className="flex items-center gap-3 py-1.5 text-[15px]">
+                        <InkCheck checked={on} onChange={() => toggle(i.path)} label={`${name}, ${formatBytes(i.bytes)}`} />
+                        <span className="min-w-0 flex-1 truncate font-semibold">{name}</span>
+                        <span className="text-sm text-muted-foreground tabular-nums">{stale(i.staleDays)}</span>
+                        <span className="min-w-16 text-right font-bold whitespace-nowrap tabular-nums">{formatBytes(i.bytes)}</span>
                       </label>
                     </li>
                   );
                 })}
               </ul>
-              {items.length > 8 && (
-                <Button type="button" variant="ghost" size="sm" className="mt-1 self-start text-muted-foreground" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
-                  {showAll ? "Show the biggest 8" : `Show all ${items.length} folders`}
-                </Button>
-              )}
+              <p className="mt-2 flex flex-wrap gap-x-4 text-sm text-muted-foreground">
+                {items.length > VISIBLE && (
+                  <button type="button" className={linkCls} aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
+                    {showAll ? "Show fewer" : `All ${items.length} folders`}
+                  </button>
+                )}
+                <span className="flex-1" />
+                <button type="button" className={linkCls} onClick={() => setAll((i) => i.staleDays >= 90)}>Old only</button>
+                <button type="button" className={linkCls} onClick={() => setAll(() => true)}>Everything</button>
+                <button type="button" className={linkCls} onClick={() => setAll(() => false)}>Nothing</button>
+              </p>
             </div>
 
-            <div className="sticky -bottom-4 -mx-4 -mb-4 border-t bg-background px-4 py-3">
+            <div className="sticky -bottom-4 -mx-4 -mb-4 bg-(--paper) px-4 pt-2 pb-4">
               <RunButton
                 key={result.status === "success" ? `again-${totalBytes}` : "free"}
-                label={selected.size ? `Free ${formatBytes(selectedBytes)}` : "Select something to free"}
+                label={selected.size ? `Free ${formatBytes(selectedBytes)}` : "Pick something to free"}
                 command={selected.size ? `mv ${selected.size === 1 ? tildify([...selected][0]) : `<${selected.size} folders>`} ~/.Trash/` : undefined}
                 action={props.action}
                 kind="primary"
@@ -188,17 +210,13 @@ export const DiskMap = defineComponent({
                 disabled={selected.size === 0}
                 result={result.status === "success" ? undefined : result}
                 confirm={`Move ${plural(selected.size, "folder")} to the Trash?`}
-                confirmDetail={
-                  <p>
-                    {[...kinds.entries()].map(([k, n]) => `${n} × ${KIND_LABEL[k] ?? k}`).join(", ")}. Nothing is deleted: restore from the Trash any time before you empty it.
-                  </p>
-                }
+                confirmDetail={<p>Nothing is deleted. You can put it all back from the Trash.</p>}
                 doneLabel="Moved to Trash"
               />
             </div>
           </>
         )}
-        {empty && !freed && <Lede>No dev junk found under your code folders. Nothing to clean.</Lede>}
+        {empty && !freed && <Lede>No dev junk found. Nothing to clean.</Lede>}
       </Page>
     );
   },

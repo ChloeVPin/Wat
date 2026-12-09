@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { action, defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import { z } from "zod/v4";
-import { formatBytes, formatDuration, tildify } from "@wat/tools/format";
-import { CircleAlertIcon, CircleCheckIcon, CircleHelpIcon, LightbulbIcon } from "lucide-react";
+import { formatDuration } from "@wat/tools/format";
 import { cn } from "cn";
 import { bool, mutation, num, obj, oneOf, str } from "../util";
-import { Alert, AlertDescription } from "../ui/alert";
-import { Badge } from "../ui/badge";
-import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "../ui/item";
-import { Cmd, Project, RunButton, Skeleton } from "./shared";
+import { Cmd, RunButton } from "./shared";
+import { PortScene } from "../ink/art";
 
 const KINDS = ["primary", "secondary", "danger"] as const;
 const mutationRef = z.any().describe("the Mutation(...) reference this button runs, so it can show success or the error");
@@ -55,22 +52,19 @@ export const Notice = defineComponent({
   }),
   component: ({ props }) => {
     const kind = oneOf(props.kind, NOTICE, "tip");
-    const Icon = kind === "ok" ? CircleCheckIcon : kind === "warning" ? CircleAlertIcon : kind === "missing" ? CircleHelpIcon : LightbulbIcon;
     return (
-      <Alert role={kind === "warning" ? "alert" : "note"} className={cn("bg-transparent", kind === "warning" && "border-warn/40")}>
-        <Icon className={cn(kind === "ok" && "text-ok!", kind === "warning" && "text-warn!", (kind === "tip" || kind === "missing") && "text-muted-foreground!")} />
-        <AlertDescription className="text-foreground">
-          <p>
-            {str(props.text)}
-            {str(props.command) && (
-              <>
-                {" "}
-                <Cmd prompt={false} className="rounded-sm bg-muted px-1 py-0.5 text-foreground">{str(props.command)}</Cmd>
-              </>
-            )}
-          </p>
-        </AlertDescription>
-      </Alert>
+      <p role={kind === "warning" ? "alert" : "note"} className={cn("flex gap-2 text-[15px] leading-snug", kind === "warning" ? "text-pen" : kind === "ok" ? "text-ok" : "text-muted-foreground")}>
+        <span aria-hidden="true" className="font-bold">{kind === "warning" ? "!" : kind === "ok" ? "✓" : kind === "missing" ? "?" : "*"}</span>
+        <span>
+          {str(props.text)}
+          {str(props.command) && (
+            <>
+              {" "}
+              <Cmd prompt={false} className="text-foreground">{str(props.command)}</Cmd>
+            </>
+          )}
+        </span>
+      </p>
     );
   },
 });
@@ -87,7 +81,7 @@ export const Fact = defineComponent({
   component: ({ props }) => {
     const tone = oneOf(props.tone, ["plain", "bad", "good"] as const, "plain");
     return (
-      <div className="flex items-baseline justify-between gap-4 border-b py-2 text-sm last:border-b-0">
+      <div className="flex items-baseline justify-between gap-4 border-b border-dashed border-ink-soft/40 py-1.5 text-[15px] last:border-b-0">
         <span className="text-muted-foreground">{str(props.label)}</span>
         <span className={cn("text-right font-medium", bool(props.code) && "font-mono text-[13px]", tone === "bad" && "text-destructive", tone === "good" && "text-ok")}>{str(props.value)}</span>
       </div>
@@ -129,41 +123,19 @@ export const PortOwner = defineComponent({
     const loading = !free && !pid;
     const project = str(o.project);
     const yours = !free && !!pid && wasFreed.current && pid !== firstPid.current;
-    const ok = free || yours;
     return (
-      <Item variant="outline" aria-live="polite" aria-busy={loading} className="items-start">
-        <ItemMedia className={cn("h-11 min-w-14 rounded-md border px-2 font-mono text-base font-semibold tabular-nums translate-y-0!", ok ? "border-ok/40 text-ok" : "bg-muted")} aria-label={`Port ${port}`}>
-          {port || "…"}
-        </ItemMedia>
-        {free ? (
-          <ItemContent className="self-center">
-            <ItemTitle>Port {port} is free</ItemTitle>
-          </ItemContent>
-        ) : loading ? (
-          <ItemContent className="gap-2 py-1">
-            <Skeleton w="55%" h={14} />
-            <Skeleton w="80%" />
-            <span className="sr-only">{streaming ? "Loading" : "Looking up the process"}</span>
-          </ItemContent>
-        ) : (
-          <ItemContent key={pid} className="min-w-0">
-            <ItemTitle className="w-full">
-              <span className="font-normal text-muted-foreground">{yours ? "Now running" : "Held by"}</span>
-              <Project name={project || "unknown"} />
-              {bool(o.isDocker) && <Badge variant="secondary">docker</Badge>}
-              <Badge variant="outline" className="ml-auto font-mono font-normal">pid {pid}</Badge>
-            </ItemTitle>
-            <ItemDescription className="truncate font-mono text-xs">{tildify(str(o.cwd))}</ItemDescription>
-            <ItemDescription className="truncate font-mono text-xs">{shortCommand(str(o.command))}</ItemDescription>
-            {!yours && (num(o.uptimeSec) > 0 || num(o.rssBytes) > 0) && (
-              <p className="mt-1 flex gap-4 text-xs text-muted-foreground">
-                {num(o.uptimeSec) > 0 && <span>Running <b className="font-medium text-foreground">{formatDuration(num(o.uptimeSec))}</b></span>}
-                {num(o.rssBytes) > 0 && <span>Memory <b className="font-medium text-foreground">{formatBytes(num(o.rssBytes), 0)}</b></span>}
-              </p>
-            )}
-          </ItemContent>
-        )}
-      </Item>
+      <div aria-live="polite" aria-busy={loading}>
+        <PortScene
+          port={port}
+          holder={project || shortCommand(str(o.command)) || "something"}
+          since={num(o.uptimeSec) > 0 ? `asleep ${formatDuration(num(o.uptimeSec))}` : undefined}
+          state={loading ? "loading" : free ? "free" : yours ? "yours" : "held"}
+          you={yours ? project : undefined}
+        />
+        <span className="sr-only">
+          {free ? `Port ${port} is free` : yours ? `${project} is now running on port ${port}` : loading ? (streaming ? "Loading" : "Looking up the process") : `Port ${port} is held by ${project || "an unknown process"}, pid ${pid}`}
+        </span>
+      </div>
     );
   },
 });

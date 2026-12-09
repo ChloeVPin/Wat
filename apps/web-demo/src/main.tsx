@@ -1,3 +1,4 @@
+import "@wat/library/jitless";
 import "./no-devtools";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

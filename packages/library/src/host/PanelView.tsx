@@ -3,9 +3,11 @@ import { Renderer } from "@openuidev/react-lang";
 import { ChevronLeftIcon } from "lucide-react";
 import { watLibrary } from "../library";
 import { Button } from "../ui/button";
-import { Badge } from "../ui/badge";
-import { Spinner } from "../ui/spinner";
+import { Scribble } from "../ink/ink";
+import { Duck } from "../ink/art";
 import type { Session } from "./sessions";
+import { isMutation } from "@wat/tools/specs";
+import { watchTools } from "../components/shared";
 
 export type PanelProps = {
   session: Session | null;
@@ -27,9 +29,10 @@ function Trigger({ session }: { session: Session | null }) {
   const text = session?.question ?? (failed ? last!.cmd : "");
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2 font-mono text-xs" title={(failed ? last!.cmd : text ? `wat ${text}` : undefined) ?? undefined}>
+      <svg viewBox="-36 -56 82 60" className="h-5 w-7 shrink-0" aria-hidden="true"><Duck seed={11} /></svg>
       <span className="text-muted-foreground select-none">{failed ? "$" : "wat"}</span>
       <span className="truncate">{text}</span>
-      {failed && <Badge variant="outline" className="font-mono font-normal text-destructive">exit {last!.exit}</Badge>}
+      {failed && <span className="shrink-0 font-sans text-[13px] font-semibold text-pen">exit {last!.exit}</span>}
     </span>
   );
 }
@@ -66,13 +69,21 @@ function useSystemTheme(): "light" | "dark" {
 export function PanelView(p: PanelProps) {
   const { session } = p;
   const system = useSystemTheme();
+  const tools = useMemo(() => watchTools(p.toolProvider, isMutation), [p.toolProvider]);
   const root = useRef<HTMLDivElement>(null);
   const [showSent, setShowSent] = useState(false);
   const [toast, setToast] = useState("");
   const [dataError, setDataError] = useState(false);
+  const [command, setCommand] = useState("");
+  useEffect(() => {
+    const on = (e: Event) => setCommand(String((e as CustomEvent).detail ?? ""));
+    window.addEventListener("wat:command", on);
+    return () => window.removeEventListener("wat:command", on);
+  }, []);
 
   useEffect(() => {
     setDataError(false);
+    setCommand("");
   }, [session?.id]);
 
   useEffect(() => {
@@ -116,7 +127,13 @@ export function PanelView(p: PanelProps) {
 
   return (
     <div className="wat-root wat-panel flex h-full flex-col overflow-hidden text-sm" data-theme={p.theme ?? system} ref={root}>
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b px-4">
+      <svg width="0" height="0" className="absolute" aria-hidden="true">
+        <filter id="wat-wobble">
+          <feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="2" seed="4" result="n" />
+          <feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" />
+        </filter>
+      </svg>
+      <header className="flex h-11 shrink-0 items-center gap-2 px-4">
         {p.depth > 1 && (
           <Button type="button" variant="ghost" size="icon-xs" className="-ml-1.5" onClick={p.onBack} aria-label={`Back (${p.depth - 1} earlier)`} title="Back  ⌘[">
             <ChevronLeftIcon />
@@ -125,13 +142,13 @@ export function PanelView(p: PanelProps) {
         <Trigger session={session} />
         {session?.streaming && (
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
-            <Spinner className="size-3" />
+            <Scribble size={13} color="currentColor" />
             Writing
           </span>
         )}
       </header>
 
-      <main className="flex-1 overflow-y-auto p-4" aria-live="off">
+      <main className="flex-1 overflow-y-auto px-4 pt-2 pb-4" aria-live="off">
         {!session ? (
           p.idle
         ) : session.error && !session.lang ? (
@@ -148,7 +165,7 @@ export function PanelView(p: PanelProps) {
             library={watLibrary}
             response={session.lang || null}
             isStreaming={session.streaming}
-            toolProvider={p.toolProvider}
+            toolProvider={tools}
             initialState={session.state}
             onStateUpdate={(state) => p.onState?.(session.id, state)}
             queryLoader={null}
@@ -162,7 +179,11 @@ export function PanelView(p: PanelProps) {
       </main>
 
       {showSent && session?.context && <Sent session={session} />}
-      <footer className="flex h-9 shrink-0 items-center gap-2 border-t px-2 text-xs text-muted-foreground">
+      <footer className="flex h-9 shrink-0 items-center gap-2 px-2 text-xs text-muted-foreground">
+        {command ? (
+          <code className="truncate px-2 font-mono text-[11px] text-foreground"><span className="opacity-50">$ </span>{command}</code>
+        ) : (
+          <>
         {session?.context && (
           <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" aria-expanded={showSent} aria-controls="wat-sent" onClick={() => setShowSent((v) => !v)}>
             {showSent ? "Hide what wat sent" : "What wat sent"}
@@ -179,6 +200,8 @@ export function PanelView(p: PanelProps) {
                   ? `Live${session.firstPaintMs != null ? `, first paint ${(session.firstPaintMs / 1000).toFixed(1)}s` : ""}`
                   : "")}
         </span>
+          </>
+        )}
       </footer>
     </div>
   );

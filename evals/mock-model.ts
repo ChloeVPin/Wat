@@ -9,19 +9,20 @@ import { EXAMPLES, type WatContext } from "@wat/library";
 const ex = (id: string) => EXAMPLES.find((e) => e.id === id)!.lang;
 
 export function answer(ctx: WatContext): string {
+  const last = ctx.last ?? ({} as WatContext["last"]);
   const q = (ctx.question ?? "").toLowerCase();
-  const out = ctx.last.output ?? "";
-  const repo = ctx.git?.repo ?? ctx.last.cwd;
-  if (!q && ctx.last.exit && /EADDRINUSE/.test(out)) {
+  const out = last.output ?? "";
+  const repo = ctx.git?.repo ?? last.cwd;
+  if (!q && last.exit && /EADDRINUSE/.test(out)) {
     const port = /:(\d{2,5})\b(?![\s\S]*:\d{2,5}\b)/.exec(out.split("\n").find((l) => /EADDRINUSE/.test(l)) ?? "")?.[1] ?? "3000";
-    return ex("port").replaceAll("3000", port).replaceAll("h_1765300000000_a1", ctx.last.historyId ?? "").replaceAll("3001", String(Number(port) + 1));
+    return ex("port").replaceAll("h_1765300000000_a1", "\u0000hid\u0000").replaceAll("3000", port).replaceAll("\u0000hid\u0000", last.historyId ?? "").replaceAll("3001", String(Number(port) + 1));
   }
   if (/undo|commit|amend|revert/.test(q)) return ex("env").replaceAll("/Users/sam/code/api", repo);
   if (/disk|space|eating/.test(q)) return ex("disk");
   if (/branch/.test(q)) return ex("branches");
   if (/yesterday|standup/.test(q)) return ex("standup").replaceAll("2026-12-08", ctx.lastWorkday);
   if (/running|port/.test(q)) return ex("ports");
-  if (/gif|mov|mp4/.test(q)) return ex("gif").replaceAll("/Users/sam/Desktop/demo.mov", `${ctx.last.cwd}/${ctx.mediaFiles[0] ?? "demo.mov"}`);
+  if (/gif|mov|mp4/.test(q)) return ex("gif").replaceAll("/Users/sam/Desktop/demo.mov", `${last.cwd}/${ctx.mediaFiles?.[0] ?? "demo.mov"}`);
   if (!q) return ex("home").replaceAll("2026-12-08", ctx.lastWorkday);
   return ex("ambiguous");
 }
@@ -33,8 +34,15 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       let body = "";
       req.on("data", (c) => (body += c));
       req.on("end", async () => {
-        const messages = JSON.parse(body || "{}").messages ?? [];
-        const lang = answer(JSON.parse(messages[messages.length - 1]?.content ?? "{}"));
+        let lang: string;
+        try {
+          const messages = JSON.parse(body || "{}").messages ?? [];
+          lang = answer(JSON.parse(messages[messages.length - 1]?.content ?? "{}"));
+        } catch (e) {
+          res.writeHead(400, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: { message: `mock model: ${e instanceof Error ? e.message : e}` } }));
+          return;
+        }
         res.writeHead(200, { "content-type": "text/event-stream" });
         for (let i = 0; i < lang.length; i += 14) {
           res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: lang.slice(i, i + 14) } }] })}\n\n`);

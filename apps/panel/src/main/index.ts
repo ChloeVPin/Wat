@@ -32,6 +32,30 @@ let lastCli: CliContext | null = null;
 let system = "";
 const streams = new Map<string, AbortController>();
 
+/* A failure that wat has already fixed must not come back. When an action works while the
+ * panel is explaining a failed command (an ask with no question), that history entry is marked
+ * handled; a later bare `wat` then shows the machine instead of the old failure. */
+const HANDLED = path.join(WAT_HOME, "handled.json");
+let explaining: string | null = null;
+const handled = new Set<string>(readJson<string[]>(HANDLED, []));
+function readJson<T>(file: string, fallback: T): T {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8")) as T;
+  } catch {
+    return fallback;
+  }
+}
+function markHandled(historyId: string) {
+  handled.add(historyId);
+  const keep = [...handled].slice(-50);
+  try {
+    fs.mkdirSync(WAT_HOME, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(HANDLED, JSON.stringify(keep), { mode: 0o600 });
+  } catch {
+    /* in memory is enough for this run */
+  }
+}
+
 function modelConfig() {
   const c = readConfig();
   return configFromEnv({ ...process.env, ...(c.apiKey ? { WAT_API_KEY: c.apiKey } : {}), ...(c.baseUrl ? { WAT_BASE_URL: c.baseUrl } : {}), ...(c.model ? { WAT_MODEL: c.model } : {}) });
@@ -130,6 +154,10 @@ ipcMain.handle("wat:tool", async (e, name: unknown, args: unknown) => {
   fromPanel(e);
   if (typeof name !== "string" || !(TOOL_NAMES as string[]).includes(name)) throw new Error("unknown tool");
   const out = await guarded[name]((args ?? {}) as Record<string, unknown>);
+  // Opening a URL or copying text looks at the problem; it does not fix it.
+  if (explaining && isMutation(name) && name !== "open_url" && name !== "clipboard_copy" && (out as { ok?: unknown })?.ok !== false) markHandled(explaining);
+  // WAT_DEBUG=1 prints every tool call; arguments are paths, pids and names, never file contents.
+  if (process.env.WAT_DEBUG) console.log("[wat] tool", name, JSON.stringify(args).slice(0, 300), "->", JSON.stringify(out).slice(0, 300));
   return out;
 });
 
@@ -148,7 +176,9 @@ ipcMain.on("wat:stream", async (e, id: string, question: string | null) => {
   const ctl = new AbortController();
   streams.set(id, ctl);
   try {
-    const cli: CliContext = lastCli ?? { historyId: null, cmd: null, exit: null, cwd: os.homedir(), output: null, outputSource: "none", tty: null, tmuxPane: null, term: null, at: new Date().toISOString() };
+    const blank: CliContext = { historyId: null, cmd: null, exit: null, cwd: lastCli?.cwd ?? os.homedir(), output: null, outputSource: "none", tty: lastCli?.tty ?? null, tmuxPane: lastCli?.tmuxPane ?? null, term: lastCli?.term ?? null, at: new Date().toISOString() };
+    const cli: CliContext = lastCli && !(question === null && lastCli.historyId && handled.has(lastCli.historyId)) ? lastCli : blank;
+    explaining = question === null && cli.exit ? cli.historyId : null;
     // A follow-up asked from inside the panel (a Home tile, a Chooser choice) is a new question about the same moment.
     const context = await buildContext(question, cli, typed);
     send({ type: "context", context });

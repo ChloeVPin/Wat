@@ -1,3 +1,4 @@
+import "@wat/library/jitless";
 import { StrictMode, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import { PanelView, useSessions, type AskEvent, type AskFn } from "@wat/library/host";

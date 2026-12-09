@@ -1,31 +1,30 @@
 import { defineComponent, useIsStreaming, useTriggerAction } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { formatBytes } from "@wat/tools/format";
-import { ChevronRightIcon, GitBranchIcon, HardDriveIcon, HistoryIcon, ServerIcon, type LucideIcon } from "lucide-react";
+import { cn } from "cn";
+import { GitBranchIcon, HardDriveIcon, HistoryIcon, ServerIcon, type LucideIcon } from "lucide-react";
 import { arr, num, obj, plural, str } from "../util";
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSeparator, ItemTitle } from "../ui/item";
-import { Lede, Page, ProjectDot, Skeleton, Title } from "./shared";
+import { InkBox } from "../ink/ink";
+import { Duck } from "../ink/art";
+import { Page, Skeleton, Title } from "./shared";
 
-type RowProps = { icon: LucideIcon; title: string; ask: string; loading: boolean; quiet?: boolean; children?: React.ReactNode };
+type RowProps = { icon: LucideIcon; big: string; label: string; ask: string; loading: boolean; quiet?: boolean; children?: React.ReactNode };
 
 /** One line of the machine's state. The whole row is the button that opens its screen. */
-function Row({ icon: Icon, title, ask, loading, quiet, children }: RowProps) {
+function Row({ icon: Icon, big, label, ask, loading, quiet }: RowProps) {
   const trigger = useTriggerAction();
   return (
-    <Item asChild size="sm" className="px-2 text-left hover:bg-accent/60">
-      <button type="button" onClick={() => trigger(ask)} disabled={loading}>
-        <ItemMedia variant="icon" className={quiet ? "text-muted-foreground" : undefined}>
-          <Icon />
-        </ItemMedia>
-        <ItemContent className="min-w-0">
-          <ItemTitle className={quiet ? "font-normal text-muted-foreground" : undefined}>{loading ? <Skeleton w={140} h={14} /> : title}</ItemTitle>
-          <ItemDescription className="line-clamp-1">{loading ? <Skeleton w={200} /> : children}</ItemDescription>
-        </ItemContent>
-        <ItemActions>
-          <ChevronRightIcon className="size-4 text-muted-foreground" />
-        </ItemActions>
-      </button>
-    </Item>
+    <InkBox as="button" type="button" radius={12} weight={quiet ? 1.1 : 1.6} stroke={quiet ? "var(--ink-soft)" : undefined} className={cn("flex w-full items-center gap-4 px-4 py-3 text-left transition-transform duration-100 active:translate-y-px", quiet && "text-muted-foreground")} onClick={() => trigger(ask)} disabled={loading}>
+      <Icon className="wat-wobble size-7 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+      {loading ? (
+        <Skeleton w={150} h={22} />
+      ) : (
+        <span className="flex min-w-0 flex-1 items-baseline gap-2">
+          {big && <span className="text-[28px] leading-none font-extrabold tabular-nums">{big}</span>}
+          <span className="truncate text-[17px] font-semibold">{label}</span>
+        </span>
+      )}
+    </InkBox>
   );
 }
 
@@ -56,49 +55,18 @@ export const Home = defineComponent({
     const staleCount = junk.filter((i) => num(i.staleDays) >= 90).length;
     return (
       <Page data-tone="info">
-        <header className="flex flex-col gap-1.5">
-          <Title>Nothing just failed</Title>
-          <Lede>Here's what is lying around on this machine.</Lede>
+        <header className="flex items-end justify-between gap-3">
+          <Title>All quiet.</Title>
+          <svg viewBox="-40 -60 90 64" className="h-14 w-20 shrink-0" aria-hidden="true">
+            <Duck mood="happy" seed={21} />
+          </svg>
         </header>
-        <ItemGroup className="-mx-2">
-          <Row icon={ServerIcon} ask="what's running" title={ports.length ? `${plural(ports.length, "dev server")} running` : "No dev servers running"} loading={loading && !ports.length} quiet={!ports.length}>
-            {ports.length ? (
-              <span className="inline-flex gap-3">
-                {ports.slice(0, 3).map((p) => (
-                  <span key={num(p.port)} className="inline-flex items-center gap-1.5">
-                    <ProjectDot name={str(p.project)} />
-                    {str(p.project) || "unknown"} <span className="font-mono text-xs">{num(p.port)}</span>
-                  </span>
-                ))}
-              </span>
-            ) : (
-              "No ports in use."
-            )}
-          </Row>
-          <ItemSeparator />
-          <Row icon={HardDriveIcon} ask="what's eating my disk" title={totalBytes ? `${formatBytes(staleBytes || totalBytes)} to reclaim` : "Disk is clean"} loading={loading && !junk.length} quiet={!totalBytes}>
-            {totalBytes ? (staleBytes ? `${plural(staleCount, "folder")} untouched for 90+ days` : `${plural(junk.length, "folder")}, all recently used`) : "No dev junk found."}
-          </Row>
-          <ItemSeparator />
-          <Row icon={GitBranchIcon} ask="which branches can I delete" title={merged.length ? `${plural(merged.length, "merged branch", "merged branches")} to delete` : "No merged branches"} loading={loading && !merged.length} quiet={!merged.length}>
-            {merged.length ? `Already merged, across ${plural(mergedRepos.size, "repo")}` : "Every branch is still in play."}
-          </Row>
-          <ItemSeparator />
-          <Row icon={HistoryIcon} ask="what did I do yesterday" title={commits ? `${plural(commits, "commit")} yesterday` : "No commits yesterday"} loading={loading && !commits} quiet={!commits}>
-            {commits ? (
-              <span className="inline-flex gap-3">
-                {repos.slice(0, 3).map((r) => (
-                  <span key={str(r.repo)} className="inline-flex items-center gap-1.5">
-                    <ProjectDot name={str(r.repoName)} />
-                    {str(r.repoName)} <span className="tabular-nums">{arr(r.commits).length}</span>
-                  </span>
-                ))}
-              </span>
-            ) : (
-              "Nothing since the last workday."
-            )}
-          </Row>
-        </ItemGroup>
+        <div className="flex flex-col gap-3">
+          <Row icon={ServerIcon} ask="what's running" big={ports.length ? String(ports.length) : ""} label={ports.length ? (ports.length === 1 ? "server running" : "servers running") : "Nothing running"} loading={loading && !ports.length} quiet={!ports.length} />
+          <Row icon={HardDriveIcon} ask="what's eating my disk" big={totalBytes ? formatBytes(staleBytes || totalBytes) : ""} label={totalBytes ? (staleBytes ? "of old junk" : "of build junk") : "Disk is clean"} loading={loading && !junk.length} quiet={!totalBytes} />
+          <Row icon={GitBranchIcon} ask="which branches can I delete" big={merged.length ? String(merged.length) : ""} label={merged.length ? (merged.length === 1 ? "merged branch to tidy" : "merged branches to tidy") : "Branches are tidy"} loading={loading && !merged.length} quiet={!merged.length} />
+          <Row icon={HistoryIcon} ask="what did I do yesterday" big={commits ? String(commits) : ""} label={commits ? (commits === 1 ? "commit yesterday" : "commits yesterday") : "No commits yesterday"} loading={loading && !commits} quiet={!commits} />
+        </div>
       </Page>
     );
   },
@@ -117,17 +85,10 @@ export const Choice = defineComponent({
     const streaming = useIsStreaming();
     return (
       <li>
-        <Item asChild variant="outline" size="sm" className="w-full text-left hover:bg-accent/60">
-          <button type="button" disabled={streaming || !str(props.ask)} onClick={() => trigger(str(props.ask))}>
-            <ItemContent>
-              <ItemTitle>{str(props.label, "…")}</ItemTitle>
-              <ItemDescription>{str(props.detail)}</ItemDescription>
-            </ItemContent>
-            <ItemActions>
-              <ChevronRightIcon className="size-4 text-muted-foreground" />
-            </ItemActions>
-          </button>
-        </Item>
+        <InkBox as="button" type="button" radius={12} className="flex w-full flex-col gap-0.5 px-4 py-3 text-left transition-transform duration-100 active:translate-y-px disabled:opacity-50" disabled={streaming || !str(props.ask)} onClick={() => trigger(str(props.ask))}>
+          <span className="text-[17px] font-bold">{str(props.label, "…")}</span>
+          <span className="text-sm text-muted-foreground">{str(props.detail)}</span>
+        </InkBox>
       </li>
     );
   },
@@ -144,7 +105,7 @@ export const Chooser = defineComponent({
   component: ({ props, renderNode }) => (
     <Page>
       <Title>{str(props.question) || <Skeleton w="60%" h={22} />}</Title>
-      <ul className="flex flex-col gap-2">{renderNode(arr(props.choices))}</ul>
+      <ul className="flex flex-col gap-3">{renderNode(arr(props.choices))}</ul>
     </Page>
   ),
 });
