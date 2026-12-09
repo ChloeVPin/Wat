@@ -92,6 +92,12 @@ function useDuck(session: Session | null, command: string): { state: MascotState
     window.addEventListener("wat:mood", on);
     return () => window.removeEventListener("wat:mood", on);
   }, []);
+  // The panel coming back into view is a hello: one hop.
+  useEffect(() => {
+    const on = () => document.visibilityState === "visible" && setMood((cur) => ({ m: "happy", beat: cur.beat + 1 }));
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, []);
   useEffect(() => {
     if (!mood.m) return;
     const t = setTimeout(() => setMood((cur) => ({ m: null, beat: cur.beat })), mood.m === "look" ? 4000 : 1500);

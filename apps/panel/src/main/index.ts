@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, screen, shell } from "electron";
+import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, screen, shell, systemPreferences, Tray } from "electron";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -10,13 +10,14 @@ import { isMutation, TOOL_NAMES } from "@wat/tools/specs";
 import { configFromEnv, streamChat } from "@wat/library/model";
 import { systemPrompt } from "@wat/library/prompt";
 import { buildContext, type CliContext } from "./context";
+import { giveBackRoom, makeRoom } from "./room";
 
 const WAT_HOME = process.env.WAT_HOME || path.join(os.homedir(), ".wat");
 const RUNTIME = path.join(WAT_HOME, "runtime.json");
 const CONFIG = path.join(WAT_HOME, "config.json");
 const WIDTH = 440;
 
-type Config = { hotkey?: string; baseUrl?: string; apiKey?: string; model?: string; roots?: string[] };
+type Config = { hotkey?: string; baseUrl?: string; apiKey?: string; model?: string; roots?: string[]; makeRoom?: boolean };
 const readConfig = (): Config => {
   try {
     return JSON.parse(fs.readFileSync(CONFIG, "utf8"));
@@ -61,12 +62,17 @@ function modelConfig() {
   return configFromEnv({ ...process.env, ...(c.apiKey ? { WAT_API_KEY: c.apiKey } : {}), ...(c.baseUrl ? { WAT_BASE_URL: c.baseUrl } : {}), ...(c.model ? { WAT_MODEL: c.model } : {}) });
 }
 
-function place() {
-  if (!win) return;
+/** Where the panel sits: docked to the right edge of the display the pointer is on. */
+function dock() {
   const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const margin = 12;
-  win.setBounds({ x: workArea.x + workArea.width - WIDTH - margin, y: workArea.y + margin, width: WIDTH, height: workArea.height - margin * 2 });
+  const width = win?.getBounds().width && win.isVisible() ? win.getBounds().width : WIDTH;
+  return { x: workArea.x + workArea.width - width - margin, y: workArea.y + margin, width, height: workArea.height - margin * 2 };
 }
+const reducedMotion = () => process.platform !== "linux" && !!systemPreferences.getAnimationSettings?.().prefersReducedMotion;
+// macOS animates setBounds natively; elsewhere the panel simply appears.
+const slides = () => process.platform === "darwin" && !reducedMotion();
+const roomWanted = () => process.env.WAT_MAKE_ROOM !== "0" && readConfig().makeRoom !== false;
 
 function createWindow() {
   win = new BrowserWindow({
@@ -84,14 +90,61 @@ function createWindow() {
   win.on("closed", () => (win = null));
 }
 
+let hiding: NodeJS.Timeout | null = null;
 function show() {
   if (!win) createWindow();
-  place();
-  win!.showInactive();
+  if (hiding) clearTimeout(hiding), (hiding = null);
+  const at = dock();
+  if (win!.isVisible()) {
+    win!.setBounds(at);
+  } else {
+    // Slide in from the screen edge while the terminal (if it's in the way) narrows to make room.
+    if (slides()) {
+      win!.setBounds({ ...at, x: at.x + at.width + 24 });
+      win!.showInactive();
+      win!.setBounds(at, true);
+    } else {
+      win!.setBounds(at);
+      win!.showInactive();
+    }
+    if (roomWanted()) makeRoom(at.x, at.y, at.y + at.height);
+  }
   win!.focus();
 }
-const hide = () => win?.hide();
-const toggle = () => (win?.isVisible() ? hide() : show());
+function hide() {
+  if (!win?.isVisible() || hiding) return;
+  if (roomWanted()) giveBackRoom();
+  if (!slides()) return void win.hide();
+  const at = win.getBounds();
+  win.setBounds({ ...at, x: at.x + at.width + 24 }, true);
+  hiding = setTimeout(() => {
+    hiding = null;
+    win?.hide();
+    if (win) win.setBounds(at);
+  }, 260);
+}
+const toggle = () => (win?.isVisible() && !hiding ? hide() : show());
+
+/** The duck in the menu bar (tray on Linux and Windows): click it to show or hide the panel. */
+let tray: Tray | null = null;
+function createTray() {
+  const mac = process.platform === "darwin";
+  const icon = nativeImage.createFromPath(path.join(__dirname, "assets", mac ? "trayTemplate.png" : "tray.png"));
+  if (icon.isEmpty()) return;
+  if (mac) icon.setTemplateImage(true);
+  tray = new Tray(icon);
+  const hotkey = readConfig().hotkey || "Alt+Space";
+  tray.setToolTip(`wat  (${hotkey.replace("Alt", mac ? "⌥" : "Alt").replace("+", "")})`);
+  const menu = Menu.buildFromTemplate([
+    { label: "Show wat", accelerator: hotkey, click: show },
+    { type: "separator" },
+    { label: "Quit wat", role: "quit" },
+  ]);
+  tray.on("click", toggle);
+  if (mac) tray.on("right-click", () => tray?.popUpContextMenu(menu));
+  // Some Linux trays only ever open a menu, never send a click.
+  else tray.setContextMenu(Menu.buildFromTemplate([{ label: "Show or hide wat", click: toggle }, { type: "separator" }, { label: "Quit wat", role: "quit" }]));
+}
 
 // ── CLI bridge: 127.0.0.1 only, random port, bearer token in a 0600 file ──
 function startBridge() {
@@ -202,6 +255,7 @@ else {
   void app.whenReady().then(() => {
     if (process.platform === "darwin") app.dock?.hide();
     createWindow();
+    createTray();
     startBridge();
     const hotkey = readConfig().hotkey || "Alt+Space";
     if (!globalShortcut.register(hotkey, toggle)) console.warn(`wat: could not register ${hotkey}`);

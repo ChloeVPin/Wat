@@ -3,6 +3,7 @@ import { build as vite } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
+import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -17,4 +18,5 @@ await vite({
   logLevel: "warn",
   build: { outDir: path.join(root, "out/renderer"), emptyOutDir: true },
 });
+fs.cpSync(path.join(root, "assets"), path.join(root, "out/assets"), { recursive: true });
 console.log("panel built");
