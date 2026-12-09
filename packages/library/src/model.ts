@@ -15,26 +15,45 @@ export function configFromEnv(env: Record<string, string | undefined>): ModelCon
   return { baseUrl: baseUrl.replace(/\/+$/, ""), apiKey, model: env.WAT_MODEL || "", temperature: 0.2 };
 }
 
+/** What a provider turned out not to accept, learned from its 400s and remembered per model. */
+const quirks = new Map<string, { noTemperature?: boolean; completionTokens?: boolean }>();
+
 export async function* streamChat(cfg: ModelConfig, system: string, user: string, signal?: AbortSignal): AsyncGenerator<string> {
   if (!cfg.model) throw new Error("No model configured. Set WAT_MODEL.");
-  const res = await fetch(`${cfg.baseUrl}/chat/completions`, {
-    method: "POST",
-    signal,
-    headers: { "content-type": "application/json", authorization: `Bearer ${cfg.apiKey}` },
-    body: JSON.stringify({
-      model: cfg.model,
-      stream: true,
-      temperature: cfg.temperature ?? 0.2,
-      max_tokens: cfg.maxTokens ?? 1400,
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
-    }),
-  });
-  if (!res.ok || !res.body) {
-    const body = await res.text().catch(() => "");
-    throw new Error(`Model request failed (${res.status}). ${body.slice(0, 200)}`);
+  const key = `${cfg.baseUrl}|${cfg.model}`;
+  let res: Response | null = null;
+  // Providers differ on sampling parameters (reasoning models only take temperature 1, newer
+  // OpenAI models want max_completion_tokens). Adapt to the error once, then remember.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const q = quirks.get(key) ?? {};
+    // Reasoning models spend part of this before the first visible token.
+    const limit = cfg.maxTokens ?? 6000;
+    res = await fetch(`${cfg.baseUrl}/chat/completions`, {
+      method: "POST",
+      signal,
+      headers: { "content-type": "application/json", authorization: `Bearer ${cfg.apiKey}` },
+      body: JSON.stringify({
+        model: cfg.model,
+        stream: true,
+        ...(q.noTemperature ? {} : { temperature: cfg.temperature ?? 0.2 }),
+        ...(q.completionTokens ? { max_completion_tokens: limit } : { max_tokens: limit }),
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+      }),
+    });
+    if (res.status !== 400) break;
+    const body = await res.clone().text().catch(() => "");
+    const next = { ...q };
+    if (/temperature/i.test(body) && !q.noTemperature) next.noTemperature = true;
+    else if (/max_tokens/i.test(body) && !q.completionTokens) next.completionTokens = true;
+    else break;
+    quirks.set(key, next);
+  }
+  if (!res || !res.ok || !res.body) {
+    const body = await res?.text().catch(() => "");
+    throw new Error(`Model request failed (${res?.status ?? "no response"}). ${(body ?? "").slice(0, 200)}`);
   }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
