@@ -236,7 +236,7 @@ ipcMain.on("wat:stream", async (e, id: string, question: string | null) => {
     const context = await buildContext(question, cli, typed);
     send({ type: "context", context });
     const cfg = modelConfig();
-    if (!cfg) throw new Error("No API key yet. Set THESYS_API_KEY (or WAT_API_KEY) and WAT_MODEL, or add them to ~/.wat/config.json, then restart wat.");
+    if (!cfg) throw new Error("No API key yet. Add {\"apiKey\": \"…\", \"model\": \"…\"} to ~/.wat/config.json and try again, or set WAT_API_KEY and WAT_MODEL and restart wat.");
     system ||= systemPrompt();
     send({ type: "source", source: "live", model: cfg.model });
     for await (const delta of streamChat(cfg, system, JSON.stringify(context), ctl.signal)) send({ type: "text", delta });

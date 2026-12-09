@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { redact } from "@wat/tools/redact";
-import { lastWorkday, type WatContext } from "@wat/library";
+import { lastWorkday, localDate, type WatContext } from "@wat/library";
 import type { ToolImpls } from "@wat/tools/specs";
 
 export type CliContext = {
@@ -72,7 +72,7 @@ export async function buildContext(question: string | null, cli: CliContext, too
     mediaFiles,
     os: `${os.type() === "Darwin" ? "macOS" : os.type()} ${os.release()}`,
     home: os.homedir(),
-    today: new Date().toISOString().slice(0, 10),
+    today: localDate(new Date()),
     lastWorkday: lastWorkday(),
   };
 }

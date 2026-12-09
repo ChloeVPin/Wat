@@ -39,20 +39,12 @@ const ask: AskFn = ({ question }, signal) => {
   })();
 };
 
-function Idle() {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <h1 className="text-xl font-semibold tracking-tight">wat is ready</h1>
-      <p className="text-sm leading-relaxed text-muted-foreground">Run a command, and when it goes wrong type wat in the same terminal. Or ask: wat "what's eating my disk".</p>
-    </div>
-  );
-}
 
 function Panel() {
   const { current, depth, start, back, saveState } = useSessions(ask, { persist: true });
   const tools = useMemo(() => Object.fromEntries(TOOL_NAMES.map((n) => [n, (args: Record<string, unknown>) => bridge.tool(n, args)])), []);
   useEffect(() => bridge.onAsk(({ question }) => void start(question)), [start]);
-  return <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void start(q || null)} onBack={back} onHide={bridge.hide} onUndo={bridge.undo} onState={saveState} idle={<Idle />} />;
+  return <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void start(q || null)} onBack={back} onHide={bridge.hide} onUndo={bridge.undo} onState={saveState} />;
 }
 
 createRoot(document.getElementById("root")!).render(

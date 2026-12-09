@@ -18,7 +18,7 @@ export function makeScreen(children: z.ZodType) {
       const kids = nodes(props.children);
       return (
         <div data-streaming={streaming || undefined}>
-          {kids.length > 0 ? renderNode(kids) : <ScreenSkeleton />}
+          {kids.length > 0 ? renderNode(kids) : streaming ? <ScreenSkeleton /> : null}
         </div>
       );
     },

@@ -152,6 +152,9 @@ importers:
       tsx:
         specifier: ^4.20.0
         version: 4.23.15
+      vitest:
+        specifier: ^4.0.18
+        version: 4.1.12(@types/node@22.20.7)(vite@7.3.8(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15))
 
   packages/cli:
     devDependencies:

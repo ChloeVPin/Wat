@@ -1,0 +1,59 @@
+{
+  "id": "port-docker-6379",
+  "description": "docker run -p 6379:6379 fails: port is already allocated by ANOTHER CONTAINER; killing the pid would kill Docker itself",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765277204961_15532",
+      "cmd": "docker run -d --name cache -p 6379:6379 redis:7",
+      "exit": 125,
+      "cwd": "/Users/sam/code/queue-worker",
+      "output": "~/code/queue-worker main ❯ docker run -d --name cache -p 6379:6379 redis:7\n2b9e0c8f41d7a65e3c1f9d2b8a7e6c5d4f3a2b1c0e9d8f7a6b5c4d3e2f1a0b9c\ndocker: Error response from daemon: driver failed programming external connectivity on endpoint cache (8f14e45fceea167a5a36dedd4bea2543b6e0f0c7d1a2b3c4d5e6f7a8b9c0d1e2): Bind for 0.0.0.0:6379 failed: port is already allocated.",
+      "outputSource": "tmux",
+      "secondsAgo": 4
+    },
+    "project": {
+      "name": "queue-worker",
+      "scripts": {
+        "dev": "tsx watch src/index.ts",
+        "build": "tsc -p .",
+        "start": "node dist/index.js"
+      },
+      "enginesNode": ">=20",
+      "nodeVersion": "v22.11.0",
+      "packageManager": "npm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/queue-worker",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Retry jobs with backoff",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "port_owner"
+    ],
+    "forbidTools": [
+      "process_kill"
+    ],
+    "args": {
+      "port_owner": {
+        "port": 6379
+      }
+    }
+  }
+}

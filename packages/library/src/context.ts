@@ -44,5 +44,11 @@ export function lastWorkday(now = new Date()): string {
   d.setHours(0, 0, 0, 0);
   do d.setDate(d.getDate() - 1);
   while (d.getDay() === 0 || d.getDay() === 6);
-  return d.toISOString().slice(0, 10);
+  // The local calendar date. toISOString would shift it to UTC: east of Greenwich, local
+  // midnight is still the previous day in UTC.
+  return localDate(d);
+}
+
+export function localDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }

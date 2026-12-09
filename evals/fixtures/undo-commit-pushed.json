@@ -1,0 +1,51 @@
+{
+  "id": "undo-commit-pushed",
+  "description": "wat revert my last commit: already pushed, so revert, never reset",
+  "context": {
+    "question": "revert my last commit",
+    "last": {
+      "historyId": "h_1765281509342_8820",
+      "cmd": "git push",
+      "exit": 0,
+      "cwd": "/Users/sam/code/blog",
+      "output": "(.venv) sam@Sams-MBP blog % git push\nTo github.com:sam/blog.git\n   e4b1c22..9fd03a7  main -> main",
+      "outputSource": "terminal",
+      "secondsAgo": 120
+    },
+    "project": null,
+    "git": {
+      "repo": "/Users/sam/code/blog",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Switch markdown renderer to mistune",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "CommitUndo",
+    "tools": [
+      "git_log",
+      "git_revert"
+    ],
+    "forbidTools": [
+      "git_undo_commit",
+      "git_discard_last"
+    ],
+    "args": {
+      "git_revert": {
+        "repo": "/Users/sam/code/blog"
+      }
+    }
+  }
+}

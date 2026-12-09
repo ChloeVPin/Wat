@@ -1,0 +1,57 @@
+{
+  "id": "fix-it-after-failure",
+  "description": "wat fix it, right after npm start died with EADDRINUSE :::4000: a question about the failure is a FixCard",
+  "context": {
+    "question": "fix it",
+    "last": {
+      "historyId": "h_1765284702093_23861",
+      "cmd": "npm start",
+      "exit": 1,
+      "cwd": "/Users/sam/code/notify-svc",
+      "output": "~/code/notify-svc main ❯ npm start\n\n> notify-svc@2.3.0 start\n> node dist/index.js\n\n[notify-svc] connecting to redis at redis://localhost:6379\nnode:events:497\n      throw er; // Unhandled 'error' event\n      ^\n\nError: listen EADDRINUSE: address already in use :::4000\n    at Server.setupListenHandle [as _listen2] (node:net:1908:16)\n    at listenInCluster (node:net:1965:12)\n    at Server.listen (node:net:2067:7)\n    at Function.listen (/Users/sam/code/notify-svc/node_modules/express/lib/application.js:635:24)\n    at file:///Users/sam/code/notify-svc/dist/index.js:41:5\nEmitted 'error' event on Server instance at:\n    at emitErrorNT (node:net:1944:8)\n    at process.processTicksAndRejections (node:internal/process/task_queues:82:21) {\n  code: 'EADDRINUSE',\n  errno: -48,\n  syscall: 'listen',\n  address: '::',\n  port: 4000\n}\n\nNode.js v22.11.0",
+      "outputSource": "tmux",
+      "secondsAgo": 5
+    },
+    "project": {
+      "name": "notify-svc",
+      "scripts": {
+        "build": "tsc -p .",
+        "start": "node dist/index.js"
+      },
+      "enginesNode": ">=20",
+      "nodeVersion": "v22.11.0",
+      "packageManager": "npm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/notify-svc",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Batch push notifications",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "port_owner",
+      "process_kill",
+      "command_rerun"
+    ],
+    "args": {
+      "port_owner": {
+        "port": 4000
+      }
+    }
+  }
+}

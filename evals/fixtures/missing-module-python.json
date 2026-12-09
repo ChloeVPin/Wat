@@ -1,0 +1,41 @@
+{
+  "id": "missing-module-python",
+  "description": "`wat run -- python3 app.py`: ModuleNotFoundError: No module named 'flask' (no package.json)",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765278388102_22950",
+      "cmd": "python3 app.py",
+      "exit": 1,
+      "cwd": "/Users/sam/code/flask-api",
+      "output": "Traceback (most recent call last):\n  File \"/Users/sam/code/flask-api/app.py\", line 3, in <module>\n    from flask import Flask, jsonify\nModuleNotFoundError: No module named 'flask'\n",
+      "outputSource": "run",
+      "secondsAgo": 4
+    },
+    "project": null,
+    "git": {
+      "repo": "/Users/sam/code/flask-api",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Health endpoint",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "forbidText": [
+      "sudo"
+    ]
+  }
+}

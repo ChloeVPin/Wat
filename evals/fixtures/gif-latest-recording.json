@@ -1,0 +1,39 @@
+{
+  "id": "gif-latest-recording",
+  "description": "wat turn my latest screen recording into a gif: two recordings, mediaFiles is alphabetical so the latest is the second",
+  "context": {
+    "question": "turn my latest screen recording into a gif",
+    "last": {
+      "historyId": null,
+      "cmd": null,
+      "exit": null,
+      "cwd": "/Users/sam/Desktop",
+      "output": null,
+      "outputSource": "none",
+      "secondsAgo": null
+    },
+    "project": null,
+    "git": null,
+    "mediaFiles": [
+      "Screen Recording 2026-12-08 at 16.03.10.mov",
+      "Screen Recording 2026-12-09 at 10.12.44.mov"
+    ],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "MediaPanel",
+    "tools": [
+      "media_probe",
+      "media_convert"
+    ],
+    "args": {
+      "media_probe": {
+        "path": "/Users/sam/Desktop/Screen Recording 2026-12-09 at 10.12.44.mov"
+      }
+    }
+  }
+}

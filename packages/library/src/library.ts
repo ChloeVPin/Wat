@@ -39,7 +39,8 @@ export const watLibrary = createLibrary({
       notes: [
         "- CommitUndo derives its headline, file list, pushed badge and secret warning from the git_log result. Do not restate them.",
         "- Not pushed: offer keep-staged first (recommended), then keep-unstaged, then message-only. Pushed: offer revert first (recommended) and say nothing about reset.",
-        "- If context.lastCommit.secretFiles is not empty, the recommended option also untracks and ignores those files: Action([@Run(undo), @Run(untrack), @Run(ignore), @Run(log)]).",
+        "- Secret files (context.lastCommit.secretFiles not empty), not pushed: the recommended option also untracks and ignores them: Action([@Run(undo), @Run(untrack), @Run(ignore), @Run(log)]).",
+        "- Secret files, pushed: never offer revert or reset for it. Reverting a commit that added a file deletes that file from the user's disk, and rewriting history cannot unleak a key. Recommended: untrack and ignore only, keeping the files on disk: Action([@Run(untrack), @Run(ignore), @Run(log)]). The screen already tells them to rotate the keys.",
       ],
     },
     { name: "Disk", components: ["DiskMap"] },

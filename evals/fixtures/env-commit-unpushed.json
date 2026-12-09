@@ -1,0 +1,64 @@
+{
+  "id": "env-commit-unpushed",
+  "description": "wat undo my last commit: unpushed commit added .env.local (secretFiles set)",
+  "context": {
+    "question": "undo my last commit",
+    "last": {
+      "historyId": "h_1765280466930_14408",
+      "cmd": "git commit -m \"add stripe config\"",
+      "exit": 0,
+      "cwd": "/Users/sam/code/payments",
+      "output": "~/code/payments main ❯ git commit -m \"add stripe config\"\n[main 4be21c9] add stripe config\n 2 files changed, 14 insertions(+)\n create mode 100644 .env.local\n create mode 100644 src/stripe.ts",
+      "outputSource": "tmux",
+      "secondsAgo": 21
+    },
+    "project": {
+      "name": "payments",
+      "scripts": {
+        "dev": "next dev",
+        "build": "next build"
+      },
+      "enginesNode": ">=20",
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/payments",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 1,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "add stripe config",
+        "pushed": false,
+        "secretFiles": [
+          ".env.local"
+        ]
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "CommitUndo",
+    "tools": [
+      "git_log",
+      "git_undo_commit",
+      "git_untrack",
+      "gitignore_add"
+    ],
+    "forbidTools": [
+      "git_discard_last"
+    ],
+    "args": {
+      "git_untrack": {
+        "repo": "/Users/sam/code/payments",
+        "path": ".env.local"
+      }
+    }
+  }
+}

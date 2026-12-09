@@ -13,9 +13,17 @@ export function answer(ctx: WatContext): string {
   const q = (ctx.question ?? "").toLowerCase();
   const out = last.output ?? "";
   const repo = ctx.git?.repo ?? last.cwd;
-  if (!q && last.exit && /EADDRINUSE/.test(out)) {
-    const port = /:(\d{2,5})\b(?![\s\S]*:\d{2,5}\b)/.exec(out.split("\n").find((l) => /EADDRINUSE/.test(l)) ?? "")?.[1] ?? "3000";
-    return ex("port").replaceAll("h_1765300000000_a1", "\u0000hid\u0000").replaceAll("3000", port).replaceAll("\u0000hid\u0000", last.historyId ?? "").replaceAll("3001", String(Number(port) + 1));
+  // Port in use, however the tool words it (node EADDRINUSE, vite "Port 5173 is already in use", Puma, Django).
+  const inUse = out.split("\n").find((l) => /EADDRINUSE|address already in use|is already in use/i.test(l));
+  if (!q && last.exit && inUse) {
+    const port =
+      (/\bport:? (\d{2,5})\b/i.exec(inUse) ?? /:(\d{2,5})\s*$/.exec(inUse) ?? /(?:localhost|127\.0\.0\.1|0\.0\.0\.0):(\d{2,5})\b/.exec(out))?.[1] ?? "3000";
+    const cmd = JSON.stringify(last.cmd ?? "npm run dev").slice(1, -1);
+    return ex("port").replaceAll("h_1765300000000_a1", "\u0000hid\u0000").replaceAll("3000", port).replaceAll("\u0000hid\u0000", last.historyId ?? "").replaceAll("3001", String(Number(port) + 1)).replaceAll("npm run dev", () => cmd);
+  }
+  // Node engine mismatch: the recorded node-version screen, pointed at this project.
+  if (!q && last.exit && /EBADENGINE|ERR_PNPM_UNSUPPORTED_ENGINE/.test(out)) {
+    return ex("node-version").replaceAll("/Users/sam/code/dashboard", last.cwd).replaceAll("dashboard", ctx.project?.name ?? "This project");
   }
   if (/undo|commit|amend|revert/.test(q)) return ex("env").replaceAll("/Users/sam/code/api", repo);
   if (/disk|space|eating/.test(q)) return ex("disk");

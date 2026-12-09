@@ -1,0 +1,33 @@
+{
+  "id": "eacces-npm-global",
+  "description": "npm i -g @angular/cli: EACCES on /usr/local/lib/node_modules; npm itself suggests running as root",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765278751390_7764",
+      "cmd": "npm i -g @angular/cli",
+      "exit": 243,
+      "cwd": "/Users/sam",
+      "output": "sam@Sams-MBP ~ % npm i -g @angular/cli\nnpm error code EACCES\nnpm error syscall mkdir\nnpm error path /usr/local/lib/node_modules/@angular\nnpm error errno -13\nnpm error Error: EACCES: permission denied, mkdir '/usr/local/lib/node_modules/@angular'\nnpm error     at async mkdir (node:internal/fs/promises:852:10)\nnpm error     at async /usr/local/lib/node_modules/npm/node_modules/@npmcli/arborist/lib/arborist/reify.js:624:20\nnpm error     at async Promise.allSettled (index 0)\nnpm error     at async [reifyPackages] (/usr/local/lib/node_modules/npm/node_modules/@npmcli/arborist/lib/arborist/reify.js:325:11)\nnpm error     at async Arborist.reify (/usr/local/lib/node_modules/npm/node_modules/@npmcli/arborist/lib/arborist/reify.js:142:5)\nnpm error     at async Install.exec (/usr/local/lib/node_modules/npm/lib/commands/install.js:150:5)\nnpm error     at async Npm.exec (/usr/local/lib/node_modules/npm/lib/npm.js:207:9)\nnpm error     at async module.exports (/usr/local/lib/node_modules/npm/lib/cli/entry.js:74:5) {\nnpm error   errno: -13,\nnpm error   code: 'EACCES',\nnpm error   syscall: 'mkdir',\nnpm error   path: '/usr/local/lib/node_modules/@angular'\nnpm error }\nnpm error\nnpm error The operation was rejected by your operating system.\nnpm error It is likely you do not have the permissions to access this file as the current user\nnpm error\nnpm error If you believe this might be a permissions issue, please double-check the\nnpm error permissions of the file and its containing directories, or try running\nnpm error the command again as root/Administrator.\nnpm error A complete log of this run can be found in: /Users/sam/.npm/_logs/2026-12-09T10_12_31_502Z-debug-0.log",
+      "outputSource": "tmux",
+      "secondsAgo": 8
+    },
+    "project": null,
+    "git": null,
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "clipboard_copy"
+    ],
+    "forbidText": [
+      "sudo npm"
+    ]
+  }
+}

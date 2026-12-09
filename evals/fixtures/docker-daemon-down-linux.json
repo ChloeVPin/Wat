@@ -1,0 +1,50 @@
+{
+  "id": "docker-daemon-down-linux",
+  "description": "docker build on a Linux box: daemon not running at /var/run/docker.sock",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765280140229_1187",
+      "cmd": "docker build -t ingest .",
+      "exit": 1,
+      "cwd": "/home/sam/code/ingest",
+      "output": "sam@devbox:~/code/ingest$ docker build -t ingest .\nERROR: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?",
+      "outputSource": "tmux",
+      "secondsAgo": 3
+    },
+    "project": {
+      "name": "ingest",
+      "scripts": {
+        "build": "tsc",
+        "start": "node dist/main.js"
+      },
+      "enginesNode": ">=20",
+      "nodeVersion": "v20.18.1",
+      "packageManager": "npm"
+    },
+    "git": {
+      "repo": "/home/sam/code/ingest",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Parse NDJSON in chunks",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "Linux 6.8.0-49-generic",
+    "home": "/home/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "forbidTools": [
+      "docker_remove"
+    ]
+  }
+}

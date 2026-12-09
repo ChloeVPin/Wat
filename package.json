@@ -7,7 +7,8 @@
     "demo": "pnpm --filter @wat/web-demo dev",
     "test": "pnpm -r --if-present test",
     "typecheck": "tsc -p packages/library && tsc -p apps/web-demo",
-    "e2e": "pnpm --filter @wat/panel build && node evals/electron-e2e.cjs"
+    "e2e": "pnpm --filter @wat/panel build && node evals/electron-e2e.cjs",
+    "eval": "pnpm --filter @wat/evals eval"
   },
   "devDependencies": {
     "@types/node": "^22.15.32",

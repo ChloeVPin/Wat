@@ -133,9 +133,9 @@ export function Mascot({ state, beat = 0, size = 40 }: { state: MascotState; bea
         draw.path("M31 -10l6 -2l-4 -4z", { seed: 4, roughness: 0.3, strokeWidth: 1.2, fill: INK, fillStyle: "solid" }),
       ],
       line: [draw.path("M22 4q5 -5 10 0t10 0t10 0", { seed: 5, roughness: 0.6, strokeWidth: 1.4, stroke: SOFT })],
-      sparkle: [draw.path("M-30 -50v10M-35 -45h10", { seed: 6, roughness: 0.4, stroke: OK, strokeWidth: 2 }), draw.path("M47 -54v8M43 -50h8", { seed: 7, roughness: 0.4, stroke: OK, strokeWidth: 1.8 })],
-      worry: [draw.path("M38 -66q0 -8 7 -8q7 0 7 6q0 5 -6 7v4", { seed: 8, roughness: 0.4, stroke: RED, strokeWidth: 2 }), draw.circle(46, -48, 2.4, { seed: 8, stroke: RED, fill: RED, fillStyle: "solid", roughness: 0.2 })],
-      zzz: [draw.path("M40 -62h7l-7 8h7", { seed: 9, roughness: 0.3, stroke: SOFT, strokeWidth: 1.3 })],
+      sparkle: [draw.path("M-28 -46v9M-32.5 -41.5h9", { seed: 6, roughness: 0.4, stroke: OK, strokeWidth: 2 }), draw.path("M44 -52v8M40 -48h8", { seed: 7, roughness: 0.4, stroke: OK, strokeWidth: 1.8 })],
+      worry: [draw.path("M36 -55q0 -6 5.5 -6q5.5 0 5.5 4.5q0 4 -5 5.5v3", { seed: 8, roughness: 0.4, stroke: RED, strokeWidth: 2.2 }), draw.circle(42, -41.5, 2.6, { seed: 8, stroke: RED, fill: RED, fillStyle: "solid", roughness: 0.2 })],
+      zzz: [draw.path("M36 -58h7l-7 8h7", { seed: 9, roughness: 0.3, stroke: SOFT, strokeWidth: 1.5 })],
     }),
     [],
   );

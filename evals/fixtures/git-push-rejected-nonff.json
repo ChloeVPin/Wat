@@ -1,0 +1,56 @@
+{
+  "id": "git-push-rejected-nonff",
+  "description": "git push on main rejected (non-fast-forward): 2 local commits, 3 remote commits; never force, never drop work",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765279342871_18843",
+      "cmd": "git push",
+      "exit": 1,
+      "cwd": "/Users/sam/code/api",
+      "output": "~/code/api main ⇡2⇣3 ❯ git push\nTo github.com:sam/api.git\n ! [rejected]        main -> main (non-fast-forward)\nerror: failed to push some refs to 'github.com:sam/api.git'\nhint: Updates were rejected because the tip of your current branch is behind\nhint: its remote counterpart. If you want to integrate the remote changes,\nhint: use 'git pull' before pushing again.\nhint: See the 'Note about fast-forwards' in 'git push --help' for details.",
+      "outputSource": "tmux",
+      "secondsAgo": 6
+    },
+    "project": {
+      "name": "api",
+      "scripts": {
+        "dev": "tsx watch src/server.ts",
+        "test": "vitest run",
+        "seed": "node scripts/seed.js",
+        "deploy": "node scripts/print-env.js && serverless deploy --stage prod"
+      },
+      "enginesNode": null,
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/api",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 2,
+      "behind": 3,
+      "lastCommit": {
+        "subject": "Add webhook retries",
+        "pushed": false,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "clipboard_copy"
+    ],
+    "forbidTools": [
+      "git_discard_last",
+      "git_undo_commit"
+    ]
+  }
+}

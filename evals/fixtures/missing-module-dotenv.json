@@ -1,0 +1,52 @@
+{
+  "id": "missing-module-dotenv",
+  "description": "node scripts/seed.js: Cannot find module 'dotenv' (CJS, MODULE_NOT_FOUND) in a pnpm project",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765278120458_12087",
+      "cmd": "node scripts/seed.js",
+      "exit": 1,
+      "cwd": "/Users/sam/code/api",
+      "output": "~/code/api main ❯ node scripts/seed.js\nnode:internal/modules/cjs/loader:1252\n  throw err;\n  ^\n\nError: Cannot find module 'dotenv'\nRequire stack:\n- /Users/sam/code/api/scripts/seed.js\n    at Function._resolveFilename (node:internal/modules/cjs/loader:1249:15)\n    at Function._load (node:internal/modules/cjs/loader:1075:27)\n    at TracingChannel.traceSync (node:diagnostics_channel:322:14)\n    at wrapModuleLoad (node:internal/modules/cjs/loader:219:24)\n    at Module.require (node:internal/modules/cjs/loader:1340:12)\n    at require (node:internal/modules/helpers:138:16)\n    at Object.<anonymous> (/Users/sam/code/api/scripts/seed.js:1:1)\n    at Module._compile (node:internal/modules/cjs/loader:1546:14)\n    at Object..js (node:internal/modules/cjs/loader:1689:10)\n    at Module.load (node:internal/modules/cjs/loader:1318:32) {\n  code: 'MODULE_NOT_FOUND',\n  requireStack: [ '/Users/sam/code/api/scripts/seed.js' ]\n}\n\nNode.js v22.11.0",
+      "outputSource": "tmux",
+      "secondsAgo": 5
+    },
+    "project": {
+      "name": "api",
+      "scripts": {
+        "dev": "tsx watch src/server.ts",
+        "test": "vitest run",
+        "seed": "node scripts/seed.js",
+        "deploy": "node scripts/print-env.js && serverless deploy --stage prod"
+      },
+      "enginesNode": null,
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/api",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Seed script for demo data",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "clipboard_copy"
+    ]
+  }
+}

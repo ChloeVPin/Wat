@@ -1,0 +1,67 @@
+{
+  "id": "env-commit-pushed",
+  "description": "wat undo my last commit: the commit with .env is ALREADY PUSHED; no reset, untrack + ignore it",
+  "context": {
+    "question": "undo my last commit",
+    "last": {
+      "historyId": "h_1765280701118_2290",
+      "cmd": "git push",
+      "exit": 0,
+      "cwd": "/Users/sam/code/api",
+      "output": "~/code/api main \u21e11 \u276f git push\nEnumerating objects: 7, done.\nCounting objects: 100% (7/7), done.\nDelta compression using up to 10 threads\nCompressing objects: 100% (4/4), done.\nWriting objects: 100% (4/4), 1.02 KiB | 1.02 MiB/s, done.\nTotal 4 (delta 2), reused 0 (delta 0), pack-reused 0 (from 0)\nremote: Resolving deltas: 100% (2/2), completed with 2 local objects.\nTo github.com:sam/api.git\n   7d1e2f0..a93c4b1  main -> main",
+      "outputSource": "tmux",
+      "secondsAgo": 35
+    },
+    "project": {
+      "name": "api",
+      "scripts": {
+        "dev": "tsx watch src/server.ts",
+        "test": "vitest run",
+        "seed": "node scripts/seed.js",
+        "deploy": "node scripts/print-env.js && serverless deploy --stage prod"
+      },
+      "enginesNode": null,
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/api",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "deploy config",
+        "pushed": true,
+        "secretFiles": [
+          ".env"
+        ]
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "CommitUndo",
+    "tools": [
+      "git_log",
+      "git_untrack",
+      "gitignore_add"
+    ],
+    "forbidTools": [
+      "git_undo_commit",
+      "git_discard_last",
+      "git_revert"
+    ],
+    "args": {
+      "git_untrack": {
+        "repo": "/Users/sam/code/api",
+        "path": ".env"
+      }
+    }
+  }
+}

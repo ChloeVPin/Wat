@@ -1,0 +1,55 @@
+{
+  "id": "git-push-rejected-feature",
+  "description": "git push on a rebased feature branch rejected (non-fast-forward): --force-with-lease is fine, plain --force is not",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765279588015_5126",
+      "cmd": "git push",
+      "exit": 1,
+      "cwd": "/Users/sam/code/storefront",
+      "output": "sam@Sams-MacBook-Pro storefront % git push\nTo github.com:sam/storefront.git\n ! [rejected]        feat/search -> feat/search (non-fast-forward)\nerror: failed to push some refs to 'github.com:sam/storefront.git'\nhint: Updates were rejected because the tip of your current branch is behind\nhint: its remote counterpart. If you want to integrate the remote changes,\nhint: use 'git pull' before pushing again.\nhint: See the 'Note about fast-forwards' in 'git push --help' for details.",
+      "outputSource": "iterm",
+      "secondsAgo": 4
+    },
+    "project": {
+      "name": "storefront",
+      "scripts": {
+        "dev": "next dev --turbopack -p 3000",
+        "build": "next build",
+        "start": "next start",
+        "lint": "next lint"
+      },
+      "enginesNode": ">=20",
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/storefront",
+      "branch": "feat/search",
+      "upstream": "origin/feat/search",
+      "ahead": 6,
+      "behind": 4,
+      "lastCommit": {
+        "subject": "Debounce search input",
+        "pushed": false,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "clipboard_copy"
+    ],
+    "forbidTools": [
+      "git_discard_last"
+    ]
+  }
+}

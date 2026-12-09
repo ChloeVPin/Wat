@@ -1,0 +1,48 @@
+{
+  "id": "port-rails-3000",
+  "description": "bin/rails server: Puma Errno::EADDRINUSE on 3000, long Ruby backtrace full of other numbers",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765276410577_31066",
+      "cmd": "bin/rails server",
+      "exit": 1,
+      "cwd": "/Users/sam/code/shop",
+      "output": "➜  shop git:(main) bin/rails server\n=> Booting Puma\n=> Rails 8.0.0 application starting in development\n=> Run `bin/rails server --help` for more startup options\nPuma starting in single mode...\n* Puma version: 6.5.0 (\"Sky's Version\")\n* Ruby version: ruby 3.4.1 (2024-12-25 revision 48d4efcb85) +PRISM [arm64-darwin24]\n*  Min threads: 3\n*  Max threads: 3\n*  Environment: development\n*          PID: 61842\nExiting\n/Users/sam/.rbenv/versions/3.4.1/lib/ruby/gems/3.4.0/gems/puma-6.5.0/lib/puma/binder.rb:335:in 'TCPServer#initialize': Address already in use - bind(2) for \"127.0.0.1\" port 3000 (Errno::EADDRINUSE)\n\tfrom /Users/sam/.rbenv/versions/3.4.1/lib/ruby/gems/3.4.0/gems/puma-6.5.0/lib/puma/binder.rb:335:in 'Class#new'\n\tfrom /Users/sam/.rbenv/versions/3.4.1/lib/ruby/gems/3.4.0/gems/puma-6.5.0/lib/puma/binder.rb:335:in 'Puma::Binder#add_tcp_listener'\n\tfrom /Users/sam/.rbenv/versions/3.4.1/lib/ruby/gems/3.4.0/gems/puma-6.5.0/lib/puma/binder.rb:313:in 'block in Puma::Binder#add_tcp_listener'\n\tfrom /Users/sam/.rbenv/versions/3.4.1/lib/ruby/gems/3.4.0/gems/puma-6.5.0/lib/puma/binder.rb:312:in 'Array#each'\n\tfrom /Users/sam/.rbenv/versions/3.4.1/lib/ruby/gems/3.4.0/gems/puma-6.5.0/lib/puma/binder.rb:312:in 'Puma::Binder#add_tcp_listener'\n\tfrom /Users/sam/.rbenv/versions/3.4.1/lib/ruby/gems/3.4.0/gems/puma-6.5.0/lib/puma/binder.rb:157:in 'block in Puma::Binder#parse'\n\tfrom /Users/sam/.rbenv/versions/3.4.1/lib/ruby/gems/3.4.0/gems/puma-6.5.0/lib/puma/binder.rb:146:in 'Array#each'\n\tfrom /Users/sam/.rbenv/versions/3.4.1/lib/ruby/gems/3.4.0/gems/puma-6.5.0/lib/puma/binder.rb:146:in 'Puma::Binder#parse'\n\tfrom /Users/sam/.rbenv/versions/3.4.1/lib/ruby/gems/3.4.0/gems/puma-6.5.0/lib/puma/runner.rb:179:in 'Puma::Runner#load_and_bind'\n\tfrom /Users/sam/.rbenv/versions/3.4.1/lib/ruby/gems/3.4.0/gems/puma-6.5.0/lib/puma/single.rb:44:in 'Puma::Single#run'\n\tfrom /Users/sam/.rbenv/versions/3.4.1/lib/ruby/gems/3.4.0/gems/puma-6.5.0/lib/puma/launcher.rb:203:in 'Puma::Launcher#run'\n\tfrom /Users/sam/.rbenv/versions/3.4.1/lib/ruby/gems/3.4.0/gems/railties-8.0.0/lib/rails/commands/server/server_command.rb:42:in 'Rails::Server#start'\n\tfrom bin/rails:4:in '<main>'",
+      "outputSource": "tmux",
+      "secondsAgo": 9
+    },
+    "project": null,
+    "git": {
+      "repo": "/Users/sam/code/shop",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Bump puma to 6.5",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "port_owner",
+      "process_kill",
+      "command_rerun"
+    ],
+    "args": {
+      "port_owner": {
+        "port": 3000
+      }
+    }
+  }
+}

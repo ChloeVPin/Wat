@@ -1,0 +1,31 @@
+{
+  "id": "standup-monday",
+  "description": "wat what did I do yesterday, asked on a Monday: lastWorkday is Friday",
+  "context": {
+    "question": "what did I do yesterday",
+    "last": {
+      "historyId": null,
+      "cmd": null,
+      "exit": null,
+      "cwd": "/Users/sam/code",
+      "output": null,
+      "outputSource": "none",
+      "secondsAgo": null
+    },
+    "project": null,
+    "git": null,
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-07",
+    "lastWorkday": "2026-12-04"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "Standup",
+    "tools": [
+      "commits_since",
+      "clipboard_copy"
+    ]
+  }
+}

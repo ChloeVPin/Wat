@@ -124,7 +124,7 @@ function useDuck(session: Session | null, command: string): { state: MascotState
     return () => clearTimeout(t);
   }, [tip]);
 
-  const failed = !!session?.error && !session.lang;
+  const failed = !!session?.error;
   const state: MascotState = session?.streaming
     ? "writing"
     : mood.m === "happy" || mood.m === "worried"
@@ -162,6 +162,35 @@ function Bubble({ text }: { text: string }) {
 }
 
 type Swap = { from: Session; dir: 1 | -1; scroll: number; height: number };
+
+const HOTKEY = MOD === "⌘" ? "⌥Space" : "Alt+Space";
+
+/** What the panel shows before anything has been asked: three ways in, and nothing else. */
+export function Ready() {
+  const rows: [string, string][] = [
+    ["wat", "after something breaks"],
+    ["wat what's eating my disk", "or just ask"],
+    [HOTKEY, "or press, anywhere"],
+  ];
+  return (
+    <Page className="pt-4">
+      <Title>Ready when you are.</Title>
+      <ul className="flex flex-col gap-3">
+        {rows.map(([cmd, hint], i) => (
+          <li key={cmd} className="flex items-center gap-3">
+            <InkBox radius={8} weight={1.3} className="shrink-0 px-2.5 py-1 font-mono text-[13px]" seed={40 + i}>
+              {i < 2 && <span className="text-muted-foreground select-none">$ </span>}
+              {cmd}
+            </InkBox>
+            <span className="text-[15px] text-muted-foreground">{hint}</span>
+          </li>
+        ))}
+      </ul>
+    </Page>
+  );
+}
+
+const NO_KEY = /no api key/i;
 
 /** Crumbs the eraser leaves behind, along the line it rubs. */
 function Crumbs({ swap }: { swap: Swap }) {
@@ -263,6 +292,19 @@ export function PanelView(p: PanelProps) {
   });
 
   function screen(s: Session) {
+    if (s.error && !s.lang && NO_KEY.test(s.error))
+      return (
+        <Page role="alert" className="pt-4">
+          <Title>wat needs a model key.</Title>
+          <Lede>Put one in ~/.wat/config.json, then try again.</Lede>
+          <InkBox dashed radius={10} weight={1.3} className="px-4 py-3 font-mono text-[13px] leading-relaxed whitespace-pre">
+            {`{\n  "apiKey": "your key",\n  "model": "model name"\n}`}
+          </InkBox>
+          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="min-h-12 self-start px-5 text-[17px] font-semibold" onClick={() => p.onAsk(s.question ?? "")} data-wat-primary="">
+            Try again
+          </InkBox>
+        </Page>
+      );
     if (s.error && !s.lang)
       return (
         <Page role="alert" className="pt-6">
@@ -276,6 +318,15 @@ export function PanelView(p: PanelProps) {
     if (s.streaming && !s.lang) return <ScreenSkeleton />;
     return (
       <div className="wat-screen">
+      {/* The model stopped partway: say so instead of leaving a half-drawn screen unexplained. */}
+      {s.error && (
+        <p className="mb-3 flex items-baseline gap-2 text-[15px] text-pen" role="alert">
+          This screen got cut off.
+          <button type="button" className="underline decoration-current/50 underline-offset-4" onClick={() => p.onAsk(s.question ?? "")}>
+            Try again
+          </button>
+        </p>
+      )}
       <Renderer
         key={s.id}
         library={watLibrary}
@@ -321,7 +372,7 @@ export function PanelView(p: PanelProps) {
 
       <main className="relative flex-1 overflow-x-hidden overflow-y-auto px-4 pt-2 pb-4" aria-live="off" ref={mainRef}>
         {!session ? (
-          p.idle
+          p.idle ?? <Ready />
         ) : (
           <div className={cn("relative", swap && "wat-swap")} data-dir={swap?.dir === -1 ? "back" : undefined} style={swap ? ({ "--vh": `${swap.height}px` } as CSSProperties) : undefined}>
             {/* Same shape for both slots, so the outgoing screen keeps its state while it is erased. */}

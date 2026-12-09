@@ -1,0 +1,52 @@
+{
+  "id": "standup-write",
+  "description": "wat write my standup",
+  "context": {
+    "question": "write my standup",
+    "last": {
+      "historyId": "h_1765283350907_10202",
+      "cmd": "git pull",
+      "exit": 0,
+      "cwd": "/Users/sam/code/api",
+      "output": null,
+      "outputSource": "none",
+      "secondsAgo": 300
+    },
+    "project": {
+      "name": "api",
+      "scripts": {
+        "dev": "tsx watch src/server.ts",
+        "test": "vitest run",
+        "seed": "node scripts/seed.js",
+        "deploy": "node scripts/print-env.js && serverless deploy --stage prod"
+      },
+      "enginesNode": null,
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/api",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Add webhook retries",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "Standup",
+    "tools": [
+      "commits_since"
+    ]
+  }
+}

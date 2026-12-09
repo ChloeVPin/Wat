@@ -1,0 +1,51 @@
+{
+  "id": "node-next-too-old",
+  "description": "next build on Node 16: \"For Next.js, Node.js version >= v18.17.0 is required\" (no engines field)",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765277902716_3301",
+      "cmd": "npm run build",
+      "exit": 1,
+      "cwd": "/Users/sam/code/marketing",
+      "output": "sam@Sams-MBP marketing % npm run build\n\n> marketing@1.8.0 build\n> next build\n\nYou are using Node.js 16.20.2. For Next.js, Node.js version >= v18.17.0 is required.",
+      "outputSource": "terminal",
+      "secondsAgo": 11
+    },
+    "project": {
+      "name": "marketing",
+      "scripts": {
+        "dev": "next dev",
+        "build": "next build",
+        "start": "next start"
+      },
+      "enginesNode": null,
+      "nodeVersion": "v16.20.2",
+      "packageManager": "npm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/marketing",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Pricing page copy",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "clipboard_copy"
+    ]
+  }
+}

@@ -9,3 +9,4 @@ out
 evals/out
 .vercel
 apps/web-demo/server/prompt.generated.json
+evals/report.json

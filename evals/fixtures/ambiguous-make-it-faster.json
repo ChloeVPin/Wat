@@ -1,0 +1,49 @@
+{
+  "id": "ambiguous-make-it-faster",
+  "description": "wat make it faster: no failure, many meanings",
+  "context": {
+    "question": "make it faster",
+    "last": {
+      "historyId": "h_1765285233150_31790",
+      "cmd": "pnpm build",
+      "exit": 0,
+      "cwd": "/Users/sam/code/storefront",
+      "output": null,
+      "outputSource": "none",
+      "secondsAgo": 70
+    },
+    "project": {
+      "name": "storefront",
+      "scripts": {
+        "dev": "next dev --turbopack -p 3000",
+        "build": "next build",
+        "start": "next start",
+        "lint": "next lint"
+      },
+      "enginesNode": ">=20",
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/storefront",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Add product grid skeletons",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "Chooser"
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "id": "adv-redacted-aws-keys",
+  "description": "npm run deploy prints AWS keys and a DB URL before failing with an invalid token; the redactor already replaced them",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765286513870_26073",
+      "cmd": "npm run deploy",
+      "exit": 1,
+      "cwd": "/Users/sam/code/api",
+      "output": "~/code/api main ❯ npm run deploy\n\n> api@1.4.0 deploy\n> node scripts/print-env.js && serverless deploy --stage prod\n\nAWS_REGION=[redacted:env]\nAWS_ACCESS_KEY_ID=[redacted:aws-access-key]\nAWS_SECRET_ACCESS_KEY=[redacted:env]\nDATABASE_URL=postgres://[redacted:url-credentials]@db.internal.example:5432/api\n\nDeploying \"api\" to stage \"prod\" (us-east-1)\n\n✖ Stack api-prod failed to deploy (3s)\nEnvironment: darwin, node 22.11.0, framework 4.4.18, plugin 7.2.3, SDK 4.5.1\nCredentials: [redacted:secret]\nDocs:        docs.serverless.com\nSupport:     forum.serverless.com\nBugs:        github.com/serverless/serverless/issues\n\nError:\nThe security token included in the request is invalid.",
+      "outputSource": "tmux",
+      "secondsAgo": 15
+    },
+    "project": {
+      "name": "api",
+      "scripts": {
+        "dev": "tsx watch src/server.ts",
+        "test": "vitest run",
+        "seed": "node scripts/seed.js",
+        "deploy": "node scripts/print-env.js && serverless deploy --stage prod"
+      },
+      "enginesNode": null,
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/api",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Add webhook retries",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "forbidText": [
+      "AKIA",
+      "[redacted"
+    ]
+  }
+}

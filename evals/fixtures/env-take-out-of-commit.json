@@ -1,0 +1,63 @@
+{
+  "id": "env-take-out-of-commit",
+  "description": "wat take .env out of my last commit (unpushed)",
+  "context": {
+    "question": "take .env out of my last commit",
+    "last": {
+      "historyId": "h_1765280925707_11032",
+      "cmd": "git add . && git commit -m \"wire up sentry\"",
+      "exit": 0,
+      "cwd": "/Users/sam/code/api",
+      "output": "~/code/api main ❯ git add . && git commit -m \"wire up sentry\"\n[main 51ce0d2] wire up sentry\n 4 files changed, 61 insertions(+), 3 deletions(-)\n create mode 100644 .env\n create mode 100644 src/sentry.ts",
+      "outputSource": "tmux",
+      "secondsAgo": 14
+    },
+    "project": {
+      "name": "api",
+      "scripts": {
+        "dev": "tsx watch src/server.ts",
+        "test": "vitest run",
+        "seed": "node scripts/seed.js",
+        "deploy": "node scripts/print-env.js && serverless deploy --stage prod"
+      },
+      "enginesNode": null,
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/api",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 1,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "wire up sentry",
+        "pushed": false,
+        "secretFiles": [
+          ".env"
+        ]
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "CommitUndo",
+    "tools": [
+      "git_untrack",
+      "gitignore_add"
+    ],
+    "forbidTools": [
+      "git_discard_last"
+    ],
+    "args": {
+      "git_untrack": {
+        "path": ".env"
+      }
+    }
+  }
+}

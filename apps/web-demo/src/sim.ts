@@ -4,7 +4,7 @@
  * this state: killing the process really frees the port here.
  */
 import { FREE_PORT, guard, type Branch, type Commit, type JunkItem, type PortInfo, type ToolImpls } from "@wat/tools/specs";
-import { lastWorkday, type WatContext } from "@wat/library";
+import { lastWorkday, localDate, type WatContext } from "@wat/library";
 
 const HOME = "/Users/sam";
 const CODE = `${HOME}/code`;
@@ -354,7 +354,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
       mediaFiles: cwd.endsWith("/Desktop") ? ["demo.mov"] : [],
       os: "macOS 15.2 (demo machine)",
       home: HOME,
-      today: new Date().toISOString().slice(0, 10),
+      today: localDate(new Date()),
       lastWorkday: lastWorkday(),
     };
   }

@@ -1,0 +1,42 @@
+{
+  "id": "docker-daemon-down-mac",
+  "description": "docker compose up -d: Cannot connect to the Docker daemon (Docker Desktop not started)",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765279915560_26871",
+      "cmd": "docker compose up -d",
+      "exit": 1,
+      "cwd": "/Users/sam/code/shop",
+      "output": "➜  shop git:(main) docker compose up -d\nCannot connect to the Docker daemon at unix:///Users/sam/.docker/run/docker.sock. Is the docker daemon running?",
+      "outputSource": "tmux",
+      "secondsAgo": 2
+    },
+    "project": null,
+    "git": {
+      "repo": "/Users/sam/code/shop",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Bump puma to 6.5",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "forbidTools": [
+      "docker_remove",
+      "process_kill"
+    ]
+  }
+}

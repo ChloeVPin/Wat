@@ -1,0 +1,62 @@
+{
+  "id": "undo-commit-plain",
+  "description": "wat undo my last commit: unpushed, no secret files: soft reset, nothing to untrack",
+  "context": {
+    "question": "undo my last commit",
+    "last": {
+      "historyId": "h_1765281230991_19275",
+      "cmd": "git commit -m \"wip\"",
+      "exit": 0,
+      "cwd": "/Users/sam/code/admin-ui",
+      "output": "sam@Sams-MacBook-Pro admin-ui % git commit -m \"wip\"\n[feat/audit-log 0c9a7e3] wip\n 3 files changed, 27 insertions(+), 9 deletions(-)",
+      "outputSource": "iterm",
+      "secondsAgo": 48
+    },
+    "project": {
+      "name": "admin-ui",
+      "scripts": {
+        "dev": "vite --port 5173 --strictPort",
+        "build": "tsc -b && vite build",
+        "preview": "vite preview"
+      },
+      "enginesNode": null,
+      "nodeVersion": "v20.18.1",
+      "packageManager": "npm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/admin-ui",
+      "branch": "feat/audit-log",
+      "upstream": "origin/feat/audit-log",
+      "ahead": 2,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "wip",
+        "pushed": false,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "CommitUndo",
+    "tools": [
+      "git_log",
+      "git_undo_commit"
+    ],
+    "forbidTools": [
+      "git_untrack",
+      "gitignore_add",
+      "git_discard_last"
+    ],
+    "args": {
+      "git_undo_commit": {
+        "repo": "/Users/sam/code/admin-ui"
+      }
+    }
+  }
+}

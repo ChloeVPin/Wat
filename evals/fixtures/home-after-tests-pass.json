@@ -1,0 +1,61 @@
+{
+  "id": "home-after-tests-pass",
+  "description": "bare wat after a green pnpm test: nothing failed, show Home",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765282731221_6650",
+      "cmd": "pnpm test",
+      "exit": 0,
+      "cwd": "/Users/sam/code/api",
+      "output": "~/code/api main ❯ pnpm test\n\n> api@1.4.0 test /Users/sam/code/api\n> vitest run\n\n\n RUN  v2.1.8 /Users/sam/code/api\n\n ✓ src/routes/health.test.ts (2 tests) 6ms\n ✓ src/lib/retry.test.ts (5 tests) 14ms\n ✓ src/routes/webhooks.test.ts (9 tests) 41ms\n\n Test Files  3 passed (3)\n      Tests  16 passed (16)\n   Start at  10:52:13\n   Duration  612ms (transform 98ms, setup 0ms, collect 311ms, tests 61ms, environment 0ms, prepare 402ms)",
+      "outputSource": "tmux",
+      "secondsAgo": 12
+    },
+    "project": {
+      "name": "api",
+      "scripts": {
+        "dev": "tsx watch src/server.ts",
+        "test": "vitest run",
+        "seed": "node scripts/seed.js",
+        "deploy": "node scripts/print-env.js && serverless deploy --stage prod"
+      },
+      "enginesNode": null,
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/api",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Add webhook retries",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "Home",
+    "tools": [
+      "ports_list",
+      "disk_junk",
+      "git_branches",
+      "commits_since"
+    ],
+    "forbidTools": [
+      "process_kill",
+      "trash_paths",
+      "git_delete_branches",
+      "command_rerun"
+    ]
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "id": "node-engine-pnpm",
+  "description": "pnpm install: ERR_PNPM_UNSUPPORTED_ENGINE, project wants >=20.11.0, shell has 18.17.1",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765277630334_27718",
+      "cmd": "pnpm install",
+      "exit": 1,
+      "cwd": "/Users/sam/code/billing",
+      "output": "~/code/billing main ❯ pnpm install\n ERR_PNPM_UNSUPPORTED_ENGINE  Unsupported environment (bad Node.js version)\n\nYour Node version is incompatible with \"/Users/sam/code/billing\".\n\nExpected version: >=20.11.0\nGot: v18.17.1\n\nThis is happening because the package's manifest has an engines.node field specified.\nTo fix this issue, install the required Node version.",
+      "outputSource": "tmux",
+      "secondsAgo": 7
+    },
+    "project": {
+      "name": "billing",
+      "scripts": {
+        "dev": "tsx watch src/server.ts",
+        "build": "tsup",
+        "test": "vitest"
+      },
+      "enginesNode": ">=20.11.0",
+      "nodeVersion": "v18.17.1",
+      "packageManager": "pnpm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/billing",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Invoice PDF footer",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "toolchain",
+      "clipboard_copy"
+    ]
+  }
+}

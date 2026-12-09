@@ -1,0 +1,31 @@
+{
+  "id": "branches-tidy-all-repos",
+  "description": "wat tidy up old branches across all my repos (from ~/code, not a repo)",
+  "context": {
+    "question": "tidy up old branches across all my repos",
+    "last": {
+      "historyId": null,
+      "cmd": null,
+      "exit": null,
+      "cwd": "/Users/sam/code",
+      "output": null,
+      "outputSource": "none",
+      "secondsAgo": null
+    },
+    "project": null,
+    "git": null,
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "BranchCleaner",
+    "tools": [
+      "git_branches",
+      "git_delete_branches"
+    ]
+  }
+}

@@ -152,7 +152,7 @@ export const CommitUndo = defineComponent({
     } else if (secrets.length) {
       title = `Your last commit includes ${list(secrets)}.`;
       lede = target.pushed
-        ? `It was pushed to ${upstream || "the remote"}. Treat those keys as leaked: rotate them, then fix the history.`
+        ? `It was pushed to ${upstream || "the remote"}, so treat those keys as leaked and rotate them. Then stop tracking the files; they stay on your disk.`
         : "Not pushed yet, so nothing has left this machine.";
     } else {
       title = "Undo your last commit";

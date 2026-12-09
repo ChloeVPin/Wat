@@ -1,0 +1,54 @@
+{
+  "id": "home-after-push",
+  "description": "bare wat right after a successful git push",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765283010554_21907",
+      "cmd": "git push",
+      "exit": 0,
+      "cwd": "/Users/sam/code/storefront",
+      "output": "~/code/storefront main ⇡1 ❯ git push\nEnumerating objects: 12, done.\nCounting objects: 100% (12/12), done.\nDelta compression using up to 10 threads\nCompressing objects: 100% (6/6), done.\nWriting objects: 100% (7/7), 1.88 KiB | 1.88 MiB/s, done.\nTotal 7 (delta 4), reused 0 (delta 0), pack-reused 0 (from 0)\nremote: Resolving deltas: 100% (4/4), completed with 4 local objects.\nTo github.com:sam/storefront.git\n   b19d0e4..77ac2f8  main -> main",
+      "outputSource": "tmux",
+      "secondsAgo": 9
+    },
+    "project": {
+      "name": "storefront",
+      "scripts": {
+        "dev": "next dev --turbopack -p 3000",
+        "build": "next build",
+        "start": "next start",
+        "lint": "next lint"
+      },
+      "enginesNode": ">=20",
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/storefront",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Add product grid skeletons",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "Home",
+    "forbidTools": [
+      "git_revert",
+      "git_undo_commit",
+      "git_discard_last"
+    ]
+  }
+}

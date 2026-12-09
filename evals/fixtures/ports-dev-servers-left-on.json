@@ -1,0 +1,52 @@
+{
+  "id": "ports-dev-servers-left-on",
+  "description": "wat which dev servers did I leave on",
+  "context": {
+    "question": "which dev servers did I leave on",
+    "last": {
+      "historyId": "h_1765283911630_17421",
+      "cmd": "code .",
+      "exit": 0,
+      "cwd": "/Users/sam/code/storefront",
+      "output": null,
+      "outputSource": "none",
+      "secondsAgo": 3600
+    },
+    "project": {
+      "name": "storefront",
+      "scripts": {
+        "dev": "next dev --turbopack -p 3000",
+        "build": "next build",
+        "start": "next start",
+        "lint": "next lint"
+      },
+      "enginesNode": ">=20",
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/storefront",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Add product grid skeletons",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "PortMap",
+    "tools": [
+      "ports_list"
+    ]
+  }
+}

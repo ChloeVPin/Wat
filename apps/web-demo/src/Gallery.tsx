@@ -2,7 +2,7 @@
  * ?gallery&id=<example>&theme=dark : one recorded screen rendered through the real Renderer
  * against the demo machine. Used by the visual check (evals/screenshots) and for design review.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { EXAMPLES } from "@wat/library";
 import { PanelView, type Session } from "@wat/library/host";
 import { createSim } from "./sim";
@@ -28,11 +28,16 @@ export function Gallery() {
     }]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sim]);
-  const [n, setN] = useState(0);
-  useEffect(() => setN((x) => x + 1), []);
-  const lang = cut >= 1 ? example.lang : example.lang.slice(0, Math.floor(example.lang.length * cut));
-  const session: Session = {
-    id: `g_${id}_${n}`, question: example.context.question, context: example.context, raw: lang, lang, streaming: cut < 1, source: "recorded", model: null, error: null, startedAt: 0, firstPaintMs: null, state: undefined,
+  // &error=nokey | fail | cut : the screens for a missing key, a failed request, a stream cut short.
+  const error = q.get("error");
+  const cutShort = error === "cut";
+  const lang = error && !cutShort ? "" : cutShort ? example.lang.slice(0, Math.floor(example.lang.length * 0.55)) : cut >= 1 ? example.lang : example.lang.slice(0, Math.floor(example.lang.length * cut));
+  const message =
+    error === "nokey" ? 'No API key yet. Add {"apiKey": "…", "model": "…"} to ~/.wat/config.json and try again, or set WAT_API_KEY and WAT_MODEL and restart wat.'
+    : error === "fail" ? "The model didn't answer (HTTP 502). Nothing on your machine changed."
+    : error ? "The stream ended early." : null;
+  const session: Session | null = q.has("idle") ? null : {
+    id: `g_${id}`, question: example.context.question, context: example.context, raw: lang, lang, streaming: !error && cut < 1, source: "recorded", model: null, error: message, startedAt: 0, firstPaintMs: null, state: undefined,
   };
   return (
     <div className="demo demo--gallery" data-theme={theme}>

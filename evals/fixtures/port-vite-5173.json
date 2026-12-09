@@ -1,0 +1,58 @@
+{
+  "id": "port-vite-5173",
+  "description": "vite with --strictPort: \"Port 5173 is already in use\" (no EADDRINUSE code in the output)",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765276033918_4410",
+      "cmd": "npm run dev",
+      "exit": 1,
+      "cwd": "/Users/sam/code/admin-ui",
+      "output": "sam@Sams-MacBook-Pro admin-ui % npm run dev\n\n> admin-ui@0.0.0 dev\n> vite --port 5173 --strictPort\n\nerror when starting dev server:\nError: Port 5173 is already in use\n    at Server.onError (file:///Users/sam/code/admin-ui/node_modules/vite/dist/node/chunks/dep-CHZK6zbr.js:45950:18)\n    at Server.emit (node:events:518:28)\n    at emitErrorNT (node:net:1976:8)\n    at process.processTicksAndRejections (node:internal/process/task_queues:90:21)",
+      "outputSource": "iterm",
+      "secondsAgo": 3
+    },
+    "project": {
+      "name": "admin-ui",
+      "scripts": {
+        "dev": "vite --port 5173 --strictPort",
+        "build": "tsc -b && vite build",
+        "preview": "vite preview"
+      },
+      "enginesNode": null,
+      "nodeVersion": "v20.18.1",
+      "packageManager": "npm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/admin-ui",
+      "branch": "feat/audit-log",
+      "upstream": "origin/feat/audit-log",
+      "ahead": 1,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Audit log table",
+        "pushed": false,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "port_owner",
+      "process_kill",
+      "command_rerun"
+    ],
+    "args": {
+      "port_owner": {
+        "port": 5173
+      }
+    }
+  }
+}

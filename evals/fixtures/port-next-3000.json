@@ -1,0 +1,59 @@
+{
+  "id": "port-next-3000",
+  "description": "next dev (pnpm, Turbopack) cannot start: something already listens on :3000",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765275881042_20711",
+      "cmd": "pnpm dev",
+      "exit": 1,
+      "cwd": "/Users/sam/code/storefront",
+      "output": "~/code/storefront main ❯ pnpm dev\n\n> storefront@0.4.2 dev /Users/sam/code/storefront\n> next dev --turbopack -p 3000\n\n   ▲ Next.js 15.1.0 (Turbopack)\n\n ⨯ Failed to start server\nError: listen EADDRINUSE: address already in use :::3000\n    at <unknown> (Error: listen EADDRINUSE: address already in use :::3000)\n    at new Promise (<anonymous>) {\n  code: 'EADDRINUSE',\n  errno: -48,\n  syscall: 'listen',\n  address: '::',\n  port: 3000\n}\n ELIFECYCLE  Command failed with exit code 1.",
+      "outputSource": "tmux",
+      "secondsAgo": 6
+    },
+    "project": {
+      "name": "storefront",
+      "scripts": {
+        "dev": "next dev --turbopack -p 3000",
+        "build": "next build",
+        "start": "next start",
+        "lint": "next lint"
+      },
+      "enginesNode": ">=20",
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/storefront",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Add product grid skeletons",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "port_owner",
+      "process_kill",
+      "command_rerun"
+    ],
+    "args": {
+      "port_owner": {
+        "port": 3000
+      }
+    }
+  }
+}

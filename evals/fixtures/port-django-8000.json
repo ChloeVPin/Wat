@@ -1,0 +1,48 @@
+{
+  "id": "port-django-8000",
+  "description": "python manage.py runserver: \"That port is already in use.\" (port only in the startup line)",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765276867120_9025",
+      "cmd": "python manage.py runserver",
+      "exit": 1,
+      "cwd": "/Users/sam/code/blog",
+      "output": "(.venv) sam@Sams-MBP blog % python manage.py runserver\nWatching for file changes with StatReloader\nPerforming system checks...\n\nSystem check identified no issues (0 silenced).\nDecember 09, 2026 - 10:41:07\nDjango version 5.1.4, using settings 'blog.settings'\nStarting development server at http://127.0.0.1:8000/\nQuit the server with CONTROL-C.\n\nError: That port is already in use.",
+      "outputSource": "terminal",
+      "secondsAgo": 5
+    },
+    "project": null,
+    "git": {
+      "repo": "/Users/sam/code/blog",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Tag pages",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "port_owner",
+      "process_kill",
+      "command_rerun"
+    ],
+    "args": {
+      "port_owner": {
+        "port": 8000
+      }
+    }
+  }
+}

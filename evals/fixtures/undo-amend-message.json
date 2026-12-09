@@ -1,0 +1,60 @@
+{
+  "id": "undo-amend-message",
+  "description": "wat fix the typo in my last commit message: amend-message only",
+  "context": {
+    "question": "fix the typo in my last commit message",
+    "last": {
+      "historyId": "h_1765281777405_29934",
+      "cmd": "git commit -m \"Fix teh cart badge count\"",
+      "exit": 0,
+      "cwd": "/Users/sam/code/storefront",
+      "output": "~/code/storefront main ❯ git commit -m \"Fix teh cart badge count\"\n[main 3a7f9e1] Fix teh cart badge count\n 1 file changed, 2 insertions(+), 2 deletions(-)",
+      "outputSource": "tmux",
+      "secondsAgo": 30
+    },
+    "project": {
+      "name": "storefront",
+      "scripts": {
+        "dev": "next dev --turbopack -p 3000",
+        "build": "next build",
+        "start": "next start",
+        "lint": "next lint"
+      },
+      "enginesNode": ">=20",
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/storefront",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 1,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Fix teh cart badge count",
+        "pushed": false,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "CommitUndo",
+    "tools": [
+      "git_undo_commit"
+    ],
+    "forbidTools": [
+      "git_discard_last"
+    ],
+    "args": {
+      "git_undo_commit": {
+        "mode": "amend-message"
+      }
+    }
+  }
+}
