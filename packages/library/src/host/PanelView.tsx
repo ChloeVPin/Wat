@@ -252,6 +252,25 @@ export function PanelView(p: PanelProps) {
   }, [swap]);
   const duck = useDuck(session, command);
 
+  // Screens on the back stack stay mounted, hidden and inert, so going back returns to exactly
+  // what was there: a fix that worked still says so, instead of being rebuilt from live data
+  // that now describes the fixed machine (and would offer to kill the server you just started).
+  const KEEP = 5;
+  const [kept, setKept] = useState<Session[]>(session ? [session] : []);
+  if (session && kept.find((k) => k.id === session.id) !== session) {
+    const at = kept.findIndex((k) => k.id === session.id);
+    if (at >= 0) setKept(kept.map((k, i) => (i === at ? session : k)));
+    else {
+      const next = [...kept, session];
+      while (next.length > KEEP) {
+        const drop = next.findIndex((k) => k.id !== session.id && k.id !== swap?.from.id);
+        if (drop < 0) break;
+        next.splice(drop, 1);
+      }
+      setKept(next);
+    }
+  }
+
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(""), 5000);
@@ -279,7 +298,7 @@ export function PanelView(p: PanelProps) {
       if (e.key === "Enter" && !mod && !e.shiftKey && !typing(e.target)) {
         // A focused button handles its own Enter; otherwise Enter runs the screen's primary action.
         if (e.target instanceof HTMLElement && (e.target.tagName === "BUTTON" || e.target.tagName === "A")) return;
-        const primary = root.current?.querySelector<HTMLButtonElement>("[data-wat-primary]:not(:disabled)");
+        const primary = root.current?.querySelector<HTMLButtonElement>("[data-current] [data-wat-primary]:not(:disabled)");
         if (primary) {
           e.preventDefault();
           primary.click();
@@ -375,17 +394,24 @@ export function PanelView(p: PanelProps) {
           p.idle ?? <Ready />
         ) : (
           <div className={cn("relative", swap && "wat-swap")} data-dir={swap?.dir === -1 ? "back" : undefined} style={swap ? ({ "--vh": `${swap.height}px` } as CSSProperties) : undefined}>
-            {/* Same shape for both slots, so the outgoing screen keeps its state while it is erased. */}
-            {[
-              swap && (
-                <div key={swap.from.id} className="wat-leaving absolute inset-x-0 top-0" inert aria-hidden="true">
-                  <div style={{ marginTop: -swap.scroll }}>{screen(swap.from)}</div>
+            {/* One shape for every slot, so a screen keeps its state whether it is showing, being
+                erased, or waiting on the back stack. */}
+            {kept.map((s) => {
+              const current = s.id === session.id;
+              const leaving = !current && swap?.from.id === s.id;
+              return (
+                <div
+                  key={s.id}
+                  className={leaving ? "wat-leaving absolute inset-x-0 top-0" : current && swap ? "wat-arriving" : undefined}
+                  hidden={!current && !leaving}
+                  inert={!current || undefined}
+                  aria-hidden={!current || undefined}
+                  data-current={current || undefined}
+                >
+                  <div style={leaving ? { marginTop: -swap!.scroll } : undefined}>{screen(current ? session : s)}</div>
                 </div>
-              ),
-              <div key={session.id} className={swap ? "wat-arriving" : undefined}>
-                <div>{screen(session)}</div>
-              </div>,
-            ]}
+              );
+            })}
             {swap && (
               <>
                 <div className="wat-eraser" aria-hidden="true">
