@@ -2,8 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { action, defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { formatBytes, formatDuration, tildify } from "@wat/tools/format";
-import { bool, cx, mutation, num, obj, oneOf, str } from "../util";
-import { Check, Cmd, Project, RunButton, Skeleton } from "./shared";
+import { CircleAlertIcon, CircleCheckIcon, CircleHelpIcon, LightbulbIcon } from "lucide-react";
+import { cn } from "cn";
+import { bool, mutation, num, obj, oneOf, str } from "../util";
+import { Alert, AlertDescription } from "../ui/alert";
+import { Badge } from "../ui/badge";
+import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "../ui/item";
+import { Cmd, Project, RunButton, Skeleton } from "./shared";
 
 const KINDS = ["primary", "secondary", "danger"] as const;
 const mutationRef = z.any().describe("the Mutation(...) reference this button runs, so it can show success or the error");
@@ -50,19 +55,22 @@ export const Notice = defineComponent({
   }),
   component: ({ props }) => {
     const kind = oneOf(props.kind, NOTICE, "tip");
+    const Icon = kind === "ok" ? CircleCheckIcon : kind === "warning" ? CircleAlertIcon : kind === "missing" ? CircleHelpIcon : LightbulbIcon;
     return (
-      <p className={cx("wat-notice", `wat-notice--${kind}`)} role={kind === "warning" ? "alert" : undefined}>
-        {kind === "ok" && <Check />}
-        <span>
-          {str(props.text)}
-          {str(props.command) && (
-            <>
-              {" "}
-              <Cmd prompt={false}>{str(props.command)}</Cmd>
-            </>
-          )}
-        </span>
-      </p>
+      <Alert role={kind === "warning" ? "alert" : "note"} className={cn("bg-transparent", kind === "warning" && "border-warn/40")}>
+        <Icon className={cn(kind === "ok" && "text-ok!", kind === "warning" && "text-warn!", (kind === "tip" || kind === "missing") && "text-muted-foreground!")} />
+        <AlertDescription className="text-foreground">
+          <p>
+            {str(props.text)}
+            {str(props.command) && (
+              <>
+                {" "}
+                <Cmd prompt={false} className="rounded-sm bg-muted px-1 py-0.5 text-foreground">{str(props.command)}</Cmd>
+              </>
+            )}
+          </p>
+        </AlertDescription>
+      </Alert>
     );
   },
 });
@@ -79,9 +87,9 @@ export const Fact = defineComponent({
   component: ({ props }) => {
     const tone = oneOf(props.tone, ["plain", "bad", "good"] as const, "plain");
     return (
-      <div className={cx("wat-fact", `wat-fact--${tone}`)}>
-        <span className="wat-fact-label">{str(props.label)}</span>
-        <span className={cx("wat-fact-value", bool(props.code) && "wat-mono")}>{str(props.value)}</span>
+      <div className="flex items-baseline justify-between gap-4 border-b py-2 text-sm last:border-b-0">
+        <span className="text-muted-foreground">{str(props.label)}</span>
+        <span className={cn("text-right font-medium", bool(props.code) && "font-mono text-[13px]", tone === "bad" && "text-destructive", tone === "good" && "text-ok")}>{str(props.value)}</span>
       </div>
     );
   },
@@ -121,67 +129,41 @@ export const PortOwner = defineComponent({
     const loading = !free && !pid;
     const project = str(o.project);
     const yours = !free && !!pid && wasFreed.current && pid !== firstPid.current;
+    const ok = free || yours;
     return (
-      <section className={cx("wat-port", (free || yours) && "is-free", loading && "is-loading")} aria-live="polite" aria-busy={loading}>
-        <div className="wat-ring" aria-label={`Port ${port}`}>
-          <svg viewBox="0 0 100 100" aria-hidden="true">
-            <circle className="wat-ring-track" cx="50" cy="50" r="44" />
-            <circle className="wat-ring-arc" cx="50" cy="50" r="44" pathLength="100" />
-          </svg>
-          <div className="wat-port-num">
-            <span className="wat-port-label">port</span>
-            {port || "…"}
-          </div>
-        </div>
+      <Item variant="outline" aria-live="polite" aria-busy={loading} className="items-start">
+        <ItemMedia className={cn("h-11 min-w-14 rounded-md border px-2 font-mono text-base font-semibold tabular-nums translate-y-0!", ok ? "border-ok/40 text-ok" : "bg-muted")} aria-label={`Port ${port}`}>
+          {port || "…"}
+        </ItemMedia>
         {free ? (
-          <div className="wat-port-body">
-            <p className="wat-port-free">
-              <Check /> Port {port} is free
-            </p>
-          </div>
+          <ItemContent className="self-center">
+            <ItemTitle>Port {port} is free</ItemTitle>
+          </ItemContent>
         ) : loading ? (
-          <div className="wat-port-body">
+          <ItemContent className="gap-2 py-1">
             <Skeleton w="55%" h={14} />
             <Skeleton w="80%" />
-            <span className="wat-sr">{streaming ? "Loading" : "Looking up the process"}</span>
-          </div>
+            <span className="sr-only">{streaming ? "Loading" : "Looking up the process"}</span>
+          </ItemContent>
         ) : (
-          <div className="wat-port-body" key={pid}>
-            <p className="wat-port-held">
-              {yours ? (
-                <span className="wat-port-now">
-                  <Check /> now running
-                </span>
-              ) : (
-                "held by"
-              )}{" "}
+          <ItemContent key={pid} className="min-w-0">
+            <ItemTitle className="w-full">
+              <span className="font-normal text-muted-foreground">{yours ? "Now running" : "Held by"}</span>
               <Project name={project || "unknown"} />
-              {bool(o.isDocker) && <span className="wat-tag">docker</span>}
-            </p>
-            <p className="wat-port-path wat-mono">{tildify(str(o.cwd))}</p>
-            <p className="wat-port-meta">
-              <span className="wat-mono">{shortCommand(str(o.command))}</span>
-              <span className="wat-mono">pid {pid}</span>
-            </p>
-            {!yours && (
-              <dl className="wat-port-stats">
-                {num(o.uptimeSec) > 0 && (
-                  <div>
-                    <dt>running</dt>
-                    <dd>{formatDuration(num(o.uptimeSec))}</dd>
-                  </div>
-                )}
-                {num(o.rssBytes) > 0 && (
-                  <div>
-                    <dt>memory</dt>
-                    <dd>{formatBytes(num(o.rssBytes), 0)}</dd>
-                  </div>
-                )}
-              </dl>
+              {bool(o.isDocker) && <Badge variant="secondary">docker</Badge>}
+              <Badge variant="outline" className="ml-auto font-mono font-normal">pid {pid}</Badge>
+            </ItemTitle>
+            <ItemDescription className="truncate font-mono text-xs">{tildify(str(o.cwd))}</ItemDescription>
+            <ItemDescription className="truncate font-mono text-xs">{shortCommand(str(o.command))}</ItemDescription>
+            {!yours && (num(o.uptimeSec) > 0 || num(o.rssBytes) > 0) && (
+              <p className="mt-1 flex gap-4 text-xs text-muted-foreground">
+                {num(o.uptimeSec) > 0 && <span>Running <b className="font-medium text-foreground">{formatDuration(num(o.uptimeSec))}</b></span>}
+                {num(o.rssBytes) > 0 && <span>Memory <b className="font-medium text-foreground">{formatBytes(num(o.rssBytes), 0)}</b></span>}
+              </p>
             )}
-          </div>
+          </ItemContent>
         )}
-      </section>
+      </Item>
     );
   },
 });

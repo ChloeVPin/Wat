@@ -1,26 +1,31 @@
 import { defineComponent, useIsStreaming, useTriggerAction } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { formatBytes } from "@wat/tools/format";
+import { ChevronRightIcon, GitBranchIcon, HardDriveIcon, HistoryIcon, ServerIcon, type LucideIcon } from "lucide-react";
 import { arr, num, obj, plural, str } from "../util";
-import { ProjectDot, Skeleton } from "./shared";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemSeparator, ItemTitle } from "../ui/item";
+import { Lede, Page, ProjectDot, Skeleton, Title } from "./shared";
 
-type TileProps = { label: string; ask: string; big: string; unit?: string; loading: boolean; quiet?: boolean; children?: React.ReactNode };
+type RowProps = { icon: LucideIcon; title: string; ask: string; loading: boolean; quiet?: boolean; children?: React.ReactNode };
 
-function Tile({ label, ask, big, unit, loading, quiet, children }: TileProps) {
+/** One line of the machine's state. The whole row is the button that opens its screen. */
+function Row({ icon: Icon, title, ask, loading, quiet, children }: RowProps) {
   const trigger = useTriggerAction();
   return (
-    <button type="button" className="wat-tile-home" data-quiet={quiet || undefined} onClick={() => trigger(ask)} aria-label={`${label}: ${big} ${unit ?? ""}. Open.`}>
-      <span className="wat-home-label">{label}</span>
-      {loading ? (
-        <Skeleton w={64} h={34} />
-      ) : (
-        <span className="wat-home-big">
-          {big}
-          {unit && <span className="wat-home-unit">{unit}</span>}
-        </span>
-      )}
-      <span className="wat-home-detail">{loading ? <Skeleton w="70%" /> : children}</span>
-    </button>
+    <Item asChild size="sm" className="px-2 text-left hover:bg-accent/60">
+      <button type="button" onClick={() => trigger(ask)} disabled={loading}>
+        <ItemMedia variant="icon" className={quiet ? "text-muted-foreground" : undefined}>
+          <Icon />
+        </ItemMedia>
+        <ItemContent className="min-w-0">
+          <ItemTitle className={quiet ? "font-normal text-muted-foreground" : undefined}>{loading ? <Skeleton w={140} h={14} /> : title}</ItemTitle>
+          <ItemDescription className="line-clamp-1">{loading ? <Skeleton w={200} /> : children}</ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          <ChevronRightIcon className="size-4 text-muted-foreground" />
+        </ItemActions>
+      </button>
+    </Item>
   );
 }
 
@@ -48,56 +53,53 @@ export const Home = defineComponent({
     // A query that has not answered yet is indistinguishable from "zero" in the data, so
     // only show skeletons while the screen itself is still being written.
     const loading = streaming;
-    const [size, unit] = formatBytes(staleBytes || totalBytes).split(" ");
-
+    const staleCount = junk.filter((i) => num(i.staleDays) >= 90).length;
     return (
-      <article className="wat-home" data-tone="info">
-        <header className="wat-head">
-          <h1 className="wat-title">Your machine today</h1>
-          <p className="wat-lede">Nothing just failed. Here's what's lying around.</p>
+      <Page data-tone="info">
+        <header className="flex flex-col gap-1.5">
+          <Title>Nothing just failed</Title>
+          <Lede>Here's what is lying around on this machine.</Lede>
         </header>
-        <div className="wat-home-grid">
-          <Tile label="Dev servers" ask="what's running" big={String(ports.length)} unit={ports.length === 1 ? "running" : "running"} loading={loading && !ports.length} quiet={!ports.length}>
+        <ItemGroup className="-mx-2">
+          <Row icon={ServerIcon} ask="what's running" title={ports.length ? `${plural(ports.length, "dev server")} running` : "No dev servers running"} loading={loading && !ports.length} quiet={!ports.length}>
             {ports.length ? (
-              <span className="wat-home-list">
+              <span className="inline-flex gap-3">
                 {ports.slice(0, 3).map((p) => (
-                  <span key={num(p.port)}>
-                    <span className="wat-mono">:{num(p.port)}</span> <ProjectDot name={str(p.project)} />
-                    {str(p.project) || "unknown"}
+                  <span key={num(p.port)} className="inline-flex items-center gap-1.5">
+                    <ProjectDot name={str(p.project)} />
+                    {str(p.project) || "unknown"} <span className="font-mono text-xs">{num(p.port)}</span>
                   </span>
                 ))}
-                {ports.length > 3 && <span>and {ports.length - 3} more</span>}
               </span>
             ) : (
               "No ports in use."
             )}
-          </Tile>
-          <Tile label="Disk to reclaim" ask="what's eating my disk" big={size} unit={unit} loading={loading && !junk.length} quiet={!totalBytes}>
-            {totalBytes
-              ? staleBytes
-                ? `in ${plural(junk.filter((i) => num(i.staleDays) >= 90).length, "folder")} untouched for 90+ days`
-                : `across ${plural(junk.length, "folder")}, all recently used`
-              : "No dev junk found."}
-          </Tile>
-          <Tile label="Merged branches" ask="which branches can I delete" big={String(merged.length)} unit="to delete" loading={loading && !merged.length} quiet={!merged.length}>
-            {merged.length ? `already merged, in ${plural(mergedRepos.size, "repo")}` : "Every branch is still in play."}
-          </Tile>
-          <Tile label="Yesterday" ask="what did I do yesterday" big={String(commits)} unit={commits === 1 ? "commit" : "commits"} loading={loading && !commits} quiet={!commits}>
+          </Row>
+          <ItemSeparator />
+          <Row icon={HardDriveIcon} ask="what's eating my disk" title={totalBytes ? `${formatBytes(staleBytes || totalBytes)} to reclaim` : "Disk is clean"} loading={loading && !junk.length} quiet={!totalBytes}>
+            {totalBytes ? (staleBytes ? `${plural(staleCount, "folder")} untouched for 90+ days` : `${plural(junk.length, "folder")}, all recently used`) : "No dev junk found."}
+          </Row>
+          <ItemSeparator />
+          <Row icon={GitBranchIcon} ask="which branches can I delete" title={merged.length ? `${plural(merged.length, "merged branch", "merged branches")} to delete` : "No merged branches"} loading={loading && !merged.length} quiet={!merged.length}>
+            {merged.length ? `Already merged, across ${plural(mergedRepos.size, "repo")}` : "Every branch is still in play."}
+          </Row>
+          <ItemSeparator />
+          <Row icon={HistoryIcon} ask="what did I do yesterday" title={commits ? `${plural(commits, "commit")} yesterday` : "No commits yesterday"} loading={loading && !commits} quiet={!commits}>
             {commits ? (
-              <span className="wat-home-list">
+              <span className="inline-flex gap-3">
                 {repos.slice(0, 3).map((r) => (
-                  <span key={str(r.repo)}>
+                  <span key={str(r.repo)} className="inline-flex items-center gap-1.5">
                     <ProjectDot name={str(r.repoName)} />
-                    {str(r.repoName)} <span className="wat-home-n">{arr(r.commits).length}</span>
+                    {str(r.repoName)} <span className="tabular-nums">{arr(r.commits).length}</span>
                   </span>
                 ))}
               </span>
             ) : (
-              "No commits since the last workday."
+              "Nothing since the last workday."
             )}
-          </Tile>
-        </div>
-      </article>
+          </Row>
+        </ItemGroup>
+      </Page>
     );
   },
 });
@@ -115,10 +117,17 @@ export const Choice = defineComponent({
     const streaming = useIsStreaming();
     return (
       <li>
-        <button type="button" className="wat-choice" disabled={streaming || !str(props.ask)} onClick={() => trigger(str(props.ask))}>
-          <span className="wat-choice-label">{str(props.label, "…")}</span>
-          <span className="wat-choice-detail">{str(props.detail)}</span>
-        </button>
+        <Item asChild variant="outline" size="sm" className="w-full text-left hover:bg-accent/60">
+          <button type="button" disabled={streaming || !str(props.ask)} onClick={() => trigger(str(props.ask))}>
+            <ItemContent>
+              <ItemTitle>{str(props.label, "…")}</ItemTitle>
+              <ItemDescription>{str(props.detail)}</ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              <ChevronRightIcon className="size-4 text-muted-foreground" />
+            </ItemActions>
+          </button>
+        </Item>
       </li>
     );
   },
@@ -133,11 +142,9 @@ export const Chooser = defineComponent({
     choices: z.array(Choice.ref).optional().describe("2-3 choices"),
   }),
   component: ({ props, renderNode }) => (
-    <article className="wat-chooser">
-      <header className="wat-head">
-        <h1 className="wat-title">{str(props.question) || <Skeleton w="60%" h={22} />}</h1>
-      </header>
-      <ul className="wat-choices">{renderNode(arr(props.choices))}</ul>
-    </article>
+    <Page>
+      <Title>{str(props.question) || <Skeleton w="60%" h={22} />}</Title>
+      <ul className="flex flex-col gap-2">{renderNode(arr(props.choices))}</ul>
+    </Page>
   ),
 });

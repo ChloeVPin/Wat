@@ -40,9 +40,9 @@ const ask: AskFn = ({ question }, signal) => {
 
 function Idle() {
   return (
-    <div className="wat-problem">
-      <h1 className="wat-title">wat is ready</h1>
-      <p className="wat-lede">Run a command, and when it goes wrong type wat in the same terminal. Or ask: wat "what's eating my disk".</p>
+    <div className="flex flex-col gap-1.5">
+      <h1 className="text-xl font-semibold tracking-tight">wat is ready</h1>
+      <p className="text-sm leading-relaxed text-muted-foreground">Run a command, and when it goes wrong type wat in the same terminal. Or ask: wat "what's eating my disk".</p>
     </div>
   );
 }

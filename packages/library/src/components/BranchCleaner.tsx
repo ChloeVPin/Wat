@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { action, defineComponent, reactive, useIsStreaming, useStateField } from "@openuidev/react-lang";
 import { z } from "zod/v4";
-import { arr, bool, cx, mutation, num, obj, plural, str, strs } from "../util";
-import { Check, ProjectDot, RunButton, Skeleton } from "./shared";
+import { cn } from "cn";
+import { arr, bool, mutation, num, obj, plural, str, strs } from "../util";
+import { Badge } from "../ui/badge";
+import { Checkbox } from "../ui/checkbox";
+import { Check, Lede, Page, ProjectDot, RunButton, Skeleton, Title } from "./shared";
 
 type B = { repo: string; repoName: string; name: string; merged: boolean; current: boolean; isDefault: boolean; hasRemote: boolean; staleDays: number };
 
@@ -69,12 +72,27 @@ export const BranchCleaner = defineComponent({
     if (!branches.length) {
       const done = Object.keys(cleaned).length > 0;
       return (
-        <article className="wat-branches" aria-busy={streaming}>
-          <header className="wat-head">
-            {streaming ? <Skeleton w="55%" h={22} /> : <h1 className="wat-title">{done ? <><Check /> All tidy.</> : "No branches to clean up"}</h1>}
-            {!streaming && !done && <p className="wat-lede">Every repo only has its default branch, or nothing is merged yet.</p>}
+        <Page aria-busy={streaming}>
+          <header className="flex flex-col gap-1.5">
+            {streaming ? (
+              <>
+                <Skeleton w="55%" h={22} />
+                <Skeleton w="75%" />
+              </>
+            ) : (
+              <Title className="flex items-start gap-2">
+                {done ? (
+                  <>
+                    <Check className="mt-1 size-5 shrink-0" /> All tidy.
+                  </>
+                ) : (
+                  "No branches to clean up"
+                )}
+              </Title>
+            )}
+            {!streaming && !done && <Lede>Every repo only has its default branch, or nothing is merged yet.</Lede>}
           </header>
-        </article>
+        </Page>
       );
     }
 
@@ -87,45 +105,46 @@ export const BranchCleaner = defineComponent({
       });
 
     return (
-      <article className="wat-branches">
-        <header className="wat-head">
-          <h1 className="wat-title">
-            <span className="wat-title-num">{mergedCount}</span> merged {mergedCount === 1 ? "branch" : "branches"} you can delete
-          </h1>
-          <p className="wat-lede">Merged ones are selected. Deleting uses <span className="wat-mono">git branch -d</span>, which refuses anything with unmerged work.</p>
+      <Page>
+        <header className="flex flex-col gap-1.5">
+          <Title>
+            <span className="tabular-nums">{mergedCount}</span> merged {mergedCount === 1 ? "branch" : "branches"} you can delete
+          </Title>
+          <Lede>
+            Merged ones are selected. Deleting uses <span className="font-mono text-xs text-foreground">git branch -d</span>, which refuses anything with unmerged work.
+          </Lede>
         </header>
-        <div className="wat-groups">
+        <div className="flex flex-col gap-6">
           {repos.map((repo, idx) => {
             const list = branches.filter((b) => b.repo === repo);
             const chosen = (picks[repo] ?? []).filter((n) => list.some((b) => b.name === n));
             const name = list[0].repoName;
             const remoteLeft = cleaned[repo] ?? [];
             return (
-              <section key={repo} aria-label={name}>
-                <h2 className="wat-group-title">
+              <section key={repo} aria-label={name} className="flex flex-col">
+                <h2 className="flex items-center gap-2 border-b pb-2 text-sm font-medium">
                   <ProjectDot name={name} />
-                  {name}
-                  <span className="wat-group-n">{list.length}</span>
+                  <span className="min-w-0 truncate">{name}</span>
+                  <span className="ml-auto shrink-0 text-xs font-normal text-muted-foreground tabular-nums">{chosen.length} of {list.length} selected</span>
                 </h2>
-                <ul className="wat-rows">
+                <ul className="mb-3">
                   {list.map((b) => {
                     const on = chosen.includes(b.name);
                     return (
-                      <li key={b.name}>
-                        <label className={cx("wat-row", on && "is-on", b.current && "is-locked")}>
-                          <input type="checkbox" checked={on} disabled={b.current} onChange={() => toggle(repo, b.name)} />
-                          <span className="wat-row-main">
-                            <span className="wat-mono wat-row-title">{b.name}</span>
-                          </span>
-                          <span className={cx("wat-push", b.merged ? "is-local" : "is-pushed")}>{b.current ? "checked out" : b.merged ? "merged" : "not merged"}</span>
-                          <span className="wat-row-age">{age(b.staleDays)}</span>
+                      <li key={b.name} className="border-b">
+                        <label className={cn("flex items-center gap-3 py-2 text-sm", b.current && "text-muted-foreground")}>
+                          <Checkbox checked={on} disabled={b.current} onCheckedChange={() => toggle(repo, b.name)} />
+                          <span className="min-w-0 flex-1 truncate font-mono text-xs">{b.name}</span>
+                          <Badge variant={b.merged && !b.current ? "secondary" : "outline"} className={cn(!(b.merged && !b.current) && "text-muted-foreground")}>
+                            {b.current ? "checked out" : b.merged ? "merged" : "not merged"}
+                          </Badge>
+                          <span className="w-10 shrink-0 text-right text-xs text-muted-foreground tabular-nums">{age(b.staleDays)}</span>
                         </label>
                       </li>
                     );
                   })}
                 </ul>
-                <div className="wat-actions">
-                  <RunButton
+                <RunButton
                     label={chosen.length ? `Delete ${plural(chosen.length, "branch", "branches")}` : "Nothing selected"}
                     command={chosen.length ? `git branch -d ${chosen.join(" ")}` : undefined}
                     action={props.action}
@@ -142,14 +161,13 @@ export const BranchCleaner = defineComponent({
                       await wait();
                     }}
                   />
-                </div>
               </section>
             );
           })}
         </div>
         {Object.entries(cleaned).map(([repo, names]) =>
           names.length && props.remoteAction ? (
-            <div className="wat-actions" key={repo}>
+            <div key={repo}>
               <RunButton
                 label={`Also delete ${plural(names.length, "branch", "branches")} on origin`}
                 command={`git push origin --delete ${names.join(" ")}`}
@@ -166,7 +184,7 @@ export const BranchCleaner = defineComponent({
             </div>
           ) : null,
         )}
-      </article>
+      </Page>
     );
   },
 });

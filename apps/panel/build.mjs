@@ -1,6 +1,7 @@
 import { build as esbuild } from "esbuild";
 import { build as vite } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -12,7 +13,7 @@ await esbuild({ ...node, entryPoints: [path.join(root, "src/preload/index.ts")],
 await vite({
   root: path.join(root, "src/renderer"),
   base: "./",
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   logLevel: "warn",
   build: { outDir: path.join(root, "out/renderer"), emptyOutDir: true },
 });

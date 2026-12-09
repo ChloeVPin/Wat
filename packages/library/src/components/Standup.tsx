@@ -2,7 +2,9 @@ import { useEffect, useId, useRef } from "react";
 import { action, defineComponent, reactive, useIsStreaming, useStateField } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { arr, mutation, num, obj, plural, str } from "../util";
-import { ProjectDot, RunButton, Skeleton } from "./shared";
+import { Skeleton as UiSkeleton } from "../ui/skeleton";
+import { Textarea } from "../ui/textarea";
+import { Lede, Page, ProjectDot, RunButton, Skeleton, Title } from "./shared";
 
 type Repo = { repo: string; name: string; commits: { short: string; subject: string; at: string; ins: number; del: number }[] };
 
@@ -66,54 +68,60 @@ export const Standup = defineComponent({
 
     if (streaming && !repos.length) {
       return (
-        <article className="wat-standup" aria-busy="true">
-          <header className="wat-head">
+        <Page aria-busy="true">
+          <header className="flex flex-col gap-2">
             <Skeleton w="50%" h={22} />
+            <Skeleton w="65%" />
           </header>
-          <span className="wat-skel" style={{ height: 96, width: "100%" }} />
-        </article>
+          <UiSkeleton className="h-24 w-full" aria-hidden="true" />
+          <UiSkeleton className="h-9 w-full" aria-hidden="true" />
+        </Page>
       );
     }
 
     return (
-      <article className="wat-standup">
-        <header className="wat-head">
-          <h1 className="wat-title">
+      <Page>
+        <header className="flex flex-col gap-1.5">
+          <Title>
             {total ? (
               <>
-                <span className="wat-title-num">{total}</span> {total === 1 ? "commit" : "commits"} since {dayLabel(since)}
+                <span className="tabular-nums">{total}</span> {total === 1 ? "commit" : "commits"} since {dayLabel(since)}
               </>
             ) : (
               `No commits since ${dayLabel(since)}`
             )}
-          </h1>
-          {total > 0 && <p className="wat-lede">Across {plural(repos.length, "repo")}. Edit the summary, then copy it.</p>}
+          </Title>
+          {total > 0 ? (
+            <Lede>Across {plural(repos.length, "repo")}. Edit the summary, then copy it.</Lede>
+          ) : (
+            <Lede>Nothing committed under your code folders in that window. A quiet day is allowed.</Lede>
+          )}
         </header>
-        {total > 0 ? (
+        {total > 0 && (
           <>
-            <label className="wat-sr" htmlFor={id}>
-              Standup summary
-            </label>
-            <textarea id={id} className="wat-textarea" rows={Math.min(12, Math.max(4, text.split("\n").length + 1))} value={text} onChange={(e) => field.setValue(e.target.value)} spellCheck />
-            <div className="wat-actions">
+            <div className="flex flex-col gap-3">
+              <label className="sr-only" htmlFor={id}>
+                Standup summary
+              </label>
+              <Textarea id={id} className="max-h-72 resize-none text-sm leading-relaxed" rows={Math.min(12, Math.max(4, text.split("\n").length + 1))} value={text} onChange={(e) => field.setValue(e.target.value)} spellCheck />
               <RunButton label="Copy standup" action={props.action} kind="primary" primaryKey result={props.result ? mutation(props.result) : undefined} doneLabel="Copied" disabled={!text.trim()} />
             </div>
-            <div className="wat-groups">
+            <div className="flex flex-col gap-4">
               {repos.map((r) => (
-                <section key={r.repo || r.name} aria-label={r.name}>
-                  <h2 className="wat-group-title">
+                <section key={r.repo || r.name} aria-label={r.name} className="flex flex-col">
+                  <h2 className="flex items-center gap-2 border-b pb-2 text-sm font-medium">
                     <ProjectDot name={r.name} />
-                    {r.name}
-                    <span className="wat-group-n">{r.commits.length}</span>
+                    <span className="min-w-0 truncate">{r.name}</span>
+                    <span className="ml-auto shrink-0 text-xs font-normal text-muted-foreground tabular-nums">{plural(r.commits.length, "commit")}</span>
                   </h2>
-                  <ul className="wat-commits">
+                  <ul>
                     {r.commits.map((c) => (
-                      <li key={c.short + c.subject}>
-                        <span className="wat-mono wat-commit-sha">{c.short}</span>
-                        <span className="wat-commit-subject">{c.subject}</span>
+                      <li key={c.short + c.subject} className="flex items-baseline gap-3 border-b py-2 text-sm">
+                        <span className="shrink-0 font-mono text-xs text-muted-foreground">{c.short}</span>
+                        <span className="min-w-0 flex-1 truncate">{c.subject}</span>
                         {(c.ins > 0 || c.del > 0) && (
-                          <span className="wat-mono wat-commit-stat">
-                            <span className="is-add">+{c.ins}</span> <span className="is-del">−{c.del}</span>
+                          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                            +{c.ins} −{c.del}
                           </span>
                         )}
                       </li>
@@ -123,10 +131,8 @@ export const Standup = defineComponent({
               ))}
             </div>
           </>
-        ) : (
-          <p className="wat-empty">Nothing committed under your code folders in that window. A quiet day is allowed.</p>
         )}
-      </article>
+      </Page>
     );
   },
 });

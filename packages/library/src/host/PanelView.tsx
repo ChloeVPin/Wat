@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Renderer } from "@openuidev/react-lang";
+import { ChevronLeftIcon } from "lucide-react";
 import { watLibrary } from "../library";
+import { Button } from "../ui/button";
+import { Badge } from "../ui/badge";
+import { Spinner } from "../ui/spinner";
 import type { Session } from "./sessions";
 
 export type PanelProps = {
@@ -17,28 +21,15 @@ export type PanelProps = {
   idle?: ReactNode;
 };
 
-function Trigger({ session }: { session: Session }) {
-  const last = session.context?.last;
-  if (session.question) {
-    return (
-      <span className="wat-trigger" title={`wat ${session.question}`}>
-        <span className="wat-trigger-prompt">wat</span>
-        <span className="wat-trigger-text">{session.question}</span>
-      </span>
-    );
-  }
-  if (last?.cmd && last.exit) {
-    return (
-      <span className="wat-trigger" title={last.cmd}>
-        <span className="wat-trigger-prompt">$</span>
-        <span className="wat-trigger-text">{last.cmd}</span>
-        <span className="wat-exit">exit {last.exit}</span>
-      </span>
-    );
-  }
+function Trigger({ session }: { session: Session | null }) {
+  const last = session?.context?.last;
+  const failed = !session?.question && !!last?.cmd && !!last.exit;
+  const text = session?.question ?? (failed ? last!.cmd : "");
   return (
-    <span className="wat-trigger">
-      <span className="wat-trigger-prompt">wat</span>
+    <span className="flex min-w-0 flex-1 items-center gap-2 font-mono text-xs" title={(failed ? last!.cmd : text ? `wat ${text}` : undefined) ?? undefined}>
+      <span className="text-muted-foreground select-none">{failed ? "$" : "wat"}</span>
+      <span className="truncate">{text}</span>
+      {failed && <Badge variant="outline" className="font-mono font-normal text-destructive">exit {last!.exit}</Badge>}
     </span>
   );
 }
@@ -49,11 +40,11 @@ function Sent({ session }: { session: Session }) {
   const parts = json.split(/(\[redacted:[a-z0-9-]+\])/gi);
   const redactions = parts.filter((_, i) => i % 2 === 1).length;
   return (
-    <div className="wat-sent" id="wat-sent" role="region" aria-label="What wat sent to the model">
-      <p>
+    <div className="max-h-[45%] overflow-auto border-t bg-muted/40 px-4 py-3" id="wat-sent" role="region" aria-label="What wat sent to the model">
+      <p className="mb-2 text-xs text-muted-foreground">
         This is everything the model saw. {redactions ? `${redactions} secret-looking ${redactions === 1 ? "value was" : "values were"} removed first.` : "File contents are never included."}
       </p>
-      <pre>{parts.map((p, i) => (i % 2 ? <mark key={i}>{p}</mark> : p))}</pre>
+      <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">{parts.map((p, i) => (i % 2 ? <mark key={i} className="rounded-xs bg-warn/25 px-0.5 text-foreground">{p}</mark> : p))}</pre>
     </div>
   );
 }
@@ -61,8 +52,20 @@ function Sent({ session }: { session: Session }) {
 const typing = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.tagName === "TEXTAREA" || el.tagName === "INPUT" || el.tagName === "SELECT" || el.isContentEditable);
 
+function useSystemTheme(): "light" | "dark" {
+  const [dark, setDark] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const on = () => setDark(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return dark ? "dark" : "light";
+}
+
 export function PanelView(p: PanelProps) {
   const { session } = p;
+  const system = useSystemTheme();
   const root = useRef<HTMLDivElement>(null);
   const [showSent, setShowSent] = useState(false);
   const [toast, setToast] = useState("");
@@ -112,41 +115,32 @@ export function PanelView(p: PanelProps) {
   });
 
   return (
-    <div className="wat-root wat-panel" data-theme={p.theme} ref={root}>
-      <header className="wat-bar">
+    <div className="wat-root wat-panel flex h-full flex-col overflow-hidden text-sm" data-theme={p.theme ?? system} ref={root}>
+      <header className="flex h-11 shrink-0 items-center gap-2 border-b px-4">
         {p.depth > 1 && (
-          <button type="button" className="wat-back" onClick={p.onBack} aria-label={`Back (${p.depth - 1} earlier)`} title="Back  ⌘[">
-            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-              <path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            {p.depth - 1}
-          </button>
+          <Button type="button" variant="ghost" size="icon-xs" className="-ml-1.5" onClick={p.onBack} aria-label={`Back (${p.depth - 1} earlier)`} title="Back  ⌘[">
+            <ChevronLeftIcon />
+          </Button>
         )}
-        {session ? <Trigger session={session} /> : <span className="wat-trigger"><span className="wat-trigger-prompt">wat</span></span>}
+        <Trigger session={session} />
         {session?.streaming && (
-          <span className="wat-live" role="status">
-            <i aria-hidden="true" />
-            writing
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
+            <Spinner className="size-3" />
+            Writing
           </span>
         )}
       </header>
 
-      <main className="wat-body" aria-live="off">
+      <main className="flex-1 overflow-y-auto p-4" aria-live="off">
         {!session ? (
           p.idle
         ) : session.error && !session.lang ? (
-          <div className="wat-problem" role="alert">
-            <h1 className="wat-title">wat couldn't build this screen</h1>
-            <p className="wat-lede">{session.error}</p>
-            <div className="wat-actions">
-              <div className="wat-run wat-run--secondary">
-                <div className="wat-run-row">
-                  <button type="button" className="wat-btn" onClick={() => p.onAsk(session.question ?? "")}>
-                    Try again
-                  </button>
-                </div>
-              </div>
-            </div>
+          <div className="flex flex-col gap-3" role="alert">
+            <h1 className="text-xl font-semibold tracking-tight">wat couldn't build this screen</h1>
+            <p className="text-sm text-muted-foreground">{session.error}</p>
+            <Button type="button" variant="outline" className="self-start" onClick={() => p.onAsk(session.question ?? "")}>
+              Try again
+            </Button>
           </div>
         ) : (
           <Renderer
@@ -168,21 +162,21 @@ export function PanelView(p: PanelProps) {
       </main>
 
       {showSent && session?.context && <Sent session={session} />}
-      <footer className="wat-foot">
+      <footer className="flex h-9 shrink-0 items-center gap-2 border-t px-2 text-xs text-muted-foreground">
         {session?.context && (
-          <button type="button" className="wat-link" aria-expanded={showSent} aria-controls="wat-sent" onClick={() => setShowSent((v) => !v)}>
+          <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" aria-expanded={showSent} aria-controls="wat-sent" onClick={() => setShowSent((v) => !v)}>
             {showSent ? "Hide what wat sent" : "What wat sent"}
-          </button>
+          </Button>
         )}
-        <span className="wat-foot-spacer" />
-        <span role="status" aria-live="polite" className={toast ? "wat-toast" : undefined}>
+        <span className="flex-1" />
+        <span role="status" aria-live="polite" className={toast ? "pr-2 text-foreground" : "pr-2"}>
           {toast ||
             (dataError
               ? "Some live data didn't load."
               : session?.source === "recorded"
-                ? "recorded response"
+                ? "Recorded response"
                 : session?.source === "live"
-                  ? `live${session.firstPaintMs != null ? ` · first paint ${(session.firstPaintMs / 1000).toFixed(1)}s` : ""}`
+                  ? `Live${session.firstPaintMs != null ? `, first paint ${(session.firstPaintMs / 1000).toFixed(1)}s` : ""}`
                   : "")}
         </span>
       </footer>

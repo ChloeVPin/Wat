@@ -2,7 +2,8 @@ import { action, defineComponent, reactive, useIsStreaming, useStateField, useTr
 import { z } from "zod/v4";
 import { formatBytes, formatDuration, tildify } from "@wat/tools/format";
 import { arr, bool, mutation, num, obj, plural, str } from "../util";
-import { ProjectDot, RunButton, Skeleton } from "./shared";
+import { Button } from "../ui/button";
+import { Lede, Page, ProjectDot, RunButton, Skeleton, Title } from "./shared";
 import { shortCommand } from "./basics";
 
 const wait = () => new Promise((r) => setTimeout(r, 0));
@@ -27,49 +28,59 @@ export const PortMap = defineComponent({
 
     if (!ports.length) {
       return (
-        <article className="wat-ports" aria-busy={streaming}>
-          <header className="wat-head">
-            {streaming ? <Skeleton w="50%" h={22} /> : <h1 className="wat-title">Nothing is listening</h1>}
-            {!streaming && <p className="wat-lede">No dev servers or local services hold a port right now.</p>}
+        <Page aria-busy={streaming}>
+          <header className="flex flex-col gap-1.5">
+            {streaming ? (
+              <>
+                <Skeleton w="50%" h={22} />
+                <Skeleton w="70%" />
+              </>
+            ) : (
+              <Title>Nothing is listening</Title>
+            )}
+            {!streaming && <Lede>No dev servers or local services hold a port right now.</Lede>}
           </header>
-        </article>
+        </Page>
       );
     }
     return (
-      <article className="wat-ports">
-        <header className="wat-head">
-          <h1 className="wat-title">
-            <span className="wat-title-num">{ports.length}</span> {ports.length === 1 ? "port" : "ports"} in use
-          </h1>
-          <p className="wat-lede">Across {plural(projects.length, "project")}.</p>
+      <Page>
+        <header className="flex flex-col gap-1.5">
+          <Title>
+            <span className="tabular-nums">{ports.length}</span> {ports.length === 1 ? "port" : "ports"} in use
+          </Title>
+          <Lede>Across {plural(projects.length, "project")}.</Lede>
         </header>
-        <div className="wat-groups">
+        <div className="flex flex-col gap-5">
           {projects.map((project) => {
             const list = ports.filter((p) => (str(p.project) || "unknown") === project);
             return (
-              <section key={project} aria-label={project}>
-                <h2 className="wat-group-title">
-                  <ProjectDot name={project} />
-                  {project}
-                  <span className="wat-mono wat-group-path">{tildify(str(list[0].cwd))}</span>
+              <section key={project} aria-label={project} className="flex flex-col">
+                <h2 className="flex items-baseline gap-2 border-b pb-2 text-sm font-medium">
+                  <span className="flex shrink-0 items-center gap-2">
+                    <ProjectDot name={project} />
+                    {project}
+                  </span>
+                  <span className="ml-auto min-w-0 truncate font-mono text-xs font-normal text-muted-foreground">{tildify(str(list[0].cwd))}</span>
                 </h2>
-                <ul className="wat-portrows">
+                <ul>
                   {list.map((p) => {
                     const pid = num(p.pid);
                     const port = num(p.port);
                     return (
-                      <li key={`${port}-${pid}`} className="wat-portrow">
-                        <span className="wat-portrow-num wat-mono">:{port}</span>
-                        <span className="wat-portrow-main">
-                          <span className="wat-mono">{shortCommand(str(p.command))}</span>
-                          <span className="wat-portrow-meta">
-                            {formatDuration(num(p.uptimeSec))} · {formatBytes(num(p.rssBytes), 0)}
-                            {bool(p.isDocker) && " · docker"}
+                      <li key={`${port}-${pid}`} className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 border-b py-2 text-sm">
+                        <span className="w-14 shrink-0 font-mono font-medium tabular-nums">:{port}</span>
+                        <span className="flex min-w-32 flex-1 flex-col gap-0.5">
+                          <span className="truncate font-mono text-xs">{shortCommand(str(p.command))}</span>
+                          <span className="truncate text-xs text-muted-foreground tabular-nums">
+                            Up {formatDuration(num(p.uptimeSec))}, {formatBytes(num(p.rssBytes), 0)}
+                            {bool(p.isDocker) && ", Docker"}
                           </span>
                         </span>
-                        <button type="button" className="wat-link" onClick={() => trigger(`Open localhost:${port}`, undefined, { type: "open_url", params: { url: `http://localhost:${port}` } })}>
+                        <span className="flex shrink-0 items-start gap-1">
+                        <Button type="button" variant="ghost" size="sm" className="h-9" onClick={() => trigger(`Open localhost:${port}`, undefined, { type: "open_url", params: { url: `http://localhost:${port}` } })}>
                           Open
-                        </button>
+                        </Button>
                         <RunButton
                           label="Stop"
                           action={props.action}
@@ -83,6 +94,7 @@ export const PortMap = defineComponent({
                             await wait();
                           }}
                         />
+                        </span>
                       </li>
                     );
                   })}
@@ -91,7 +103,7 @@ export const PortMap = defineComponent({
             );
           })}
         </div>
-      </article>
+      </Page>
     );
   },
 });

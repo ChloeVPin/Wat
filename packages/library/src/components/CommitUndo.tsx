@@ -2,37 +2,25 @@ import { useRef } from "react";
 import { action, defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { timeAgo } from "@wat/tools/format";
-import { arr, bool, cx, mutation, nodes, obj, oneOf, str } from "../util";
-import { Check, RunButton, Skeleton } from "./shared";
+import { cn } from "cn";
+import { arr, bool, mutation, nodes, obj, oneOf, str } from "../util";
+import { Badge } from "../ui/badge";
+import { Item, ItemContent, ItemDescription, ItemTitle } from "../ui/item";
+import { Skeleton as UiSkeleton } from "../ui/skeleton";
+import { Check, Lede, Page, RunButton, Skeleton, Title } from "./shared";
 import { Notice } from "./basics";
 
 const EFFECTS = ["keep-staged", "keep-unstaged", "message-only", "discard", "revert"] as const;
 type Effect = (typeof EFFECTS)[number];
 
 /** Where the commit's changes end up: the thing people are actually afraid of losing. */
-const FATE: Record<Effect, { stops: [string, string, string]; lands: number; caption: string }> = {
-  "keep-staged": { stops: ["commit", "staged", "your files"], lands: 1, caption: "Commit goes away. Every change stays, staged and ready to recommit." },
-  "keep-unstaged": { stops: ["commit", "staged", "your files"], lands: 2, caption: "Commit goes away. Changes stay in your files, unstaged." },
-  "message-only": { stops: ["commit", "staged", "your files"], lands: 0, caption: "Commit stays. Only its message changes." },
-  discard: { stops: ["commit", "backup ref", "your files"], lands: 1, caption: "Commit and its changes leave your files. A backup ref keeps them recoverable." },
-  revert: { stops: ["history", "new commit", "your files"], lands: 1, caption: "History is kept. A new commit reverses this one, safe for a branch others pulled." },
+const FATE: Record<Effect, string> = {
+  "keep-staged": "Commit goes away. Every change stays, staged and ready to recommit.",
+  "keep-unstaged": "Commit goes away. Changes stay in your files, unstaged.",
+  "message-only": "Commit stays. Only its message changes.",
+  discard: "Commit and its changes leave your files. A backup ref keeps them recoverable.",
+  revert: "History is kept. A new commit reverses this one, safe for a branch others pulled.",
 };
-
-function FateTrack({ effect }: { effect: Effect }) {
-  const f = FATE[effect];
-  return (
-    <div className="wat-fate">
-      <ol className="wat-fate-track" aria-hidden="true">
-        {f.stops.map((s, i) => (
-          <li key={s} className={cx(i === f.lands && "is-here")}>
-            {s}
-          </li>
-        ))}
-      </ol>
-      <p className="wat-fate-caption">{f.caption}</p>
-    </div>
-  );
-}
 
 export const UndoOption = defineComponent({
   name: "UndoOption",
@@ -52,7 +40,8 @@ export const UndoOption = defineComponent({
     const effect = oneOf(props.effect, EFFECTS, "keep-staged");
     const recommended = bool(props.recommended);
     return (
-      <li className={cx("wat-option", recommended && "is-recommended")}>
+      <li className="flex flex-col gap-1">
+        {mutation(props.result).status !== "success" && <p className="text-sm text-muted-foreground">{FATE[effect]}</p>}
         <RunButton
           label={str(props.label, "…")}
           command={str(props.command)}
@@ -63,7 +52,6 @@ export const UndoOption = defineComponent({
           doneLabel={str(props.doneLabel) || undefined}
           primaryKey={recommended}
         />
-        <FateTrack effect={effect} />
       </li>
     );
   },
@@ -121,21 +109,15 @@ export const CommitUndo = defineComponent({
 
     if (!target) {
       return (
-        <article className="wat-commit" aria-busy="true">
-          <header className="wat-head">
+        <Page aria-busy="true">
+          <header className="flex flex-col gap-2">
             <Skeleton w="70%" h={22} />
             <Skeleton w="50%" />
           </header>
-          <div className="wat-timeline">
-            {[0, 1, 2].map((i) => (
-              <div className="wat-tl-row" key={i}>
-                <span className="wat-tl-dot" />
-                <Skeleton w={`${70 - i * 12}%`} />
-              </div>
-            ))}
-          </div>
-          <span className="wat-sr">{streaming ? "Building the screen" : "Reading the last commits"}</span>
-        </article>
+          <UiSkeleton className="h-28 w-full" />
+          <UiSkeleton className="h-9 w-full" />
+          <span className="sr-only">{streaming ? "Building the screen" : "Reading the last commits"}</span>
+        </Page>
       );
     }
 
@@ -170,74 +152,65 @@ export const CommitUndo = defineComponent({
 
     const rest = commits.filter((c) => c.sha !== target.sha).slice(0, 5);
 
+    const gone = undone && doneEffect !== "message-only" && doneEffect !== "revert";
     return (
-      <article className={cx("wat-commit", undone && "is-undone")} data-tone={undone ? "ok" : secrets.length ? "bad" : "info"}>
-        <header className="wat-head">
-          <h1 className="wat-title" aria-live="polite">
-            {undone && <Check />}
+      <Page data-tone={undone ? "ok" : secrets.length ? "bad" : "info"}>
+        <header className="flex flex-col gap-1.5">
+          <Title aria-live="polite" className="flex items-start gap-2">
+            {undone && <Check className="mt-1 size-5 shrink-0" />}
             {title}
-          </h1>
-          {lede && <p className={cx("wat-lede", !undone && secrets.length > 0 && target.pushed && "wat-lede--danger")}>{lede}</p>}
+          </Title>
+          {lede && <Lede className={cn(!undone && secrets.length > 0 && target.pushed && "text-destructive")}>{lede}</Lede>}
         </header>
 
-        <ol className="wat-timeline" aria-label={`Recent commits on ${branch || "this branch"}`}>
-          <li className={cx("wat-tl-row", "is-target", undone && doneEffect !== "message-only" && doneEffect !== "revert" && "is-gone")}>
-            <span className="wat-tl-dot" aria-hidden="true" />
-            <div className="wat-tl-main">
-              <div className="wat-tl-line">
-                <span className="wat-tl-subject">{target.subject}</span>
-                <span className={cx("wat-push", target.pushed ? "is-pushed" : "is-local")}>{target.pushed ? "pushed" : "not pushed"}</span>
-              </div>
-              <div className="wat-tl-meta">
-                <span className="wat-mono">{target.short}</span>
-                <span>{timeAgo(target.at)}</span>
-                {branch && <span className="wat-mono">{branch}</span>}
-              </div>
-              {target.files.length > 0 && (
-                <ul className="wat-files" aria-label="Files in this commit">
-                  {target.files.slice(0, 8).map((f) => (
-                    <li key={f.path} className={cx(f.secret && "is-secret")}>
-                      <span className={cx("wat-file-status", `is-${f.status}`)} aria-label={statusWord(f.status)}>
-                        {f.status}
-                      </span>
-                      <span className="wat-mono wat-file-path">{f.path}</span>
-                      {f.secret && <span className="wat-tag wat-tag--danger">secrets</span>}
-                    </li>
-                  ))}
-                  {target.files.length > 8 && <li className="wat-files-more">and {target.files.length - 8} more</li>}
-                </ul>
-              )}
-            </div>
-          </li>
+        <ol className="flex flex-col" aria-label={`Recent commits on ${branch || "this branch"}`}>
+          <Item asChild variant="outline" size="sm" className={cn("items-start", gone && "border-dashed opacity-60")}>
+            <li>
+              <ItemContent className="min-w-0">
+                <ItemTitle className="w-full">
+                  <span className={cn("truncate", gone && "line-through")}>{target.subject}</span>
+                  <Badge variant={target.pushed ? "secondary" : "outline"} className="ml-auto">{gone ? "undone" : target.pushed ? "pushed" : "not pushed"}</Badge>
+                </ItemTitle>
+                <ItemDescription className="text-xs">
+                  <span className="font-mono">{target.short}</span>, {timeAgo(target.at)}
+                  {branch && <> on <span className="font-mono">{branch}</span></>}
+                </ItemDescription>
+                {target.files.length > 0 && (
+                  <ul className="mt-2 flex flex-col gap-1 border-t pt-2" aria-label="Files in this commit">
+                    {target.files.slice(0, 8).map((f) => (
+                      <li key={f.path} className="flex items-center gap-2 text-xs">
+                        <span className={cn("w-3 font-mono font-semibold", f.status === "A" ? "text-ok" : f.status === "D" ? "text-destructive" : "text-muted-foreground")} aria-label={statusWord(f.status)}>
+                          {f.status}
+                        </span>
+                        <span className={cn("truncate font-mono", f.secret ? "font-semibold text-foreground" : "text-muted-foreground")}>{f.path}</span>
+                        {f.secret && !undone && <Badge variant="destructive" className="ml-auto">secrets</Badge>}
+                      </li>
+                    ))}
+                    {target.files.length > 8 && <li className="text-xs text-muted-foreground">and {target.files.length - 8} more</li>}
+                  </ul>
+                )}
+              </ItemContent>
+            </li>
+          </Item>
           {rest.map((c) => (
-            <li className="wat-tl-row" key={c.sha}>
-              <span className="wat-tl-dot" aria-hidden="true" />
-              <div className="wat-tl-main">
-                <div className="wat-tl-line">
-                  <span className="wat-tl-subject">{c.subject}</span>
-                </div>
-                <div className="wat-tl-meta">
-                  <span className="wat-mono">{c.short}</span>
-                  <span>{timeAgo(c.at)}</span>
-                  {!c.pushed && <span>not pushed</span>}
-                </div>
-              </div>
+            <li key={c.sha} className="flex items-baseline gap-3 border-b px-4 py-2 text-sm last:border-b-0">
+              <span className="font-mono text-xs text-muted-foreground">{c.short}</span>
+              <span className="min-w-0 flex-1 truncate">{c.subject}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{timeAgo(c.at)}</span>
             </li>
           ))}
         </ol>
 
-        {notes.length > 0 && <div className="wat-facts">{renderNode(notes)}</div>}
+        {notes.length > 0 && <div className="flex flex-col gap-2">{renderNode(notes)}</div>}
 
         {options.length > 0 ? (
-          <ul className={cx("wat-options", undone && "is-settled")} aria-label="Ways to undo">
+          <ul className="flex flex-col gap-4" aria-label="Ways to undo">
             {renderNode(undone && doneOption ? [doneOption] : options)}
           </ul>
         ) : streaming ? (
-          <div className="wat-actions" aria-hidden="true">
-            <span className="wat-skel wat-skel--btn" />
-          </div>
+          <UiSkeleton className="h-9 w-full" aria-hidden="true" />
         ) : null}
-      </article>
+      </Page>
     );
   },
 });

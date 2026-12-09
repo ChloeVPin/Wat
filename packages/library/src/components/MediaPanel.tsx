@@ -2,8 +2,13 @@ import { useEffect, useId, useRef } from "react";
 import { action, defineComponent, reactive, useIsStreaming, useStateField } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { formatBytes, tildify } from "@wat/tools/format";
-import { bool, cx, mutation, num, obj, str } from "../util";
-import { RunButton, Skeleton } from "./shared";
+import { CircleCheckIcon } from "lucide-react";
+import { cn } from "cn";
+import { bool, mutation, num, obj, str } from "../util";
+import { Alert, AlertDescription } from "../ui/alert";
+import { Progress } from "../ui/progress";
+import { Slider as UiSlider } from "../ui/slider";
+import { Lede, Page, RunButton, Skeleton, Title } from "./shared";
 
 /** Rough GIF size: palette-quantised frames of screen content land around 0.11 bytes per pixel-frame. */
 export function estimateGifBytes(w: number, h: number, fps: number, seconds: number): number {
@@ -13,10 +18,10 @@ export function estimateGifBytes(w: number, h: number, fps: number, seconds: num
 function Slider(p: { label: string; value: number; min: number; max: number; step: number; unit: string; onChange: (n: number) => void }) {
   const id = useId();
   return (
-    <div className="wat-slider">
-      <label htmlFor={id}>{p.label}</label>
-      <input id={id} type="range" min={p.min} max={p.max} step={p.step} value={p.value} onChange={(e) => p.onChange(Number(e.target.value))} />
-      <output htmlFor={id} className="wat-mono">
+    <div className="grid grid-cols-[5.5rem_minmax(0,1fr)_4.5rem] items-center gap-3 text-sm">
+      <span id={id}>{p.label}</span>
+      <UiSlider aria-labelledby={id} min={p.min} max={p.max} step={p.step} value={[p.value]} onValueChange={([v]) => p.onChange(v)} />
+      <output className="text-right font-mono text-xs text-muted-foreground tabular-nums">
         {p.value}
         {p.unit}
       </output>
@@ -87,49 +92,61 @@ export const MediaPanel = defineComponent({
     if (!exists) {
       const waiting = streaming || !("exists" in probe) || (probe.exists === false && !path);
       return (
-        <article className="wat-media" aria-busy={waiting}>
-          <header className="wat-head">
-            {waiting ? <Skeleton w="60%" h={22} /> : <h1 className="wat-title">Can't find that file</h1>}
+        <Page aria-busy={waiting}>
+          <header className="flex flex-col gap-1.5">
+            {waiting ? (
+              <>
+                <Skeleton w="60%" h={22} />
+                <Skeleton w="80%" />
+              </>
+            ) : (
+              <Title>Can't find that file</Title>
+            )}
             {!waiting && (
-              <p className="wat-lede">
-                <span className="wat-mono">{tildify(path)}</span> doesn't exist. Run wat from the folder that has the clip, or give the full path.
-              </p>
+              <Lede>
+                <span className="font-mono text-xs break-all text-foreground">{tildify(path)}</span> doesn't exist. Run wat from the folder that has the clip, or give the full path.
+              </Lede>
             )}
           </header>
-        </article>
+        </Page>
       );
     }
 
     const over = budget > 0 && estimate > budget;
     const out = str(result.data.output);
     return (
-      <article className="wat-media">
-        <header className="wat-head">
-          <h1 className="wat-title">
-            {name} <span className="wat-title-quiet">to {format.toUpperCase()}</span>
-          </h1>
-          <p className="wat-lede">
-            <span className="wat-mono">{srcW}×{srcH}</span> · {dur.toFixed(1)}s · {formatBytes(num(probe.bytes))}. A new file is written next to it; the original is never touched.
-          </p>
+      <Page>
+        <header className="flex flex-col gap-1.5">
+          <Title className="wrap-anywhere">
+            {name} <span className="font-normal text-muted-foreground">to {format.toUpperCase()}</span>
+          </Title>
+          <Lede>
+            {srcW}×{srcH}, {dur.toFixed(1)}s, {formatBytes(num(probe.bytes))}. A new file is written next to it; the original is never touched.
+          </Lede>
         </header>
-        <div className={cx("wat-estimate", over && "is-over")} aria-live="polite">
-          <p className="wat-big">
-            ≈ {formatBytes(estimate)}
-            {budget > 0 && <span className="wat-big-unit">of {formatBytes(budget, 0)} allowed</span>}
+        <div className="flex flex-col gap-2" aria-live="polite">
+          <p className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-4xl leading-none font-semibold tracking-tighter tabular-nums">≈ {formatBytes(estimate)}</span>
+            {budget > 0 && <span className="text-sm text-muted-foreground">of {formatBytes(budget, 0)} allowed</span>}
           </p>
           {budget > 0 && (
-            <div className="wat-meter" role="img" aria-label={over ? "Over the size limit" : "Within the size limit"}>
-              <span style={{ width: `${Math.min(100, (estimate / budget) * 100)}%` }} />
-            </div>
+            <>
+              <Progress
+                value={Math.min(100, (estimate / budget) * 100)}
+                className={cn("h-1.5", over && "bg-warn/20 *:data-[slot=progress-indicator]:bg-warn")}
+                aria-label={over ? "Over the size limit" : "Within the size limit"}
+              />
+              {over && <p className="text-sm text-muted-foreground">Over the limit. Lower the width or frame rate, or trim the clip.</p>}
+            </>
           )}
         </div>
-        <div className="wat-sliders">
+        <div className="flex flex-col gap-4">
           <Slider label="Width" value={w} min={160} max={Math.max(160, srcW)} step={16} unit="px" onChange={width.setValue} />
           <Slider label="Frame rate" value={f} min={4} max={30} step={1} unit=" fps" onChange={fps.setValue} />
           <Slider label="Start" value={s} min={0} max={Math.max(0, e - 0.5)} step={0.1} unit="s" onChange={start.setValue} />
           <Slider label="End" value={e} min={Math.min(dur, s + 0.5)} max={dur} step={0.1} unit="s" onChange={end.setValue} />
         </div>
-        <div className="wat-actions">
+        <div className="flex flex-col gap-3">
           <RunButton
             label={`Make ${format.toUpperCase()}`}
             command={`ffmpeg -ss ${s} -to ${e} -i ${name} -vf "fps=${f},scale=${w}:-1" ${name.replace(/\.[^.]+$/, "")}-wat.${format}`}
@@ -139,16 +156,19 @@ export const MediaPanel = defineComponent({
             result={result}
             doneLabel={out ? `Saved ${out.split("/").pop()}` : "Saved"}
           />
-          {result.status === "loading" && <div className="wat-progress" role="progressbar" aria-label="Converting" />}
+          {result.status === "loading" && <Progress value={null} className="h-1 animate-pulse *:data-[slot=progress-indicator]:transform-none!" aria-label="Converting" />}
           {result.status === "success" && num(result.data.bytes) > 0 && (
-            <p className="wat-notice wat-notice--ok">
-              <span>
-                <span className="wat-mono">{tildify(out)}</span> is {formatBytes(num(result.data.bytes))}.
-              </span>
-            </p>
+            <Alert role="status" className="bg-transparent">
+              <CircleCheckIcon className="text-ok!" />
+              <AlertDescription className="text-foreground">
+                <p>
+                  <span className="font-mono text-xs break-all">{tildify(out)}</span> is {formatBytes(num(result.data.bytes))}.
+                </p>
+              </AlertDescription>
+            </Alert>
           )}
         </div>
-      </article>
+      </Page>
     );
   },
 });

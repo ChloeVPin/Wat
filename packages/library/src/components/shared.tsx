@@ -1,44 +1,57 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useIsStreaming, useTriggerAction } from "@openuidev/react-lang";
+import { CheckIcon, CornerDownLeftIcon } from "lucide-react";
+import { cn } from "cn";
 import { projectHue } from "@wat/tools/format";
-import { cx, type MutationState } from "../util";
+import type { MutationState } from "../util";
+import { Button } from "../ui/button";
+import { Kbd } from "../ui/kbd";
+import { Spinner } from "../ui/spinner";
+import { Skeleton as UiSkeleton } from "../ui/skeleton";
 
 export type Kind = "primary" | "secondary" | "danger";
 
 /** A small filled dot whose hue is derived from the project name: same project, same colour, every screen. */
 export function ProjectDot({ name }: { name: string }) {
-  return <span className="wat-dot" style={{ ["--h" as string]: projectHue(name || "?") }} aria-hidden="true" />;
+  return <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: `oklch(0.7 0.14 ${projectHue(name || "?")})` }} aria-hidden="true" />;
 }
 
 export function Project({ name }: { name: string }) {
   if (!name) return null;
   return (
-    <span className="wat-project">
+    <span className="inline-flex items-center gap-1.5 font-medium">
       <ProjectDot name={name} />
       {name}
     </span>
   );
 }
 
-export function Cmd({ children, prompt = true }: { children: ReactNode; prompt?: boolean }) {
+export function Cmd({ children, prompt = true, className }: { children: ReactNode; prompt?: boolean; className?: string }) {
   return (
-    <code className="wat-cmd">
-      {prompt && <span className="wat-cmd-prompt" aria-hidden="true">$ </span>}
+    <code className={cn("font-mono text-xs [overflow-wrap:anywhere] text-muted-foreground", className)}>
+      {prompt && <span className="select-none opacity-60" aria-hidden="true">$ </span>}
       {children}
     </code>
   );
 }
 
-export function Skeleton({ w = "100%", h = 12 }: { w?: number | string; h?: number }) {
-  return <span className="wat-skel" style={{ width: w, height: h }} aria-hidden="true" />;
+export function Skeleton({ w = "100%", h = 12, className }: { w?: number | string; h?: number; className?: string }) {
+  return <UiSkeleton className={cn("block", className)} style={{ width: w, height: h }} aria-hidden="true" />;
 }
 
-export function Check() {
-  return (
-    <svg className="wat-check" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+export function Check({ className }: { className?: string }) {
+  return <CheckIcon className={cn("inline size-4 text-ok", className)} aria-hidden="true" />;
+}
+
+/** Shared page furniture so every screen has the same rhythm. */
+export function Page({ className, ...props }: React.ComponentProps<"article">) {
+  return <article className={cn("flex flex-col gap-5", className)} {...props} />;
+}
+export function Title({ className, ...props }: React.ComponentProps<"h1">) {
+  return <h1 className={cn("text-xl leading-snug font-semibold tracking-tight text-balance", className)} {...props} />;
+}
+export function Lede({ className, ...props }: React.ComponentProps<"p">) {
+  return <p className={cn("text-sm leading-relaxed text-muted-foreground text-pretty", className)} {...props} />;
 }
 
 const reducedMotion = () =>
@@ -150,44 +163,51 @@ export function RunButton(p: RunButtonProps) {
 
   let text: ReactNode = p.label;
   if (phase === "confirm") text = p.confirm;
-  else if (phase === "running") text = p.label;
   else if (done) text = p.doneLabel || "Done";
   else if (failed) text = "Try again";
 
+  const variant = done ? "secondary" : phase === "confirm" || kind === "danger" ? "destructive" : kind === "primary" ? "default" : "outline";
+  const showKey = p.primaryKey && (phase === "idle" || phase === "confirm") && !inactive;
+
   return (
-    <div className={cx("wat-run", `wat-run--${kind}`, p.block !== false && "wat-run--block", `is-${failed ? "error" : phase}`)}>
-      <div className="wat-run-row">
-        <button
+    <div className={cn("flex flex-col gap-1.5", p.block === false && "items-end")} data-phase={failed ? "error" : phase}>
+      <div className="flex gap-2">
+        <Button
           type="button"
-          className="wat-btn"
+          variant={variant}
+          className={cn("h-auto min-h-9 justify-between py-2 text-left whitespace-normal", p.block === false ? "min-h-8 py-1" : "flex-1", done && "text-ok")}
           onClick={onClick}
           disabled={inactive && phase === "idle"}
           aria-disabled={phase === "running" || done || undefined}
           aria-describedby={p.command ? `${id}-cmd` : undefined}
           data-wat-primary={p.primaryKey && !done ? "" : undefined}
         >
-          {phase === "running" && <span className="wat-spin" aria-hidden="true" />}
-          {done && <Check />}
-          <span className="wat-btn-label">{text}</span>
-          {p.primaryKey && (phase === "idle" || phase === "confirm") && !inactive && (
-            <kbd className="wat-kbd" aria-hidden="true">↵</kbd>
+          <span className="flex items-center gap-2">
+            {phase === "running" && <Spinner />}
+            {done && <CheckIcon />}
+            {text}
+          </span>
+          {showKey && (
+            <Kbd className="bg-primary-foreground/15 text-current" aria-hidden="true">
+              <CornerDownLeftIcon className="size-3" />
+            </Kbd>
           )}
-        </button>
+        </Button>
         {phase === "confirm" && (
-          <button type="button" className="wat-btn wat-btn--quiet" onClick={() => setPhase("idle")}>
+          <Button type="button" variant="ghost" onClick={() => setPhase("idle")}>
             Cancel
-          </button>
+          </Button>
         )}
       </div>
-      {phase === "confirm" && p.confirmDetail && <div className="wat-run-detail">{p.confirmDetail}</div>}
+      {phase === "confirm" && p.confirmDetail && <div className="text-sm text-muted-foreground">{p.confirmDetail}</div>}
       {p.command && phase !== "confirm" && (
-        <div id={`${id}-cmd`} className="wat-run-cmd">
+        <div id={`${id}-cmd`} className="px-0.5">
           <Cmd>{(phase === "running" || done ? ran.current : undefined) ?? p.command}</Cmd>
         </div>
       )}
-      <div className="wat-run-status" role="status" aria-live="polite">
-        {failed && <span className="wat-run-error">{error || "That didn't work."}</span>}
-        {done && <span className="wat-sr">{p.doneLabel || `${p.label}: done`}</span>}
+      <div role="status" aria-live="polite" className="empty:hidden">
+        {failed && <p className="px-0.5 text-sm text-destructive">{error || "That didn't work."}</p>}
+        {done && <span className="sr-only">{p.doneLabel || `${p.label}: done`}</span>}
       </div>
     </div>
   );

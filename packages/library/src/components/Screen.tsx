@@ -1,6 +1,7 @@
 import { defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { nodes } from "../util";
+import { Skeleton } from "../ui/skeleton";
 
 /** Filled in by library.ts once every screen component exists (avoids an import cycle). */
 export const screenChildren: z.ZodType[] = [];
@@ -16,7 +17,7 @@ export function makeScreen(children: z.ZodType) {
       const streaming = useIsStreaming();
       const kids = nodes(props.children);
       return (
-        <div className="wat-screen" data-streaming={streaming || undefined}>
+        <div data-streaming={streaming || undefined}>
           {kids.length > 0 ? renderNode(kids) : <ScreenSkeleton />}
         </div>
       );
@@ -26,10 +27,12 @@ export function makeScreen(children: z.ZodType) {
 
 function ScreenSkeleton() {
   return (
-    <div className="wat-fix" aria-busy="true" aria-label="Building the screen">
-      <span className="wat-skel" style={{ width: "58%", height: 22 }} />
-      <span className="wat-skel" style={{ width: "92%", height: 12 }} />
-      <span className="wat-skel" style={{ width: "70%", height: 12 }} />
+    <div className="flex flex-col gap-3" aria-busy="true" aria-label="Building the screen">
+      <Skeleton className="h-6 w-3/5" />
+      <Skeleton className="h-3 w-11/12" />
+      <Skeleton className="h-3 w-2/3" />
+      <Skeleton className="mt-3 h-20 w-full" />
+      <Skeleton className="h-9 w-full" />
     </div>
   );
 }

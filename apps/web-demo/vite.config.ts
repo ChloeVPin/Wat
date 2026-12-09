@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 
 /** Serve /api/ask in dev with the same handler the edge function uses. */
 function devApi(env: Record<string, string>): Plugin {
@@ -27,6 +28,6 @@ function devApi(env: Record<string, string>): Plugin {
 }
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), devApi(loadEnv(mode, process.cwd(), ""))],
+  plugins: [react(), tailwindcss(), devApi(loadEnv(mode, process.cwd(), ""))],
   server: { port: 5199, host: "127.0.0.1" },
 }));

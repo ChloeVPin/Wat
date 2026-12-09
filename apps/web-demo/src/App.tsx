@@ -9,7 +9,7 @@ const systemTheme = (): Theme => (window.matchMedia("(prefers-color-scheme: dark
 const params = new URLSearchParams(location.search);
 
 export function App() {
-  const [theme, setTheme] = useState<Theme>(() => (params.get("theme") as Theme) || "dark");
+  const [theme, setTheme] = useState<Theme>(() => (params.get("theme") as Theme) || systemTheme());
   const [lines, setLines] = useState<TermLine[]>([]);
   const [cwd, setCwd] = useState("~/code");
   const [input, setInput] = useState("");
