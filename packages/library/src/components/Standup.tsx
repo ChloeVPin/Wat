@@ -4,7 +4,7 @@ import { z } from "zod/v4";
 import { arr, mutation, num, obj, plural, str } from "../util";
 import { draw, InkBox, seedOf, Sketch, Underline } from "../ink/ink";
 import { InkPlaceholder } from "../ink/ink";
-import { Lede, Page, ProjectDot, RunButton, Skeleton, Title } from "./shared";
+import { Lede, Page, ProjectDot, RunButton, Skeleton, Title, useSettled } from "./shared";
 
 type Repo = { repo: string; name: string; commits: { short: string; subject: string; at: string; ins: number; del: number }[] };
 
@@ -76,6 +76,7 @@ export const Standup = defineComponent({
   }),
   component: ({ props }) => {
     const streaming = useIsStreaming();
+    const settled = useSettled();
     const repos = readRepos(props.work);
     const field = useStateField("summary", props.summary);
     const text = str(field.value);
@@ -91,7 +92,7 @@ export const Standup = defineComponent({
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [repos.length, streaming]);
 
-    if (streaming && !repos.length) {
+    if (!settled && !repos.length) {
       return (
         <Page aria-busy="true">
           <header className="flex flex-col gap-2">

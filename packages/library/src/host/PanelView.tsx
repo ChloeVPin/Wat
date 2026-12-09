@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Renderer } from "@openuidev/react-lang";
 import { ChevronLeftIcon } from "lucide-react";
+import { cn } from "cn";
 import { watLibrary } from "../library";
 import { Button } from "../ui/button";
-import { Scribble } from "../ink/ink";
-import { Duck } from "../ink/art";
+import { InkBox } from "../ink/ink";
+import { Eraser, Mascot, type MascotState } from "../ink/art";
 import type { Session } from "./sessions";
 import { isMutation } from "@wat/tools/specs";
-import { watchTools } from "../components/shared";
+import { Lede, Page, Title, watchTools, type Mood } from "../components/shared";
+import { ScreenSkeleton } from "../components/Screen";
 
 export type PanelProps = {
   session: Session | null;
@@ -29,7 +31,6 @@ function Trigger({ session }: { session: Session | null }) {
   const text = session?.question ?? (failed ? last!.cmd : "");
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2 font-mono text-xs" title={(failed ? last!.cmd : text ? `wat ${text}` : undefined) ?? undefined}>
-      <svg viewBox="-36 -56 82 60" className="h-5 w-7 shrink-0" aria-hidden="true"><Duck seed={11} /></svg>
       <span className="text-muted-foreground select-none">{failed ? "$" : "wat"}</span>
       <span className="truncate">{text}</span>
       {failed && <span className="shrink-0 font-sans text-[13px] font-semibold text-pen">exit {last!.exit}</span>}
@@ -66,6 +67,110 @@ function useSystemTheme(): "light" | "dark" {
   return dark ? "dark" : "light";
 }
 
+const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
+const TIPS = [
+  "Esc tucks me away.",
+  `${MOD}[ goes back a screen.`,
+  `${MOD}Z undoes the last thing I did.`,
+  "Enter presses the yellow button.",
+  "Point at a button and its shell command shows at the bottom.",
+  "I never send what's inside your files. Peek at What wat sent.",
+  "Quack.",
+];
+
+/** The duck in the corner: what it is doing says what wat is doing. Click it for a tip. */
+function useDuck(session: Session | null, command: string): { state: MascotState; beat: number; poke: () => void; tip: string } {
+  const [mood, setMood] = useState<{ m: Mood | null; beat: number }>({ m: null, beat: 0 });
+  const [dozing, setDozing] = useState(false);
+  const [tip, setTip] = useState<{ i: number; on: boolean }>({ i: -1, on: false });
+  useEffect(() => {
+    const on = (e: Event) => {
+      const m = (e as CustomEvent<Mood>).detail;
+      setMood((cur) => (m === "calm" ? { m: null, beat: cur.beat } : { m, beat: cur.beat + 1 }));
+    };
+    window.addEventListener("wat:mood", on);
+    return () => window.removeEventListener("wat:mood", on);
+  }, []);
+  useEffect(() => {
+    if (!mood.m) return;
+    const t = setTimeout(() => setMood((cur) => ({ m: null, beat: cur.beat })), mood.m === "look" ? 4000 : 1500);
+    return () => clearTimeout(t);
+  }, [mood.beat, mood.m]);
+  useEffect(() => {
+    let t = setTimeout(() => setDozing(true), 45_000);
+    const wake = () => {
+      setDozing(false);
+      clearTimeout(t);
+      t = setTimeout(() => setDozing(true), 45_000);
+    };
+    window.addEventListener("pointermove", wake);
+    window.addEventListener("keydown", wake);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("pointermove", wake);
+      window.removeEventListener("keydown", wake);
+    };
+  }, []);
+  useEffect(() => {
+    if (!tip.on) return;
+    const t = setTimeout(() => setTip((x) => ({ ...x, on: false })), 4200);
+    return () => clearTimeout(t);
+  }, [tip]);
+
+  const failed = !!session?.error && !session.lang;
+  const state: MascotState = session?.streaming
+    ? "writing"
+    : mood.m === "happy" || mood.m === "worried"
+      ? mood.m
+      : failed
+        ? "worried"
+        : mood.m === "look" || command
+          ? "look"
+          : dozing
+            ? "asleep"
+            : "idle";
+  return {
+    state,
+    beat: mood.beat,
+    tip: tip.on ? TIPS[tip.i % TIPS.length] : "",
+    poke: () => {
+      setTip((x) => ({ i: x.i + 1, on: true }));
+      setMood((cur) => ({ m: "happy", beat: cur.beat + 1 }));
+    },
+  };
+}
+
+/** A speech bubble drawn under the duck. */
+function Bubble({ text }: { text: string }) {
+  return (
+    <div className="pointer-events-none absolute top-11 left-3 z-30 max-w-64 animate-[wat-row-open_220ms_both]" role="status" aria-live="polite">
+      <svg viewBox="0 0 20 12" className="ml-3 -mb-px block h-3 w-5" aria-hidden="true">
+        <path d="M2 12 Q6 4 4 0 Q10 6 16 12" fill="var(--paper)" stroke="var(--ink)" strokeWidth="1.5" strokeLinejoin="round" />
+      </svg>
+      <InkBox fill="none" radius={14} weight={1.5} key={text} className="bg-(--paper) px-3 py-2 text-[15px] leading-snug">
+        {text}
+      </InkBox>
+    </div>
+  );
+}
+
+type Swap = { from: Session; dir: 1 | -1; scroll: number; height: number };
+
+/** Crumbs the eraser leaves behind, along the line it rubs. */
+function Crumbs({ swap }: { swap: Swap }) {
+  return (
+    <>
+      {Array.from({ length: 9 }, (_, i) => {
+        const at = (i + 0.5) / 9;
+        const y = swap.dir === 1 ? at * swap.height : (1 - at) * swap.height;
+        const x = 18 + ((i * 37 + swap.from.id.length * 11) % 64);
+        return <span key={i} className="wat-crumb" style={{ top: y, left: `${x}%`, animationDelay: `${Math.round(at * 470)}ms`, transform: `rotate(${(i * 47) % 90}deg)` }} />;
+      })}
+    </>
+  );
+}
+
 export function PanelView(p: PanelProps) {
   const { session } = p;
   const system = useSystemTheme();
@@ -85,6 +190,32 @@ export function PanelView(p: PanelProps) {
     setDataError(false);
     setCommand("");
   }, [session?.id]);
+
+  // When the screen changes, the old one stays mounted for a moment and is rubbed out top to
+  // bottom (bottom to top going back) while the new one is drawn in behind the eraser.
+  const mainRef = useRef<HTMLElement>(null);
+  const [shown, setShown] = useState<Session | null>(session);
+  const [swap, setSwap] = useState<Swap | null>(null);
+  const lastDepth = useRef(p.depth);
+  if (session !== shown) {
+    if (session && shown && session.id !== shown.id && !reducedMotion()) {
+      const m = mainRef.current;
+      setSwap({ from: shown, dir: p.depth < lastDepth.current ? -1 : 1, scroll: m?.scrollTop ?? 0, height: Math.max(240, m?.clientHeight ?? 600) });
+    } else if (session?.id !== shown?.id) setSwap(null);
+    setShown(session);
+  }
+  useEffect(() => {
+    lastDepth.current = p.depth;
+  }, [p.depth]);
+  useLayoutEffect(() => {
+    if (session?.id && mainRef.current) mainRef.current.scrollTop = 0;
+  }, [session?.id]);
+  useEffect(() => {
+    if (!swap) return;
+    const t = setTimeout(() => setSwap(null), 580);
+    return () => clearTimeout(t);
+  }, [swap]);
+  const duck = useDuck(session, command);
 
   useEffect(() => {
     if (!toast) return;
@@ -125,6 +256,41 @@ export function PanelView(p: PanelProps) {
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  function screen(s: Session) {
+    if (s.error && !s.lang)
+      return (
+        <Page role="alert" className="pt-6">
+          <Title>That screen didn't come out.</Title>
+          <Lede>{s.error}</Lede>
+          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="min-h-12 self-start px-5 text-[17px] font-semibold" onClick={() => p.onAsk(s.question ?? "")} data-wat-primary="">
+            Try again
+          </InkBox>
+        </Page>
+      );
+    if (s.streaming && !s.lang) return <ScreenSkeleton />;
+    return (
+      <div className="wat-screen">
+      <Renderer
+        key={s.id}
+        library={watLibrary}
+        response={s.lang || null}
+        isStreaming={s.streaming}
+        toolProvider={tools}
+        initialState={s.state}
+        onStateUpdate={(state) => p.onState?.(s.id, state)}
+        // react-lang shows a stock spinner unless given something (null falls through to it).
+        // Screens draw their own loading states, so: nothing.
+        queryLoader={<></>}
+        onError={(errors) => s.id === session?.id && setDataError(errors.length > 0)}
+        onAction={(event) => {
+          if (event.type === "continue_conversation" && event.humanFriendlyMessage) p.onAsk(event.humanFriendlyMessage);
+          else if (event.type === "open_url") void p.toolProvider.open_url?.({ url: String(event.params.url ?? "") }).catch(() => setToast("wat only opens localhost links."));
+        }}
+      />
+      </div>
+    );
+  }
+
   return (
     <div className="wat-root wat-panel flex h-full flex-col overflow-hidden text-sm" data-theme={p.theme ?? system} ref={root}>
       <svg width="0" height="0" className="absolute" aria-hidden="true">
@@ -133,48 +299,45 @@ export function PanelView(p: PanelProps) {
           <feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" />
         </filter>
       </svg>
-      <header className="flex h-11 shrink-0 items-center gap-2 px-4">
+      <header className="relative flex h-11 shrink-0 items-center gap-2 px-3">
         {p.depth > 1 && (
           <Button type="button" variant="ghost" size="icon-xs" className="-ml-1.5" onClick={p.onBack} aria-label={`Back (${p.depth - 1} earlier)`} title="Back  ⌘[">
             <ChevronLeftIcon />
           </Button>
         )}
+        <button type="button" className="-my-1 -ml-1 shrink-0 rounded-lg" onClick={duck.poke} aria-label="wat's duck. Click for a tip." title="Quack">
+          <Mascot state={duck.state} beat={duck.beat} size={44} />
+        </button>
         <Trigger session={session} />
-        {session?.streaming && (
-          <span className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
-            <Scribble size={13} color="currentColor" />
-            Writing
-          </span>
-        )}
+        {session?.streaming && <span className="sr-only" role="status">Writing the screen</span>}
+        {duck.tip && <Bubble text={duck.tip} />}
       </header>
 
-      <main className="flex-1 overflow-y-auto px-4 pt-2 pb-4" aria-live="off">
+      <main className="relative flex-1 overflow-x-hidden overflow-y-auto px-4 pt-2 pb-4" aria-live="off" ref={mainRef}>
         {!session ? (
           p.idle
-        ) : session.error && !session.lang ? (
-          <div className="flex flex-col gap-3" role="alert">
-            <h1 className="text-xl font-semibold tracking-tight">wat couldn't build this screen</h1>
-            <p className="text-sm text-muted-foreground">{session.error}</p>
-            <Button type="button" variant="outline" className="self-start" onClick={() => p.onAsk(session.question ?? "")}>
-              Try again
-            </Button>
-          </div>
         ) : (
-          <Renderer
-            key={session.id}
-            library={watLibrary}
-            response={session.lang || null}
-            isStreaming={session.streaming}
-            toolProvider={tools}
-            initialState={session.state}
-            onStateUpdate={(state) => p.onState?.(session.id, state)}
-            queryLoader={null}
-            onError={(errors) => setDataError(errors.length > 0)}
-            onAction={(event) => {
-              if (event.type === "continue_conversation" && event.humanFriendlyMessage) p.onAsk(event.humanFriendlyMessage);
-              else if (event.type === "open_url") void p.toolProvider.open_url?.({ url: String(event.params.url ?? "") }).catch(() => setToast("wat only opens localhost links."));
-            }}
-          />
+          <div className={cn("relative", swap && "wat-swap")} data-dir={swap?.dir === -1 ? "back" : undefined} style={swap ? ({ "--vh": `${swap.height}px` } as CSSProperties) : undefined}>
+            {/* Same shape for both slots, so the outgoing screen keeps its state while it is erased. */}
+            {[
+              swap && (
+                <div key={swap.from.id} className="wat-leaving absolute inset-x-0 top-0" inert aria-hidden="true">
+                  <div style={{ marginTop: -swap.scroll }}>{screen(swap.from)}</div>
+                </div>
+              ),
+              <div key={session.id} className={swap ? "wat-arriving" : undefined}>
+                <div>{screen(session)}</div>
+              </div>,
+            ]}
+            {swap && (
+              <>
+                <div className="wat-eraser" aria-hidden="true">
+                  <div><Eraser /></div>
+                </div>
+                <Crumbs swap={swap} />
+              </>
+            )}
+          </div>
         )}
       </main>
 

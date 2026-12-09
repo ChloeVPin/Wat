@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { action, defineComponent, reactive, useIsStreaming, useStateField } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { formatBytes, tildify } from "@wat/tools/format";
@@ -7,7 +7,8 @@ import { arr, mutation, num, obj, plural, str, strs } from "../util";
 import { squarify } from "../treemap";
 import { draw, InkCheck, seedOf, Sketch, Underline, HL, INK, SOFT } from "../ink/ink";
 import { InkPlaceholder } from "../ink/ink";
-import { Check, Lede, Page, RunButton, Skeleton, useRolling } from "./shared";
+import { TrashCan } from "../ink/art";
+import { Check, Lede, Page, Row, RunButton, Skeleton, useExiting, useRolling, useSettled } from "./shared";
 
 type Item = { path: string; kind: string; project: string; bytes: number; staleDays: number };
 
@@ -50,7 +51,28 @@ function Tiles({ rects, selected }: { rects: { item: Item; x: number; y: number;
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rects, key],
   );
-  return <Sketch shapes={shapes} />;
+  // A new set of folders is a new map: draw it again rather than snapping tiles to new places.
+  const set = rects.map((r) => r.item.path).join("|");
+  return <Sketch key={set} shapes={shapes} animate stagger={Math.max(4, 360 / Math.max(1, rects.length))} duration={220} />;
+}
+
+type Rect = { item: Item; x: number; y: number; w: number; h: number };
+
+/** The tiles that were just moved to the Trash, flying into the can. */
+function Flight({ rects, tx, ty }: { rects: Rect[]; tx: number; ty: number }) {
+  const shapes = useMemo(
+    () => rects.map((r) => draw.rect(r.x + 2, r.y + 2, Math.max(2, r.w - 4), Math.max(2, r.h - 4), { seed: seedOf(r.item.path), roughness: 0.6, strokeWidth: 1, stroke: INK, fill: HL, fillStyle: "solid" })),
+    [rects],
+  );
+  return (
+    <svg viewBox={`0 0 ${MAP_W} ${MAP_H}`} className="pointer-events-none absolute inset-0 z-10 size-full overflow-visible" aria-hidden="true">
+      {rects.map((r, i) => (
+        <g key={r.item.path} className="wat-fly" style={{ "--dx": `${tx - (r.x + r.w / 2)}px`, "--dy": `${ty - (r.y + r.h / 2)}px`, animationDelay: `${Math.min(i, 24) * 16}ms` } as React.CSSProperties}>
+          <Sketch shapes={[shapes[i]]} />
+        </g>
+      ))}
+    </svg>
+  );
 }
 
 const MAP_W = 392;
@@ -96,15 +118,44 @@ export const DiskMap = defineComponent({
     const setAll = (pred: (i: Item) => boolean) => field.setValue(items.filter(pred).map((i) => i.path));
 
     const [showAll, setShowAll] = useState(false);
-    const visible = showAll ? items : items.slice(0, VISIBLE);
+    const visible = useExiting(showAll ? items : items.slice(0, VISIBLE), (i) => i.path);
     const rects = useMemo(() => squarify(items, (i) => i.bytes, MAP_W, MAP_H), [items]);
     const rollingTotal = useRolling(totalBytes);
-    const loading = items.length === 0 && !freed;
+
+    // When folders leave for the Trash, their tiles fly to the can in the corner.
+    const mapRef = useRef<HTMLDivElement>(null);
+    const binRef = useRef<HTMLSpanElement>(null);
+    const lastRects = useRef(rects);
+    const [flight, setFlight] = useState<{ rects: Rect[]; tx: number; ty: number; n: number } | null>(null);
+    useLayoutEffect(() => {
+      const before = lastRects.current;
+      lastRects.current = rects;
+      if (before === rects || result.status !== "success") return;
+      const still = new Set(items.map((i) => i.path));
+      const gone = before.filter((r) => !still.has(r.item.path));
+      const m = mapRef.current?.getBoundingClientRect();
+      const b = binRef.current?.getBoundingClientRect();
+      if (!gone.length || !m || !b || !m.width || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+      const k = MAP_W / m.width;
+      setFlight((f) => ({ rects: gone, tx: (b.left + b.width / 2 - m.left) * k, ty: (b.top + b.height * 0.6 - m.top) * k, n: (f?.n ?? 0) + 1 }));
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [rects]);
+    useEffect(() => {
+      if (!flight) return;
+      const t = setTimeout(() => setFlight(null), 1100);
+      return () => clearTimeout(t);
+    }, [flight]);
+    const binShown = result.status === "loading" || freed > 0 || !!flight;
+    const settled = useSettled();
+    const loading = items.length === 0 && !freed && !settled;
     const empty = !loading && items.length === 0;
 
     const kinds = new Map<string, number>();
     for (const i of items) if (selected.has(i.path)) kinds.set(i.kind, (kinds.get(i.kind) ?? 0) + 1);
     const staleCount = items.filter((i) => i.staleDays >= 90).length;
+    const seen = new Map<string, number>();
+    for (const i of items) if (i.project) seen.set(i.project, (seen.get(i.project) ?? 0) + 1);
+    const repeated = new Set([...seen].filter(([, n]) => n > 1).map(([p]) => p));
 
     if (loading) {
       return (
@@ -131,6 +182,11 @@ export const DiskMap = defineComponent({
             <Underline className="text-6xl leading-none font-extrabold tracking-tight tabular-nums">{bigNum}</Underline>
             <span className="text-2xl font-bold">{bigUnit}</span>
             <span className="text-lg text-muted-foreground">{allDone ? "freed" : selected.size ? "of old junk" : "selected"}</span>
+            {binShown && (
+              <span ref={binRef} className="ml-auto self-center">
+                <TrashCan open={result.status === "loading" || !!flight} full={freed > 0} className="h-12 w-11" />
+              </span>
+            )}
           </p>
           <Lede className="mt-1">
             {freed > 0
@@ -143,7 +199,8 @@ export const DiskMap = defineComponent({
 
         {items.length > 0 && (
           <>
-            <div className="relative w-full" style={{ aspectRatio: `${MAP_W} / ${MAP_H}` }} role="group" aria-label="Folders by size">
+            <div ref={mapRef} className="relative w-full" style={{ aspectRatio: `${MAP_W} / ${MAP_H}` }} role="group" aria-label="Folders by size">
+              {flight && <Flight key={flight.n} rects={flight.rects} tx={flight.tx} ty={flight.ty} />}
               <svg viewBox={`0 0 ${MAP_W} ${MAP_H}`} className="absolute inset-0 size-full overflow-visible" aria-hidden="true">
                 <Tiles rects={rects} selected={selected} />
                 {rects.map(({ item, x, y, w, h }) =>
@@ -171,18 +228,23 @@ export const DiskMap = defineComponent({
 
             <div className="flex flex-col">
               <ul aria-label="Reclaimable folders">
-                {visible.map((i) => {
-                  const on = selected.has(i.path);
+                {visible.map(({ item: i, gone, fresh }) => {
+                  const on = selected.has(i.path) || gone;
                   const name = i.project || KIND_LABEL[i.kind] || i.kind;
+                  // Two folders of one project (node_modules and .next) need telling apart.
+                  const kind = i.project && repeated.has(i.project) ? KIND_LABEL[i.kind] ?? i.kind : "";
                   return (
-                    <li key={i.path}>
+                    <Row key={i.path} gone={gone} fresh={fresh}>
                       <label className="flex items-center gap-3 py-1.5 text-[15px]">
-                        <InkCheck checked={on} onChange={() => toggle(i.path)} label={`${name}, ${formatBytes(i.bytes)}`} />
-                        <span className="min-w-0 flex-1 truncate font-semibold">{name}</span>
+                        <InkCheck checked={on} onChange={() => toggle(i.path)} label={`${name}${kind ? ` ${kind}` : ""}, ${formatBytes(i.bytes)}`} />
+                        <span className="min-w-0 flex-1 truncate font-semibold">
+                          {name}
+                          {kind && <span className="font-normal text-muted-foreground"> {kind}</span>}
+                        </span>
                         <span className="text-sm text-muted-foreground tabular-nums">{stale(i.staleDays)}</span>
                         <span className="min-w-16 text-right font-bold whitespace-nowrap tabular-nums">{formatBytes(i.bytes)}</span>
                       </label>
-                    </li>
+                    </Row>
                   );
                 })}
               </ul>

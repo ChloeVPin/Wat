@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Duck, InkBox } from "@wat/library";
 import { PanelView, useSessions } from "@wat/library/host";
 import { createSim, type TermLine } from "./sim";
 import { makeAsk } from "./ask";
@@ -6,7 +7,11 @@ import { SCENARIOS, type Scenario } from "./scenarios";
 
 type Theme = "light" | "dark";
 const systemTheme = (): Theme => (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const params = new URLSearchParams(location.search);
+/** Matches the width/margin transition on .demo-side in demo.css. */
+const SLIDE_MS = 450;
+const DAY_DUCK = { "--ink": "#262a33", "--hl": "#ffcf33", "--beak": "#f08a24" } as React.CSSProperties;
 
 export function App() {
   const [theme, setTheme] = useState<Theme>(() => (params.get("theme") as Theme) || systemTheme());
@@ -14,6 +19,9 @@ export function App() {
   const [cwd, setCwd] = useState("~/code");
   const [input, setInput] = useState("");
   const [open, setOpen] = useState(false);
+  // The panel stays mounted while it slides shut, then unmounts so it draws itself in again next time.
+  const [linger, setLinger] = useState(false);
+  const [active, setActive] = useState<string | null>(null);
   const termEnd = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -25,6 +33,38 @@ export function App() {
   useEffect(() => {
     termEnd.current?.scrollIntoView({ block: "end" });
   }, [lines]);
+
+  useEffect(() => {
+    if (open) {
+      setLinger(true);
+      return;
+    }
+    const t = setTimeout(() => setLinger(false), reducedMotion() ? 0 : SLIDE_MS + 40);
+    return () => clearTimeout(t);
+  }, [open]);
+
+  const hide = useCallback(() => {
+    setOpen(false);
+    inputRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  // The duck and ⌥Space are the desktop hotkey: show or hide the panel without typing anything.
+  const toggle = useCallback(() => {
+    if (open) return hide();
+    setOpen(true);
+    if (!current) void start(null);
+  }, [open, hide, current, start]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === "Space") {
+        e.preventDefault();
+        toggle();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toggle]);
 
   const runWat = useCallback(
     (question: string | null) => {
@@ -38,6 +78,7 @@ export function App() {
   const play = useCallback(
     (s: Scenario) => {
       const { cwd: dir, lines: l } = s.setup(sim);
+      setActive(s.id);
       setCwd(dir.replace(sim.HOME, "~"));
       setLines((cur) => [...cur, { kind: "dim", text: `cd ${dir.replace(sim.HOME, "~")}` }, ...l]);
       setTimeout(() => runWat(s.question), l.length ? 650 : 150);
@@ -61,38 +102,63 @@ export function App() {
     setInput("");
     if (!text) return;
     const m = /^wat(?:\s+(.*))?$/.exec(text);
-    if (m) runWat(m[1]?.trim() || null);
-    else print([{ kind: "cmd", text }, { kind: "dim", text: "This is a demo machine: only `wat` runs here. Try: wat what's eating my disk" }]);
+    if (m) {
+      setActive(null);
+      runWat(m[1]?.trim() || null);
+    } else print([{ kind: "cmd", text }, { kind: "dim", text: "This is a demo machine: only `wat` runs here. Try: wat what's eating my disk" }]);
   };
 
-  return (
-    <div className="demo" data-theme={theme}>
-      <div className="demo-banner" role="note">
-        <span>
-          <strong>Demo machine.</strong> Nothing here touches your computer. <a href="https://github.com/" data-repo-link>Install wat</a> for the real thing.
-        </span>
-        <button type="button" className="demo-theme" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}>
-          {theme === "dark" ? "Light" : "Dark"}
-        </button>
-      </div>
+  const next = theme === "dark" ? "light" : "dark";
 
-      <div className="demo-stage">
+  return (
+    <div className="demo demo-shell" data-theme={theme}>
+      <header className="demo-top">
+        <p className="demo-note" role="note">
+          <b>Demo machine.</b> Nothing here touches your computer. <a href="https://github.com/" data-repo-link>Install wat</a> for the real thing.
+        </p>
+        <button type="button" className="demo-theme" onClick={() => setTheme(next)} aria-label={`Switch to ${next} mode`}>
+          {next} mode
+        </button>
+      </header>
+
+      <div className={`demo-stage${open ? " is-open" : ""}`}>
         <section className="demo-term" aria-label="Terminal on the demo machine" onClick={() => inputRef.current?.focus()}>
-          <div className="demo-term-bar" aria-hidden="true">
-            <i /><i /><i />
-            <span>{cwd} · zsh</span>
+          <div className="demo-term-bar">
+            <span className="demo-term-dots" aria-hidden="true">
+              <i /><i /><i />
+            </span>
+            <span className="demo-term-title" aria-hidden="true">{cwd} · zsh</span>
+            <button
+              type="button"
+              className="demo-duck"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggle();
+              }}
+              aria-label={open ? "Hide wat" : "Open wat"}
+              aria-keyshortcuts="Alt+Space"
+              aria-controls="demo-side"
+            >
+              {/* always the daytime duck: yellow with a pencil-dark eye, whatever the page theme */}
+              <svg viewBox="-38 -54 84 58" style={DAY_DUCK} aria-hidden="true">
+                <Duck seed={11} mood={open ? "happy" : "plain"} />
+              </svg>
+              <span className="demo-tip" aria-hidden="true">
+                {open ? "Hide wat" : "Open wat"} <kbd>⌥Space</kbd>
+              </span>
+            </button>
           </div>
           <div className="demo-term-body">
             {lines.length === 0 && (
               <div className="demo-hello">
                 <p className="demo-hello-title">The terminal was the first chat window.</p>
-                <p>Every error is a wall of text. Type <b>wat</b> and get the one screen that fixes it, with real buttons. Pick a bad moment below, or type your own.</p>
+                <p>When something breaks, type <b>wat</b>. Or pick a bad moment below.</p>
               </div>
             )}
             {lines.map((l, i) => (
               <div key={i} className={`demo-line is-${l.kind}`}>
                 {l.kind === "cmd" && <span className="demo-ps1" aria-hidden="true">% </span>}
-                {l.text || "\u00a0"}
+                {l.text || " "}
               </div>
             ))}
             <form className="demo-prompt" onSubmit={submit}>
@@ -101,31 +167,37 @@ export function App() {
             </form>
             <div ref={termEnd} />
           </div>
-          <div className="demo-chips" role="group" aria-label="Bad moments to try">
-            {SCENARIOS.map((s) => (
-              <button key={s.id} type="button" onClick={(e) => { e.stopPropagation(); play(s); }}>
-                {s.chip}
-              </button>
-            ))}
-          </div>
         </section>
 
-        <aside className={`demo-panel ${open ? "is-open" : ""}`} aria-label="wat panel" aria-hidden={!open}>
-          {open && (
-            <PanelView
-              session={current}
-              depth={depth}
-              toolProvider={sim.tools}
-              theme={theme}
-              onAsk={(q) => runWat(q || null)}
-              onBack={back}
-              onHide={() => setOpen(false)}
-              onState={saveState}
-              onUndo={async () => ({ ok: true, message: "On your machine ⌘Z reverses the last action. The demo machine resets on reload." })}
-            />
+        <aside id="demo-side" className="demo-side" aria-label="wat panel" aria-hidden={!open} inert={!open}>
+          {(open || linger) && (
+            <div className="demo-side-sheet">
+              <PanelView
+                session={current}
+                depth={depth}
+                toolProvider={sim.tools}
+                theme={theme}
+                onAsk={(q) => runWat(q || null)}
+                onBack={back}
+                onHide={hide}
+                onState={saveState}
+                onUndo={async () => ({ ok: true, message: "On your machine ⌘Z reverses the last action. The demo machine resets on reload." })}
+              />
+              <InkBox aria-hidden="true" radius={13} weight={1.7} className="demo-side-ink" style={{ position: "absolute", inset: 3, pointerEvents: "none" }} />
+            </div>
           )}
         </aside>
       </div>
+
+      <nav className="demo-chips" aria-label="Bad moments to try">
+        <span className="demo-chips-label">try a bad moment</span>
+        {SCENARIOS.map((s) => (
+          // the picked chip is scribbled in with highlighter; at night a flat wash keeps chalk text legible
+          <InkBox key={s.id} as="button" type="button" radius={9} weight={1.3} fill={active !== s.id ? "none" : theme === "dark" ? "wash" : "hatch"} tone={active === s.id && theme === "dark" ? "var(--hl-wash)" : undefined} className="demo-chip" onClick={() => play(s)}>
+            {s.chip}
+          </InkBox>
+        ))}
+      </nav>
     </div>
   );
 }

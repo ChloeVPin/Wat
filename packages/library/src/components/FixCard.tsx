@@ -84,7 +84,9 @@ export const FixCard = defineComponent({
         )}
         {facts.length > 0 && <div className="flex flex-col gap-2">{renderNode(facts)}</div>}
         {actions.length > 0 ? (
-          <div className={worked ? "hidden" : "flex flex-col gap-3"}>{renderNode(worked ? [worked] : actions)}</div>
+          <div className={worked ? "wat-row-out" : undefined} aria-hidden={worked ? true : undefined} inert={worked ? true : undefined}>
+            <div className="flex flex-col gap-3">{renderNode(actions)}</div>
+          </div>
         ) : streaming ? (
           <InkPlaceholder className="h-12 w-full" />
         ) : null}

@@ -7,14 +7,14 @@ import { draw, seedOf, Sketch, useDrawOn, HL, INK, OK, RED, SOFT, type SketchMot
 const BODY = "M-25 -7C-28 -24 -10 -27 1 -23C4 -31 3 -40 11 -46C21 -53 34 -45 32 -33C31 -27 28 -24 25 -20C30 -10 26 0 14 0H-12C-20 0 -24 -2 -25 -7Z";
 
 /** The duck, facing right, feet at (0,0). About 60 wide, 52 tall. */
-export function Duck({ x = 0, y = 0, flip, mood = "plain", seed = 3, scale = 1, className, ...motion }: { x?: number; y?: number; flip?: boolean; mood?: "plain" | "happy" | "wat"; seed?: number; scale?: number; className?: string } & SketchMotion) {
+export function Duck({ x = 0, y = 0, flip, mood = "plain", seed = 3, scale = 1, className, ...motion }: { x?: number; y?: number; flip?: boolean; mood?: "plain" | "happy" | "wat" | "none"; seed?: number; scale?: number; className?: string } & SketchMotion) {
   const shapes = useMemo(
     () => [
       draw.path("M-25 -8l-8 -9", { seed, roughness: 0.5 }),
       draw.path(BODY, { seed, roughness: 0.7, fill: HL, fillStyle: "solid" }),
       draw.path("M30 -37l12 3l-11 5", { seed, roughness: 0.5, fill: "var(--beak)", fillStyle: "solid" }),
       draw.path("M-10 -15q10 9 19 -3", { seed, roughness: 0.6 }),
-      ...(mood === "happy" ? [draw.path("M17 -39q3 -4 6 0", { seed, roughness: 0.3, strokeWidth: 1.8 })] : [draw.circle(20, -39, 3.4, { seed, roughness: 0.3, fill: INK, fillStyle: "solid" })]),
+      ...(mood === "none" ? [] : mood === "happy" ? [draw.path("M17 -39q3 -4 6 0", { seed, roughness: 0.3, strokeWidth: 1.8 })] : [draw.circle(20, -39, 3.4, { seed, roughness: 0.3, fill: INK, fillStyle: "solid" })]),
     ],
     [seed, mood],
   );
@@ -112,6 +112,88 @@ export function PortScene({ port, holder, since, state, you }: { port: number; h
         </>
       )}
       {state === "loading" && <text x="200" y="60" textAnchor="middle" style={{ ...hand, fontSize: 14, fill: SOFT }}>looking…</text>}
+    </svg>
+  );
+}
+
+export type MascotState = "idle" | "writing" | "happy" | "worried" | "look" | "asleep";
+
+/**
+ * wat's duck, the one that stays in the panel while screens come and go. It writes while
+ * the screen is being written, hops when a fix works, frets when something fails, leans
+ * toward the button you are about to press, blinks, and dozes when nothing is going on.
+ */
+export function Mascot({ state, beat = 0, size = 40 }: { state: MascotState; beat?: number; size?: number }) {
+  const extras = useMemo(
+    () => ({
+      eye: [draw.circle(20.5, -39, 5.2, { seed: 2, roughness: 0.15, strokeWidth: 1.2, fill: INK, fillStyle: "solid" })],
+      shut: [draw.path("M16 -39q4.5 3.5 9 0", { seed: 2, roughness: 0.3, strokeWidth: 2.4 })],
+      pencil: [
+        draw.path("M33 -16l16 -14l4 4l-16 14l-6 2z", { seed: 4, roughness: 0.5, strokeWidth: 1.4, fill: HL, fillStyle: "solid" }),
+        draw.path("M31 -10l6 -2l-4 -4z", { seed: 4, roughness: 0.3, strokeWidth: 1.2, fill: INK, fillStyle: "solid" }),
+      ],
+      line: [draw.path("M22 4q5 -5 10 0t10 0t10 0", { seed: 5, roughness: 0.6, strokeWidth: 1.4, stroke: SOFT })],
+      sparkle: [draw.path("M-30 -50v10M-35 -45h10", { seed: 6, roughness: 0.4, stroke: OK, strokeWidth: 2 }), draw.path("M47 -54v8M43 -50h8", { seed: 7, roughness: 0.4, stroke: OK, strokeWidth: 1.8 })],
+      worry: [draw.path("M38 -66q0 -8 7 -8q7 0 7 6q0 5 -6 7v4", { seed: 8, roughness: 0.4, stroke: RED, strokeWidth: 2 }), draw.circle(46, -48, 2.4, { seed: 8, stroke: RED, fill: RED, fillStyle: "solid", roughness: 0.2 })],
+      zzz: [draw.path("M40 -62h7l-7 8h7", { seed: 9, roughness: 0.3, stroke: SOFT, strokeWidth: 1.3 })],
+    }),
+    [],
+  );
+  const eyesShut = state === "happy" || state === "asleep";
+  return (
+    <svg viewBox="-38 -60 88 66" width={size} height={size * (66 / 88)} className="overflow-visible" aria-hidden="true">
+      <g className="wat-duck" data-state={state} key={`${state}-${beat}`}>
+        <Duck mood="none" seed={11} />
+        {eyesShut ? <Sketch shapes={extras.shut} /> : <g className="wat-blink"><Sketch shapes={extras.eye} /></g>}
+        {state === "writing" && (
+          <>
+            <g className="wat-pencil"><Sketch shapes={extras.pencil} /></g>
+            <path d="M22 4q5 -5 10 0t10 0t10 0" className="wat-scribble-line" />
+          </>
+        )}
+        {state === "happy" && <Sketch shapes={extras.sparkle} animate stagger={120} duration={240} />}
+        {state === "worried" && <Sketch shapes={extras.worry} animate stagger={160} duration={260} />}
+        {state === "asleep" && <g className="wat-zzz"><Sketch shapes={extras.zzz} /></g>}
+      </g>
+    </svg>
+  );
+}
+
+/** A pink eraser, sleeve and all, for wiping one screen away before the next is drawn. */
+export function Eraser() {
+  const shapes = useMemo(
+    () => [
+      draw.path("M4 6h44q6 0 6 6v12q0 6 -6 6h-44q-4 0 -4 -4v-16q0 -4 4 -4z", { seed: 12, roughness: 0.6, strokeWidth: 1.6, fill: "var(--eraser)", fillStyle: "solid" }),
+      draw.path("M30 6v24M40 6v24", { seed: 13, roughness: 0.5, strokeWidth: 1.3 }),
+      draw.path("M30 6h10v24h-10z", { seed: 14, roughness: 0, stroke: "none", fill: "var(--biro)", fillStyle: "solid" }),
+    ],
+    [],
+  );
+  return (
+    <svg viewBox="-2 2 60 32" width="64" height="34" className="overflow-visible" aria-hidden="true">
+      <Sketch shapes={shapes} />
+    </svg>
+  );
+}
+
+/** The Trash, as a doodle. The lid lifts while things are on their way and drops when they land. */
+export function TrashCan({ open, full, className }: { open: boolean; full: boolean; className?: string }) {
+  const body = useMemo(
+    () => [
+      draw.path("M9 15 L33 15 L30 44 L12 44 Z", { seed: 31, roughness: 0.7, strokeWidth: 1.7, ...(full ? { fill: HL, fillStyle: "hachure", hachureGap: 3.5, fillWeight: 1.6, hachureAngle: -40 } : {}) }),
+      draw.path("M16 20 L17 39 M21 20 L21 39 M26 20 L25 39", { seed: 32, roughness: 0.6, strokeWidth: 1.2 }),
+    ],
+    [full],
+  );
+  const lid = useMemo(() => [draw.path("M5 12 L37 12", { seed: 33, roughness: 0.6, strokeWidth: 2 }), draw.path("M17 12 Q21 5 25 12", { seed: 34, roughness: 0.4, strokeWidth: 1.6 })], []);
+  return (
+    <svg viewBox="0 0 42 48" className={cn("overflow-visible", className)} aria-hidden="true">
+      <g className="wat-bin" data-full={full || undefined}>
+        <Sketch shapes={body} animate stagger={90} duration={240} />
+        <g className="wat-lid" data-open={open || undefined}>
+          <Sketch shapes={lid} animate delay={160} duration={200} />
+        </g>
+      </g>
     </svg>
   );
 }

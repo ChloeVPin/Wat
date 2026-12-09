@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { arr, mutation, num, obj, str } from "../util";
 import { draw, seedOf, Sketch, Underline, INK } from "../ink/ink";
 import { Duck } from "../ink/art";
-import { Page, RunButton, Skeleton, Title } from "./shared";
+import { Page, Row, RunButton, Skeleton, Title, useExiting, useSettled } from "./shared";
 import { shortCommand } from "./basics";
 
 const wait = () => new Promise((r) => setTimeout(r, 0));
@@ -39,14 +39,15 @@ export const PortMap = defineComponent({
     const trigger = useTriggerAction();
     const pidField = useStateField("pid", props.pid);
     const result = mutation(props.result);
+    const settled = useSettled();
     const ports = arr(obj(props.ports).ports).map(obj).filter((p) => num(p.port) > 0 && num(p.pid) > 0);
-    const projects = [...new Set(ports.map((p) => str(p.project) || "unknown"))];
+    const rows = useExiting(ports, (p) => `${num(p.port)}-${num(p.pid)}`);
 
-    if (!ports.length) {
+    if (!rows.length) {
       return (
-        <Page aria-busy={streaming}>
+        <Page aria-busy={!settled}>
           <header className="flex flex-col gap-1.5">
-            {streaming ? (
+            {!settled ? (
               <>
                 <Skeleton w="50%" h={22} />
                 <Skeleton w="70%" />
@@ -55,7 +56,7 @@ export const PortMap = defineComponent({
               <Title>Nothing running</Title>
             )}
           </header>
-          {!streaming && (
+          {settled && (
             <svg viewBox="0 0 120 64" className="w-28" aria-hidden="true">
               <Sketch shapes={[draw.line(4, 60, 116, 60, { seed: 4, roughness: 1.2, stroke: "var(--ink-soft)", strokeWidth: 1.2 })]} />
               <Duck x={56} y={60} mood="happy" seed={4} />
@@ -71,17 +72,13 @@ export const PortMap = defineComponent({
             <Underline className="tabular-nums">{ports.length}</Underline> {ports.length === 1 ? "server" : "servers"} running
           </Title>
         </header>
-        <div className="flex flex-col">
-          {projects.map((project) => {
-            const list = ports.filter((p) => (str(p.project) || "unknown") === project);
-            return (
-              <section key={project} aria-label={project}>
-                <ul>
-                  {list.map((p) => {
+        <ul aria-label="Servers">
+                  {rows.map(({ item: p, key, gone, fresh }) => {
                     const pid = num(p.pid);
                     const port = num(p.port);
+                    const project = str(p.project) || "unknown";
                     return (
-                      <li key={`${port}-${pid}`} className="flex items-center gap-3 py-2">
+                      <Row key={key} gone={gone} fresh={fresh} className="flex items-center gap-3 py-2">
                         <Crate port={port} />
                         <span className="flex min-w-0 flex-1 flex-col">
                           <span className="truncate text-[17px] leading-tight font-bold">{project}</span>
@@ -106,14 +103,10 @@ export const PortMap = defineComponent({
                             }}
                           />
                         </span>
-                      </li>
+                      </Row>
                     );
                   })}
-                </ul>
-              </section>
-            );
-          })}
-        </div>
+        </ul>
       </Page>
     );
   },

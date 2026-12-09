@@ -1,10 +1,10 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { action, defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { timeAgo } from "@wat/tools/format";
 import { cn } from "cn";
 import { arr, bool, mutation, nodes, obj, oneOf, str } from "../util";
-import { InkBox, PenCircle, RED } from "../ink/ink";
+import { InkBox, PenCircle, RED, Strike } from "../ink/ink";
 import { InkPlaceholder } from "../ink/ink";
 import { Check, Lede, Page, RunButton, RunOutcome, Skeleton, Title, type Outcome } from "./shared";
 import { Notice } from "./basics";
@@ -107,6 +107,17 @@ export const CommitUndo = defineComponent({
     const doneEffect = doneOption ? oneOf(doneOption.props.effect, EFFECTS, "keep-staged") : null;
     const undone = !!doneOption && (doneEffect === "message-only" || doneEffect === "revert" || !stillThere);
 
+    // An undone commit is struck through, then peeled off the stack, leaving the one before it
+    // on top: which is exactly where the branch now points.
+    const leaving = undone && doneEffect !== "message-only" && doneEffect !== "revert";
+    const [peeled, setPeeled] = useState(false);
+    useEffect(() => {
+      if (!leaving) return;
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      const t = setTimeout(() => setPeeled(true), reduced ? 0 : 1500);
+      return () => clearTimeout(t);
+    }, [leaving]);
+
     if (!target) {
       return (
         <Page aria-busy="true">
@@ -165,13 +176,34 @@ export const CommitUndo = defineComponent({
         </header>
 
         {/* The commit as a note stuck on the page, with the ones before it peeking out behind. */}
+        {gone && peeled ? (
+          <div className="relative isolate mx-3 mt-1 mb-3" aria-label={`Now on top of ${branch || "this branch"}`}>
+            {rest.slice(1, 3).map((c, i) => (
+              <InkBox key={c.sha} stroke="var(--ink-soft)" weight={1.1} radius={6} className="absolute inset-0" style={{ transform: `translate(${(i + 1) * 7}px, ${(i + 1) * 7}px) rotate(${i ? 1.2 : -0.6}deg)`, zIndex: -1 - i }} aria-hidden="true" />
+            ))}
+            {rest[0] ? (
+              <InkBox fill="wash" tone="var(--hl-wash)" radius={6} className="wat-row-in rotate-[-0.6deg] px-5 py-4">
+                <p className="flex items-baseline justify-between gap-3">
+                  <span className="truncate text-xl font-bold">{rest[0].subject}</span>
+                  <span className="shrink-0 font-mono text-xs text-muted-foreground">{rest[0].short}</span>
+                </p>
+              </InkBox>
+            ) : (
+              <InkBox dashed stroke="var(--ink-soft)" radius={6} className="h-16" aria-label="No commits left on this branch" />
+            )}
+          </div>
+        ) : (
         <div className="relative isolate mx-3 mt-1 mb-3" aria-label={`Last commit on ${branch || "this branch"}`}>
           {rest.slice(0, 2).map((c, i) => (
             <InkBox key={c.sha} stroke="var(--ink-soft)" weight={1.1} radius={6} className="absolute inset-0" style={{ transform: `translate(${(i + 1) * 7}px, ${(i + 1) * 7}px) rotate(${i ? 1.2 : -0.6}deg)`, zIndex: -1 - i }} aria-hidden="true" />
           ))}
-          <InkBox fill="wash" tone={gone ? "var(--paper)" : "var(--hl-wash)"} dashed={gone} radius={6} className={cn("-rotate-1 px-5 py-4", gone && "text-muted-foreground")}>
+          <InkBox fill="wash" tone="var(--hl-wash)" radius={6} className={cn("-rotate-1 px-5 py-4", gone && "wat-peel")} style={{ zIndex: 1 }}>
             <p className="flex items-baseline justify-between gap-3">
-              <span className={cn("truncate text-xl font-bold", gone && "line-through decoration-pen decoration-2")}>{target.subject}</span>
+              {gone ? (
+                <Strike className="truncate text-xl font-bold">{target.subject}</Strike>
+              ) : (
+                <span className="truncate text-xl font-bold">{target.subject}</span>
+              )}
               {(gone || target.pushed) && <span className={cn("shrink-0 text-sm font-semibold", gone ? "text-muted-foreground" : "text-pen")}>{gone ? "undone" : "pushed"}</span>}
             </p>
             {target.files.length > 0 && (
@@ -193,13 +225,17 @@ export const CommitUndo = defineComponent({
             )}
           </InkBox>
         </div>
+        )}
 
         {notes.length > 0 && <div className="flex flex-col gap-2">{renderNode(notes)}</div>}
 
         {options.length > 0 ? (
-          <ul className={undone ? "hidden" : "flex flex-col gap-3"} aria-label="Ways to undo">
-            {renderNode(undone && doneOption ? [doneOption] : options)}
-          </ul>
+          // Once it worked, the choices are rubbed out and the page closes up.
+          <div className={undone ? "wat-row-out" : undefined} aria-hidden={undone || undefined} inert={undone || undefined}>
+            <ul className="flex flex-col gap-3" aria-label="Ways to undo">
+              {renderNode(options)}
+            </ul>
+          </div>
         ) : streaming ? (
           <InkPlaceholder className="h-12 w-full" />
         ) : null}

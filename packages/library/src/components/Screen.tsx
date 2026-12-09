@@ -25,7 +25,7 @@ export function makeScreen(children: z.ZodType) {
   });
 }
 
-function ScreenSkeleton() {
+export function ScreenSkeleton() {
   return (
     <div className="flex flex-col gap-4" aria-busy="true" aria-label="Building the screen">
       <InkSkeleton w="62%" h={24} />

@@ -144,7 +144,8 @@ export function InkBox({ as = "div", fill = "none", tone = HL, stroke = INK, wei
     if (fill === "wash") out.push(gen.path(d, { seed: s, roughness: 0, stroke: "none", fill: tone, fillStyle: "solid" }));
     if (fill === "hatch") {
       out.push(gen.path(d, { seed: s, roughness: 0, stroke: "none", fill: "var(--hl-wash)", fillStyle: "solid" }));
-      out.push(gen.path(roundRect(5, 5, w - 10, h - 10, radius), { seed: s, roughness: 0.5, stroke: "none", fill: tone, fillStyle: "hachure", hachureGap: 5.5, hachureAngle: -52, fillWeight: 2.6 }));
+      // Highlighter yellow is softened in dark mode (--hl-hatch) so light text on it stays readable.
+      out.push(gen.path(roundRect(5, 5, w - 10, h - 10, radius), { seed: s, roughness: 0.5, stroke: "none", fill: tone === HL ? "var(--hl-hatch)" : tone, fillStyle: "hachure", hachureGap: 5.5, hachureAngle: -52, fillWeight: 2.6 }));
     }
     if (outline) out.push(gen.path(d, { seed: s, roughness: 0.9, bowing: 0.8, stroke, strokeWidth: weight, strokeLineDash: dashed ? [5, 5] : undefined }));
     return out;
@@ -155,6 +156,7 @@ export function InkBox({ as = "div", fill = "none", tone = HL, stroke = INK, wei
       ref={ref as never}
       className={cn("relative isolate", className)}
       style={style}
+      data-fill={fill === "none" ? undefined : fill}
       onPointerDown={(e: React.PointerEvent) => {
         if (as === "button" || as === "label") setPress((n) => n + 1);
         (onPointerDown as ((e: React.PointerEvent) => void) | undefined)?.(e);
@@ -187,6 +189,21 @@ export function Underline({ children, color = HL, className }: { children: React
 }
 
 /** The red-pen ring a reviewer draws around the one thing that matters. */
+/** A pen stroke struck through text, drawn on when it appears. */
+export function Strike({ children, color = RED, delay = 0, className }: { children: ReactNode; color?: string; delay?: number; className?: string }) {
+  const s = useSeed();
+  const [ref, { w, h }] = useBox<HTMLSpanElement>();
+  const shapes = useMemo(() => (w ? [gen.line(-4, h * 0.58, w + 4, h * 0.48, { seed: s, roughness: 1.1, bowing: 2, stroke: color, strokeWidth: 2.6 })] : []), [w, h, s, color]);
+  return (
+    <span ref={ref} className={cn("relative inline-block max-w-full", className)}>
+      {children}
+      <svg className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden="true">
+        <Sketch shapes={shapes} animate delay={delay} stagger={140} duration={300} />
+      </svg>
+    </span>
+  );
+}
+
 export function PenCircle({ children, color = RED, className }: { children: ReactNode; color?: string; className?: string }) {
   const s = useSeed();
   const [ref, { w, h, delay }] = useBox<HTMLSpanElement>();

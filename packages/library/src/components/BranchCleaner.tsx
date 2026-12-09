@@ -4,7 +4,7 @@ import { z } from "zod/v4";
 import { cn } from "cn";
 import { arr, bool, mutation, num, obj, plural, str, strs } from "../util";
 import { InkCheck, Underline } from "../ink/ink";
-import { Check, Lede, Page, ProjectDot, RunButton, Skeleton, Title } from "./shared";
+import { Check, Lede, Page, ProjectDot, Row, RunButton, Skeleton, Title, useExiting, useSettled } from "./shared";
 
 type B = { repo: string; repoName: string; name: string; merged: boolean; current: boolean; isDefault: boolean; hasRemote: boolean; staleDays: number };
 
@@ -36,6 +36,7 @@ export const BranchCleaner = defineComponent({
   }),
   component: ({ props }) => {
     const streaming = useIsStreaming();
+    const settled = useSettled();
     const branches = readBranches(props.branches);
     const repoField = useStateField("repo", props.repo);
     const selField = useStateField("selected", props.selected);
@@ -67,12 +68,13 @@ export const BranchCleaner = defineComponent({
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [result.status]);
 
+    const rows = useExiting(branches, (b) => `${b.repo}\u0000${b.name}`);
     if (!branches.length) {
       const done = Object.keys(cleaned).length > 0;
       return (
-        <Page aria-busy={streaming}>
+        <Page aria-busy={!settled}>
           <header className="flex flex-col gap-1.5">
-            {streaming ? (
+            {!settled && !done ? (
               <>
                 <Skeleton w="55%" h={22} />
                 <Skeleton w="75%" />
@@ -127,17 +129,17 @@ export const BranchCleaner = defineComponent({
                   <span className="min-w-0 truncate">{name}</span>
                 </h2>
                 <ul className="mt-1 mb-3">
-                  {list.map((b) => {
-                    const on = chosen.includes(b.name);
+                  {rows.filter((r) => r.item.repo === repo).map(({ item: b, key, gone, fresh }) => {
+                    const on = chosen.includes(b.name) || (gone && !!lastRun.current?.names.includes(b.name));
                     const state = b.current ? "current" : b.merged ? "merged" : "not merged";
                     return (
-                      <li key={b.name}>
+                      <Row key={key} gone={gone} fresh={fresh}>
                         <label className={cn("flex items-center gap-3 py-1.5 text-[15px]", b.current && "text-muted-foreground")}>
                           <InkCheck checked={on} disabled={b.current} onChange={() => toggle(repo, b.name)} label={`${b.name}, ${state}`} />
                           <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{b.name}</span>
                           <span className={cn("shrink-0 text-sm", !b.current && !b.merged ? "font-semibold text-pen" : "text-muted-foreground")}>{state}</span>
                         </label>
-                      </li>
+                      </Row>
                     );
                   })}
                 </ul>

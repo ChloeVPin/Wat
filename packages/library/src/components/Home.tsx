@@ -6,7 +6,7 @@ import { GitBranchIcon, HardDriveIcon, HistoryIcon, ServerIcon, type LucideIcon 
 import { arr, num, obj, plural, str } from "../util";
 import { InkBox } from "../ink/ink";
 import { Duck } from "../ink/art";
-import { Page, Skeleton, Title } from "./shared";
+import { Page, Skeleton, Title, useSettled } from "./shared";
 
 type RowProps = { icon: LucideIcon; big: string; label: string; ask: string; loading: boolean; quiet?: boolean; children?: React.ReactNode };
 
@@ -39,7 +39,7 @@ export const Home = defineComponent({
     work: z.any().optional().describe('Query("commits_since", {since: "yesterday"}, {total: 0, repos: []})'),
   }),
   component: ({ props }) => {
-    const streaming = useIsStreaming();
+    const settled = useSettled();
     const ports = arr(obj(props.ports).ports).map(obj).filter((p) => num(p.port) > 0);
     const junk = arr(obj(props.junk).items).map(obj);
     const staleBytes = junk.filter((i) => num(i.staleDays) >= 90).reduce((s, i) => s + num(i.bytes), 0);
@@ -49,9 +49,8 @@ export const Home = defineComponent({
     const repos = arr(work.repos).map(obj);
     const commits = num(work.total) || repos.reduce((s, r) => s + arr(r.commits).length, 0);
     const mergedRepos = new Set(merged.map((b) => str(b.repoName)));
-    // A query that has not answered yet is indistinguishable from "zero" in the data, so
-    // only show skeletons while the screen itself is still being written.
-    const loading = streaming;
+    // A query that has not answered yet looks exactly like "zero", so zero rows wait for it.
+    const loading = !settled;
     const staleCount = junk.filter((i) => num(i.staleDays) >= 90).length;
     return (
       <Page data-tone="info">

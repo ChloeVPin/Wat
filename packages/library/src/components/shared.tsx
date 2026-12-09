@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { useIsStreaming, useTriggerAction } from "@openuidev/react-lang";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useIsQueryLoading, useIsStreaming, useTriggerAction } from "@openuidev/react-lang";
 import { cn } from "cn";
 import { InkBox, InkSkeleton, Scribble, Tick, INK, OK, RED } from "../ink/ink";
 import { projectHue } from "@wat/tools/format";
@@ -47,6 +47,29 @@ export function watchTools(tools: Tools, isMutation: (name: string) => boolean):
     ]),
   );
 }
+
+/**
+ * True once the screen is written and its queries have answered at least once. Until then an
+ * empty list means "not known yet", never "nothing there": a screen must not say "Nothing
+ * running" while it is still asking.
+ */
+export function useSettled(): boolean {
+  const streaming = useIsStreaming();
+  const loading = useIsQueryLoading();
+  const [settled, setSettled] = useState(false);
+  const busy = streaming || loading;
+  useEffect(() => {
+    if (settled || busy) return;
+    // Queries start in an effect after the last chunk; give them a beat to register.
+    const t = setTimeout(() => setSettled(true), 150);
+    return () => clearTimeout(t);
+  }, [busy, settled]);
+  return settled;
+}
+
+/** Tells the duck in the header how things went. */
+export type Mood = "happy" | "worried" | "look" | "calm";
+export const setMood = (m: Mood) => typeof window !== "undefined" && window.dispatchEvent(new CustomEvent("wat:mood", { detail: m }));
 
 /** Screens that change once an action has worked (FixCard, CommitUndo) listen here. */
 export type Outcome = { label: string; phase: "done" | "error"; note: string };
@@ -97,6 +120,54 @@ export function Lede({ className, ...props }: React.ComponentProps<"p">) {
 
 const reducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * Keeps rows that just left a list around for a moment, marked gone, at the place they were,
+ * so they can be rubbed out and the list can close up instead of jumping.
+ */
+export function useExiting<T>(items: T[], keyOf: (t: T) => string, ms = 560): { item: T; key: string; gone: boolean; fresh: boolean }[] {
+  const prev = useRef<T[]>(items);
+  // When each key first showed up, so rows that arrive after the screen is up can slide in.
+  const born = useRef<Map<string, number> | null>(null);
+  const now = Date.now();
+  if (!born.current) born.current = new Map(items.map((i) => [keyOf(i), 0]));
+  for (const i of items) if (!born.current.has(keyOf(i))) born.current.set(keyOf(i), now);
+  const [ghosts, setGhosts] = useState<{ item: T; key: string; index: number }[]>([]);
+  const keys = items.map(keyOf).join("\u0000");
+  useLayoutEffect(() => {
+    const now = new Set(items.map(keyOf));
+    const gone = prev.current.map((item, index) => ({ item, key: keyOf(item), index })).filter((g) => !now.has(g.key));
+    prev.current = items;
+    setGhosts((g) => g.filter((x) => !now.has(x.key)));
+    if (!gone.length || reducedMotion()) return;
+    setGhosts((g) => [...g, ...gone.filter((x) => !g.some((y) => y.key === x.key))]);
+    // Not cleared on the next change: each batch of ghosts leaves on its own clock.
+    setTimeout(() => setGhosts((g) => g.filter((x) => !gone.some((y) => y.key === x.key))), ms);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keys]);
+  const out: { item: T; key: string; gone: boolean; fresh: boolean }[] = items.map((item) => {
+    const key = keyOf(item);
+    return { item, key, gone: false, fresh: now - (born.current!.get(key) ?? 0) < 600 };
+  });
+  for (const g of [...ghosts].sort((a, b) => a.index - b.index)) {
+    if (out.some((o) => o.key === g.key)) continue;
+    out.splice(Math.min(g.index, out.length), 0, { item: g.item, key: g.key, gone: true, fresh: false });
+  }
+  return out;
+}
+
+/**
+ * A list row that is rubbed out and folds away once its item has gone, and slides in when it
+ * arrives late. The element shape never changes between states, so the row keeps its state
+ * (a button that just said "Stopped" still says it while it is erased).
+ */
+export function Row({ gone, fresh, children, className, ...rest }: { gone?: boolean; fresh?: boolean; children: ReactNode } & React.ComponentProps<"li">) {
+  return (
+    <li className={cn(gone && "wat-row-out", fresh && "wat-row-in")} aria-hidden={gone || undefined} inert={gone || undefined} {...rest}>
+      <div className={className}>{children}</div>
+    </li>
+  );
+}
 
 /** Rolls a number towards its target; used for "GB freed" style counters. */
 export function useRolling(target: number, ms = 250): number {
@@ -192,12 +263,14 @@ export function RunButton(p: RunButtonProps) {
       setLocalError(failure.message);
       setPhase("error");
       report?.({ label: p.label, phase: "error", note: failure.message });
+      setMood("worried");
       return;
     }
     const n = events.filter((e) => e.note).map((e) => e.message).pop() ?? "";
     setNote(n);
     setPhase((cur) => (cur === "running" ? "done" : cur));
     report?.({ label: p.label, phase: "done", note: n });
+    setMood("happy");
   };
 
   const onClick = () => {
@@ -205,6 +278,7 @@ export function RunButton(p: RunButtonProps) {
     if (p.confirm && phase !== "confirm") {
       armedAt.current = Date.now();
       setPhase("confirm");
+      setMood("look");
       return;
     }
     // Guard against a double-click sailing straight through the confirm step.
