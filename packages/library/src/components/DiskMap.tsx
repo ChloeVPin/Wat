@@ -4,7 +4,7 @@ import { z } from "zod/v4";
 import { formatBytes, tildify } from "@wat/tools/format";
 import { arr, cx, mutation, num, obj, plural, str, strs } from "../util";
 import { squarify } from "../treemap";
-import { Check, ProjectDot, RunButton, Skeleton, useRolling } from "./shared";
+import { Check, RunButton, Skeleton, useRolling } from "./shared";
 
 type Item = { path: string; kind: string; project: string; bytes: number; staleDays: number };
 
@@ -25,8 +25,58 @@ function readItems(v: unknown): Item[] {
 
 const stale = (d: number) => (d >= 365 ? `${(d / 365).toFixed(1).replace(/\.0$/, "")} yr` : d >= 60 ? `${Math.round(d / 30)} mo` : `${d} d`);
 
+export const KIND_COLOR: Record<string, string> = {
+  node_modules: "#5b9dff", next: "#a98bff", dist: "#ff7eb6", build: "#ff7eb6", target: "#ff9552", venv: "#3fd68a",
+  "derived-data": "#ffd04a", docker: "#38c9d6", "brew-cache": "#38c9d6", "pnpm-store": "#38c9d6", other: "#9aa0aa",
+};
+const LEGEND: [string, string[]][] = [["node_modules", ["node_modules"]], ["build output", ["next", "dist", "build"]], ["Rust target", ["target"]], ["virtualenvs", ["venv"]], ["Xcode", ["derived-data"]], ["caches", ["docker", "brew-cache", "pnpm-store", "other"]]];
+
+function Donut({ items, selected, center, sub, done }: { items: Item[]; selected: Set<string>; center: string; sub: string; done: boolean }) {
+  const total = items.reduce((s, i) => s + i.bytes, 0) || 1;
+  const groups = LEGEND.map(([label, kinds]) => {
+    const list = items.filter((i) => kinds.includes(i.kind));
+    return { label, color: KIND_COLOR[kinds[0]], bytes: list.reduce((s, i) => s + i.bytes, 0), on: list.reduce((s, i) => s + (selected.has(i.path) ? i.bytes : 0), 0) };
+  }).filter((g) => g.bytes > 0);
+  let at = 0;
+  const [num, unit] = center.split(" ");
+  return (
+    <div className="wat-donut-wrap">
+      <div className={cx("wat-donut", done && "is-done")}>
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="50" cy="50" r="42" className="wat-donut-track" />
+          {groups.map((g) => {
+            const len = (g.bytes / total) * 100;
+            const onLen = (g.on / total) * 100;
+            const start = at;
+            at += len;
+            return (
+              <g key={g.label}>
+                <circle cx="50" cy="50" r="42" pathLength="100" stroke={g.color} strokeOpacity="0.22" strokeDasharray={`${Math.max(0, len - 0.8)} 100`} strokeDashoffset={-start} className="wat-donut-seg" />
+                <circle cx="50" cy="50" r="42" pathLength="100" stroke={g.color} strokeDasharray={`${Math.max(0, onLen - 0.8)} 100`} strokeDashoffset={-start} className="wat-donut-seg wat-donut-seg--on" />
+              </g>
+            );
+          })}
+        </svg>
+        <div className="wat-donut-center" aria-live="polite">
+          <span className="wat-donut-num">{done && <Check />}{num}</span>
+          <span className="wat-donut-unit">{unit} {sub}</span>
+        </div>
+      </div>
+      <ul className="wat-legend">
+        {groups.map((g) => (
+          <li key={g.label}>
+            <i style={{ background: g.color }} aria-hidden="true" />
+            <span>{g.label}</span>
+            <b>{formatBytes(g.bytes)}</b>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 const MAP_W = 392;
-const MAP_H = 188;
+const MAP_H = 150;
 
 export const DiskMap = defineComponent({
   name: "DiskMap",
@@ -96,27 +146,21 @@ export const DiskMap = defineComponent({
     }
 
     return (
-      <article className="wat-disk">
-        <header className="wat-head">
-          <p className="wat-big" aria-live="polite">
-            {freed > 0 && empty ? (
-              <>
-                <Check /> {formatBytes(freed)} <span className="wat-big-unit">freed</span>
-              </>
-            ) : (
-              <>
-                {formatBytes(rollingTotal)} <span className="wat-big-unit">of dev junk</span>
-              </>
-            )}
-          </p>
-          <p className="wat-lede">
-            {freed > 0
-              ? `Freed ${formatBytes(freed)}. Everything is in the Trash until you empty it.`
-              : staleCount > 0
-                ? `${plural(staleCount, "folder")} untouched for 90+ days ${staleCount === 1 ? "is" : "are"} already selected. All of it can be rebuilt with an install or a build.`
-                : "Nothing here is older than 90 days, so nothing is selected. Pick what you want gone."}
-          </p>
-        </header>
+      <article className="wat-disk" data-tone={freed > 0 ? "ok" : "info"}>
+        <Donut
+          items={items}
+          selected={selected}
+          center={formatBytes(freed > 0 && selected.size === 0 ? freed : selectedBytes)}
+          sub={freed > 0 && selected.size === 0 ? "freed" : "selected"}
+          done={freed > 0 && selected.size === 0}
+        />
+        <p className="wat-lede wat-disk-lede">
+          {freed > 0
+            ? `Freed ${formatBytes(freed)}. Everything is in the Trash until you empty it. ${formatBytes(rollingTotal)} of dev junk left.`
+            : staleCount > 0
+              ? `${formatBytes(rollingTotal)} of dev junk found. ${plural(staleCount, "folder")} untouched for 90+ days ${staleCount === 1 ? "is" : "are"} already selected; all of it can be rebuilt.`
+              : `${formatBytes(rollingTotal)} of dev junk found, all recently used, so nothing is selected.`}
+        </p>
 
         {items.length > 0 && (
           <>
@@ -132,6 +176,7 @@ export const DiskMap = defineComponent({
                     style={{
                       left: `${(x / MAP_W) * 100}%`, top: `${(y / MAP_H) * 100}%`,
                       width: `${(w / MAP_W) * 100}%`, height: `${(h / MAP_H) * 100}%`,
+                      ["--k" as string]: KIND_COLOR[item.kind] ?? KIND_COLOR.other,
                     }}
                     aria-pressed={on}
                     aria-label={`${item.project} ${KIND_LABEL[item.kind] ?? item.kind}, ${formatBytes(item.bytes)}`}
@@ -165,7 +210,7 @@ export const DiskMap = defineComponent({
                       <input type="checkbox" checked={on} onChange={() => toggle(i.path)} />
                       <span className="wat-row-main">
                         <span className="wat-row-title">
-                          <ProjectDot name={i.project || i.kind} />
+                          <i className="wat-kind" style={{ background: KIND_COLOR[i.kind] ?? KIND_COLOR.other }} aria-hidden="true" />
                           {i.project || KIND_LABEL[i.kind] || i.kind}
                           <span className="wat-mono wat-row-kind">{KIND_LABEL[i.kind] ?? i.kind}</span>
                         </span>

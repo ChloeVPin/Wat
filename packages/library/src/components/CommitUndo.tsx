@@ -171,7 +171,7 @@ export const CommitUndo = defineComponent({
     const rest = commits.filter((c) => c.sha !== target.sha).slice(0, 5);
 
     return (
-      <article className={cx("wat-commit", undone && "is-undone")}>
+      <article className={cx("wat-commit", undone && "is-undone")} data-tone={undone ? "ok" : secrets.length ? "bad" : "info"}>
         <header className="wat-head">
           <h1 className="wat-title" aria-live="polite">
             {undone && <Check />}

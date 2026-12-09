@@ -123,9 +123,15 @@ export const PortOwner = defineComponent({
     const yours = !free && !!pid && wasFreed.current && pid !== firstPid.current;
     return (
       <section className={cx("wat-port", (free || yours) && "is-free", loading && "is-loading")} aria-live="polite" aria-busy={loading}>
-        <div className="wat-port-num" aria-label={`Port ${port}`}>
-          <span className="wat-port-colon" aria-hidden="true">:</span>
-          {port || "…"}
+        <div className="wat-ring" aria-label={`Port ${port}`}>
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle className="wat-ring-track" cx="50" cy="50" r="44" />
+            <circle className="wat-ring-arc" cx="50" cy="50" r="44" pathLength="100" />
+          </svg>
+          <div className="wat-port-num">
+            <span className="wat-port-label">port</span>
+            {port || "…"}
+          </div>
         </div>
         {free ? (
           <div className="wat-port-body">

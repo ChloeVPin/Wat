@@ -45,7 +45,7 @@ export const FixCard = defineComponent({
     // put the other fixes away.
     const worked = actions.find((a) => mutation(a.props.result).status === "success");
     return (
-      <article className={cx("wat-fix", worked && "is-fixed")}>
+      <article className={cx("wat-fix", worked && "is-fixed")} data-tone={worked ? "ok" : "bad"}>
         <header className="wat-head">
           {worked && (
             <p className="wat-fixed" role="status">

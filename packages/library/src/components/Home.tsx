@@ -51,7 +51,7 @@ export const Home = defineComponent({
     const [size, unit] = formatBytes(staleBytes || totalBytes).split(" ");
 
     return (
-      <article className="wat-home">
+      <article className="wat-home" data-tone="info">
         <header className="wat-head">
           <h1 className="wat-title">Your machine today</h1>
           <p className="wat-lede">Nothing just failed. Here's what's lying around.</p>
