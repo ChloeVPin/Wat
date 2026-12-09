@@ -1,0 +1,64 @@
+/** Small tools: clipboard, opening localhost URLs, re-running a recorded command. */
+import type { ToolOutput } from "../specs.ts";
+import { run, which } from "./exec.ts";
+import { findHistory } from "./history.ts";
+import { withInverse } from "./inverse.ts";
+import { copyToClipboard, sendToTerminal } from "./terminal.ts";
+
+export async function clipboardCopy(args: { text: string }): Promise<ToolOutput<"clipboard_copy">> {
+  return { ok: await copyToClipboard(args.text) };
+}
+
+/** Parsed URL when it is http(s) on this machine, else a reason. */
+export function localUrl(raw: string): { url: URL } | { error: string } {
+  let url: URL;
+  try { url = new URL(raw.trim()); } catch { return { error: "Not a valid URL." }; }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return { error: "Only http and https URLs can be opened." };
+  if (url.username || url.password) return { error: "URLs with credentials are refused." };
+  const host = url.hostname.toLowerCase();
+  const local = host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost");
+  if (!local) return { error: "Only localhost URLs can be opened." };
+  return { url };
+}
+
+export async function openUrl(args: { url: string }): Promise<ToolOutput<"open_url">> {
+  const parsed = localUrl(args.url);
+  if ("error" in parsed) return { ok: false, message: parsed.error };
+  const href = parsed.url.href; // normalized by the URL parser; always starts with http
+  const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? "" : "xdg-open";
+  if (!opener || !which(opener)) return { ok: false, message: "No way to open a browser on this machine." };
+  const r = await run(opener, [href], { timeout: 8_000 });
+  return r.ok ? { ok: true, message: `Opened ${href}` } : { ok: false, message: "Could not open the browser." };
+}
+
+const ENV_KEY_RE = /^[A-Z_][A-Z0-9_]*$/;
+
+/** POSIX single-quote quoting; plain words are left alone. */
+export function shellQuote(value: string): string {
+  if (/^[A-Za-z0-9_\/.:@%+,=-]+$/.test(value)) return value;
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/** `KEY=val KEY2='v 2' cmd`. Throws on an invalid variable name or value. */
+export function buildCommand(cmd: string, env?: Record<string, string>): string {
+  const parts: string[] = [];
+  for (const [k, v] of Object.entries(env ?? {})) {
+    if (!ENV_KEY_RE.test(k)) throw new Error(`invalid environment variable name: ${k}`);
+    if (typeof v !== "string" || /[\0\r\n]/.test(v)) throw new Error(`invalid value for ${k}`);
+    parts.push(`${k}=${shellQuote(v)}`);
+  }
+  parts.push(cmd.trim());
+  return parts.join(" ");
+}
+
+export async function commandRerun(args: { historyId: string; env?: Record<string, string> }, home?: string): Promise<ToolOutput<"command_rerun">> {
+  const entry = await findHistory(args.historyId, home);
+  if (!entry) return { ok: false, method: "clipboard", command: "", message: "That command is no longer in the history." };
+  let command: string;
+  try { command = buildCommand(entry.cmd, args.env); } catch (e) {
+    return { ok: false, method: "clipboard", command: "", message: (e as Error).message };
+  }
+  const sent = await sendToTerminal(command, { tty: entry.tty || undefined });
+  const result = { ok: sent.ok, method: sent.method, command, message: sent.message };
+  return sent.ok ? withInverse(result, { kind: "guidance", message: "A command that already ran can't be undone." }) : result;
+}

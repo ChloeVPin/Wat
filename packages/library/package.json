@@ -1,0 +1,24 @@
+{
+  "name": "@wat/library",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./host": "./src/host/index.ts",
+    "./prompt": "./src/prompt.ts",
+    "./model": "./src/model.ts",
+    "./styles.css": "./src/styles.css"
+  },
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.0.0",
+    "@fontsource/commit-mono": "^5.0.0",
+    "@openuidev/lang-core": "1.3.0",
+    "@openuidev/react-lang": "1.3.0",
+    "@wat/tools": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": { "@types/react": "^19.0.0", "@types/react-dom": "^19.0.0", "@types/node": "^22.15.32", "typescript": "^5.9.0" }
+}

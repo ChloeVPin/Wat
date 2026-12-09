@@ -1,0 +1,214 @@
+import { ask, ensureApp, toggle, unavailableMessage, type AskBody } from "./client.ts";
+import { captureOutput, MAX_OUTPUT_BYTES, type OutputSource } from "./capture.ts";
+import { doctor, status } from "./diagnose.ts";
+import { currentTty, pickEntry, readHistory } from "./history.ts";
+import { bashHook } from "./hooks/bash.ts";
+import { zshHook } from "./hooks/zsh.ts";
+import { runCommand, TailBuffer } from "./run.ts";
+
+type Env = Record<string, string | undefined>;
+
+export const VERSION: string = typeof __WAT_VERSION__ === "string" ? __WAT_VERSION__ : "0.0.0-dev";
+
+export type Parsed =
+  | { kind: "ask"; question: string | null }
+  | { kind: "run"; command: string[] }
+  | { kind: "init"; shell: "zsh" | "bash" }
+  | { kind: "toggle" }
+  | { kind: "status" }
+  | { kind: "doctor" }
+  | { kind: "help" }
+  | { kind: "version" }
+  | { kind: "error"; message: string };
+
+/**
+ * Anything that isn't exactly a subcommand is a free-text question, so
+ * `wat status of my branch` asks, while `wat status` prints status.
+ */
+export function parseArgs(argv: string[]): Parsed {
+  const question = (words: string[]): Parsed => {
+    const q = words.join(" ").trim();
+    return { kind: "ask", question: q.length > 0 ? q : null };
+  };
+  if (argv.length === 0) return { kind: "ask", question: null };
+  const [first, ...rest] = argv as [string, ...string[]];
+
+  if (first === "--") return question(rest);
+  if (rest.length === 0) {
+    if (first === "--help" || first === "-h" || first === "help") return { kind: "help" };
+    if (first === "--version" || first === "-v" || first === "-V") return { kind: "version" };
+    if (first === "toggle" || first === "status" || first === "doctor") return { kind: first };
+    if (first === "init") return { kind: "error", message: "usage: wat init zsh|bash" };
+    if (first === "run") return { kind: "error", message: "usage: wat run -- <command…>" };
+  }
+  if (first === "init" && rest.length === 1 && (rest[0] === "zsh" || rest[0] === "bash")) {
+    return { kind: "init", shell: rest[0] };
+  }
+  if (first === "run" && rest[0] === "--") {
+    if (rest.length < 2) return { kind: "error", message: "usage: wat run -- <command…>" };
+    return { kind: "run", command: rest.slice(1) };
+  }
+  if (first.startsWith("-") && first.length > 1) {
+    return { kind: "error", message: `unknown option ${first} (try wat --help, or wat -- ${first} … to ask it as a question)` };
+  }
+  return question(argv);
+}
+
+export const HELP = `wat — type it after a terminal error; the wat panel shows a screen that fixes it.
+
+usage
+  wat                      ask about the last command that ran in this terminal
+  wat <question…>          same, with a question     wat why is port 3000 taken
+  cmd 2>&1 | wat [q…]      send cmd's full output (still printed as usual)
+  wat run -- <cmd…>        run cmd, keeping its full output for the next wat
+
+  wat init zsh|bash        print the shell hook
+  wat toggle               show / hide the panel
+  wat status               app, hook and last recorded command
+  wat doctor               check the whole setup
+  wat --help | --version
+
+setup (once)
+  zsh    echo 'eval "$(wat init zsh)"'  >> ~/.zshrc
+  bash   echo 'eval "$(wat init bash)"' >> ~/.bashrc
+
+notes
+  wat never re-runs your command. Output comes from the pipe, from wat run,
+  or from tmux / iTerm2 / Terminal.app scrollback.
+  Quote questions containing ' or shell characters:  wat "what's eating my disk"
+  Files live in $WAT_HOME (default ~/.wat).
+`;
+
+function dim(text: string, stream: NodeJS.WriteStream, env: Env): string {
+  return stream.isTTY && env.NO_COLOR === undefined && env.TERM !== "dumb" ? `\x1b[2m${text}\x1b[0m` : text;
+}
+
+/** Copies stdin to stdout unchanged while remembering its tail. */
+function readStdinPassthrough(): Promise<Buffer> {
+  return new Promise((resolve) => {
+    const tail = new TailBuffer(MAX_OUTPUT_BYTES);
+    process.stdout.on("error", () => {}); // reader went away (EPIPE): keep collecting
+    process.stdin.on("data", (chunk: Buffer) => {
+      tail.push(chunk);
+      process.stdout.write(chunk);
+    });
+    process.stdin.on("end", () => resolve(tail.toBuffer()));
+    process.stdin.on("error", () => resolve(tail.toBuffer()));
+  });
+}
+
+/** `npm test 2>&1 | wat why` → `npm test 2>&1` */
+export function pipedCommand(pending: string | undefined): string | null {
+  if (!pending) return null;
+  const cmd = pending.replace(/\s*\|&?\s*(?:noglob\s+)?wat(?:\s[^|]*)?$/, "").trim();
+  return cmd.length > 0 && cmd !== pending.trim() ? cmd : null;
+}
+
+function utf8Tail(buf: Buffer): string {
+  let start = 0;
+  while (start < buf.length && start < 4 && (buf[start]! & 0xc0) === 0x80) start++;
+  return buf.subarray(start).toString("utf8");
+}
+
+async function runAsk(question: string | null, env: Env): Promise<number> {
+  // Start looking for the app right away; reading stdin / scrollback overlaps with it.
+  const appPromise = ensureApp(env);
+
+  let piped: Buffer | null = null;
+  if (!process.stdin.isTTY) {
+    const data = await readStdinPassthrough();
+    if (data.length > 0) piped = data;
+  }
+
+  const tty = currentTty();
+  const tmuxPane = env.TMUX_PANE ?? null;
+  let body: AskBody;
+  const notes: string[] = [];
+
+  const base = {
+    cwd: process.cwd(),
+    tty,
+    tmuxPane,
+    term: env.TERM_PROGRAM ?? env.TERM ?? null,
+    at: new Date().toISOString(),
+  };
+
+  if (piped) {
+    const source: OutputSource = "pipe";
+    body = {
+      question,
+      context: { historyId: null, cmd: pipedCommand(env.WAT_PENDING_CMD), exit: null, output: utf8Tail(piped), outputSource: source, ...base },
+    };
+  } else {
+    const entry = pickEntry(readHistory(env), { tty, tmuxPane });
+    const captured = captureOutput(entry, { env });
+    if (captured.note) notes.push(captured.note);
+    if (captured.source === "none") notes.push(dim("tip: pipe output for full context — cmd 2>&1 | wat", process.stderr, env));
+    body = {
+      question,
+      context: {
+        historyId: entry?.id ?? null,
+        cmd: entry?.cmd ?? null,
+        exit: entry?.exit ?? null,
+        output: captured.output,
+        outputSource: captured.source,
+        ...base,
+      },
+    };
+  }
+
+  const app = await appPromise;
+  if (!app.runtime) {
+    process.stderr.write(unavailableMessage(app, env) + "\n");
+    return 2;
+  }
+  if (app.warning) process.stderr.write(`wat: warning: ${app.warning}\n`);
+  await ask(app.runtime, body);
+  for (const n of notes) process.stderr.write(n + "\n");
+  if (!piped) process.stdout.write(dim("wat → panel", process.stdout, env) + "\n");
+  return 0;
+}
+
+async function runToggle(env: Env): Promise<number> {
+  const app = await ensureApp(env);
+  if (!app.runtime) {
+    process.stderr.write(unavailableMessage(app, env) + "\n");
+    return 2;
+  }
+  await toggle(app.runtime);
+  return 0;
+}
+
+/** Runs the CLI and resolves with the process exit code. */
+export async function main(argv: string[], env: Env = process.env): Promise<number> {
+  const parsed = parseArgs(argv);
+  try {
+    switch (parsed.kind) {
+      case "help":
+        process.stdout.write(HELP);
+        return 0;
+      case "version":
+        process.stdout.write(`${VERSION}\n`);
+        return 0;
+      case "error":
+        process.stderr.write(`wat: ${parsed.message}\n`);
+        return 1;
+      case "init":
+        process.stdout.write(parsed.shell === "zsh" ? zshHook : bashHook);
+        return 0;
+      case "run":
+        return await runCommand(parsed.command, env);
+      case "toggle":
+        return await runToggle(env);
+      case "status":
+        return await status(env);
+      case "doctor":
+        return await doctor(env);
+      case "ask":
+        return await runAsk(parsed.question, env);
+    }
+  } catch (err) {
+    process.stderr.write(`wat: ${(err as Error).message}\n`);
+    return 1;
+  }
+}

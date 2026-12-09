@@ -1,0 +1,64 @@
+import type { AskEvent, AskFn } from "@wat/library/host";
+import type { Sim } from "./sim";
+import { recordingFor } from "./scenarios";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Replay a recording through the real Renderer at a believable token cadence. */
+async function* replay(lang: string, signal: AbortSignal): AsyncGenerator<AskEvent> {
+  await sleep(380);
+  let i = 0;
+  while (i < lang.length && !signal.aborted) {
+    const n = 6 + Math.floor(Math.random() * 16);
+    yield { type: "text", delta: lang.slice(i, i + n) };
+    i += n;
+    await sleep(9 + Math.random() * 22);
+  }
+}
+
+let liveDown = false;
+
+export function makeAsk(sim: Sim, opts: { forceRecorded?: boolean } = {}): AskFn {
+  return async function* ask({ question }, signal) {
+    const context = sim.context(question);
+    yield { type: "context", context };
+
+    if (!opts.forceRecorded && !liveDown) {
+      try {
+        const res = await fetch("/api/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ context }), signal });
+        if (res.ok && res.body) {
+          yield { type: "source", source: "live", model: res.headers.get("x-wat-model") ?? undefined };
+          const reader = res.body.getReader();
+          const dec = new TextDecoder();
+          let buf = "", got = false;
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+            let nl: number;
+            while ((nl = buf.indexOf("\n\n")) >= 0) {
+              const line = buf.slice(0, nl).trim();
+              buf = buf.slice(nl + 2);
+              if (!line.startsWith("data:")) continue;
+              const data = line.slice(5).trim();
+              if (data === "[DONE]") return;
+              const msg = JSON.parse(data) as { delta?: string; error?: string };
+              if (msg.error && !got) throw new Error(msg.error);
+              if (msg.delta) {
+                got = true;
+                yield { type: "text", delta: msg.delta };
+              }
+            }
+          }
+          if (got) return;
+        } else if (res.status === 503) liveDown = true; // no model configured on this deployment
+      } catch (e) {
+        if (signal.aborted) return;
+        console.warn("live model unavailable, replaying a recording", e);
+      }
+    }
+
+    yield { type: "source", source: "recorded" };
+    yield* replay(recordingFor(question, sim).lang, signal);
+  };
+}

@@ -1,0 +1,105 @@
+/**
+ * The real-machine implementation of the tool contract (see ../specs.ts).
+ *
+ *   createNodeTools()        → typed implementations; successful mutations are logged for undo
+ *   createGuardedNodeTools() → the same behind `guard()` (zod-validated input), for anything
+ *                              that takes tool calls from a generated screen
+ */
+import os from "node:os";
+import { guard, isMutation, TOOL_NAMES, type ToolImpls, type ToolName } from "../specs.ts";
+import { diskJunk, trashPaths } from "./disk.ts";
+import { dockerRemove, dockerSummary } from "./docker.ts";
+import {
+  commitsSince, gitBranches, gitDeleteBranches, gitDiscardLast, gitignoreAdd, gitLog, gitRevert, gitStatus, gitUndoCommit, gitUntrack, reposScan,
+} from "./git.ts";
+import { lastContext } from "./history.ts";
+import { inverseOf, type Inverse } from "./inverse.ts";
+import { mediaConvert, mediaProbe } from "./media.ts";
+import { clipboardCopy, commandRerun, openUrl } from "./misc.ts";
+import { portOwner, portsList, processKill, processTop } from "./ports.ts";
+import { toolchain } from "./toolchain.ts";
+import { logAction } from "./undo.ts";
+
+export type NodeToolsOptions = {
+  /** Home directory to act on. Defaults to the current user's. (`WAT_HOME` / `WAT_ROOTS` still apply.) */
+  home?: string;
+};
+
+/** `media_convert` additionally accepts a progress listener as a second argument. */
+export type NodeToolImpls = Omit<ToolImpls, "media_convert"> & {
+  media_convert: (args: Parameters<ToolImpls["media_convert"]>[0], onProgress?: (fraction: number) => void) => ReturnType<ToolImpls["media_convert"]>;
+};
+
+/** Implementations without the action log. Used by undo; everyone else wants createNodeTools. */
+export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
+  const home = opts.home ?? os.homedir();
+  return {
+    last_context: () => lastContext(home),
+    port_owner: (a) => portOwner(a.port, home),
+    ports_list: () => portsList(home),
+    process_top: (a) => processTop(a, home),
+    git_log: (a) => gitLog(a, home),
+    git_status: (a) => gitStatus(a, home),
+    git_branches: (a) => gitBranches(a, home),
+    repos_scan: (a) => reposScan(a, home),
+    disk_junk: (a) => diskJunk(a, home),
+    docker_summary: () => dockerSummary(),
+    media_probe: (a) => mediaProbe(a),
+    commits_since: (a) => commitsSince(a, home),
+    toolchain: (a) => toolchain(a, home),
+
+    process_kill: (a) => processKill(a),
+    command_rerun: (a) => commandRerun(a, home),
+    git_undo_commit: (a) => gitUndoCommit(a, home),
+    git_discard_last: (a) => gitDiscardLast(a, home),
+    git_revert: (a) => gitRevert(a, home),
+    gitignore_add: (a) => gitignoreAdd(a, home),
+    git_untrack: (a) => gitUntrack(a, home),
+    git_delete_branches: (a) => gitDeleteBranches(a, home),
+    trash_paths: (a) => trashPaths(a, home),
+    docker_remove: (a) => dockerRemove(a),
+    media_convert: (a, onProgress) => mediaConvert(a, onProgress, home),
+    clipboard_copy: (a) => clipboardCopy(a),
+    open_url: (a) => openUrl(a),
+  };
+}
+
+/** Inverse recorded for mutations that did not attach a more specific one. */
+const DEFAULT_INVERSE: Partial<Record<ToolName, Inverse>> = {
+  process_kill: { kind: "guidance", message: "A stopped process can't be brought back. Start it again from your terminal." },
+  clipboard_copy: { kind: "guidance", message: "Copying to the clipboard changed nothing on disk.", skip: true },
+  open_url: { kind: "guidance", message: "Opening a URL changed nothing on disk.", skip: true },
+};
+
+export function createNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
+  const home = opts.home ?? os.homedir();
+  const raw = createRawNodeTools({ home }) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+  const wrapped: Record<string, (...a: unknown[]) => Promise<unknown>> = {};
+  for (const name of TOOL_NAMES) {
+    const impl = raw[name]!;
+    if (!isMutation(name)) { wrapped[name] = impl; continue; }
+    wrapped[name] = async (...a: unknown[]) => {
+      const result = await impl(...a);
+      const attached = inverseOf(result);
+      // Logged when the tool changed something: it attached an inverse (even on partial success) or reported ok.
+      if (attached || (result as { ok?: boolean } | null)?.ok === true) {
+        const inverse = attached ?? DEFAULT_INVERSE[name] ?? { kind: "guidance", message: `${name} can't be undone automatically.` };
+        await logAction(name, a[0], inverse, home).catch(() => { /* a failing log must not fail the action */ });
+      }
+      return result;
+    };
+  }
+  return wrapped as unknown as NodeToolImpls;
+}
+
+export function createGuardedNodeTools(opts: NodeToolsOptions = {}) {
+  return guard(createNodeTools(opts));
+}
+
+export { assertRepo, assertTrashable, getRoots, knownCacheDirs, knownCaches, loadConfig, watHome } from "./allowlist.ts";
+export { invalidateDiskCache } from "./disk.ts";
+export { findHistory, readHistory, type HistoryEntry } from "./history.ts";
+export { parseLsof, parsePs } from "./ports.ts";
+export { captureTerminal, copyToClipboard, sendToTerminal } from "./terminal.ts";
+export { satisfiesNode } from "./toolchain.ts";
+export { listActions, undoLast, type Action, type Inverse } from "./undo.ts";

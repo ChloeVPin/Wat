@@ -1,0 +1,13 @@
+{
+  "name": "wat-monorepo",
+  "private": true,
+  "license": "MIT",
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "demo": "pnpm --filter @wat/web-demo dev",
+    "test": "pnpm -r --if-present test",
+    "typecheck": "tsc -p packages/library && tsc -p apps/web-demo"
+  },
+  "devDependencies": { "@types/node": "^22.15.32", "tsx": "^4.20.0", "typescript": "^5.9.0" },
+  "pnpm": { "onlyBuiltDependencies": ["esbuild", "electron"] }
+}

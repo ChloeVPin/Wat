@@ -1,0 +1,261 @@
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CLI, cleanEnv, cleanupTmp, fakeApp, runCli, tmpDir, type FakeApp } from "./helpers.ts";
+
+let app: FakeApp;
+let home: string;
+let env: Record<string, string>;
+
+beforeEach(async () => {
+  app = await fakeApp();
+  home = tmpDir();
+  app.writeRuntime(home);
+  env = cleanEnv({ WAT_HOME: home });
+});
+afterEach(async () => {
+  await app.close();
+});
+afterAll(cleanupTmp);
+
+const asks = () => app.seen.filter((s) => s.url === "/ask");
+const historyLines = () =>
+  readFileSync(join(home, "history.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
+
+const CONTEXT_KEYS = ["at", "cmd", "cwd", "exit", "historyId", "output", "outputSource", "term", "tmuxPane", "tty"];
+
+describe("wat (ask)", () => {
+  it("sends the last non-wat command with question null, and stays quiet", async () => {
+    writeFileSync(
+      join(home, "history.jsonl"),
+      [
+        { id: "h_1_1", cmd: "npm run dev", cwd: "/x/new-app", exit: 1, started: 1, duration: 5, tty: null, tmuxPane: null },
+        { id: "h_2_2", cmd: "wat", cwd: "/x/new-app", exit: 0, started: 2, duration: 5, tty: null, tmuxPane: null },
+      ].map((e) => JSON.stringify(e)).join("\n") + "\n",
+    );
+    const cwd = tmpDir();
+    const r = await runCli([], { env, cwd });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe("wat → panel\n");
+    expect(r.stderr).toBe("tip: pipe output for full context — cmd 2>&1 | wat\n");
+    expect(asks()).toHaveLength(1);
+    const body = asks()[0]!.body as { question: unknown; context: Record<string, unknown> };
+    expect(asks()[0]!.auth).toBe(`Bearer ${app.token}`);
+    expect(Object.keys(body).sort()).toEqual(["context", "question"]);
+    expect(Object.keys(body.context).sort()).toEqual(CONTEXT_KEYS);
+    expect(body.question).toBeNull();
+    expect(body.context).toMatchObject({
+      historyId: "h_1_1", cmd: "npm run dev", exit: 1, output: null, outputSource: "none", tty: null, tmuxPane: null,
+    });
+    expect(statSync(body.context.cwd as string).ino).toBe(statSync(cwd).ino);
+    expect(new Date(body.context.at as string).toISOString()).toBe(body.context.at);
+  });
+
+  it("joins free text into the question; works with no history at all", async () => {
+    const r = await runCli(["undo", "my", "last", "commit"], { env });
+    expect(r.code).toBe(0);
+    const body = asks()[0]!.body as { question: unknown; context: Record<string, unknown> };
+    expect(body.question).toBe("undo my last commit");
+    expect(body.context).toMatchObject({ historyId: null, cmd: null, exit: null, outputSource: "none" });
+  });
+
+  it("warns when runtime.json is not 0600 but still works", async () => {
+    app.writeRuntime(home, {}, 0o644);
+    const r = await runCli(["hm"], { env });
+    expect(r.code).toBe(0);
+    expect(r.stderr).toMatch(/warning: .*runtime\.json has mode 0644/);
+  });
+
+  it("exits 2 with a one-screen message when the app is not running", async () => {
+    const empty = tmpDir();
+    const r = await runCli([], { env: cleanEnv({ WAT_HOME: empty }) });
+    if (process.platform === "darwin") return; // `open -ga wat` could genuinely start an installed app
+    expect(r.code).toBe(2);
+    expect(r.stdout).toBe("");
+    expect(r.stderr).toMatch(/can't reach the wat app/);
+    expect(r.stderr).toMatch(/Start the wat app/);
+    expect(r.stderr.trim().split("\n").length).toBeLessThan(20);
+    expect(app.seen).toHaveLength(0);
+  });
+
+  it("launches the app with WAT_APP_CMD when it is not running", async () => {
+    const fresh = tmpDir();
+    const json = JSON.stringify({ port: app.port, token: app.token, pid: process.pid });
+    const cmd = `sleep 0.3; umask 077; printf '%s' '${json}' > '${join(fresh, "runtime.json")}'`;
+    const r = await runCli(["hello"], { env: cleanEnv({ WAT_HOME: fresh, WAT_APP_CMD: cmd }) });
+    expect(r.code).toBe(0);
+    expect(asks()).toHaveLength(1);
+  });
+});
+
+describe("pipe mode", () => {
+  it("passes stdin through unchanged and sends it as the output", async () => {
+    const input = "line 1\n\x1b[31mError: boom\x1b[0m\n✓ unicode\nno trailing newline";
+    const r = await runCli(["why", "did", "it", "fail"], { env: { ...env, WAT_PENDING_CMD: "npm test 2>&1 | wat why did it fail" }, input });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe(input);
+    expect(r.stderr).toBe("");
+    const body = asks()[0]!.body as { question: unknown; context: Record<string, unknown> };
+    expect(body.question).toBe("why did it fail");
+    expect(Object.keys(body.context).sort()).toEqual(CONTEXT_KEYS);
+    expect(body.context).toMatchObject({ outputSource: "pipe", output: input, historyId: null, cmd: "npm test 2>&1", exit: null });
+  });
+
+  it("is byte-transparent for binary data and keeps only the last 64KB", async () => {
+    const big = Buffer.alloc(300 * 1024);
+    for (let i = 0; i < big.length; i++) big[i] = 97 + (i % 26);
+    big[10] = 0xff; // invalid UTF-8 must still pass through untouched
+    const r = await new Promise<{ code: number | null; out: Buffer }>((resolve, reject) => {
+      // raw-buffer variant of runCli
+      const child = spawn(process.execPath, [CLI], { env, stdio: ["pipe", "pipe", "inherit"] });
+      const chunks: Buffer[] = [];
+      child.stdout.on("data", (c: Buffer) => chunks.push(c));
+      child.on("error", reject);
+      child.on("close", (code) => resolve({ code, out: Buffer.concat(chunks) }));
+      child.stdin.end(big);
+    });
+    expect(r.code).toBe(0);
+    expect(r.out.equals(big)).toBe(true);
+    const ctx = (asks()[0]!.body as { context: { output: string; cmd: unknown } }).context;
+    expect(Buffer.byteLength(ctx.output)).toBe(64 * 1024);
+    expect(ctx.output).toBe(big.subarray(big.length - 64 * 1024).toString("utf8"));
+    expect(ctx.cmd).toBeNull();
+  });
+
+  it("empty stdin (wat </dev/null) falls back to the normal path", async () => {
+    const r = await runCli([], { env, input: "" });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe("wat → panel\n");
+    expect((asks()[0]!.body as { context: { outputSource: string } }).context.outputSource).toBe("none");
+  });
+
+  it("still passes output through when the app is down (exit 2)", async () => {
+    if (process.platform === "darwin") return;
+    const r = await runCli([], { env: cleanEnv({ WAT_HOME: tmpDir() }), input: "some output\n" });
+    expect(r.stdout).toBe("some output\n");
+    expect(r.code).toBe(2);
+  });
+});
+
+describe("wat run", () => {
+  it("tees output, preserves the exit code, writes capture + history + last-output", async () => {
+    const r = await runCli(["run", "--", "sh", "-c", "echo hi; echo err >&2; exit 3"], { env });
+    expect(r.code).toBe(3);
+    expect(r.stdout).toBe("hi\n");
+    expect(r.stderr).toBe("err\n");
+
+    const lines = historyLines();
+    expect(lines).toHaveLength(1);
+    const e = lines[0]!;
+    expect(Object.keys(e).sort()).toEqual(["cmd", "cwd", "duration", "exit", "id", "source", "started", "tmuxPane", "tty"]);
+    expect(e).toMatchObject({ cmd: "sh -c 'echo hi; echo err >&2; exit 3'", exit: 3, source: "run", tty: null, tmuxPane: null });
+    expect(e.id).toMatch(/^h_\d{13}_\d+$/);
+
+    const files = readdirSync(join(home, "capture"));
+    expect(files).toEqual([`${e.id as string}.log`]);
+    const captured = readFileSync(join(home, "capture", files[0]!), "utf8");
+    expect(captured.split("\n").sort()).toEqual(["", "err", "hi"]);
+    expect(readFileSync(join(home, "last-output.log"), "utf8")).toBe(captured);
+    expect(app.seen).toHaveLength(0); // wat run never talks to the app
+  });
+
+  it("a following wat sends that capture (source run) without re-running anything", async () => {
+    const marker = join(tmpDir(), "ran");
+    await runCli(["run", "--", "sh", "-c", `echo x >> '${marker}'; echo 'Error: nope'; exit 1`], { env });
+    const r = await runCli([], { env });
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe("");
+    const ctx = (asks()[0]!.body as { context: Record<string, unknown> }).context;
+    expect(ctx).toMatchObject({ outputSource: "run", output: "Error: nope\n", exit: 1, historyId: historyLines()[0]!.id });
+    expect(readFileSync(marker, "utf8")).toBe("x\n"); // ran exactly once
+  });
+
+  it("keeps only the tail of huge output (256KB cap) and forwards everything", async () => {
+    const r = await runCli(["run", "--", "node", "-e", "process.stdout.write('a'.repeat(400000)+'THE-END')"], { env });
+    expect(r.code).toBe(0);
+    expect(r.stdout.length).toBe(400007);
+    const file = join(home, "capture", readdirSync(join(home, "capture"))[0]!);
+    expect(statSync(file).size).toBe(256 * 1024);
+    expect(readFileSync(file, "utf8").endsWith("THE-END")).toBe(true);
+  });
+
+  it("reports a missing command as 127 and passes stdin through", async () => {
+    const missing = await runCli(["run", "--", "definitely-not-a-command-xyz"], { env });
+    expect(missing.code).toBe(127);
+    expect(missing.stderr).toMatch(/command not found/);
+    expect(historyLines().at(-1)).toMatchObject({ exit: 127 });
+    const cat = await runCli(["run", "--", "cat"], { env, input: "from stdin\n" });
+    expect(cat.stdout).toBe("from stdin\n");
+  });
+
+  it("reports death by signal as 128+n", async () => {
+    const r = await runCli(["run", "--", "sh", "-c", "kill -TERM $$"], { env });
+    expect(r.code).toBe(143);
+  });
+});
+
+describe("other commands", () => {
+  it("toggle posts /toggle", async () => {
+    const r = await runCli(["toggle"], { env });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe("");
+    expect(app.seen.at(-1)).toMatchObject({ method: "POST", url: "/toggle", auth: `Bearer ${app.token}` });
+  });
+
+  it("status reports app, hook and last command", async () => {
+    const before = await runCli(["status"], { env });
+    expect(before.code).toBe(0);
+    expect(before.stdout).toMatch(/app: {3}reachable \(pid \d+, port \d+\)/);
+    expect(before.stdout).toMatch(/hook: {2}not installed — add to your ~\/\.(zsh|bash)rc: {2}eval "\$\(wat init (zsh|bash)\)"/);
+    expect(before.stdout).toMatch(/last: {2}nothing recorded yet/);
+
+    writeFileSync(
+      join(home, "history.jsonl"),
+      JSON.stringify({ id: "h_1_1", cmd: "npm run dev", cwd: "/x", exit: 1, started: Date.now() - 5000, duration: 100, tty: null, tmuxPane: null }) + "\n",
+    );
+    const after = await runCli(["status"], { env: { ...env, WAT_SHELL_HOOK: "zsh" } });
+    expect(after.stdout).toMatch(/hook: {2}installed \(zsh, active in this shell\)/);
+    expect(after.stdout).toMatch(/last: {2}npm run dev {2}\(exit 1, \ds ago\)/);
+
+    const down = await runCli(["status"], { env: cleanEnv({ WAT_HOME: tmpDir() }) });
+    expect(down.code).toBe(1);
+    expect(down.stdout).toMatch(/app: {3}not running/);
+  });
+
+  it("doctor lists every check and fails when something is broken", async () => {
+    const r = await runCli(["doctor"], { env });
+    expect(r.code).toBe(1); // hook is not installed in this sandbox
+    expect(r.stdout).toMatch(/FAIL {2}shell hook not installed/);
+    expect(r.stdout).toMatch(/ok {4}wat app reachable on 127\.0\.0\.1:\d+/);
+    expect(r.stdout).toMatch(/output capture:/);
+    expect(r.stdout).toMatch(/cmd 2>&1 \| wat/);
+    expect(r.stdout).toMatch(/1 problem found/);
+
+    writeFileSync(
+      join(home, "history.jsonl"),
+      JSON.stringify({ id: "h_1_1", cmd: "ls", cwd: "/x", exit: 0, started: Date.now(), duration: 1, tty: null, tmuxPane: null }) + "\n",
+    );
+    const good = await runCli(["doctor"], { env: { ...env, WAT_SHELL_HOOK: "bash" } });
+    expect(good.stdout).toMatch(/all good\./);
+    expect(good.code).toBe(0);
+  });
+
+  it("--help, --version, init and bad usage", async () => {
+    const help = await runCli(["--help"], { env });
+    expect(help.code).toBe(0);
+    expect(help.stdout).toMatch(/wat run -- <cmd…>/);
+    expect(help.stdout.split("\n").length).toBeLessThan(40);
+    const version = await runCli(["--version"], { env });
+    expect(version.stdout).toMatch(/^\d+\.\d+\.\d+\n$/);
+    const zsh = await runCli(["init", "zsh"], { env });
+    expect(zsh.stdout).toMatch(/add-zsh-hook precmd __wat_precmd/);
+    const bash = await runCli(["init", "bash"], { env });
+    expect(bash.stdout).toMatch(/PROMPT_COMMAND/);
+    const bad = await runCli(["init"], { env });
+    expect(bad.code).toBe(1);
+    expect(bad.stderr).toMatch(/usage: wat init zsh\|bash/);
+    expect(existsSync(join(home, "history.jsonl"))).toBe(false);
+    expect(app.seen).toHaveLength(0);
+  });
+});

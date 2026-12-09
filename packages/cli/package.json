@@ -1,0 +1,23 @@
+{
+  "name": "@wat/cli",
+  "version": "0.0.1",
+  "description": "wat — type `wat` after a terminal error and the wat panel shows a screen that fixes it",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "wat": "./bin/wat.mjs" },
+  "files": ["bin", "dist"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json",
+    "prepack": "node build.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.32",
+    "esbuild": "^0.25.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.9.0",
+    "vitest": "^4.0.18"
+  }
+}

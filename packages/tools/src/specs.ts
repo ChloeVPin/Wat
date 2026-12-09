@@ -1,0 +1,305 @@
+/**
+ * The tool contract. These are the ONLY things a generated screen can read or do.
+ * Browser-safe: zod only, no Node imports. Implementations live in ./node (real
+ * machine) and apps/web-demo (simulated machine); both must satisfy these schemas.
+ */
+import { z } from "zod/v4";
+
+const iso = z.string().describe("ISO 8601 timestamp");
+const bytes = z.number().describe("bytes");
+
+// ───────────────────────── shared shapes ─────────────────────────
+
+export const PortInfo = z.object({
+  port: z.number(),
+  free: z.boolean().describe("true when nothing is listening on the port"),
+  pid: z.number().describe("0 when free"),
+  command: z.string().describe("full command line"),
+  cwd: z.string().describe("directory the process was started from"),
+  project: z.string().describe("nearest package.json name, or folder name"),
+  startedAt: iso,
+  uptimeSec: z.number(),
+  rssBytes: bytes,
+  user: z.string(),
+  isDocker: z.boolean(),
+});
+export type PortInfo = z.infer<typeof PortInfo>;
+
+export const FREE_PORT = (port: number): PortInfo => ({
+  port, free: true, pid: 0, command: "", cwd: "", project: "", startedAt: "", uptimeSec: 0,
+  rssBytes: 0, user: "", isDocker: false,
+});
+
+export const CommitFile = z.object({
+  path: z.string(),
+  status: z.enum(["A", "M", "D", "R"]),
+  secret: z.boolean().describe("file name looks like it holds secrets (.env, *.pem, id_rsa...)"),
+});
+export const Commit = z.object({
+  sha: z.string(),
+  short: z.string(),
+  subject: z.string(),
+  author: z.string(),
+  at: iso,
+  pushed: z.boolean().describe("true when the commit exists on the upstream branch"),
+  files: z.array(CommitFile),
+  hasSecrets: z.boolean(),
+});
+export type Commit = z.infer<typeof Commit>;
+
+export const Branch = z.object({
+  repo: z.string(), repoName: z.string(), name: z.string(),
+  merged: z.boolean().describe("fully merged into the default branch"),
+  current: z.boolean(), isDefault: z.boolean(), hasRemote: z.boolean(),
+  lastCommitAt: iso, staleDays: z.number(),
+});
+export type Branch = z.infer<typeof Branch>;
+
+export const JunkKind = z.enum([
+  "node_modules", "next", "dist", "build", "target", "venv", "derived-data",
+  "docker", "brew-cache", "pnpm-store", "other",
+]);
+export const JunkItem = z.object({
+  path: z.string(), kind: JunkKind, project: z.string(), bytes,
+  modifiedAt: iso, staleDays: z.number().describe("days since the project was last touched"),
+});
+export type JunkItem = z.infer<typeof JunkItem>;
+
+// ───────────────────────── tool table ─────────────────────────
+
+type Def = {
+  description: string;
+  input: z.ZodObject<any>;
+  output: z.ZodType;
+  mutation?: boolean;
+  destructive?: boolean;
+};
+const def = <D extends Def>(d: D) => d;
+
+export const TOOLS = {
+  // ── queries ──
+  last_context: def({
+    description: "The last terminal command wat knows about: command, exit code, cwd and redacted output tail.",
+    input: z.object({}),
+    output: z.object({
+      historyId: z.string(), cmd: z.string(), exit: z.number(), cwd: z.string(),
+      output: z.string(), at: iso, captured: z.boolean().describe("false when no output could be captured"),
+    }),
+  }),
+  port_owner: def({
+    description: "Who is listening on a TCP port: process, the project folder it was started from, uptime and memory. `free` is true when nobody is.",
+    input: z.object({ port: z.number().int().min(1).max(65535) }),
+    output: PortInfo,
+  }),
+  ports_list: def({
+    description: "Every listening TCP port owned by the user, with process and project.",
+    input: z.object({}),
+    output: z.object({ ports: z.array(PortInfo) }),
+  }),
+  process_top: def({
+    description: "Top processes by CPU or memory.",
+    input: z.object({ sort: z.enum(["cpu", "mem"]).default("cpu"), limit: z.number().int().min(1).max(50).default(8) }),
+    output: z.object({ processes: z.array(z.object({
+      pid: z.number(), name: z.string(), command: z.string(), cpu: z.number(), memBytes: bytes, project: z.string(),
+    })) }),
+  }),
+  git_log: def({
+    description: "Recent commits of a repo with per-commit file list, pushed/unpushed status and secret-looking files flagged.",
+    input: z.object({ repo: z.string().describe("absolute repo path"), n: z.number().int().min(1).max(30).default(5) }),
+    output: z.object({
+      repo: z.string(), repoName: z.string(), branch: z.string(),
+      upstream: z.string().describe("empty when the branch has no upstream"),
+      commits: z.array(Commit),
+    }),
+  }),
+  git_status: def({
+    description: "Working tree status of a repo.",
+    input: z.object({ repo: z.string() }),
+    output: z.object({
+      repo: z.string(), branch: z.string(), upstream: z.string(), ahead: z.number(), behind: z.number(),
+      staged: z.array(z.string()), unstaged: z.array(z.string()), untracked: z.array(z.string()), clean: z.boolean(),
+    }),
+  }),
+  git_branches: def({
+    description: "Local branches across repos with merged/stale status.",
+    input: z.object({ repos: z.array(z.string()).optional(), mergedOnly: z.boolean().optional() }),
+    output: z.object({ branches: z.array(Branch) }),
+  }),
+  repos_scan: def({
+    description: "Git repos under the configured code roots.",
+    input: z.object({ roots: z.array(z.string()).optional() }),
+    output: z.object({ repos: z.array(z.object({
+      path: z.string(), name: z.string(), branch: z.string(), dirty: z.boolean(), lastCommitAt: iso,
+    })) }),
+  }),
+  disk_junk: def({
+    description: "Reclaimable developer junk under the code roots and known caches: node_modules, build output, virtualenvs, DerivedData, package caches. Sizes and staleness included.",
+    input: z.object({ roots: z.array(z.string()).optional() }),
+    output: z.object({ totalBytes: bytes, items: z.array(JunkItem), scannedAt: iso }),
+  }),
+  docker_summary: def({
+    description: "Docker daemon state, images and volumes with reclaimable size.",
+    input: z.object({}),
+    output: z.object({
+      running: z.boolean(),
+      images: z.array(z.object({ id: z.string(), repo: z.string(), tag: z.string(), bytes, createdAt: iso, inUse: z.boolean() })),
+      volumes: z.array(z.object({ name: z.string(), bytes, inUse: z.boolean() })),
+      reclaimableBytes: bytes,
+    }),
+  }),
+  media_probe: def({
+    description: "Duration, dimensions, frame rate and size of a video file.",
+    input: z.object({ path: z.string() }),
+    output: z.object({
+      path: z.string(), exists: z.boolean(), durationSec: z.number(), width: z.number(), height: z.number(),
+      fps: z.number(), bytes, codec: z.string(),
+    }),
+  }),
+  commits_since: def({
+    description: "The user's commits across all repos since a point in time, grouped by repo.",
+    input: z.object({ since: z.string().describe('ISO date or git-style "yesterday", "last friday"'), author: z.string().optional() }),
+    output: z.object({
+      since: iso, total: z.number(),
+      repos: z.array(z.object({
+        repo: z.string(), repoName: z.string(),
+        commits: z.array(z.object({ sha: z.string(), short: z.string(), subject: z.string(), at: iso, filesChanged: z.number(), insertions: z.number(), deletions: z.number() })),
+      })),
+    }),
+  }),
+  toolchain: def({
+    description: "Required vs installed Node version, package manager and version managers for a project folder.",
+    input: z.object({ cwd: z.string() }),
+    output: z.object({
+      node: z.object({ required: z.string(), installed: z.string(), satisfies: z.boolean() }),
+      packageManager: z.object({ name: z.string(), version: z.string(), lockfile: z.string() }),
+      versionManagers: z.array(z.string()),
+      nvmrc: z.string(),
+    }),
+  }),
+
+  // ── mutations (run only from a user click) ──
+  process_kill: def({
+    mutation: true, destructive: true,
+    description: "Stop a user-owned process. SIGTERM by default; SIGKILL only as an explicit second attempt. Refuses system and other users' processes.",
+    input: z.object({ pid: z.number().int().positive(), signal: z.enum(["SIGTERM", "SIGKILL"]).optional() }),
+    output: z.object({ ok: z.boolean(), pid: z.number(), signal: z.string(), stillRunning: z.boolean(), message: z.string() }),
+  }),
+  command_rerun: def({
+    mutation: true,
+    description: "Re-send a recorded command to the user's terminal (or copy it when the terminal can't be driven). `env` adds variables in front, e.g. {PORT: \"3001\"}.",
+    input: z.object({ historyId: z.string(), env: z.record(z.string(), z.string()).optional() }),
+    output: z.object({ ok: z.boolean(), method: z.enum(["tmux", "iterm", "terminal", "clipboard"]), command: z.string(), message: z.string() }),
+  }),
+  git_undo_commit: def({
+    mutation: true,
+    description: 'Undo the last commit without losing work. "soft" keeps changes staged, "mixed" keeps them unstaged, "amend-message" only rewrites the message.',
+    input: z.object({ repo: z.string(), mode: z.enum(["soft", "mixed", "amend-message"]), message: z.string().optional() }),
+    output: z.object({ ok: z.boolean(), mode: z.string(), sha: z.string(), message: z.string() }),
+  }),
+  git_discard_last: def({
+    mutation: true, destructive: true,
+    description: "Drop the last commit AND its changes. Always creates refs/wat/backup/<ts> first so it can be restored.",
+    input: z.object({ repo: z.string() }),
+    output: z.object({ ok: z.boolean(), backupRef: z.string(), sha: z.string(), message: z.string() }),
+  }),
+  git_revert: def({
+    mutation: true,
+    description: "Create a new commit that reverses a pushed commit (safe for shared history).",
+    input: z.object({ repo: z.string(), sha: z.string() }),
+    output: z.object({ ok: z.boolean(), newSha: z.string(), message: z.string() }),
+  }),
+  gitignore_add: def({
+    mutation: true,
+    description: "Append a pattern to the repo's .gitignore (no duplicates).",
+    input: z.object({ repo: z.string(), pattern: z.string() }),
+    output: z.object({ ok: z.boolean(), added: z.boolean(), message: z.string() }),
+  }),
+  git_untrack: def({
+    mutation: true,
+    description: "Stop tracking a file but keep it on disk (git rm --cached).",
+    input: z.object({ repo: z.string(), path: z.string() }),
+    output: z.object({ ok: z.boolean(), message: z.string() }),
+  }),
+  git_delete_branches: def({
+    mutation: true, destructive: true,
+    description: "Delete merged local branches with `git branch -d` (never -D). `remote: true` also deletes them on origin and must be a separate explicit step.",
+    input: z.object({ repo: z.string(), branches: z.array(z.string()), remote: z.boolean().optional() }),
+    output: z.object({ ok: z.boolean(), deleted: z.array(z.string()), skipped: z.array(z.object({ name: z.string(), reason: z.string() })), message: z.string() }),
+  }),
+  trash_paths: def({
+    mutation: true, destructive: true,
+    description: "Move folders to the OS Trash (never rm). Only paths inside configured code roots and known cache locations are accepted.",
+    input: z.object({ paths: z.array(z.string()) }),
+    output: z.object({ ok: z.boolean(), bytesFreed: bytes, trashed: z.array(z.string()), refused: z.array(z.object({ path: z.string(), reason: z.string() })), message: z.string() }),
+  }),
+  docker_remove: def({
+    mutation: true, destructive: true,
+    description: "Remove unused Docker images and/or volumes by id/name.",
+    input: z.object({ images: z.array(z.string()).optional(), volumes: z.array(z.string()).optional() }),
+    output: z.object({ ok: z.boolean(), bytesFreed: bytes, message: z.string() }),
+  }),
+  media_convert: def({
+    mutation: true,
+    description: "Convert a clip with ffmpeg into a NEW file (never overwrites).",
+    input: z.object({
+      input: z.string(), output: z.string().optional(), width: z.number().int().min(64).max(3840),
+      fps: z.number().min(1).max(60), start: z.number().min(0), end: z.number().min(0),
+      format: z.enum(["gif", "mp4", "webm"]).default("gif"),
+    }),
+    output: z.object({ ok: z.boolean(), output: z.string(), bytes, message: z.string() }),
+  }),
+  clipboard_copy: def({
+    mutation: true,
+    description: "Copy text to the clipboard.",
+    input: z.object({ text: z.string() }),
+    output: z.object({ ok: z.boolean() }),
+  }),
+  open_url: def({
+    mutation: true,
+    description: "Open a localhost URL in the browser. Non-localhost URLs are refused.",
+    input: z.object({ url: z.string() }),
+    output: z.object({ ok: z.boolean(), message: z.string() }),
+  }),
+} as const;
+
+export type ToolName = keyof typeof TOOLS;
+export type ToolInput<N extends ToolName> = z.input<(typeof TOOLS)[N]["input"]>;
+export type ToolOutput<N extends ToolName> = z.infer<(typeof TOOLS)[N]["output"]>;
+export type ToolImpls = { [N in ToolName]: (args: z.infer<(typeof TOOLS)[N]["input"]>) => Promise<ToolOutput<N>> };
+
+export const TOOL_NAMES = Object.keys(TOOLS) as ToolName[];
+export const isMutation = (name: string) => !!(TOOLS as Record<string, Def>)[name]?.mutation;
+export const isDestructive = (name: string) => !!(TOOLS as Record<string, Def>)[name]?.destructive;
+
+/** ToolSpec[] for OpenUI prompt generation (MCP-like shape). */
+export function toolSpecs() {
+  return TOOL_NAMES.map((name) => {
+    const t = TOOLS[name] as Def;
+    return {
+      name,
+      description: t.description,
+      inputSchema: z.toJSONSchema(t.input) as Record<string, unknown>,
+      outputSchema: z.toJSONSchema(t.output) as Record<string, unknown>,
+      annotations: { readOnlyHint: !t.mutation, destructiveHint: !!t.destructive },
+    };
+  });
+}
+
+/**
+ * Wrap implementations so every call is zod-validated on the way in. Unknown tools
+ * and bad args throw; this is the single choke point between a generated screen
+ * and the machine.
+ */
+export function guard(impls: Partial<ToolImpls>): Record<string, (args: Record<string, unknown>) => Promise<unknown>> {
+  const out: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {};
+  for (const name of TOOL_NAMES) {
+    const impl = impls[name] as ((a: unknown) => Promise<unknown>) | undefined;
+    out[name] = async (args) => {
+      if (!impl) throw new Error(`${name} is not available on this machine`);
+      const parsed = (TOOLS[name] as Def).input.safeParse(args ?? {});
+      if (!parsed.success) throw new Error(`${name}: invalid arguments (${parsed.error.issues.map((i) => i.path.join(".") + " " + i.message).join("; ")})`);
+      return impl(parsed.data);
+    };
+  }
+  return out;
+}

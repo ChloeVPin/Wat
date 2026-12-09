@@ -1,0 +1,11 @@
+node_modules
+dist
+out
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+evals/out
+.vercel
+apps/web-demo/server/prompt.generated.json

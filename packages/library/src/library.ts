@@ -1,0 +1,53 @@
+import { createLibrary } from "@openuidev/react-lang";
+import { z } from "zod/v4";
+import { ActionButton, Fact, Notice, PortOwner } from "./components/basics";
+import { FixCard } from "./components/FixCard";
+import { CommitUndo, UndoOption } from "./components/CommitUndo";
+import { DiskMap } from "./components/DiskMap";
+import { Choice, Chooser, Home } from "./components/Home";
+import { Standup } from "./components/Standup";
+import { BranchCleaner } from "./components/BranchCleaner";
+import { PortMap } from "./components/PortMap";
+import { MediaPanel } from "./components/MediaPanel";
+import { makeScreen } from "./components/Screen";
+
+export const SCREENS = ["FixCard", "CommitUndo", "DiskMap", "Home", "Standup", "BranchCleaner", "MediaPanel", "PortMap", "Chooser"] as const;
+export type ScreenName = (typeof SCREENS)[number];
+
+const Screen = makeScreen(
+  z.union([FixCard.ref, CommitUndo.ref, DiskMap.ref, Home.ref, Standup.ref, BranchCleaner.ref, MediaPanel.ref, PortMap.ref, Chooser.ref]),
+);
+
+export const watLibrary = createLibrary({
+  root: "Screen",
+  components: [Screen, FixCard, PortOwner, Fact, Notice, ActionButton, CommitUndo, UndoOption, DiskMap, Home, Standup, BranchCleaner, MediaPanel, PortMap, Chooser, Choice],
+  componentGroups: [
+    { name: "Root", components: ["Screen"], notes: ["- root = Screen([x]) where x is exactly ONE of the screens below. Write this line first."] },
+    {
+      name: "Fixing a failed command",
+      components: ["FixCard", "PortOwner", "Fact", "Notice", "ActionButton"],
+      notes: [
+        "- FixCard is for any failed command. Evidence lines are copied verbatim from the output; never invent output.",
+        "- Port in use: put a PortOwner in facts, fed by a port_owner Query with a 3 second refresh (4th Query argument), and @Run that Query after the kill so the card flips to free.",
+        "- Exactly one ActionButton is \"primary\" and it comes first. At most three actions.",
+        "- If no output was captured, say so with Notice(\"missing\", ...) and how to provide it (pipe mode).",
+      ],
+    },
+    {
+      name: "Git",
+      components: ["CommitUndo", "UndoOption", "BranchCleaner"],
+      notes: [
+        "- CommitUndo derives its headline, file list, pushed badge and secret warning from the git_log result. Do not restate them.",
+        "- Not pushed: offer keep-staged first (recommended), then keep-unstaged, then message-only. Pushed: offer revert first (recommended) and say nothing about reset.",
+        "- If context.lastCommit.secretFiles is not empty, the recommended option also untracks and ignores those files: Action([@Run(undo), @Run(untrack), @Run(ignore), @Run(log)]).",
+      ],
+    },
+    { name: "Disk", components: ["DiskMap"] },
+    { name: "Everyday", components: ["Home", "Standup", "PortMap", "MediaPanel"] },
+    {
+      name: "Ambiguity",
+      components: ["Chooser", "Choice"],
+      notes: ["- Use Chooser when the request has two or three plausible meanings, or is not something wat can act on. Never answer with prose."],
+    },
+  ],
+});

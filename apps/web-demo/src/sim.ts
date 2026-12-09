@@ -1,0 +1,365 @@
+/**
+ * The demo machine. An in-memory world that satisfies the exact same tool contract as the
+ * real one, so the screens (and the model) cannot tell the difference. Mutations change
+ * this state: killing the process really frees the port here.
+ */
+import { FREE_PORT, guard, type Branch, type Commit, type JunkItem, type PortInfo, type ToolImpls } from "@wat/tools/specs";
+import { lastWorkday, type WatContext } from "@wat/library";
+
+const HOME = "/Users/sam";
+const CODE = `${HOME}/code`;
+const GB = 1e9, MB = 1e6;
+const now = () => Date.now();
+const ago = (ms: number) => new Date(now() - ms).toISOString();
+const DAY = 86400000, HOUR = 3600000, MIN = 60000;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function rng(seed: number) {
+  return () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+}
+
+export type TermLine = { kind: "cmd" | "out" | "err" | "ok" | "dim"; text: string };
+export type HistoryEntry = { id: string; cmd: string; cwd: string; exit: number; output: string; at: number };
+
+function makeJunk(): JunkItem[] {
+  const r = rng(7);
+  const stale: [string, string, number][] = [
+    ["old-landing", "node_modules", 290], ["old-landing", "next", 290], ["hackathon-2025", "node_modules", 410], ["hackathon-2025", "next", 410],
+    ["client-acme", "node_modules", 204], ["client-acme", "dist", 204], ["rust-raytracer", "target", 330], ["blog-v2", "node_modules", 150],
+    ["blog-v2", "next", 150], ["ml-notebooks", "venv", 260], ["shop-prototype", "node_modules", 122], ["shop-prototype", "next", 122],
+    ["cli-experiments", "node_modules", 98], ["cli-experiments", "dist", 98], ["tauri-notes", "node_modules", 175], ["tauri-notes", "target", 175],
+    ["scraper", "venv", 301], ["scraper", "node_modules", 301], ["portfolio-2024", "node_modules", 512], ["portfolio-2024", "dist", 512],
+    ["invoice-bot", "node_modules", 133], ["invoice-bot", "build", 133], ["graphql-playground", "node_modules", 221], ["dotfiles-site", "node_modules", 365],
+    ["dotfiles-site", "dist", 365], ["game-jam", "node_modules", 188], ["game-jam", "build", 188], ["wasm-audio", "target", 240],
+    ["wasm-audio", "node_modules", 240], ["newsletter", "node_modules", 111], ["newsletter", "next", 111], ["old-api", "node_modules", 444],
+    ["old-api", "dist", 444], ["rn-weather", "node_modules", 280], ["rn-weather", "build", 280], ["design-tokens", "node_modules", 160],
+    ["design-tokens", "dist", 160], ["expo-todo", "node_modules", 199], ["docs-archive", "node_modules", 320], ["docs-archive", "next", 320],
+    ["sveltekit-try", "node_modules", 145], ["remix-try", "node_modules", 143], ["remix-try", "build", 143], ["astro-try", "node_modules", 141],
+    ["astro-try", "dist", 141], ["llm-evals", "venv", 95], ["llm-evals", "node_modules", 95], ["chrome-ext", "node_modules", 230],
+    ["chrome-ext", "dist", 230], ["k8s-lab", "node_modules", 270], ["monorepo-old", "node_modules", 390], ["monorepo-old", "dist", 390],
+    ["monorepo-old", "next", 390], ["payments-spike", "node_modules", 118], ["payments-spike", "dist", 118], ["zig-toy", "target", 207],
+    ["storybook-old", "node_modules", 255], ["storybook-old", "build", 255], ["electron-clip", "node_modules", 310], ["electron-clip", "dist", 310],
+    ["three-demo", "node_modules", 168], ["three-demo", "dist", 168], ["DerivedData", "derived-data", 97],
+  ];
+  const weight: Record<string, number> = { node_modules: 1, next: 0.55, dist: 0.12, build: 0.2, target: 2.6, venv: 1.3, "derived-data": 9 };
+  const raw = stale.map(([, kind]) => weight[kind] * (0.45 + r() * 1.1));
+  const scale = (41.2 * GB) / raw.reduce((a, b) => a + b, 0);
+  const dirName: Record<string, string> = { node_modules: "node_modules", next: ".next", dist: "dist", build: "build", target: "target", venv: ".venv" };
+  const items: JunkItem[] = stale.map(([project, kind, days], i) => ({
+    path: kind === "derived-data" ? `${HOME}/Library/Developer/Xcode/DerivedData` : `${CODE}/${project}/${dirName[kind]}`,
+    kind: kind as JunkItem["kind"],
+    project,
+    bytes: Math.round(raw[i] * scale),
+    modifiedAt: ago(days * DAY),
+    staleDays: days,
+  }));
+  const fresh: [string, string, number, number][] = [
+    ["new-app", "node_modules", 0, 0.61 * GB], ["new-app", "next", 0, 0.34 * GB], ["api", "node_modules", 1, 0.42 * GB],
+    ["docs", "node_modules", 6, 0.38 * GB], ["wat", "node_modules", 0, 0.52 * GB], ["pnpm store", "pnpm-store", 2, 6.4 * GB], ["Homebrew cache", "brew-cache", 21, 2.9 * GB],
+  ];
+  for (const [project, kind, days, bytes] of fresh)
+    items.push({
+      path: kind === "pnpm-store" ? `${HOME}/Library/pnpm/store` : kind === "brew-cache" ? `${HOME}/Library/Caches/Homebrew` : `${CODE}/${project}/${dirName[kind]}`,
+      kind: kind as JunkItem["kind"], project, bytes: Math.round(bytes), modifiedAt: ago(days * DAY), staleDays: days,
+    });
+  return items;
+}
+
+const sha = (r: () => number) => Array.from({ length: 40 }, () => "0123456789abcdef"[Math.floor(r() * 16)]).join("");
+
+export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
+  const r = rng(42);
+  const mk = (subject: string, at: number, pushed: boolean, files: [string, "A" | "M" | "D"][]): Commit => {
+    const s = sha(r);
+    const fs = files.map(([path, status]) => ({ path, status, secret: /(^|\/)\.env(\.|$)|\.pem$|id_rsa/.test(path) && !/example|sample/.test(path) }));
+    return { sha: s, short: s.slice(0, 7), subject, author: "Sam", at: ago(at), pushed, files: fs, hasSecrets: fs.some((f) => f.secret) };
+  };
+
+  const state = {
+    ports: [
+      { port: 3000, free: false, pid: 48211, command: "node /Users/sam/code/old-landing/node_modules/.bin/next dev", cwd: `${CODE}/old-landing`, project: "old-landing", startedAt: ago(3 * DAY + 4 * HOUR), uptimeSec: (3 * DAY + 4 * HOUR) / 1000, rssBytes: 184 * MB, user: "sam", isDocker: false },
+      { port: 5173, free: false, pid: 61904, command: "node /Users/sam/code/docs/node_modules/.bin/vite", cwd: `${CODE}/docs`, project: "docs", startedAt: ago(5 * HOUR), uptimeSec: (5 * HOUR) / 1000, rssBytes: 96 * MB, user: "sam", isDocker: false },
+      { port: 8787, free: false, pid: 60233, command: "node /Users/sam/code/api/node_modules/.bin/tsx watch src/server.ts", cwd: `${CODE}/api`, project: "api", startedAt: ago(26 * HOUR), uptimeSec: (26 * HOUR) / 1000, rssBytes: 142 * MB, user: "sam", isDocker: false },
+      { port: 5432, free: false, pid: 1877, command: "com.docker.backend postgres:16", cwd: `${CODE}/api`, project: "api", startedAt: ago(6 * DAY), uptimeSec: (6 * DAY) / 1000, rssBytes: 61 * MB, user: "sam", isDocker: true },
+    ] as PortInfo[],
+    repos: {
+      [`${CODE}/api`]: {
+        name: "api", branch: "main", upstream: "origin/main",
+        commits: [
+          mk("ship it", 2 * MIN, false, [["src/routes/checkout.ts", "A"], ["src/server.ts", "M"], [".env", "A"]]),
+          mk("Add rate limiter to public routes", 20 * HOUR, true, [["src/middleware/rate-limit.ts", "A"], ["src/server.ts", "M"]]),
+          mk("Fix flaky webhook signature test", 22 * HOUR, true, [["test/webhook.test.ts", "M"]]),
+          mk("Bump drizzle to 0.44", 26 * HOUR, true, [["package.json", "M"], ["pnpm-lock.yaml", "M"]]),
+          mk("Return 404 for unknown orgs", 2 * DAY, true, [["src/routes/org.ts", "M"]]),
+          mk("Scaffold orders table", 3 * DAY, true, [["src/db/schema.ts", "M"], ["drizzle/0007_orders.sql", "A"]]),
+        ],
+        staged: [] as string[], unstaged: [] as string[], ignore: ["node_modules", "dist"] as string[], backups: [] as { ref: string; commit: Commit }[],
+      },
+    },
+    branches: [
+      { repo: `${CODE}/api`, repoName: "api", name: "main", merged: true, current: true, isDefault: true, hasRemote: true, lastCommitAt: ago(2 * MIN), staleDays: 0 },
+      { repo: `${CODE}/api`, repoName: "api", name: "fix/webhook-retry", merged: true, current: false, isDefault: false, hasRemote: true, lastCommitAt: ago(9 * DAY), staleDays: 9 },
+      { repo: `${CODE}/api`, repoName: "api", name: "feat/rate-limit", merged: true, current: false, isDefault: false, hasRemote: true, lastCommitAt: ago(2 * DAY), staleDays: 2 },
+      { repo: `${CODE}/api`, repoName: "api", name: "chore/drizzle-bump", merged: true, current: false, isDefault: false, hasRemote: false, lastCommitAt: ago(4 * DAY), staleDays: 4 },
+      { repo: `${CODE}/api`, repoName: "api", name: "spike/edge-runtime", merged: false, current: false, isDefault: false, hasRemote: false, lastCommitAt: ago(34 * DAY), staleDays: 34 },
+      { repo: `${CODE}/new-app`, repoName: "new-app", name: "main", merged: true, current: false, isDefault: true, hasRemote: true, lastCommitAt: ago(1 * DAY), staleDays: 1 },
+      { repo: `${CODE}/new-app`, repoName: "new-app", name: "feat/pricing-page", merged: false, current: true, isDefault: false, hasRemote: true, lastCommitAt: ago(3 * HOUR), staleDays: 0 },
+      { repo: `${CODE}/new-app`, repoName: "new-app", name: "fix/nav-overflow", merged: true, current: false, isDefault: false, hasRemote: true, lastCommitAt: ago(12 * DAY), staleDays: 12 },
+      { repo: `${CODE}/new-app`, repoName: "new-app", name: "feat/onboarding", merged: true, current: false, isDefault: false, hasRemote: false, lastCommitAt: ago(20 * DAY), staleDays: 20 },
+      { repo: `${CODE}/docs`, repoName: "docs", name: "main", merged: true, current: true, isDefault: true, hasRemote: true, lastCommitAt: ago(1 * DAY), staleDays: 1 },
+      { repo: `${CODE}/docs`, repoName: "docs", name: "rewrite-quickstart", merged: true, current: false, isDefault: false, hasRemote: true, lastCommitAt: ago(15 * DAY), staleDays: 15 },
+    ] as Branch[],
+    junk: makeJunk(),
+    history: [] as HistoryEntry[],
+    clipboard: "",
+    trashed: 0,
+  };
+
+  const repoOf = (path: string) => {
+    const repo = state.repos[path as keyof typeof state.repos];
+    if (!repo) throw new Error(`${path} is not a repository on the demo machine`);
+    return repo;
+  };
+  const portInfo = (port: number): PortInfo => {
+    const p = state.ports.find((x) => x.port === port);
+    return p ? { ...p, uptimeSec: Math.round((now() - Date.parse(p.startedAt)) / 1000) } : FREE_PORT(port);
+  };
+
+  const yesterdayWork = () => {
+    const wd = new Date(lastWorkday() + "T09:00:00");
+    const at = (h: number, m: number) => new Date(wd.getTime() + h * HOUR + m * MIN).toISOString();
+    const c = (subject: string, h: number, m: number, f: number, i: number, d: number) => {
+      const s = sha(rng(subject.length * 31 + h));
+      return { sha: s, short: s.slice(0, 7), subject, at: at(h, m), filesChanged: f, insertions: i, deletions: d };
+    };
+    return [
+      { repo: `${CODE}/api`, repoName: "api", commits: [c("Add rate limiter to public routes", 7, 12, 2, 96, 4), c("Fix flaky webhook signature test", 5, 40, 1, 14, 9), c("Bump drizzle to 0.44", 1, 5, 2, 31, 31), c("Return 404 for unknown orgs", 0, 30, 1, 8, 2)] },
+      { repo: `${CODE}/new-app`, repoName: "new-app", commits: [c("Pricing page: plan cards and toggle", 6, 2, 5, 212, 18), c("Fix nav overflow on small screens", 3, 48, 2, 11, 6), c("Wire checkout button to api", 2, 20, 3, 54, 3)] },
+      { repo: `${CODE}/docs`, repoName: "docs", commits: [c("Rewrite quickstart around wat init", 4, 15, 4, 120, 88), c("Add troubleshooting for port conflicts", 3, 5, 1, 42, 0)] },
+    ];
+  };
+
+  const impls: ToolImpls = {
+    async last_context() {
+      await sleep(80);
+      const h = state.history[state.history.length - 1];
+      if (!h) return { historyId: "", cmd: "", exit: 0, cwd: CODE, output: "", at: new Date().toISOString(), captured: false };
+      return { historyId: h.id, cmd: h.cmd, exit: h.exit, cwd: h.cwd, output: h.output, at: new Date(h.at).toISOString(), captured: !!h.output };
+    },
+    async port_owner({ port }) {
+      await sleep(110);
+      return portInfo(port);
+    },
+    async ports_list() {
+      await sleep(300);
+      return { ports: state.ports.map((p) => portInfo(p.port)) };
+    },
+    async process_top({ sort, limit }) {
+      await sleep(200);
+      const list = state.ports.map((p, i) => ({ pid: p.pid, name: p.command.split(" ")[0], command: p.command, cpu: [38.2, 3.1, 1.4, 0.3][i] ?? 0.1, memBytes: p.rssBytes, project: p.project }));
+      list.sort((a, b) => (sort === "mem" ? b.memBytes - a.memBytes : b.cpu - a.cpu));
+      return { processes: list.slice(0, limit) };
+    },
+    async git_log({ repo, n }) {
+      await sleep(240);
+      const g = repoOf(repo);
+      return { repo, repoName: g.name, branch: g.branch, upstream: g.upstream, commits: g.commits.slice(0, n) };
+    },
+    async git_status({ repo }) {
+      await sleep(150);
+      const g = repoOf(repo);
+      return { repo, branch: g.branch, upstream: g.upstream, ahead: g.commits.filter((c) => !c.pushed).length, behind: 0, staged: g.staged, unstaged: g.unstaged, untracked: [], clean: !g.staged.length && !g.unstaged.length };
+    },
+    async git_branches({ repos, mergedOnly }) {
+      await sleep(320);
+      return { branches: state.branches.filter((b) => (!repos?.length || repos.includes(b.repo)) && (!mergedOnly || b.merged)) };
+    },
+    async repos_scan() {
+      await sleep(200);
+      return { repos: ["api", "new-app", "docs"].map((name) => ({ path: `${CODE}/${name}`, name, branch: "main", dirty: name === "new-app", lastCommitAt: ago(DAY) })) };
+    },
+    async disk_junk() {
+      await sleep(650);
+      return { totalBytes: state.junk.reduce((s, i) => s + i.bytes, 0), items: state.junk, scannedAt: new Date().toISOString() };
+    },
+    async docker_summary() {
+      await sleep(250);
+      return { running: true, images: [{ id: "a1b2c3", repo: "postgres", tag: "16", bytes: 432 * MB, createdAt: ago(40 * DAY), inUse: true }, { id: "d4e5f6", repo: "node", tag: "18-alpine", bytes: 181 * MB, createdAt: ago(300 * DAY), inUse: false }], volumes: [{ name: "api_pgdata", bytes: 1.2 * GB, inUse: true }], reclaimableBytes: 181 * MB };
+    },
+    async media_probe({ path }) {
+      await sleep(220);
+      const ok = /demo\.(mov|mp4)$/.test(path);
+      return { path, exists: ok, durationSec: ok ? 24.4 : 0, width: ok ? 1920 : 0, height: ok ? 1080 : 0, fps: ok ? 30 : 0, bytes: ok ? 48.3 * MB : 0, codec: ok ? "h264" : "" };
+    },
+    async commits_since({ since }) {
+      await sleep(380);
+      const repos = yesterdayWork();
+      const t = Date.parse(since);
+      return { since: Number.isNaN(t) ? new Date(lastWorkday()).toISOString() : new Date(t).toISOString(), total: repos.reduce((s, r) => s + r.commits.length, 0), repos };
+    },
+    async toolchain({ cwd }) {
+      await sleep(180);
+      const old = cwd.endsWith("/dashboard");
+      return { node: { required: old ? ">=22" : ">=20", installed: old ? "v18.19.0" : "v22.11.0", satisfies: !old }, packageManager: { name: "npm", version: "10.9.0", lockfile: "package-lock.json" }, versionManagers: ["nvm"], nvmrc: "" };
+    },
+
+    async process_kill({ pid, signal }) {
+      await sleep(420);
+      const p = state.ports.find((x) => x.pid === pid);
+      if (!p) return { ok: false, pid, signal: signal ?? "SIGTERM", stillRunning: false, message: `No process with pid ${pid}.` };
+      if (p.isDocker) throw new Error("That port belongs to Docker. Stop the container instead of killing the proxy.");
+      state.ports = state.ports.filter((x) => x.pid !== pid);
+      return { ok: true, pid, signal: signal ?? "SIGTERM", stillRunning: false, message: `Stopped ${p.project} (pid ${pid}).` };
+    },
+    async command_rerun({ historyId, env }) {
+      await sleep(250);
+      const h = state.history.find((x) => x.id === historyId);
+      if (!h) throw new Error("That command is no longer in the history.");
+      const prefix = Object.entries(env ?? {}).map(([k, v]) => `${k}=${v} `).join("");
+      const command = prefix + h.cmd;
+      const port = Number(env?.PORT ?? 3000);
+      const lines: TermLine[] = [{ kind: "cmd", text: command }];
+      if (/npm run dev|next dev/.test(h.cmd)) {
+        if (state.ports.some((p) => p.port === port)) {
+          lines.push({ kind: "err", text: `Error: listen EADDRINUSE: address already in use :::${port}` });
+        } else {
+          lines.push({ kind: "dim", text: "> new-app@0.1.0 dev" }, { kind: "dim", text: "> next dev" }, { kind: "out", text: "" });
+          // Like the real thing: the command is sent, and the server takes a moment to come up.
+          setTimeout(() => {
+            state.ports.push({ port, free: false, pid: 70000 + Math.floor(Math.random() * 999), command: "node /Users/sam/code/new-app/node_modules/.bin/next dev", cwd: h.cwd, project: "new-app", startedAt: new Date().toISOString(), uptimeSec: 0, rssBytes: 121 * MB, user: "sam", isDocker: false });
+            onTerminal([{ kind: "ok", text: `  ▲ Next.js 16.1.0` }, { kind: "out", text: `  - Local:  http://localhost:${port}` }, { kind: "ok", text: "  ✓ Ready in 1.2s" }]);
+          }, 1300);
+        }
+      } else lines.push({ kind: "dim", text: "(rerun on the demo machine)" });
+      onTerminal(lines);
+      return { ok: true, method: "terminal" as const, command, message: "Sent to your terminal." };
+    },
+    async git_undo_commit({ repo, mode, message }) {
+      await sleep(350);
+      const g = repoOf(repo);
+      const head = g.commits[0];
+      if (!head) throw new Error("There is no commit to undo.");
+      if (head.pushed) throw new Error("That commit is already pushed. Revert it instead.");
+      if (mode === "amend-message") {
+        g.commits[0] = { ...head, subject: message || head.subject };
+        return { ok: true, mode, sha: head.sha, message: "Message updated." };
+      }
+      g.commits = g.commits.slice(1);
+      g.backups.push({ ref: `refs/wat/backup/${Math.floor(now() / 1000)}`, commit: head });
+      const paths = head.files.map((f) => f.path);
+      if (mode === "soft") g.staged.push(...paths);
+      else g.unstaged.push(...paths);
+      return { ok: true, mode, sha: head.sha, message: mode === "soft" ? "Commit undone. Changes are staged." : "Commit undone. Changes are in your files." };
+    },
+    async git_discard_last({ repo }) {
+      await sleep(350);
+      const g = repoOf(repo);
+      const head = g.commits[0];
+      if (!head) throw new Error("There is no commit to discard.");
+      const ref = `refs/wat/backup/${Math.floor(now() / 1000)}`;
+      g.backups.push({ ref, commit: head });
+      g.commits = g.commits.slice(1);
+      return { ok: true, backupRef: ref, sha: head.sha, message: `Discarded. Backup at ${ref}.` };
+    },
+    async git_revert({ repo, sha: target }) {
+      await sleep(350);
+      const g = repoOf(repo);
+      const c = g.commits.find((x) => x.sha === target || x.short === target);
+      if (!c) throw new Error("That commit isn't on this branch.");
+      const rv = mk(`Revert "${c.subject}"`, 0, false, c.files.map((f) => [f.path, f.status === "A" ? "D" : "M"]));
+      g.commits.unshift(rv);
+      return { ok: true, newSha: rv.sha, message: "Reverted with a new commit." };
+    },
+    async gitignore_add({ repo, pattern }) {
+      await sleep(160);
+      const g = repoOf(repo);
+      const added = !g.ignore.includes(pattern);
+      if (added) g.ignore.push(pattern);
+      return { ok: true, added, message: added ? `${pattern} added to .gitignore.` : `${pattern} was already ignored.` };
+    },
+    async git_untrack({ repo, path }) {
+      await sleep(160);
+      const g = repoOf(repo);
+      g.staged = g.staged.filter((p) => p !== path);
+      return { ok: true, message: `${path} is no longer tracked. The file is still on disk.` };
+    },
+    async git_delete_branches({ repo, branches, remote }) {
+      await sleep(400);
+      const deleted: string[] = [], skipped: { name: string; reason: string }[] = [];
+      for (const name of branches) {
+        const b = state.branches.find((x) => x.repo === repo && x.name === name);
+        if (remote) { deleted.push(name); continue; }
+        if (!b) skipped.push({ name, reason: "not found" });
+        else if (b.current || b.isDefault) skipped.push({ name, reason: "checked out or default" });
+        else if (!b.merged) skipped.push({ name, reason: "not fully merged" });
+        else deleted.push(name);
+      }
+      if (!remote) state.branches = state.branches.filter((b) => !(b.repo === repo && deleted.includes(b.name)));
+      if (!deleted.length && skipped.length) throw new Error(`git refused: ${skipped.map((s) => `${s.name} is ${s.reason}`).join(", ")}.`);
+      return { ok: true, deleted, skipped, message: `Deleted ${deleted.length}.` };
+    },
+    async trash_paths({ paths }) {
+      await sleep(900);
+      const set = new Set(paths);
+      const hit = state.junk.filter((i) => set.has(i.path));
+      const bytesFreed = hit.reduce((s, i) => s + i.bytes, 0);
+      state.junk = state.junk.filter((i) => !set.has(i.path));
+      state.trashed += bytesFreed;
+      return { ok: true, bytesFreed, trashed: hit.map((i) => i.path), refused: paths.filter((p) => !hit.some((i) => i.path === p)).map((path) => ({ path, reason: "outside your code folders" })), message: "Moved to Trash." };
+    },
+    async docker_remove() {
+      await sleep(500);
+      return { ok: true, bytesFreed: 181 * MB, message: "Removed." };
+    },
+    async media_convert({ input, width, fps, start, end, format }) {
+      await sleep(1800);
+      const h = Math.round((width / 1920) * 1080);
+      return { ok: true, output: input.replace(/\.[^.]+$/, "") + `-wat.${format}`, bytes: Math.round(width * h * fps * Math.max(0, end - start) * 0.104), message: "Saved." };
+    },
+    async clipboard_copy({ text }) {
+      state.clipboard = text;
+      try { await navigator.clipboard?.writeText(text); } catch { /* demo clipboard only */ }
+      return { ok: true };
+    },
+    async open_url({ url }) {
+      const u = new URL(url);
+      if (!["localhost", "127.0.0.1", "[::1]"].includes(u.hostname) && !u.hostname.endsWith(".localhost")) throw new Error("wat only opens localhost links.");
+      onTerminal([{ kind: "dim", text: `(the demo machine would open ${url})` }]);
+      return { ok: true, message: "Opened." };
+    },
+  };
+
+  /** Run a "terminal command" on the demo machine and record it like the shell hook would. */
+  function record(id: string, cmd: string, cwd: string, exit: number, output: string) {
+    state.history.push({ id, cmd, cwd, exit, output, at: now() });
+  }
+
+  function context(question: string | null): WatContext {
+    const h = state.history[state.history.length - 1];
+    const cwd = h?.cwd ?? CODE;
+    const repo = state.repos[cwd as keyof typeof state.repos];
+    const name = cwd.split("/").pop() ?? "";
+    const projects: Record<string, WatContext["project"]> = {
+      "new-app": { name: "new-app", scripts: { dev: "next dev", build: "next build" }, enginesNode: ">=20", nodeVersion: "v22.11.0", packageManager: "npm" },
+      api: { name: "api", scripts: { dev: "tsx watch src/server.ts", test: "vitest" }, enginesNode: null, nodeVersion: "v22.11.0", packageManager: "pnpm" },
+      dashboard: { name: "dashboard", scripts: { dev: "vite" }, enginesNode: ">=22", nodeVersion: "v18.19.0", packageManager: "npm" },
+    };
+    return {
+      question,
+      last: { historyId: h?.id ?? null, cmd: h?.cmd ?? null, exit: h?.exit ?? null, cwd, output: h?.output || null, outputSource: h?.output ? "tmux" : "none", secondsAgo: h ? Math.round((now() - h.at) / 1000) : null },
+      project: projects[name] ?? null,
+      git: repo
+        ? { repo: cwd, branch: repo.branch, upstream: repo.upstream, ahead: repo.commits.filter((c) => !c.pushed).length, behind: 0, lastCommit: repo.commits[0] ? { subject: repo.commits[0].subject, pushed: repo.commits[0].pushed, secretFiles: repo.commits[0].files.filter((f) => f.secret).map((f) => f.path) } : null }
+        : null,
+      mediaFiles: cwd.endsWith("/Desktop") ? ["demo.mov"] : [],
+      os: "macOS 15.2 (demo machine)",
+      home: HOME,
+      today: new Date().toISOString().slice(0, 10),
+      lastWorkday: lastWorkday(),
+    };
+  }
+
+  return { state, tools: guard(impls), record, context, HOME, CODE };
+}
+
+export type Sim = ReturnType<typeof createSim>;
