@@ -5,11 +5,11 @@ import { createGuardedNodeTools, createNodeTools, listActions, undoLast } from "
 import { commit, makeRepo, sandbox, sh, write, type Sandbox } from "./helpers.ts";
 
 let sb: Sandbox;
-const tools = createNodeTools();
+let tools: ReturnType<typeof createNodeTools>;
 const head = (repo: string) => sh(repo, "git", "rev-parse", "HEAD");
 const status = (repo: string) => sh(repo, "git", "status", "--porcelain");
 
-beforeAll(() => { sb = sandbox(); });
+beforeAll(() => { sb = sandbox(); tools = createNodeTools(); });
 
 /** repo with a bare "origin", main pushed and tracking */
 function repoWithRemote(name: string): { repo: string; remote: string } {

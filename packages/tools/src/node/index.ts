@@ -32,33 +32,35 @@ export type NodeToolImpls = Omit<ToolImpls, "media_convert"> & {
 
 /** Implementations without the action log. Used by undo; everyone else wants createNodeTools. */
 export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
-  const home = opts.home ?? os.homedir();
+  // Resolved per call, not captured: the tools always act on the home directory in effect
+  // when they run (tests swap $HOME; a long-lived host should not pin a stale value).
+  const home = () => opts.home ?? os.homedir();
   return {
-    last_context: () => lastContext(home),
-    port_owner: (a) => portOwner(a.port, home),
-    ports_list: () => portsList(home),
-    process_top: (a) => processTop(a, home),
-    git_log: (a) => gitLog(a, home),
-    git_status: (a) => gitStatus(a, home),
-    git_branches: (a) => gitBranches(a, home),
-    repos_scan: (a) => reposScan(a, home),
-    disk_junk: (a) => diskJunk(a, home),
+    last_context: () => lastContext(home()),
+    port_owner: (a) => portOwner(a.port, home()),
+    ports_list: () => portsList(home()),
+    process_top: (a) => processTop(a, home()),
+    git_log: (a) => gitLog(a, home()),
+    git_status: (a) => gitStatus(a, home()),
+    git_branches: (a) => gitBranches(a, home()),
+    repos_scan: (a) => reposScan(a, home()),
+    disk_junk: (a) => diskJunk(a, home()),
     docker_summary: () => dockerSummary(),
     media_probe: (a) => mediaProbe(a),
-    commits_since: (a) => commitsSince(a, home),
-    toolchain: (a) => toolchain(a, home),
+    commits_since: (a) => commitsSince(a, home()),
+    toolchain: (a) => toolchain(a, home()),
 
     process_kill: (a) => processKill(a),
-    command_rerun: (a) => commandRerun(a, home),
-    git_undo_commit: (a) => gitUndoCommit(a, home),
-    git_discard_last: (a) => gitDiscardLast(a, home),
-    git_revert: (a) => gitRevert(a, home),
-    gitignore_add: (a) => gitignoreAdd(a, home),
-    git_untrack: (a) => gitUntrack(a, home),
-    git_delete_branches: (a) => gitDeleteBranches(a, home),
-    trash_paths: (a) => trashPaths(a, home),
+    command_rerun: (a) => commandRerun(a, home()),
+    git_undo_commit: (a) => gitUndoCommit(a, home()),
+    git_discard_last: (a) => gitDiscardLast(a, home()),
+    git_revert: (a) => gitRevert(a, home()),
+    gitignore_add: (a) => gitignoreAdd(a, home()),
+    git_untrack: (a) => gitUntrack(a, home()),
+    git_delete_branches: (a) => gitDeleteBranches(a, home()),
+    trash_paths: (a) => trashPaths(a, home()),
     docker_remove: (a) => dockerRemove(a),
-    media_convert: (a, onProgress) => mediaConvert(a, onProgress, home),
+    media_convert: (a, onProgress) => mediaConvert(a, onProgress, home()),
     clipboard_copy: (a) => clipboardCopy(a),
     open_url: (a) => openUrl(a),
   };
@@ -72,20 +74,17 @@ const DEFAULT_INVERSE: Partial<Record<ToolName, Inverse>> = {
 };
 
 export function createNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
-  const home = opts.home ?? os.homedir();
-  const raw = createRawNodeTools({ home }) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+  const raw = createRawNodeTools(opts) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
   const wrapped: Record<string, (...a: unknown[]) => Promise<unknown>> = {};
   for (const name of TOOL_NAMES) {
     const impl = raw[name]!;
     if (!isMutation(name)) { wrapped[name] = impl; continue; }
     wrapped[name] = async (...a: unknown[]) => {
       const result = await impl(...a);
-      const attached = inverseOf(result);
-      // Logged when the tool changed something: it attached an inverse (even on partial success) or reported ok.
-      if (attached || (result as { ok?: boolean } | null)?.ok === true) {
-        const inverse = attached ?? DEFAULT_INVERSE[name] ?? { kind: "guidance", message: `${name} can't be undone automatically.` };
-        await logAction(name, a[0], inverse, home).catch(() => { /* a failing log must not fail the action */ });
-      }
+      // A tool that changed something attaches an inverse (also on partial success). The few
+      // that never attach one are logged with their default when they report ok.
+      const inverse = inverseOf(result) ?? ((result as { ok?: boolean } | null)?.ok === true ? DEFAULT_INVERSE[name] : undefined);
+      if (inverse) await logAction(name, a[0], inverse, opts.home).catch(() => { /* a failing log must not fail the action */ });
       return result;
     };
   }

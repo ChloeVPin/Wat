@@ -1,0 +1,47 @@
+/**
+ * A stand-in OpenAI-compatible endpoint that answers with the library's own example screens,
+ * rewritten for the incoming context. For offline development and end-to-end checks only:
+ *   pnpm --filter @wat/evals mock     then   WAT_BASE_URL=http://127.0.0.1:8791/v1 WAT_API_KEY=mock WAT_MODEL=mock
+ */
+import http from "node:http";
+import { EXAMPLES, type WatContext } from "@wat/library";
+
+const ex = (id: string) => EXAMPLES.find((e) => e.id === id)!.lang;
+
+export function answer(ctx: WatContext): string {
+  const q = (ctx.question ?? "").toLowerCase();
+  const out = ctx.last.output ?? "";
+  const repo = ctx.git?.repo ?? ctx.last.cwd;
+  if (!q && ctx.last.exit && /EADDRINUSE/.test(out)) {
+    const port = /:(\d{2,5})\b(?![\s\S]*:\d{2,5}\b)/.exec(out.split("\n").find((l) => /EADDRINUSE/.test(l)) ?? "")?.[1] ?? "3000";
+    return ex("port").replaceAll("3000", port).replaceAll("h_1765300000000_a1", ctx.last.historyId ?? "").replaceAll("3001", String(Number(port) + 1));
+  }
+  if (/undo|commit|amend|revert/.test(q)) return ex("env").replaceAll("/Users/sam/code/api", repo);
+  if (/disk|space|eating/.test(q)) return ex("disk");
+  if (/branch/.test(q)) return ex("branches");
+  if (/yesterday|standup/.test(q)) return ex("standup").replaceAll("2026-12-08", ctx.lastWorkday);
+  if (/running|port/.test(q)) return ex("ports");
+  if (/gif|mov|mp4/.test(q)) return ex("gif").replaceAll("/Users/sam/Desktop/demo.mov", `${ctx.last.cwd}/${ctx.mediaFiles[0] ?? "demo.mov"}`);
+  if (!q) return ex("home").replaceAll("2026-12-08", ctx.lastWorkday);
+  return ex("ambiguous");
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const port = Number(process.env.PORT ?? 8791);
+  http
+    .createServer((req, res) => {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", async () => {
+        const messages = JSON.parse(body || "{}").messages ?? [];
+        const lang = answer(JSON.parse(messages[messages.length - 1]?.content ?? "{}"));
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        for (let i = 0; i < lang.length; i += 14) {
+          res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: lang.slice(i, i + 14) } }] })}\n\n`);
+          await new Promise((r) => setTimeout(r, 12));
+        }
+        res.end("data: [DONE]\n\n");
+      });
+    })
+    .listen(port, "127.0.0.1", () => console.log(`mock model on http://127.0.0.1:${port}/v1`));
+}

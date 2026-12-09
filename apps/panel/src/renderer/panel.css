@@ -1,0 +1,6 @@
+/* macOS vibrancy shows through: keep the paper slightly translucent there. */
+.wat-panel { border-radius: 12px; overflow: hidden; }
+@supports (-webkit-app-region: drag) {
+  html.mac .wat-panel { background: color-mix(in srgb, var(--paper) 86%, transparent); }
+  html.mac .wat-actions--sticky { background: var(--paper); }
+}

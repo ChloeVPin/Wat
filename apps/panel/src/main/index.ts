@@ -1,0 +1,187 @@
+import { app, BrowserWindow, globalShortcut, ipcMain, screen, shell } from "electron";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { createGuardedNodeTools, createNodeTools } from "@wat/tools/node";
+import { undoLast } from "../../../../packages/tools/src/node/undo";
+import { isMutation, TOOL_NAMES } from "@wat/tools/specs";
+import { configFromEnv, streamChat } from "@wat/library/model";
+import { systemPrompt } from "@wat/library/prompt";
+import { buildContext, type CliContext } from "./context";
+
+const WAT_HOME = process.env.WAT_HOME || path.join(os.homedir(), ".wat");
+const RUNTIME = path.join(WAT_HOME, "runtime.json");
+const CONFIG = path.join(WAT_HOME, "config.json");
+const WIDTH = 440;
+
+type Config = { hotkey?: string; baseUrl?: string; apiKey?: string; model?: string; roots?: string[] };
+const readConfig = (): Config => {
+  try {
+    return JSON.parse(fs.readFileSync(CONFIG, "utf8"));
+  } catch {
+    return {};
+  }
+};
+
+const typed = createNodeTools();
+const guarded = createGuardedNodeTools();
+let win: BrowserWindow | null = null;
+let lastCli: CliContext | null = null;
+let system = "";
+const streams = new Map<string, AbortController>();
+
+function modelConfig() {
+  const c = readConfig();
+  return configFromEnv({ ...process.env, ...(c.apiKey ? { WAT_API_KEY: c.apiKey } : {}), ...(c.baseUrl ? { WAT_BASE_URL: c.baseUrl } : {}), ...(c.model ? { WAT_MODEL: c.model } : {}) });
+}
+
+function place() {
+  if (!win) return;
+  const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const margin = 12;
+  win.setBounds({ x: workArea.x + workArea.width - WIDTH - margin, y: workArea.y + margin, width: WIDTH, height: workArea.height - margin * 2 });
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: WIDTH, height: 800, show: false, frame: false, resizable: true, minWidth: 380, maxWidth: 640,
+    alwaysOnTop: true, skipTaskbar: true, fullscreenable: false, hasShadow: true, roundedCorners: true,
+    ...(process.platform === "darwin" ? { vibrancy: "sidebar" as const, visualEffectState: "active" as const, backgroundColor: "#00000000" } : { backgroundColor: "#171612" }),
+    webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  win.setAlwaysOnTop(true, "floating");
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  // The panel never navigates and never opens windows; generated screens cannot change that.
+  win.webContents.on("will-navigate", (e) => e.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  void win.loadFile(path.join(__dirname, "renderer", "index.html"));
+  win.on("closed", () => (win = null));
+}
+
+function show() {
+  if (!win) createWindow();
+  place();
+  win!.showInactive();
+  win!.focus();
+}
+const hide = () => win?.hide();
+const toggle = () => (win?.isVisible() ? hide() : show());
+
+// ── CLI bridge: 127.0.0.1 only, random port, bearer token in a 0600 file ──
+function startBridge() {
+  const token = crypto.randomBytes(32).toString("hex");
+  const server = http.createServer((req, res) => {
+    const reply = (code: number, body: unknown) => {
+      res.writeHead(code, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    const given = Buffer.from(req.headers.authorization ?? "");
+    const want = Buffer.from(`Bearer ${token}`);
+    if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) return reply(401, { ok: false });
+    if (req.headers.origin) return reply(403, { ok: false }); // browsers are never a client
+    if (req.method === "GET" && req.url === "/health") return reply(200, { ok: true });
+    if (req.method === "POST" && req.url === "/toggle") return toggle(), reply(200, { ok: true });
+    if (req.method === "POST" && req.url === "/ask") {
+      let body = "";
+      req.on("data", (c) => {
+        body += c;
+        if (body.length > 400_000) req.destroy();
+      });
+      req.on("end", () => {
+        try {
+          const { question, context } = JSON.parse(body) as { question: string | null; context: CliContext };
+          lastCli = context;
+          show();
+          const send = () => win?.webContents.send("wat:ask", { question: typeof question === "string" ? question.slice(0, 500) : null });
+          if (win?.webContents.isLoading()) win.webContents.once("did-finish-load", send);
+          else send();
+          reply(200, { ok: true });
+        } catch {
+          reply(400, { ok: false });
+        }
+      });
+      return;
+    }
+    reply(404, { ok: false });
+  });
+  server.listen(0, "127.0.0.1", () => {
+    const port = (server.address() as { port: number }).port;
+    fs.mkdirSync(WAT_HOME, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(RUNTIME, JSON.stringify({ port, token, pid: process.pid }), { mode: 0o600 });
+    fs.chmodSync(RUNTIME, 0o600);
+  });
+  app.on("will-quit", () => {
+    try {
+      fs.unlinkSync(RUNTIME);
+    } catch {
+      /* already gone */
+    }
+  });
+}
+
+// ── IPC: the renderer can only name a tool from the contract; args are zod-validated in guard() ──
+function fromPanel(e: Electron.IpcMainInvokeEvent) {
+  if (!win || e.sender !== win.webContents) throw new Error("unknown sender");
+}
+
+ipcMain.handle("wat:tool", async (e, name: unknown, args: unknown) => {
+  fromPanel(e);
+  if (typeof name !== "string" || !(TOOL_NAMES as string[]).includes(name)) throw new Error("unknown tool");
+  const out = await guarded[name]((args ?? {}) as Record<string, unknown>);
+  return out;
+});
+
+ipcMain.handle("wat:undo", async (e) => {
+  fromPanel(e);
+  return undoLast();
+});
+
+ipcMain.on("wat:hide", (e) => {
+  if (win && e.sender === win.webContents) hide();
+});
+
+ipcMain.on("wat:stream", async (e, id: string, question: string | null) => {
+  if (!win || e.sender !== win.webContents) return;
+  const send = (ev: unknown) => !e.sender.isDestroyed() && e.sender.send(`wat:stream:${id}`, ev);
+  const ctl = new AbortController();
+  streams.set(id, ctl);
+  try {
+    const cli: CliContext = lastCli ?? { historyId: null, cmd: null, exit: null, cwd: os.homedir(), output: null, outputSource: "none", tty: null, tmuxPane: null, term: null, at: new Date().toISOString() };
+    // A follow-up asked from inside the panel (a Home tile, a Chooser choice) is a new question about the same moment.
+    const context = await buildContext(question, cli, typed);
+    send({ type: "context", context });
+    const cfg = modelConfig();
+    if (!cfg) throw new Error("No API key yet. Set THESYS_API_KEY (or WAT_API_KEY) and WAT_MODEL, or add them to ~/.wat/config.json, then restart wat.");
+    system ||= systemPrompt();
+    send({ type: "source", source: "live", model: cfg.model });
+    for await (const delta of streamChat(cfg, system, JSON.stringify(context), ctl.signal)) send({ type: "text", delta });
+  } catch (err) {
+    if (!ctl.signal.aborted) send({ type: "error", message: err instanceof Error ? err.message : String(err) });
+  } finally {
+    streams.delete(id);
+    send({ type: "end" });
+  }
+});
+ipcMain.on("wat:cancel", (_e, id: string) => streams.get(id)?.abort());
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on("second-instance", show);
+  void app.whenReady().then(() => {
+    if (process.platform === "darwin") app.dock?.hide();
+    createWindow();
+    startBridge();
+    const hotkey = readConfig().hotkey || "Alt+Space";
+    if (!globalShortcut.register(hotkey, toggle)) console.warn(`wat: could not register ${hotkey}`);
+    if (process.argv.includes("--show")) show();
+    // Debug aid for headless checks: WAT_DEBUG_SHOT=/path.png captures the panel a few seconds after each ask.
+    if (process.env.WAT_DEBUG_SHOT) setInterval(() => void win?.webContents.capturePage().then((img) => fs.writeFileSync(process.env.WAT_DEBUG_SHOT!, img.toPNG())), 2500);
+  });
+  app.on("window-all-closed", () => {
+    /* keep running in the background; the CLI and hotkey bring the panel back */
+  });
+  app.on("will-quit", () => globalShortcut.unregisterAll());
+}
+void shell; void isMutation;

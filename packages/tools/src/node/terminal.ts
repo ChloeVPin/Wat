@@ -18,10 +18,11 @@ export async function tmuxPaneFor(tty?: string): Promise<string | null> {
   if (!which("tmux")) return null;
   const t = validTty(tty);
   if (t) {
-    const r = await run("tmux", ["list-panes", "-a", "-F", "#{pane_tty}\t#{pane_id}"], { timeout: 3_000 });
+    // space-separated: tmux rewrites control characters such as tabs in -F output
+    const r = await run("tmux", ["list-panes", "-a", "-F", "#{pane_id} #{pane_tty}"], { timeout: 3_000 });
     if (r.ok) {
       for (const line of r.stdout.split("\n")) {
-        const [paneTty, paneId] = line.split("\t");
+        const [paneId, paneTty] = line.trim().split(" ");
         if (paneTty === t && paneId && /^%\d+$/.test(paneId)) return paneId;
       }
     }

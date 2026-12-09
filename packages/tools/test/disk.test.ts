@@ -7,11 +7,12 @@ import { createNodeTools, invalidateDiskCache, listActions, undoLast } from "../
 import { makeRepo, sandbox, write, type Sandbox } from "./helpers.ts";
 
 let sb: Sandbox;
-const tools = createNodeTools();
+let tools: ReturnType<typeof createNodeTools>;
 const big = "x".repeat(64 * 1024);
 
 beforeAll(() => {
   sb = sandbox();
+  tools = createNodeTools();
   expect(os.homedir()).toBe(sb.home); // the real home (and its Trash) is out of reach
 });
 
@@ -115,7 +116,7 @@ describe("trash_paths", () => {
         repo,                                 // a repo
         path.join(repo, ".git"),
         path.join(sb.base, "elsewhere/node_modules"), // outside the roots
-        path.join(sb.root, "trashme/../../../elsewhere/node_modules"),
+        `${sb.root}/trashme/../../../elsewhere/node_modules`,
         path.join(proj, "missing/node_modules"),
         "relative/node_modules",
         "/",

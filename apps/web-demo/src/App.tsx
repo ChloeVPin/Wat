@@ -91,12 +91,12 @@ export function App() {
             )}
             {lines.map((l, i) => (
               <div key={i} className={`demo-line is-${l.kind}`}>
-                {l.kind === "cmd" && <span className="demo-ps1" aria-hidden="true">❯ </span>}
+                {l.kind === "cmd" && <span className="demo-ps1" aria-hidden="true">% </span>}
                 {l.text || "\u00a0"}
               </div>
             ))}
             <form className="demo-prompt" onSubmit={submit}>
-              <label htmlFor="demo-input" className="demo-ps1">❯</label>
+              <label htmlFor="demo-input" className="demo-ps1">%</label>
               <input id="demo-input" ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} placeholder="wat what's running" autoComplete="off" autoCapitalize="off" spellCheck={false} aria-label="Type a wat command" />
             </form>
             <div ref={termEnd} />

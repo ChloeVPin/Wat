@@ -8,10 +8,10 @@ import { TOOLS } from "../src/specs.ts";
 import { makeRepo, commit, sandbox, sh, write, type Sandbox } from "./helpers.ts";
 
 let sb: Sandbox;
-const tools = createNodeTools();
+let tools: ReturnType<typeof createNodeTools>;
 const hasFfmpeg = !!which("ffmpeg") && !!which("ffprobe");
 
-beforeAll(() => { sb = sandbox(); });
+beforeAll(() => { sb = sandbox(); tools = createNodeTools(); });
 
 describe("createNodeTools", () => {
   it("implements every tool in the contract", () => {
@@ -94,12 +94,12 @@ describe("action log", () => {
     const before = (await listActions()).length;
 
     expect((await tools.gitignore_add({ repo, pattern: "API_TOKEN=abc123def456" })).added).toBe(true);
-    expect((await tools.gitignore_add({ repo, pattern: "API_TOKEN=abc123def456" })).added).toBe(false); // ok, but logged again? it is ok:true
+    expect((await tools.gitignore_add({ repo, pattern: "API_TOKEN=abc123def456" })).added).toBe(false); // nothing changed: not logged
     expect((await tools.git_untrack({ repo, path: "nope.txt" })).ok).toBe(false); // failure: not logged
     await tools.git_status({ repo }); // query: not logged
 
     const actions = (await listActions()).slice(before);
-    expect(actions.map((a) => a.tool)).toEqual(["gitignore_add", "gitignore_add"]);
+    expect(actions.map((a) => a.tool)).toEqual(["gitignore_add"]);
     expect(actions[0]).toMatchObject({ args: { repo, pattern: "API_TOKEN=[redacted:env]" }, inverse: { kind: "guidance" }, undone: false });
     expect(actions[0]!.id).toMatch(/^a_/);
     expect(Number.isNaN(Date.parse(actions[0]!.at))).toBe(false);

@@ -1,0 +1,9 @@
+{
+  "name": "@wat/evals",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": { "eval": "tsx run.ts", "mock": "tsx mock-model.ts", "shots": "node screenshots.cjs" },
+  "dependencies": { "@wat/library": "workspace:*", "@wat/tools": "workspace:*", "@openuidev/react-lang": "1.3.0", "@openuidev/lang-core": "1.3.0", "zod": "^4.6.7", "react": "^19.3.1" },
+  "devDependencies": { "tsx": "^4.20.0", "@types/node": "^22.15.32" }
+}

@@ -235,7 +235,8 @@ async function moveToTrash(p: string, home: string, useXdgEnv: boolean): Promise
 
 export async function trashPaths(args: { paths: string[] }, home?: string): Promise<ToolOutput<"trash_paths">> {
   const h = homeDir(home);
-  const useXdgEnv = h === os.homedir();
+  // $XDG_DATA_HOME describes the real user's setup; with an explicit other home it does not apply.
+  const useXdgEnv = path.resolve(h) === path.resolve(os.homedir());
   const trashed: string[] = [];
   const refused: Array<{ path: string; reason: string }> = [];
   let bytesFreed = 0;

@@ -8,9 +8,9 @@ import { sandbox, type Sandbox } from "./helpers.ts";
 
 let sb: Sandbox;
 const children: ChildProcess[] = [];
-const tools = createNodeTools();
+let tools: ReturnType<typeof createNodeTools>;
 
-beforeAll(() => { sb = sandbox(); });
+beforeAll(() => { sb = sandbox(); tools = createNodeTools(); });
 afterAll(() => { for (const c of children) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL"); });
 
 /** Start `node -e <http server>` in `cwd`; resolves with the port it listens on. */
