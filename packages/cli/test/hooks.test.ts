@@ -10,6 +10,41 @@ import { CLI, HOOK_DIR, cleanEnv, cleanupTmp, fakeApp, has, tmpDir } from "./hel
 afterAll(cleanupTmp);
 
 type Shell = "bash" | "zsh";
+
+/**
+ * Timing the hooks. The clock is read from outside the shell: fish has none without forking
+ * date(1), macOS's date has no %N, and macOS's /bin/bash (3.2) no EPOCHREALTIME. A run of `n`
+ * commands, less a run of none (the shell's start-up and the hook's sourcing), per command.
+ *
+ * The limits come from GitHub's ubuntu runner, where these run beside the typechecks: the worst
+ * readings over its runs so far (µs per command) were bash 1363, zsh 605, fish 1649 recorded, and
+ * 521 / 493 / 1974 for a failed command with the app listening (fish forks curl for the nudge).
+ * Each limit is about three times the worst reading, capped at the 5 ms these tests are named for.
+ * Under load each reading is the best of several runs: the others also time whatever else the
+ * machine was doing (a parallel typecheck once made one run 10x the usual).
+ */
+const RECORD_LIMIT_US = { bash: 4000, zsh: 2000, fish: 5000 } as const;
+const NUDGE_LIMIT_US = 5000;
+function shellArgs(shell: "bash" | "zsh" | "fish", prog: string): string[] {
+  return shell === "fish" ? ["--no-config", "-c", prog] : ["-c", prog];
+}
+function loopOf(shell: "bash" | "zsh" | "fish", n: number, body: string): string {
+  return shell === "fish" ? `for i in (seq ${n}); ${body}; end` : `i=0; while (( i++ < ${n} )); do ${body}; done`;
+}
+/** Wall time of one run, in µs. Throws with the shell's stderr if it wrote any. */
+function runMicros(shell: "bash" | "zsh" | "fish", prog: string, env: Record<string, string>): number {
+  const t0 = process.hrtime.bigint();
+  const r = spawnSync(shell, shellArgs(shell, prog), { encoding: "utf8", env });
+  const t = Number(process.hrtime.bigint() - t0) / 1000;
+  if (r.stderr) throw new Error(r.stderr);
+  return t;
+}
+/** The best of `runs` runs: the hook's own cost (the others also time whatever else the machine was doing). */
+function bestMicros(shell: "bash" | "zsh" | "fish", prog: string, env: Record<string, string>, runs = 5): number {
+  let best = Infinity;
+  for (let k = 0; k < runs; k++) best = Math.min(best, runMicros(shell, prog, env));
+  return best;
+}
 const UTF8 = process.platform === "darwin" ? "en_US.UTF-8" : "C.UTF-8";
 const interactiveArgs: Record<Shell, string[]> = { bash: ["--norc", "--noprofile", "-i"], zsh: ["-f", "-i"] };
 
@@ -160,31 +195,20 @@ function sharedHookTests(shell: Shell): void {
   });
 
   it("adds well under 5 ms per prompt", () => {
-    // 300 full record cycles (preexec bookkeeping + JSON line + append) inside one shell, in 5
-    // batches; the fastest batch is the hook's own cost (the others also time whatever else the
-    // machine was doing, e.g. a parallel typecheck, which once made the average 10x the usual).
+    // Full record cycles (preexec bookkeeping + JSON line + append) inside one shell.
     const begin = shell === "bash" ? '__wat_begin "$c"' : '__wat_preexec "$c"';
     const end = shell === "bash" ? "__wat_write 1" : "one; __wat_precmd"; // no subshell: `(exit 1)` would time a fork
-    const now = shell === "bash" ? '${EPOCHREALTIME/[.,]/}' : '${${EPOCHREALTIME/[.,]/}[1,16]}';
-    const prog = `. "$HOOK"; ${shell === "zsh" ? "zmodload zsh/datetime; one() { return 1 };" : ""} __wat_writes=0
-c='npm run dev -- --port "3000" && echo \\done'
-best=0; b=0
-while (( b++ < 5 )); do
-  t0=${now}
-  i=0; while (( i++ < 60 )); do ${begin}; ${end}; done
-  t1=${now}
-  d=$(( (t1 - t0) / 60 )); (( best == 0 || d < best )) && best=$d
-done
-echo $best`;
+    const setup = `. "$HOOK"; ${shell === "zsh" ? "one() { return 1 };" : ""} __wat_writes=0
+c='npm run dev -- --port "3000" && echo \\done'`;
     const home = tmpDir();
-    const r = spawnSync(shell, ["-c", prog], { encoding: "utf8", env: cleanEnv({ HOOK: join(HOOK_DIR, `wat.${shell}`), WAT_HOME: home }) });
-    expect(r.stderr).toBe("");
-    const micros = Number(r.stdout.trim());
+    const env = cleanEnv({ HOOK: join(HOOK_DIR, `wat.${shell}`), WAT_HOME: home });
+    const n = 200;
+    const micros = Math.round((bestMicros(shell, `${setup}\n${loopOf(shell, n, `${begin}; ${end}`)}`, env) - bestMicros(shell, setup, env)) / n);
     // eslint-disable-next-line no-console
     console.log(`[cost] ${shell}: one command recorded in ${micros} µs`);
     expect(readFileSync(join(home, "history.jsonl"), "utf8").trim().split("\n").length).toBeGreaterThanOrEqual(200);
     expect(micros).toBeGreaterThan(0);
-    expect(micros).toBeLessThan(2000);
+    expect(micros).toBeLessThan(RECORD_LIMIT_US[shell]);
   });
 }
 
@@ -487,21 +511,17 @@ describe.skipIf(!has("fish") || !has("tmux"))("fish hook (executed in a real int
 
   it("adds well under 5 ms per prompt", () => {
     const home = tmpDir();
-    const prog = `source "$HOOK"; set -g __wat_writes; set -g __wat_tty /dev/pts/0; set -g __wat_clock 1
+    const setup = `source "$HOOK"; set -g __wat_writes; set -g __wat_tty /dev/pts/0; set -g __wat_clock 1
 set -g CMD_DURATION 12
-set -l c 'npm run dev -- --port "3000"; and echo \\\\done'
-set -l t0 (date +%s%N)
-for i in (seq 300); __wat_begin $c; __wat_end 1 $c; end
-set -l t1 (date +%s%N)
-math --scale 0 "($t1 - $t0) / 300 / 1000"`;
-    const r = spawnSync("fish", ["--no-config", "-c", prog], { encoding: "utf8", env: cleanEnv({ HOOK: join(HOOK_DIR, "wat.fish"), WAT_HOME: home }) });
-    expect(r.stderr).toBe("");
-    const micros = Number(r.stdout.trim());
+set -l c 'npm run dev -- --port "3000"; and echo \\\\done'`;
+    const env = cleanEnv({ HOOK: join(HOOK_DIR, "wat.fish"), WAT_HOME: home });
+    const n = 200;
+    const micros = Math.round((bestMicros("fish", `${setup}\n${loopOf("fish", n, "__wat_begin $c; __wat_end 1 $c")}`, env) - bestMicros("fish", setup, env)) / n);
     // eslint-disable-next-line no-console
     console.log(`[cost] fish: one command recorded in ${micros} µs`);
     expect(readFileSync(join(home, "history.jsonl"), "utf8").trim().split("\n").length).toBeGreaterThanOrEqual(200);
     expect(micros).toBeGreaterThan(0);
-    expect(micros).toBeLessThan(2000);
+    expect(micros).toBeLessThan(RECORD_LIMIT_US.fish);
   });
 });
 
@@ -588,45 +608,53 @@ describe.skipIf(!has("tmux"))("failure nudge (real shells in tmux → fake app)"
 });
 
 describe("failure nudge cost", () => {
-  /** Average microseconds per failed-command record (history line + nudge) with the app listening. */
+  /** Microseconds per failed-command record (history line + nudge), with or without the app listening; how many nudges it got. */
   async function measure(shell: AnyShell, runtime: boolean): Promise<{ micros: number; nudges: number }> {
     const app = await fakeApp();
     const home = tmpDir();
     if (runtime) app.writeRuntime(home);
-    const hook = join(HOOK_DIR, `wat.${shell}`);
+    const env = cleanEnv({ HOOK: join(HOOK_DIR, `wat.${shell}`), WAT_HOME: home });
     const n = 100;
-    const prog =
+    const setup =
       shell === "fish"
-        ? `source "$HOOK"; set -g __wat_writes; set -g __wat_tty /dev/pts/0; set -g __wat_clock 1; set -g __wat_curl 1; set -g CMD_DURATION 5
-set -l t0 (date +%s%N); for i in (seq ${n}); __wat_begin 'ls /nope'; __wat_end 2 'ls /nope'; end; set -l t1 (date +%s%N)
-math --scale 0 "($t1 - $t0) / ${n} / 1000"`
+        ? `source "$HOOK"; set -g __wat_writes; set -g __wat_tty /dev/pts/0; set -g __wat_clock 1; set -g __wat_curl 1; set -g CMD_DURATION 5`
         : shell === "bash"
-          ? `. "$HOOK"; __wat_writes=0; c='ls /nope'; t0=\${EPOCHREALTIME/[.,]/}; i=0; while (( i++ < ${n} )); do __wat_begin "$c"; __wat_write 2; done; t1=\${EPOCHREALTIME/[.,]/}; echo $(( (t1 - t0) / ${n} ))`
-          : `. "$HOOK"; zmodload zsh/datetime; __wat_writes=0; c='ls /nope'; two() { return 2 }; t0=\${\${EPOCHREALTIME/[.,]/}[1,16]}; i=0; while (( i++ < ${n} )); do __wat_preexec "$c"; two; __wat_precmd; done; t1=\${\${EPOCHREALTIME/[.,]/}[1,16]}; echo $(( (t1 - t0) / ${n} ))`;
-    const out = await new Promise<string>((resolve, reject) => {
-      const child = spawn(shell, shell === "fish" ? ["--no-config", "-c", prog] : ["-c", prog], { env: cleanEnv({ HOOK: hook, WAT_HOME: home }), stdio: ["ignore", "pipe", "pipe"] });
-      let o = "";
+          ? `. "$HOOK"; __wat_writes=0; c='ls /nope'`
+          : `. "$HOOK"; __wat_writes=0; c='ls /nope'; two() { return 2 }`;
+    const body = shell === "fish" ? "__wat_begin 'ls /nope'; __wat_end 2 'ls /nope'" : shell === "bash" ? '__wat_begin "$c"; __wat_write 2' : '__wat_preexec "$c"; two; __wat_precmd';
+    // The start-up alone first (nothing fails, so nothing is sent); then the run, not blocking this
+    // process, which is also the app the nudges go to.
+    const base = bestMicros(shell, setup, env, 3);
+    const t0 = process.hrtime.bigint();
+    let t1 = t0;
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(shell, shellArgs(shell, `${setup}\n${loopOf(shell, n, body)}`), { env, stdio: ["ignore", "ignore", "pipe"] });
       let e = "";
-      child.stdout.on("data", (c: Buffer) => (o += c));
       child.stderr.on("data", (c: Buffer) => (e += c));
       child.on("error", reject);
-      child.on("close", () => (e ? reject(new Error(e)) : resolve(o)));
+      // The shell's own time ends when it exits; a nudge sent in the background may hold stderr open a little longer.
+      child.on("exit", () => (t1 = process.hrtime.bigint()));
+      child.on("close", () => (e ? reject(new Error(e)) : resolve()));
     });
+    const micros = Math.round((Number(t1 - t0) / 1000 - base) / n);
     if (runtime) for (let i = 0; i < 50 && app.seen.length < n; i++) await new Promise((r) => setTimeout(r, 100));
     await app.close();
-    return { micros: Number(out.trim()), nudges: app.seen.filter((x) => x.url === "/nudge").length };
+    return { micros, nudges: app.seen.filter((x) => x.url === "/nudge").length };
   }
 
   it.each(shells)("%s: under 5 ms per failed command, every nudge delivered", async (shell) => {
-    const live = await measure(shell, true);
-    const none = await measure(shell, false);
+    // Twice each, the better of the two: one run can be slowed by whatever else the machine is doing.
+    const lives = [await measure(shell, true), await measure(shell, true)];
+    const nones = [await measure(shell, false), await measure(shell, false)];
+    const live = Math.min(...lives.map((m) => m.micros));
+    const none = Math.min(...nones.map((m) => m.micros));
     // eslint-disable-next-line no-console
-    console.log(`[cost] ${shell}: failed command with app ${live.micros} µs, without app ${none.micros} µs`);
-    expect(live.nudges).toBe(100);
-    expect(none.nudges).toBe(0);
-    expect(live.micros).toBeGreaterThan(0);
-    expect(live.micros).toBeLessThan(5000);
-    expect(none.micros).toBeLessThan(5000);
+    console.log(`[cost] ${shell}: failed command with app ${live} µs, without app ${none} µs`);
+    expect(lives.map((m) => m.nudges)).toEqual([100, 100]);
+    expect(nones.map((m) => m.nudges)).toEqual([0, 0]);
+    expect(live).toBeGreaterThan(0);
+    expect(live).toBeLessThan(NUDGE_LIMIT_US);
+    expect(none).toBeLessThan(NUDGE_LIMIT_US);
   });
 });
 
