@@ -2,9 +2,80 @@
 
 ## Dec 10, 2026: where it stands
 
-Every goal of the brief has a working implementation, checked on Linux today. macOS-only paths are
-written but have not run. How to try it, the safety rules and the checks: `README.md`. The owner's
-remaining steps are at the end of this file.
+Every goal of the brief has a working implementation, checked on Linux today and on GitHub's
+Ubuntu and macOS runners (below). What a runner can't show on a Mac is under "Not verified here".
+How to try it, the safety rules and the checks: `README.md`. The owner's remaining steps are at
+the end of this file.
+
+### CI and macOS on real runners (Dec 10, 15:00-18:10 UTC)
+
+Green on GitHub, on the branch `ci/r4`: ci https://github.com/ChloeVPin/Wat/actions/runs/48609539719
+(`pnpm check` on Ubuntu, the macOS job, the hosted demo) and release
+https://github.com/ChloeVPin/Wat/actions/runs/48605522689 (the Linux AppImage, .deb and .tar.gz
+and the macOS dmg and zip, each package checked at work).
+
+- **CA trust test.** On the runner Node gave back its bundled CAs in its own PEM layout, so a
+  string comparison failed (here `NODE_OPTIONS=--use-openssl-ca` gave both lists one layout and hid
+  it). `trust.ts` now merges by the certificate's bytes, which also stops the system list's repeats.
+- **Visual baselines.** The runner drew text with fontconfig's hinting and subpixel order, this
+  machine without. Both now launch the pinned headless shell with hinting, LCD text and the color
+  profile fixed: one set of baselines, 176/176 on the runner and here.
+- **What stalled the app on macOS.** macOS finds the login keychain through
+  `$HOME/Library/Keychains`; a fresh temp HOME has none, so Electron's safe storage (and the
+  packaged app's cookie encryption) put up a "Keychain Not Found" dialog nobody answers. Seen in a
+  screenshot of the runner's screen. The e2e and the packaged check lend the temp HOME the
+  runner's keychains. Electron keeps an app's data (its single-instance lock, localStorage) under
+  the real `~/Library/Application Support` whatever HOME says: each e2e app gets its own folder.
+- **macOS bugs fixed.** Opened by the hotkey or the menu-bar duck, the panel took focus before the
+  front app was read, so no terminal ever made room (it now reads first, at most 300 ms). `open -a`
+  dropped the shell's `WAT_HOME` (now `open --env`). macOS's bash 3.2: the hook no longer forks
+  `date` for every command and keeps a DEBUG trap the user already had. `~/code` and `~/Code` on a
+  case-insensitive disk were two roots. The Apple Events prompt names every use. README: what ad
+  hoc signing means at first launch, and `~/.bash_profile` for bash. Tests learned macOS's ls exit
+  codes, `/private/var`, `sh` being bash, `__CF_USER_TEXT_ENCODING`, and tmux replacing a SHELL
+  that names no program.
+- **Linux packages as a user.** The release run installs and runs each package as the runner's own
+  user with Chromium's sandbox on (Ubuntu 24.04): the .deb installed (its AppArmor rule), the
+  AppImage through FUSE (its launcher adds `--no-sandbox` where user namespaces are blocked, and
+  says so), the tar.gz with `chrome-sandbox` setuid as the README says. Each: first-run Settings,
+  Set it up, zsh with the hook in tmux, the packaged `wat` → panel, the port fix (mock model), the
+  stop offer naming the pid, docked right at full height, dark, quit, then the packaged `wat`
+  starting the app when it isn't running (`WAT_APP`, sandbox on), and the out-of-date `wat`
+  offered for replacing.
+- **An AppImage replaced in place** leaves an old `~/.local/bin/wat`. The app checks at start; the
+  first time it is opened by hand, Settings opens on "wat in your terminal": "from an older copy of
+  wat", Replace it. Nothing changes without the click.
+- **Tray icons** are drawn from the app icon's duck: in colour on Linux, a template image on macOS
+  (the silhouette, with wing, beak line and eye left clear). Looked at at 1x and 2x on light and
+  dark bars, and in the runner's menu bar.
+- **Timing tests** time the shell from outside and keep headroom from the runners' readings:
+  Ubuntu's worst were bash 1363, zsh 605, fish 1649 µs per recorded command; macOS's 2747, 1583,
+  2278 µs, and up to 8519 µs for fish's nudge. Limits are about three times those. The e2e's
+  first frame keeps 150 ms on Linux (Ubuntu's runner read 52 ms); the macOS runner read 33, 120
+  and 217 ms, so it gets 400 ms there.
+- **Empty `/tmp/playwright-artifacts-*` after each e2e.** Playwright removes an Electron app's
+  scratch folder after the app exits, asynchronously, once `app.close()` has returned; the script
+  exited first. Each launch notes its folder and the script waits for it to go. (182 empty ones
+  from other runs are in `/tmp` here; the e2e runs with the fix left none.)
+
+Ran on a real Mac (GitHub's `macos-latest`: arm64, macOS 26, `/bin/bash` 3.2): the five
+typechecks, 852 unit tests (the zsh, bash 3.2 and fish hooks in real shells, the nudge, capture
+from tmux), and the real app end to end, 45/45 (a port fix in bash 3.2 in tmux, the macOS Trash and
+its undo, .env, branches, package add and chmod with their undo, settings, the keychain, ACP,
+repair and fallback). And the packaged app at work, 21/21: the arm64 zip unpacked with `ditto` as
+the Finder does, first-run Settings, Set it up, zsh with the hook in tmux, the packaged `wat` →
+panel (607 ms), the port fix with the mock model (holder named 2.2 s after typing `wat`), the stop
+offer naming the pid, docked to the right edge at full height, dark, the packaged `wat` starting
+the app when it isn't running (1.2 s, through `open`), and the out-of-date `wat` offered for
+replacing. The dmgs (arm64, x64) and the x64 zip are built and signed ad hoc but not opened. Looked
+at: the whole screen in light, the panel in dark, the template duck in the menu bar, and macOS's
+prompt to let wat control System Events (its words now name every use).
+
+Can't run on a runner: the terminal making room (needs Automation permission for System Events;
+the runner showed macOS's prompt for it, which nobody can answer), capture and rerun in iTerm2 or
+Terminal.app (AppleScript, same permission), the Finder fallback for the Trash, Gatekeeper's first
+launch of a downloaded (quarantined) app, notarization (no Apple Developer ID), the system's dark
+mode switched through System Events, and vibrancy as a person sees it.
 
 ### Real undo (Dec 10, 15:45-16:40 UTC)
 
@@ -234,17 +305,19 @@ Not fixed this round:
 
 ### Not verified here
 
-- Anything macOS-only: vibrancy, the terminal making room, iTerm2/Terminal.app capture and rerun
-  (AppleScript), the macOS Trash, pbcopy, the menu-bar icon, the dmg. The code paths exist; none has
-  run.
+- On a Mac, what needs a person or a permission: the terminal making room and capture and rerun in
+  iTerm2 or Terminal.app (Apple Events, which macOS asks the user to allow), the Finder fallback
+  for the Trash, a downloaded (quarantined) app's first launch, vibrancy as a person sees it, and
+  the system's own dark mode (System Events didn't switch it on the runner), and `pbcopy`, the
+  clipboard the tools use without the app (the app uses Electron's). The rest ran on GitHub's
+  macOS runner (above).
 - Signed-in ACP agents: the released Claude Code, Codex, Gemini, OpenCode, Qwen, Copilot, Auggie and
   Kilo adapters ran through wat's client without a login (detect, `initialize`, sign-in message,
   tools offered, environment); OpenCode's free model drew a real screen. See
   `apps/panel/src/main/ai/README.md`.
-- CI on GitHub, the release workflow and a real Vercel deploy: there is no remote yet.
-- Linux packages always ran as root with `--no-sandbox`; the AppImage ran unpacked (no FUSE); the
-  .deb was not installed; the packaged `wat` starting the app when it isn't running has a unit
-  test only.
+- A real Vercel deploy.
+- Linux packages here ran as root with `--no-sandbox`; on the runner they ran as a user with the
+  sandbox (above).
 
 ### Known gaps
 
@@ -254,15 +327,22 @@ Not fixed this round:
   tested provider a reasoning model's first token took 4.8-16.6 s median and up to 39 s at p90 in
   today's runs, depending on the hour (single answers up to 132 s). No faster default model or
   provider was chosen.
-- The bash hook's cost test (2 ms a command) can fail on a heavily loaded machine: once today
-  (12:18, other work running), passing on rerun and in both runs of the final pass.
+- The hooks' cost tests can fail on a heavily loaded machine. At 16:17 here (4 cores, a Blender
+  render and headless Chrome running, load 9-11) fish's nudge read 6.4-7.1 ms against its 5 ms
+  limit, three runs in a row; the Ubuntu runner's worst is 2 ms. Idle, it passes.
+- Once in the release runs (the .deb, 17:28 UTC, after a 22 s cold start), the port screen left
+  focus on its second button, "Use 3001 instead", while the return key's mark sat on the yellow
+  "Stop it and rerun": the status line showed the second button's command. Not reproduced here
+  or in the other packages' runs. The packaged check now points at Stop to read its command and
+  notes where focus was. Why focus landed there is not found or fixed (a guess, unproven: the
+  focus keeper in `keys.ts` puts focus back by position when a screen's buttons are replaced).
 - Seen in today's live answers, not fixed: one EACCES answer's copied fix ran
   `export PATH='/Users/sam/.npm-global/bin:$PATH'`, whose single quotes keep `$PATH` from expanding
   (the guard doesn't check shell quoting). A rerun can't set `npm_config_*`: lower-case names are
   refused, and the variable rules now ignore case. In Settings, a key given as `WAT_API_KEY` works but the
   provider's card says "Add a key first".
-- The macOS app is not signed or notarized (first launch needs Open Anyway); no start at login, no
-  auto-update, no Windows build.
+- The macOS app is signed ad hoc, not with a Developer ID, and not notarized (first launch needs
+  Open Anyway); no start at login, no auto-update, no Windows build.
 - The GIF screen shows the film strip and the size, not a frame of the clip.
 - `command_rerun` types into tmux (default server), iTerm2 and Terminal.app; elsewhere (kitty,
   WezTerm, Zellij, Ghostty, VS Code, tmux on a custom socket) it copies the command and says so.
@@ -272,13 +352,14 @@ Not fixed this round:
 
 ## Owner's remaining steps
 
-1. Create https://github.com/ChloeVPin/wat (public) and push `main`. CI (`.github/workflows/ci.yml`)
-   runs on the push; check it is green.
+1. Push `main` to https://github.com/ChloeVPin/Wat. CI (`.github/workflows/ci.yml`) runs on the
+   push; it was green on the branch `ci/r4` (the runs are linked above).
 2. Deploy the demo: import the repo in Vercel, add `WAT_API_KEY`, `WAT_BASE_URL`, `WAT_MODEL` for
    live screens (optional: Upstash for shared rate limits), deploy (`docs/deploy.md`). Replace
    `https://DEMO-URL` in `README.md` with its address.
 3. Tag a release (`git tag v0.1.0 && git push origin v0.1.0`): `release.yml` builds the macOS dmg/zip and
    the Linux AppImage, .deb and .tar.gz and attaches them to the release.
 4. On a Mac: install the dmg (Open Anyway), run `wat setup`, break something in iTerm2 or
-   Terminal.app and type `wat`; check the menu-bar duck, capture, rerun and the Trash.
+   Terminal.app and type `wat`; allow wat when macOS asks to let it control the terminal and System
+   Events; check capture, rerun, the terminal making room, and the Trash.
 5. Optional: sign in to Claude Code or Codex and pick it in Settings ("An agent you're signed into").
