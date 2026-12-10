@@ -32,6 +32,20 @@ const MAX_DIFF = Number(process.env.WAT_VISUAL_MAX_DIFF ?? 0);
 const NOW = new Date("2026-12-09T10:00:00Z");
 const VIEW = { width: 468, height: 880 };
 
+// One set of baselines has to come out the same on every machine, so nothing the machine decides
+// may reach the pixels. The browser is the one Playwright pins (a different Chromium rasterizes
+// curves and text differently), and these switches take the OS's font settings (fontconfig's
+// hinting and subpixel order differ between distros) and its color profile out of the picture.
+const LAUNCH_ARGS = ["--font-render-hinting=none", "--disable-lcd-text", "--force-color-profile=srgb"];
+// Some sandboxes put a wrapper in front of Playwright's headless shell that starts another build;
+// this asks such a wrapper for the one Playwright downloaded. Anywhere else it does nothing.
+const LAUNCH_ENV = { ...process.env, CHROMIUM_HEADLESS_SHELL: "playwright" };
+function pinnedChromium() {
+  const pw = path.dirname(require.resolve("playwright-core/package.json", { paths: [path.dirname(require.resolve("playwright"))] }));
+  const browsers = JSON.parse(fs.readFileSync(path.join(pw, "browsers.json"), "utf8")).browsers;
+  return browsers.find((b) => b.name === "chromium-headless-shell")?.browserVersion ?? browsers.find((b) => b.name === "chromium")?.browserVersion;
+}
+
 // The bundled fonts don't have every glyph a screen uses (the ↵ on a primary button, the ✓ of an
 // ok Notice), so the browser takes those from whatever the OS has, which differs between this
 // machine and CI. For the comparison they come from one pinned font instead (fonts-dejavu-core):
@@ -188,9 +202,13 @@ ${warned.length ? `<h2>Console errors (not failed on)</h2><ul>${warned.map((r) =
   const t0 = Date.now();
   const pixelmatch = (await import("pixelmatch")).default;
   const demo = await startDemo();
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: LAUNCH_ARGS, env: LAUNCH_ENV });
   let failed = 0;
   try {
+    const want = pinnedChromium();
+    if (want && browser.version() !== want) {
+      throw new Error(`the baselines are drawn by Chromium ${want}, the build this Playwright pins, but this is ${browser.version()}. Run \`pnpm --filter @wat/evals exec playwright install chromium\` (and unset PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH).`);
+    }
     // The gallery says which examples exist, so a new one is covered (and flagged as new) at once.
     const probe = await browser.newPage();
     await probe.goto(`${demo.url}/?gallery&idle`);
