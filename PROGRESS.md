@@ -6,6 +6,47 @@ Every goal of the brief has a working implementation, checked on Linux today. ma
 written but have not run. How to try it, the safety rules and the checks: `README.md`. The owner's
 remaining steps are at the end of this file.
 
+### Real fixes instead of copy-paste (Dec 10, 14:25-15:45 UTC)
+
+Judges said five of seven failure kinds ended in a command to paste. Those are now buttons that do
+the fix. Each asks first, naming exactly what it touches, and Ctrl+Z takes it back:
+
+- **Missing npm package:** `package_add` adds it with the project's own manager (from its
+  lockfile or packageManager field, never chosen by the model), then reruns. Undo removes the same names.
+- **Script not executable:** `chmod_exec` sets u+x on that one file, then reruns. Undo takes the
+  bit off again. After "fix and rerun", Ctrl+Z now passes over the rerun to the fix.
+- **Docker not running:** `docker_start` (open -a Docker; on Linux systemctl, never sudo), then
+  reruns.
+- **Push rejected:** `git_pull_rebase` keeps a backup ref first; on a conflict it aborts and says
+  nothing changed. A second button, `git_push`, has its own confirm naming how many commits go
+  where. It shows only once the pull worked.
+- **Branches on origin:** BranchCleaner's second step deletes on origin only the branches origin
+  has merged too, names the host, and ends with "Local branches tidy; N deleted on origin".
+- **A too-old Node** keeps its copy buttons, only for version managers found on the machine.
+- **Less noise:** facts show `~` for home and cut long paths in the middle. Facts only bear on the
+  failure. The guard refuses a `$` inside single quotes in an assignment, and two buttons of the
+  same kind when one only copies. Two buttons running the same tool no longer mix up their
+  results. A rerun never calls a plain script a "server".
+- The web demo runs every new tool. Flows cover each one's confirm, done state, failure and
+  refusals.
+
+Checked: `pnpm check` in one run at 15:29 UTC, 202 s, 12/12 passed. That covers the mock gate
+62/62, 836 unit tests, visual 166/166, flows 119/119 (712 checks) and the e2e 41/41. 20 baselines
+changed on purpose (missing-module, permission, push-rejected, docker; each looked at). The new e2e
+checks run for real in a scratch project: is-number (7.0.0, from the npm registry) is added with
+npm and the rerun works, then undo removes it. A scratch script goes 644 → 744 and runs, then undo
+puts it back to 644. Live model, all 62 fixtures (5 new, 10 changed for these fixes): 62/62
+at 15:32 UTC, median first words 5.6 s. One first answer (eacces-npm-global) put npm_config_prefix
+in a rerun; the tool refuses that, and the repair round fixed it. Before that: 61/62 at 15:18. The
+fixture `node-engine-pnpm` lacked the versionManagers list the app always sends; it now lists fnm.
+Prompt words were added for Docker's confirm, a port Docker holds, and an empty facts slot.
+
+Not run here: `docker_start` actually starting Docker, on Linux or macOS. This machine has the
+docker CLI but no daemon and no systemd. Run for real here, it stops at once and says why ("Docker
+didn't start: System has not been booted with systemd..."). The unit tests use stand-ins for
+docker, systemctl and open. `git_push` was not run against a hosted remote; tests push to local
+bare repos.
+
 ### Judges' round 3: fixes (Dec 10, 13:10-14:25 UTC)
 
 Two judges scored the app (usefulness 4 and 4, fit 5 and 5, polish 4 and 3.5). Fixed:
@@ -49,8 +90,7 @@ Median first words 18.9 s; most of that was the provider. New screenshots, each 
 yesterday"), and `og.png`.
 
 Not fixed this round:
-- New typed fixes (`package_add`, `docker_start`, `chmod_exec`, `git_pull_rebase`). Each needs a
-  new mutation tool, guard and confirm rules, tests and fixtures.
+- New typed fixes: done since, see "Real fixes instead of copy-paste" above.
 - Hook status per rc file in Settings, the ACP sign-in state and Codex hint, and facts already read
   shown on the waiting screen.
 - Focus after Alt+Space, the duck's pose gap, Settings' rough edges ("Nobody yet." after a save, a

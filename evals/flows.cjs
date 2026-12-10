@@ -164,12 +164,11 @@ const FIXES = [
   // that changed the machine turns the page "fixed".
   ["port", "Open what's on 3000", [["open_url", { url: "http://localhost:3000" }]], "Opened", null, { looks: true }],
   ["node-version", "Copy the nvm commands", [["clipboard_copy", { text: "nvm install 22 && nvm use 22 && npm install" }]], "Copied, paste it in your terminal", (t, m) => t.eq(m.clipboard, "nvm install 22 && nvm use 22 && npm install", "clipboard"), { looks: true }],
-  ["missing-module", "Copy the install", [["clipboard_copy", { text: "pnpm add dotenv && node scripts/seed.js" }]], "Copied, paste it in your terminal", null, { looks: true }],
-  ["missing-module", "Run it again", [["command_rerun", { historyId: "h_1765301100000_f6" }]], "Error: Cannot find module 'dotenv'", null, { sent: "fails" }],
-  ["permission", "Copy the chmod fix", [["clipboard_copy", { text: "chmod +x scripts/deploy.sh && ./scripts/deploy.sh" }]], "Copied, paste it in your terminal", null, { looks: true }],
-  ["push-rejected", "Copy rebase and push", [["clipboard_copy", { text: "git pull --rebase && git push" }]], "Copied, paste it in your terminal", null, { looks: true }],
-  ["docker", "Copy the start command", [["clipboard_copy", { text: "open -a Docker" }]], "Copied, paste it in your terminal", null, { looks: true }],
-  ["docker", "Run it again", [["command_rerun", { historyId: "h_1765301400000_i9" }]], "Cannot connect to the Docker daemon", null, { sent: "fails" }],
+  // The fixes that used to be a command to paste now do it, and ask first, naming what they touch.
+  // The tool's own words are the news once it worked ("Added dotenv 16.4.7 to api with pnpm.").
+  ["missing-module", "Add dotenv and rerun", [["package_add", { cwd: API, names: ["dotenv"] }], ["command_rerun", { historyId: "h_1765301100000_f6" }]], "Added dotenv", (t, m) => t.eq(m.projects[API].deps.dotenv, "^16.4.7", "dotenv is in api's package.json"), { asks: ["Add dotenv to api with pnpm?"], told: "Added dotenv 16.4.7 to api with pnpm." }],
+  ["permission", "Make it executable and rerun", [["chmod_exec", { path: `${API}/scripts/deploy.sh` }], ["command_rerun", { historyId: "h_1765301200000_g7" }]], "deploy.sh can run", (t, m) => t.eq(m.modes[`${API}/scripts/deploy.sh`], 0o744, "deploy.sh is u+x now, nothing else"), { asks: ["Make deploy.sh executable for you (u+x) and run it again?"], told: "~/code/api/scripts/deploy.sh can run now (mode 644 → 744)." }],
+  ["docker", "Start Docker and rerun", [["docker_start", {}], ["command_rerun", { historyId: "h_1765301400000_i9" }]], "Docker is running", (t, m) => t.eq(m.docker, true, "the Docker daemon is up"), { asks: ["Start Docker Desktop, then run docker compose up -d again?"], told: "Docker is running. Docker Desktop took 3 s to start." }],
   ["other", "Copy: start from the example", [["clipboard_copy", { text: "cp .env.example .env.local" }]], "Copied, paste it in your terminal", null, { looks: true }],
 ];
 /** Press a fix; one that asks first is checked to ask what it says, run nothing, and then confirmed. */
@@ -233,6 +232,7 @@ for (const [id, label, steps, done, machine, opts = {}] of FIXES) {
       for (const o of others) t.ok(await g.button(o).isVisible().catch(() => false), `"${o}" is still offered`);
     } else {
       t.ok(await g.screen.getByRole("status").filter({ hasText: done }).first().isVisible(), `the screen says "${done}"`);
+      if (opts.told) t.ok(await g.sees(opts.told), `and what the tool did, in its own words: "${opts.told}"`);
       t.eq(await g.screen.locator("article").first().getAttribute("data-tone"), "ok", "the page turns ok");
       // The fixes that weren't used are put away.
       for (const o of others) t.ok(!(await g.button(o).isVisible().catch(() => false)), `"${o}" is put away`);
@@ -256,6 +256,82 @@ for (const [id, label, steps, done, machine, opts = {}] of FIXES) {
     t.eq(after.ports, before.ports, "ports untouched");
     t.eq(after.clipboard, before.clipboard, "clipboard untouched");
   }).query = `&fail-tool=${tool}`;
+}
+
+/* Push rejected: catch up first (its own question), and only then is the push offered (its own question too: it leaves the machine). */
+flow("push-rejected: pull first; only then is the push offered, asking how many commits go where", [["push-rejected", "Pull and replay your 2 commits"]], async (t, g) => {
+  const scene = await g.screen.locator("svg.wat-scene").first().getAttribute("aria-label").catch(() => null);
+  t.ok(!(await g.button(/^Push your/).isVisible().catch(() => false)), "the push isn't offered before the pull");
+  const h = await g.run("Pull and replay your 2 commits");
+  await pressFix(t, g, h, ["Pull the new commits from origin/main and replay your 2 on top? wat keeps a backup first."]);
+  await g.waitPhase(h, "done");
+  t.has((await g.settled("git_pull_rebase"))?.args, { repo: API }, "git_pull_rebase args");
+  await g.screen.getByRole("heading", { name: "Caught up with origin" }).waitFor({ timeout: 4000 }).catch(() => {});
+  t.ok(await g.screen.getByRole("heading", { name: "Caught up with origin" }).isVisible().catch(() => false), "the title says it caught up");
+  t.ok(await g.sees("Pulled 3 new commits from origin/main and replayed your 2 on top. The old state is kept at refs/wat/backup/"), "in the tool's own words, with the backup");
+  let m = await g.machine();
+  t.eq(m.repos[API].incoming.length, 0, "origin's 3 commits are in");
+  t.eq(m.repos[API].commits.filter((c) => !c.pushed).length, 2, "yours are still 2, not pushed");
+  t.ok(scene !== null, "the push picture was drawn");
+  // Now the push, asked on its own.
+  const p = await g.run("Push your 2 commits");
+  await g.press(p);
+  t.eq(await g.phase(p), "confirm", "the push asks first");
+  const said = (await p.$eval("button", (b) => b.innerText)).replace(/\s+/g, " ");
+  t.ok(said.includes("Push 2 commits to origin/main? They leave this machine."), `it says how many go where (${said})`);
+  t.eq((await g.calls("git_push")).length, 0, "nothing pushed yet");
+  await beat(g);
+  g.confirmed++;
+  await (await p.$("button")).click();
+  await g.waitPhase(p, "done").catch(() => {});
+  t.has((await g.settled("git_push"))?.args, { repo: API, commits: 2 }, "git_push args");
+  await g.screen.getByRole("heading", { name: "Pushed" }).waitFor({ timeout: 4000 }).catch(() => {});
+  t.ok(await g.sees("Pushed 2 commits to origin/main."), "the card says what went where");
+  m = await g.machine();
+  t.eq(m.repos[API].commits.filter((c) => !c.pushed).length, 0, "both commits are on origin");
+});
+flow("push-rejected: the pull fails; nothing is pushed or offered to push", [], async (t, g) => {
+  const before = await g.machine();
+  const h = await g.run("Pull and replay your 2 commits");
+  await pressFix(t, g, h, ["Pull the new commits"]);
+  await g.waitPhase(h, "error");
+  t.ok(await g.sees("Your commits and the new ones on origin/main change the same lines, so wat stopped the rebase"), "the tool's words are on the button");
+  t.ok(!(await g.button(/^Push your/).isVisible().catch(() => false)), "no push is offered");
+  t.eq((await g.calls("git_push")).length, 0, "nothing pushed");
+  t.eq((await g.machine()).repos[API], before.repos[API], "the repo is as it was");
+}).query = "&fail-tool=git_pull_rebase&fail-as=result&fail-msg=" + encodeURIComponent("Your commits and the new ones on origin/main change the same lines, so wat stopped the rebase and put everything back as it was. Nothing changed; to merge them by hand: git pull --rebase");
+flow("push-rejected: the push is refused after the pull; the pull stays done and the push says why", [], async (t, g) => {
+  const h = await g.run("Pull and replay your 2 commits");
+  await pressFix(t, g, h, ["Pull the new commits"]);
+  await g.waitPhase(h, "done");
+  const p = await g.run("Push your 2 commits");
+  await g.press(p);
+  await beat(g);
+  g.confirmed++;
+  await (await p.$("button")).click();
+  await g.waitPhase(p, "error");
+  t.ok(await g.sees("There are 3 commits to push now, not 2. Nothing was pushed."), "the refusal is on the push button");
+  t.ok(await g.screen.getByRole("heading", { name: "Caught up with origin" }).isVisible().catch(() => false), "the pull is still done");
+  t.eq((await g.machine()).repos[API].commits.filter((c) => !c.pushed).length, 2, "nothing was pushed");
+}).query = "&fail-tool=git_push&fail-as=result&fail-msg=" + encodeURIComponent("There are 3 commits to push now, not 2. Nothing was pushed.");
+
+/* Refusals: the tool says no in its own words, nothing after it runs, the problem stays the title. */
+for (const [id, label, tool, msg] of [
+  ["missing-module", "Add dotenv and rerun", "package_add", "dotenv is already in api's package.json. Run pnpm install instead."],
+  ["permission", "Make it executable and rerun", "chmod_exec", "~/code/api/scripts/deploy.sh is a symlink, so wat won't change it."],
+  ["docker", "Start Docker and rerun", "docker_start", "Starting Docker needs your password, and wat never asks for it. Run: sudo systemctl start docker"],
+]) {
+  flow(`${id}: ${tool} refuses; it says why and nothing else runs`, [], async (t, g) => {
+    const before = await g.machine();
+    const h = await g.run(label);
+    await pressFix(t, g, h, [""]);
+    await g.waitPhase(h, "error");
+    t.ok(await g.sees(msg), "the refusal is on the screen in the tool's words");
+    t.eq((await g.mutations()).map((c) => c.tool), [tool], "the rerun never ran");
+    t.eq(await g.screen.locator("article").first().getAttribute("data-tone"), "bad", "the problem is still the title");
+    const after = await g.machine();
+    t.eq([after.projects, after.modes, after.docker], [before.projects, before.modes, before.docker], "the machine is as it was");
+  }).query = `&fail-tool=${tool}&fail-as=result&fail-msg=${encodeURIComponent(msg)}`;
 }
 
 // After a rerun, where the app runs now: what wat did (typed it) until a read of the port finds it
@@ -697,7 +773,7 @@ flow("disk: from the keys alone: k/j move between rows, Space flips a tick, 1 on
 
 /* BranchCleaner */
 const MERGED_API = ["fix/webhook-retry", "feat/rate-limit", "chore/drizzle-bump"];
-flow("branches: delete merged branches locally, then on origin, each asked first", [["branches", /^Delete \d+ branch/], ["branches", /^Also delete \d+ branch/]], async (t, g) => {
+flow("branches: delete merged branches locally, then on origin, each asked first", [["branches", /^Delete \d+ branch/], ["branches", /^Also delete \d+ merged branch/]], async (t, g) => {
   t.ok((await g.text()).includes("6 branches to tidy"), "6 branches to tidy");
   const api = g.screen.locator('section[aria-label="api"]');
   const b = api.getByRole("button", { name: /^Delete 3 branches/ });
@@ -715,18 +791,48 @@ flow("branches: delete merged branches locally, then on origin, each asked first
   await g.waitPhase(h, "done");
   const left = (await g.machine()).branches.filter((x) => x.repo === API).map((x) => x.name);
   t.ok(MERGED_API.every((n) => !left.includes(n)) && left.includes("spike/edge-runtime") && left.includes("main"), `unmerged and current branches stay (${left.join(", ")})`);
-  // The remote is a separate, explicit, asked-for step, offered only for branches that had one.
-  const r = await g.run(/Also delete 2 branches on origin/);
+  // The remote is a separate, explicit, asked-for step, offered only for branches origin has merged too.
+  const r = await g.run(/Also delete 2 merged branches on origin/);
   await g.press(r);
-  t.ok(await g.sees("Delete 2 branches on origin?"), "the remote step asks first");
-  t.ok(await g.sees("Removes fix/webhook-retry and feat/rate-limit from origin, for everyone."), "the remote step names each branch");
+  t.ok(await g.sees("Also delete 2 merged branches on origin?"), "the remote step asks first");
+  t.ok(await g.sees("Deletes fix/webhook-retry and feat/rate-limit on GitHub for everyone, not only on this machine."), "it names each branch, where, and that it leaves this machine");
+  t.eq((await g.calls("git_delete_branches")).length, 1, "nothing deleted on origin yet");
   await beat(g);
   await g.press(r);
   const remote = await g.settled("git_delete_branches", 2);
   t.has(remote?.args, { repo: API, remote: true }, "remote delete args");
   t.eq([...(remote?.args.branches ?? [])].sort(), ["feat/rate-limit", "fix/webhook-retry"], "only branches that were on origin");
   await g.waitPhase(r, "done");
+  await g.page.waitForTimeout(1400);
+  t.ok(await g.sees("Local branches tidy; 2 deleted on origin"), "the receipt says what happened here and on origin");
+  t.ok(!(await g.sees("Also delete")), "the remote step is gone once done");
 });
+flow("branches: a branch origin hasn't merged is never offered for deleting on origin", [["branches", /^Delete \d+ branch/]], async (t, g) => {
+  // new-app's fix/nav-overflow is merged here, but origin's copy got a fix after it merged.
+  const app = g.screen.locator('section[aria-label="new-app"]');
+  const h = await app.getByRole("button", { name: /^Delete 2 branches/ }).locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
+  await g.press(h);
+  await beat(g);
+  await g.press(h);
+  await g.waitPhase(h, "done");
+  await g.page.waitForTimeout(1400);
+  t.ok(!(await app.getByRole("button", { name: /Also delete/ }).isVisible().catch(() => false)), "no step on origin is offered for new-app");
+  t.eq((await g.calls("git_delete_branches")).filter((c) => c.args.remote).length, 0, "nothing deleted on origin");
+});
+flow("branches: origin refuses one branch; the receipt says what it kept and why", [], async (t, g) => {
+  const api = g.screen.locator('section[aria-label="api"]');
+  const h = await api.getByRole("button", { name: /^Delete 3 branches/ }).locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
+  await g.press(h);
+  await beat(g);
+  await g.press(h);
+  await g.waitPhase(h, "done");
+  const r = await g.run(/Also delete 2 merged branches on origin/);
+  await g.press(r);
+  await beat(g);
+  await g.press(r);
+  await g.waitPhase(r, "error");
+  t.ok(await g.sees("origin's copy isn't merged into main"), "the tool's reason is on the button");
+}).query = "&fail-tool=" + encodeURIComponent("git_delete_branches#2") + "&fail-as=result&fail-msg=" + encodeURIComponent("origin's copy isn't merged into main, so wat kept it.");
 flow("branches: git refuses an unmerged branch, and the screen says so", [], async (t, g) => {
   const api = g.screen.locator('section[aria-label="api"]');
   for (const n of MERGED_API) await api.getByRole("checkbox", { name: `${n}, merged` }).click();

@@ -14,7 +14,7 @@
 import { useLayoutEffect, useMemo, useState } from "react";
 import { EXAMPLES, Duck, Mascot, NodeVersionScene, MissingModuleScene, PermissionScene, PushRejectedScene, DockerScene, OtherScene, type DuckMood, type DuckPose } from "@wat/library";
 import { PanelView, type Session } from "@wat/library/host";
-import { isDestructive, isMutation, TOOL_NAMES } from "@wat/tools/specs";
+import { asksFirst, isMutation, TOOL_NAMES } from "@wat/tools/specs";
 import { createSim, type Sim } from "./sim";
 import { SCENARIOS, SCENE_EXAMPLES } from "./scenarios";
 
@@ -33,7 +33,8 @@ const probe = (): GalleryProbe => {
   const w = window as unknown as { __watGallery?: GalleryProbe };
   return (w.__watGallery ??= {
     ids: [...EXAMPLES, ...SCENE_EXAMPLES].map((e) => e.id),
-    tools: TOOL_NAMES.map((name) => ({ name, mutation: isMutation(name), destructive: isDestructive(name) })),
+    // (destructive: asks first, the new fixes that edit a project or leave the machine included)
+    tools: TOOL_NAMES.map((name) => ({ name, mutation: isMutation(name), destructive: asksFirst(name) })),
   });
 };
 
@@ -43,7 +44,11 @@ const probe = (): GalleryProbe => {
  * recorded with its arguments and how it ended.
  */
 function testTools(tools: Tools, q: URLSearchParams): Tools {
-  const failing = new Set((q.get("fail-tool") ?? "").split(",").map((s) => s.trim()).filter(Boolean));
+  // "tool" fails every call; "tool#2" only its second (a chain's later step, a screen's second button).
+  const spec = (q.get("fail-tool") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const failing = new Set(spec.map((s) => s.split("#")[0]!));
+  const only = new Map(spec.filter((s) => s.includes("#")).map((s) => [s.split("#")[0]!, Number(s.split("#")[1]) || 1] as const));
+  const seen = new Map<string, number>();
   const asResult = q.get("fail-as") === "result";
   const message = (tool: string) => q.get("fail-msg") || `${tool} failed on the demo machine (simulated).`;
   const log = q.has("log");
@@ -58,7 +63,8 @@ function testTools(tools: Tools, q: URLSearchParams): Tools {
         calls?.push(call);
         if (log) console.log("TOOL", tool, JSON.stringify(args).slice(0, 200));
         try {
-          if (failing.has(tool)) {
+          seen.set(tool, (seen.get(tool) ?? 0) + 1);
+          if (failing.has(tool) && (!only.has(tool) || only.get(tool) === seen.get(tool))) {
             if (asResult) {
               call.ok = false;
               call.error = message(tool);

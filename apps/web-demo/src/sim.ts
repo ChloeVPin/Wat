@@ -133,7 +133,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
     /** whether the Docker daemon is up */
     docker: true,
     branches: [
-      // (remoteMerged: origin's copy is merged into origin's main too; feat/rate-limit got a fix pushed after it merged)
+      // (remoteMerged: origin's copy is merged into origin's main too; new-app's fix/nav-overflow got a fix pushed after it merged)
       { repo: `${CODE}/api`, repoName: "api", name: "main", merged: true, current: true, isDefault: true, hasRemote: true, remoteMerged: false, originHost: "github.com", lastCommitAt: ago(2 * MIN), staleDays: 0 },
       { repo: `${CODE}/api`, repoName: "api", name: "fix/webhook-retry", merged: true, current: false, isDefault: false, hasRemote: true, remoteMerged: true, originHost: "github.com", lastCommitAt: ago(9 * DAY), staleDays: 9 },
       { repo: `${CODE}/api`, repoName: "api", name: "feat/rate-limit", merged: true, current: false, isDefault: false, hasRemote: true, remoteMerged: true, originHost: "github.com", lastCommitAt: ago(2 * DAY), staleDays: 2 },

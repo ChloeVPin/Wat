@@ -23,7 +23,10 @@ export function answer(ctx: WatContext): string {
   }
   // Node engine mismatch: the recorded node-version screen, pointed at this project.
   if (!q && last.exit && /EBADENGINE|ERR_PNPM_UNSUPPORTED_ENGINE/.test(out)) {
-    return ex("node-version").replaceAll("/Users/sam/code/dashboard", last.cwd).replaceAll("dashboard", ctx.project?.name ?? "This project");
+    const screen = ex("node-version").replaceAll("/Users/sam/code/dashboard", last.cwd).replaceAll("dashboard", ctx.project?.name ?? "This project");
+    // fnm takes the same words as nvm; offer the manager this machine has.
+    const managers = ctx.project?.versionManagers;
+    return managers && !managers.includes("nvm") && managers.includes("fnm") ? screen.replaceAll("nvm", "fnm") : screen;
   }
   // The fixes that run a tool, pointed at this command, project and repo.
   const fixFor = fixScreen(ctx);

@@ -306,6 +306,79 @@ const portOpen = (port) =>
       `focus "${focused.slice(0, 24)}", ${armed} -> ${disarmed}, ${branchesBefore} -> ${branchCount()} branches`,
     );
 
+    // 4c. Fixes that used to be a command to paste, run for real in a scratch project: a missing
+    //     package added with the project's own manager (a tiny real package from the registry), and a
+    //     script made runnable. Each asks first, naming what it touches; Ctrl+Z's undo takes each back.
+    const scratch = path.join(DEMO, "scratch-fix");
+    fs.mkdirSync(scratch, { recursive: true });
+    fs.writeFileSync(path.join(scratch, "package.json"), JSON.stringify({ name: "scratch-fix", version: "1.0.0", private: true }, null, 2) + "\n");
+    fs.writeFileSync(path.join(scratch, "package-lock.json"), JSON.stringify({ name: "scratch-fix", version: "1.0.0", lockfileVersion: 3, requires: true, packages: { "": { name: "scratch-fix", version: "1.0.0" } } }, null, 2) + "\n");
+    fs.writeFileSync(path.join(scratch, "check.js"), 'console.log("is-number says", require("is-number")(7));\n');
+    fs.writeFileSync(path.join(scratch, "hello.sh"), '#!/bin/sh\necho "hello from wat"\n', { mode: 0o644 });
+    fs.chmodSync(path.join(scratch, "hello.sh"), 0o644);
+    const deps = () => JSON.parse(fs.readFileSync(path.join(scratch, "package.json"), "utf8")).dependencies ?? {};
+    const confirmIt = async () => {
+      await sleep(450);
+      await win.locator("main [data-phase=confirm] button").first().click().catch(() => {});
+    };
+    // The pane still runs new-app's dev server from the port fix; stop it (Ctrl+C) to get a prompt back.
+    tmux("send-keys", "-t", session, "C-c");
+    for (let i = 0; i < 20 && !/[$#]\s*$/.test(paneText().trimEnd()); i++) await sleep(150);
+    type(`cd ${scratch} && clear`);
+    await sleep(300);
+    const registry = spawnSync("npm", ["view", "is-number", "version"], { env: appEnv, encoding: "utf8", timeout: 30000 });
+    if (registry.status !== 0) {
+      console.log(`skip  package_add in a scratch project: the npm registry isn't reachable from here (${(registry.stderr || registry.error?.message || "no answer").trim().split("\n").pop()})`);
+    } else {
+      type("wat run -- node check.js");
+      for (let i = 0; i < 40 && !/Cannot find module 'is-number'/.test(paneText()); i++) await sleep(250);
+      type("wat");
+      const add = win.getByRole("button", { name: /is-number/ }).first();
+      await add.waitFor({ timeout: MODEL_WAIT }).catch(() => {});
+      await sleep(1200);
+      await shot("15-package-add");
+      await add.click().catch(() => {});
+      const asked = (await win.locator("main [data-phase=confirm] button").first().innerText({ timeout: 3000 }).catch(() => "")).replace(/\s+/g, " ");
+      check("package_add asks first, naming the package, the project and the manager", /is-number/.test(asked) && /scratch-fix/.test(asked) && /\bnpm\b/.test(asked) && !deps()["is-number"], asked);
+      await confirmIt();
+      for (let i = 0; i < 240 && !deps()["is-number"]; i++) await sleep(250);
+      const told = win.locator("main [data-wat-told]");
+      await told.waitFor({ timeout: 15000 }).catch(() => {});
+      const toldText = (await told.innerText().catch(() => "")).trim();
+      check(
+        "the second click added is-number with npm: package.json, the lockfile and node_modules have it, and the card says so",
+        /^\^?\d/.test(deps()["is-number"] ?? "") && fs.existsSync(path.join(scratch, "node_modules/is-number/package.json")) && /is-number/.test(fs.readFileSync(path.join(scratch, "package-lock.json"), "utf8")) && /^Added is-number \d+\.\d+\.\d+ to scratch-fix with npm\.$/.test(toldText),
+        `${JSON.stringify(deps())}; "${toldText}"`,
+      );
+      for (let i = 0; i < 40 && !/is-number says true/.test(paneText()); i++) await sleep(250);
+      await sleep(1500);
+      await shot("16-package-added");
+      check("the rerun typed into the pane now works", /is-number says true/.test(paneText()), paneText().trim().split("\n").slice(-2).join(" / "));
+      const undone = await win.evaluate(() => window.wat.undo());
+      check("undo removes the package it added, and only that", undone.ok && !deps()["is-number"] && !fs.existsSync(path.join(scratch, "node_modules/is-number")), JSON.stringify(undone));
+    }
+    type("clear");
+    type("wat run -- bash -c ./hello.sh");
+    for (let i = 0; i < 40 && !/Permission denied/i.test(paneText()); i++) await sleep(250);
+    type("wat");
+    const runIt = win.getByRole("button", { name: /executable/i }).first();
+    await runIt.waitFor({ timeout: MODEL_WAIT }).catch(() => {});
+    await sleep(1200);
+    await shot("17-chmod");
+    const modeOf = () => fs.statSync(path.join(scratch, "hello.sh")).mode & 0o777;
+    await runIt.click().catch(() => {});
+    const askedX = (await win.locator("main [data-phase=confirm] button").first().innerText({ timeout: 3000 }).catch(() => "")).replace(/\s+/g, " ");
+    check("chmod_exec asks first, naming the script", /hello\.sh/.test(askedX) && modeOf() === 0o644, askedX);
+    await confirmIt();
+    for (let i = 0; i < 40 && modeOf() !== 0o744; i++) await sleep(150);
+    for (let i = 0; i < 40 && !/hello from wat/.test(paneText()); i++) await sleep(250);
+    await sleep(1500);
+    await shot("18-chmod-done");
+    check("the second click made hello.sh executable for its owner only (644 → 744), and the rerun ran it", modeOf() === 0o744 && /hello from wat/.test(paneText()), `mode ${modeOf().toString(8)}; ${paneText().trim().split("\n").slice(-1)[0]}`);
+    const undoneX = await win.evaluate(() => window.wat.undo());
+    check("undo passes over the typed rerun and takes the execute bit back off", undoneX.ok && modeOf() === 0o644, `${JSON.stringify(undoneX)}; mode ${modeOf().toString(8)}`);
+    fs.rmSync(scratch, { recursive: true, force: true });
+
     // 5. Settings bridge: a key goes in and never comes back out; at rest it is encrypted, 0600.
     const KEY = `sk-e2e-${require("node:crypto").randomBytes(16).toString("hex")}`;
     const ai = await win.evaluate(async (key) => {

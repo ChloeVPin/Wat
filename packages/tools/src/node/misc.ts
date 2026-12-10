@@ -66,5 +66,7 @@ export async function commandRerun(args: { historyId: string; env?: Record<strin
   }
   const sent = await sendToTerminal(command, { tty: entry.tty || undefined, copy });
   const result = { ok: sent.ok, method: sent.method, command, message: sent.message };
-  return sent.ok ? withInverse(result, { kind: "guidance", message: "A command that already ran can't be undone." }) : result;
+  // Undo passes over a rerun to the change before it (the package added, the script made
+  // runnable, the process stopped): that is what Ctrl+Z after "fix it and rerun" means.
+  return sent.ok ? withInverse(result, { kind: "guidance", message: "A command that already ran can't be undone.", skip: true }) : result;
 }

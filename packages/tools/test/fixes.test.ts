@@ -228,6 +228,19 @@ describe("chmod_exec", () => {
     expect(statSync(f).mode & 0o777).toBe(0o644);
   });
 
+  it("after make-it-runnable-and-rerun, undo passes over the typed rerun and takes the bit off", async () => {
+    const f = path.join(sb.root, "api/scripts/deploy.sh");
+    write(f, "#!/bin/sh\necho deploy\n");
+    chmodSync(f, 0o644);
+    writeFileSync(path.join(sb.watHome, "history.jsonl"), JSON.stringify({ id: "h_7", cmd: "./scripts/deploy.sh", cwd: path.join(sb.root, "api"), exit: 126, started: 5, duration: 0, tty: "" }) + "\n");
+    const t = createNodeTools({ clipboard: () => true });
+    expect((await t.chmod_exec({ path: f })).ok).toBe(true);
+    expect(await t.command_rerun({ historyId: "h_7" })).toMatchObject({ ok: true, command: "./scripts/deploy.sh" });
+    expect((await listActions()).map((a) => a.tool).slice(-2)).toEqual(["chmod_exec", "command_rerun"]);
+    expect(await undoLast()).toEqual({ ok: true, message: "~/code/api/scripts/deploy.sh is back to mode 644." });
+    expect(statSync(f).mode & 0o777).toBe(0o644);
+  });
+
   it("a file that could already run is left alone, with nothing to undo", async () => {
     const f = path.join(sb.root, "api/scripts/ok.sh");
     write(f, "#!/bin/sh\n");

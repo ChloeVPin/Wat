@@ -21,7 +21,8 @@
       },
       "enginesNode": ">=20.11.0",
       "nodeVersion": "v18.17.1",
-      "packageManager": "pnpm"
+      "packageManager": "pnpm",
+      "versionManagers": ["fnm"]
     },
     "git": {
       "repo": "/Users/sam/code/billing",
