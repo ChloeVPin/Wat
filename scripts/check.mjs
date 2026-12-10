@@ -58,8 +58,12 @@ function run(name, cmd, cmdArgs, opts = {}) {
   });
 }
 
+// Colors some tools add even with FORCE_COLOR=0 (vitest does on CI), which would hide the counts.
+const plain = (text) => text.replace(/\x1b\[[0-9;]*m/g, "");
+
 /** One line for a passing step: test counts, or the step's own last line. */
 function summarize(name, text) {
+  text = plain(text);
   if (name === "test") {
     // vitest ("Tests  192 passed") and node:test ("# pass 49") per package
     const n = [...text.matchAll(/Tests\s+(\d+) passed|# pass (\d+)/g)].reduce((s, m) => s + Number(m[1] ?? m[2]), 0);
@@ -72,7 +76,7 @@ function summarize(name, text) {
 
 /** The lines of a failed `pnpm -r test` that say what failed, at most 40. */
 function failingTestLines(text) {
-  const lines = text.trimEnd().split("\n");
+  const lines = plain(text).trimEnd().split("\n");
   const failed = new Set(lines.map((l) => /^(\S+) test: .*(Tests? +\d+ failed|Test Files +\d+ failed|ERR|Error:|Failed$)/.exec(l)?.[1]).filter(Boolean));
   const keep = lines.filter((l) => {
     const pkg = /^(\S+) test: /.exec(l)?.[1];
