@@ -154,6 +154,11 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     /** branches deleted here that origin still has */
     onOrigin: [] as Branch[],
     junk: makeJunk(),
+    trashItems: [
+      { name: "invoices-2024.zip", kind: "file" as const, bytes: 184 * MB, trashedAt: ago(2 * DAY), originalPath: `${HOME}/Downloads/invoices-2024.zip`, volume: `${HOME}/.Trash`, path: `${HOME}/.Trash/invoices-2024.zip` },
+      { name: "node_modules 2026-12-06 14.32.10", kind: "folder" as const, bytes: 610 * MB, trashedAt: ago(4 * DAY), originalPath: `${CODE}/old-landing/node_modules`, volume: `${HOME}/.Trash`, path: `${HOME}/.Trash/node_modules 2026-12-06 14.32.10` },
+      { name: "screenshots", kind: "folder" as const, bytes: 92 * MB, trashedAt: ago(8 * HOUR), originalPath: "", volume: `${HOME}/.Trash`, path: `${HOME}/.Trash/screenshots` },
+    ],
     history: [] as HistoryEntry[],
     clipboard: "",
     trashed: 0,
@@ -225,6 +230,43 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     async disk_junk() {
       await read(650);
       return { totalBytes: state.junk.reduce((s, i) => s + i.bytes, 0), items: state.junk, scannedAt: new Date().toISOString() };
+    },
+    async trash_list({ sort, limit }) {
+      await read(360);
+      const items = [...state.trashItems].sort((a, b) => sort === "date" ? Date.parse(b.trashedAt) - Date.parse(a.trashedAt) : b.bytes - a.bytes);
+      return { items: items.slice(0, limit), totalBytes: state.trashItems.reduce((s, i) => s + i.bytes, 0), count: state.trashItems.length, truncated: state.trashItems.length > limit, message: "" };
+    },
+    async folder_find({ name, under, withSize, limit }) {
+      await read(420);
+      const root = under || HOME;
+      const folders = [
+        `${HOME}/Documents/invoices`, `${HOME}/Documents/invoices/2025`, `${CODE}/invoice-bot`, `${CODE}/client-acme/invoices`,
+        `${HOME}/Downloads/invoices-backup`, `${CODE}/api`, `${CODE}/new-app`, `${CODE}/docs`, `${HOME}/Pictures/ducks`,
+      ];
+      const sizeOf = (p: string) => p.includes("invoice") ? 248 * MB : p.includes("api") ? 1.8 * GB : p.includes("new-app") ? 1.3 * GB : 420 * MB;
+      const matches = folders
+        .filter((p) => (p === root || p.startsWith(root + "/")) && p.split("/").pop()!.toLowerCase().includes(name.toLowerCase()))
+        .slice(0, limit)
+        .map((p) => ({ path: p, name: p.split("/").pop()!, modifiedAt: ago(5 * DAY), bytes: withSize ? Math.round(sizeOf(p)) : 0, inCodeRoot: p.startsWith(CODE + "/") }));
+      return { matches, searched: [`${root} (demo index)`], truncated: false };
+    },
+    async folder_size({ path: p, top }) {
+      await read(520);
+      const trees: Record<string, { bytes: number; files: number; children: { name: string; bytes: number; kind: "file" | "folder" | "other" }[] }> = {
+        [`${HOME}/Downloads`]: { bytes: 18.4 * GB, files: 812, children: [
+          { name: "invoices-current.zip", bytes: 5.8 * GB, kind: "file" }, { name: "screen-recordings", bytes: 4.9 * GB, kind: "folder" },
+          { name: "client-assets", bytes: 3.1 * GB, kind: "folder" }, { name: "installer-images", bytes: 2.2 * GB, kind: "folder" },
+          { name: "demo.mov", bytes: 48.3 * MB, kind: "file" },
+        ] },
+        [`${HOME}/Documents/invoices`]: { bytes: 248 * MB, files: 143, children: [
+          { name: "2025", bytes: 171 * MB, kind: "folder" }, { name: "2026", bytes: 68 * MB, kind: "folder" }, { name: "receipts.pdf", bytes: 9 * MB, kind: "file" },
+        ] },
+      };
+      const found = trees[p] ?? (p.startsWith(`${CODE}/`) ? { bytes: 1.4 * GB, files: 4200, children: [
+        { name: "node_modules", bytes: 820 * MB, kind: "folder" as const }, { name: ".next", bytes: 310 * MB, kind: "folder" as const }, { name: "src", bytes: 42 * MB, kind: "folder" as const },
+      ] } : null);
+      if (!found || !p.startsWith(HOME + "/")) throw new Error(`${p} is not a folder in the demo home.`);
+      return { path: p, bytes: Math.round(found.bytes), files: found.files, children: found.children.map((c) => ({ ...c, bytes: Math.round(c.bytes) })).slice(0, top), partial: false, message: "" };
     },
     async docker_summary() {
       await read(250);
@@ -393,7 +435,25 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
       const bytesFreed = hit.reduce((s, i) => s + i.bytes, 0);
       state.junk = state.junk.filter((i) => !set.has(i.path));
       state.trashed += bytesFreed;
+      for (const i of hit) {
+        const name = i.path.split("/").pop()!;
+        state.trashItems.unshift({ name, kind: "folder", bytes: i.bytes, trashedAt: new Date().toISOString(), originalPath: i.path, volume: `${HOME}/.Trash`, path: `${HOME}/.Trash/${name}` });
+      }
       return { ok: true, bytesFreed, trashed: hit.map((i) => i.path), refused: paths.filter((p) => !hit.some((i) => i.path === p)).map((path) => ({ path, reason: "outside your code folders" })), message: "Moved to Trash." };
+    },
+    async reveal_path({ path: p }) {
+      await sleep(180);
+      if (!p.startsWith(HOME + "/")) return { ok: false, path: p, message: "That path is outside the demo home." };
+      onTerminal([{ kind: "dim", text: `(the demo machine would reveal ${p.replace(HOME, "~")} in Finder)` }]);
+      return { ok: true, path: p, message: "Shown in Finder." };
+    },
+    async trash_put_back({ path: p, originalPath }) {
+      await sleep(350);
+      const item = state.trashItems.find((i) => i.path === p);
+      if (!item) return { ok: false, path: p, originalPath, message: "It is no longer in the demo Trash." };
+      if (!item.originalPath || item.originalPath !== originalPath) return { ok: false, path: p, originalPath, message: "The demo Trash does not know where it came from." };
+      state.trashItems = state.trashItems.filter((i) => i.path !== p);
+      return { ok: true, path: p, originalPath, message: `Put ${item.name} back where it was.` };
     },
     async docker_remove() {
       await sleep(500);
