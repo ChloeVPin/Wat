@@ -10,8 +10,10 @@ type Theme = "light" | "dark";
 const systemTheme = (): Theme => (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const params = new URLSearchParams(location.search);
-/** Matches the width/margin transition on .demo-side in demo.css. */
-const SLIDE_MS = 450;
+/** How long the panel takes to tuck away: --tuck in demo.css. It stays mounted until it's gone. */
+const CLOSE_MS = 300;
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+const HOTKEY = MAC ? "⌥Space" : "Alt+Space";
 const DAY_DUCK = { "--ink": "#262a33", "--hl": "#ffcf33", "--beak": "#f08a24" } as React.CSSProperties;
 
 /** A few agents as the demo machine would find them: what the real settings show, nothing more. */
@@ -68,12 +70,25 @@ export function App() {
     termEnd.current?.scrollIntoView({ block: "end" });
   }, [lines]);
 
+  // On a narrow screen the panel opens below the terminal and squeezes it: keep its last lines in
+  // view (as printing does).
+  const termBody = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const t = termBody.current;
+    if (!t) return;
+    const ro = new ResizeObserver(() => {
+      t.scrollTop = t.scrollHeight;
+    });
+    ro.observe(t);
+    return () => ro.disconnect();
+  }, []);
+
   useEffect(() => {
     if (open) {
       setLinger(true);
       return;
     }
-    const t = setTimeout(() => setLinger(false), reducedMotion() ? 0 : SLIDE_MS + 40);
+    const t = setTimeout(() => setLinger(false), reducedMotion() ? 0 : CLOSE_MS + 40);
     return () => clearTimeout(t);
   }, [open]);
 
@@ -114,7 +129,7 @@ export function App() {
       const { cwd: dir, lines: l } = s.setup(sim);
       setActive(s.id);
       setCwd(dir.replace(sim.HOME, "~"));
-      setLines((cur) => [...cur, { kind: "dim", text: `cd ${dir.replace(sim.HOME, "~")}` }, ...l]);
+      setLines((cur) => [...cur, { kind: "cmd", text: `cd ${dir.replace(sim.HOME, "~")}` }, ...l]);
       setTimeout(() => runWat(s.question), l.length ? 650 : 150);
     },
     [sim, runWat],
@@ -148,7 +163,8 @@ export function App() {
     <div className="demo demo-shell" data-theme={theme}>
       <header className="demo-top">
         <p className="demo-note" role="note">
-          <b>Demo machine.</b> Nothing here touches your computer. <a href="https://github.com/" data-repo-link>Install wat</a> for the real thing.
+          <b>Demo machine.</b> Nothing here touches your computer. <a href="https://github.com/" data-repo-link>Install wat</a>
+          <span className="demo-wide"> for the real thing</span>.
         </p>
         <button type="button" className="demo-theme" onClick={() => setTheme(next)} aria-label={`Switch to ${next} mode`}>
           {next} mode
@@ -178,11 +194,11 @@ export function App() {
                 <Duck seed={11} mood={open ? "happy" : "plain"} />
               </svg>
               <span className="demo-tip" aria-hidden="true">
-                {open ? "Hide wat" : "Open wat"} <kbd>⌥Space</kbd>
+                {open ? "Hide wat" : "Open wat"} <kbd>{HOTKEY}</kbd>
               </span>
             </button>
           </div>
-          <div className="demo-term-body">
+          <div ref={termBody} className="demo-term-body">
             {lines.length === 0 && (
               <div className="demo-hello">
                 <p className="demo-hello-title">The terminal was the first chat window.</p>
@@ -215,7 +231,7 @@ export function App() {
                 onBack={back}
                 onHide={hide}
                 onState={saveState}
-                onUndo={async () => ({ ok: true, message: "On your machine ⌘Z reverses the last action. The demo machine resets on reload." })}
+                onUndo={async () => ({ ok: true, message: "Undo works in the app. Reload resets the demo." })}
                 settings={settings}
                 settingsReadOnly={
                   <>
@@ -232,8 +248,24 @@ export function App() {
       <nav className="demo-chips" aria-label="Bad moments to try">
         <span className="demo-chips-label">try a bad moment</span>
         {SCENARIOS.map((s) => (
-          // the picked chip is scribbled in with highlighter; at night a flat wash keeps chalk text legible
-          <InkBox key={s.id} as="button" type="button" radius={9} weight={1.3} fill={active !== s.id ? "none" : theme === "dark" ? "wash" : "hatch"} tone={active === s.id && theme === "dark" ? "var(--hl-wash)" : undefined} className="demo-chip" onClick={() => play(s)}>
+          // The picked chip is scribbled in with highlighter, like the panel's own yellow buttons, in
+          // both themes (dark mode lifts the letters off the scribble), so switching theme doesn't
+          // ink it again.
+          <InkBox
+            key={s.id}
+            as="button"
+            type="button"
+            radius={9}
+            weight={1.3}
+            fill={active === s.id ? "hatch" : "none"}
+            className="demo-chip"
+            aria-pressed={active === s.id}
+            onClick={(e: React.MouseEvent<HTMLElement>) => {
+              // on a phone the chips scroll sideways: keep the one you picked in view
+              e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
+              play(s);
+            }}
+          >
             {s.chip}
           </InkBox>
         ))}

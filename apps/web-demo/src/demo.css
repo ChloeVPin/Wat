@@ -22,7 +22,9 @@ body { background: #ececec; }
   --hand: "Shantell Sans Variable", "Comic Neue", ui-rounded, system-ui, sans-serif;
   --mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-out-of-view: cubic-bezier(0.4, 0, 0.6, 1);
   --slide: 450ms;
+  --tuck: 300ms; /* hiding is quicker than showing (CLOSE_MS in App.tsx) */
   --side: 440px;
   --gap: 16px;
   font-family: var(--hand);
@@ -35,8 +37,11 @@ body { background: #ececec; }
   background-position: -1px -1px;
   /* fixed, so the page's grid and the panel's grid line up: one sheet of paper */
   background-attachment: fixed;
+  /* the panel slides in from past the window's edge */
+  overflow: clip;
 }
-.demo-shell button:focus-visible, .demo-shell a:focus-visible { outline: 2px solid var(--biro); outline-offset: 2px; border-radius: 6px; }
+/* The page's own controls. (Not the panel's: it has its own focus, the drawn loop.) */
+.demo-shell :is(.demo-top, .demo-term-bar, .demo-chips) :is(button, a):focus-visible { outline: 2px solid var(--biro); outline-offset: 2px; border-radius: 6px; }
 
 .demo-top { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 14px 24px 12px; }
 .demo-note { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink-soft); }
@@ -85,15 +90,20 @@ body { background: #ececec; }
 .demo-hello b { color: #ffcf33; font-weight: 600; }
 
 /* The panel. The aside's width opens and the terminal (flex: 1) gives up the room; the sheet
-   inside keeps its full width, so nothing in the panel reflows while it slides in. */
-.demo-side { flex: none; position: relative; width: 0; margin-left: 0; overflow: hidden; transition: width var(--slide) var(--ease), margin-left var(--slide) var(--ease); }
-.demo-stage.is-open .demo-side { width: var(--side); margin-left: var(--gap); }
-.demo-side-sheet { position: absolute; top: 0; bottom: 0; left: 0; width: var(--side); padding: 3px; }
+   inside keeps its full width, so nothing in the panel reflows while it slides in. It starts past
+   the window's right edge (the sheet's own offset, on the same curve) rather than appearing at an
+   invisible line inside the page. Its drawn frame sits 3px inside the sheet (room for the pen
+   wobble), so the sheet reaches 3px past the aside: the frame lines up with the terminal's edges. */
+.demo-side { flex: none; position: relative; width: 0; margin-left: 0; transition: width var(--tuck) var(--ease-out-of-view), margin-left var(--tuck) var(--ease-out-of-view); }
+.demo-stage.is-open .demo-side { width: var(--side); margin-left: var(--gap); transition-duration: var(--slide); transition-timing-function: var(--ease); }
+.demo-side-sheet { position: absolute; top: -3px; bottom: -3px; left: -3px; width: calc(var(--side) + 6px); padding: 3px; transform: translateX(calc(var(--gap) + 32px)); transition: transform var(--tuck) var(--ease-out-of-view); }
+.demo-stage.is-open .demo-side-sheet { transform: none; transition: transform var(--slide) var(--ease); }
+@starting-style { .demo-stage.is-open .demo-side-sheet { transform: translateX(calc(var(--gap) + 32px)); } }
 .demo-side .wat-panel { border-radius: 13px; background-attachment: fixed; }
 
 /* Scenario chips: small inked buttons on the page. */
 /* inline-blocks in a balanced block, so a second row (if any) is as long as the first */
-.demo-chips { padding: 10px 20px 14px; text-wrap: balance; line-height: 0; }
+.demo-chips { padding: 10px 20px 14px; text-wrap: balance; line-height: 0; scroll-padding-inline: 12px; }
 .demo-chips-label { display: inline-block; vertical-align: middle; margin: 4px 8px 4px 4px; font-size: 14px; line-height: 1.3; color: var(--ink-soft); }
 .demo-chip { display: inline-block; vertical-align: middle; margin: 4px; font: inherit; font-size: 13.5px; font-weight: 600; line-height: 1.3; color: var(--ink); background: none; border: 0; padding: 5px 12px 6px; cursor: pointer; transition: transform 100ms; }
 .demo-chip::before { content: ""; position: absolute; inset: 4px 3px; z-index: -20; border-radius: 6px; background: var(--hl-wash); opacity: 0; transform: rotate(-0.8deg); transition: opacity 140ms; }
@@ -102,15 +112,20 @@ body { background: #ececec; }
 
 @media (max-width: 860px) {
   .demo-top { padding: 10px 14px 8px; }
+  .demo-note { font-size: 13.5px; text-wrap: pretty; }
+  .demo-wide { display: none; }
   .demo-stage { flex-direction: column; padding: 0 12px; }
-  .demo-stage.is-open .demo-term { flex: none; height: 38%; }
-  .demo-side, .demo-stage.is-open .demo-side { width: auto; margin: 0; transition: none; }
+  /* The terminal gives up the bottom of the screen and the panel rises into it, on one curve
+     (flex-grow 0 to 1.6: the terminal keeps 38%). */
   .demo-stage:not(.is-open) .demo-side { display: none; }
-  .demo-stage.is-open .demo-side { flex: 1; min-height: 0; margin-top: 12px; }
-  .demo-side-sheet { right: 0; width: auto; animation: demo-rise 260ms var(--ease) both; }
-  .demo-chips { white-space: nowrap; overflow-x: auto; padding: 6px 8px 10px; scrollbar-width: none; }
+  .demo-stage.is-open .demo-side { width: auto; margin: 12px 0 0; flex: 1.6 1 0; min-height: 0; transition: flex-grow var(--slide) var(--ease), margin-top var(--slide) var(--ease); }
+  @starting-style { .demo-stage.is-open .demo-side { flex-grow: 0; margin-top: 0; } }
+  .demo-side-sheet, .demo-stage.is-open .demo-side-sheet { inset: -3px; width: auto; transform: none; transition: none; animation: demo-rise var(--slide) var(--ease) both; }
+  @starting-style { .demo-stage.is-open .demo-side-sheet { transform: none; } }
+  /* one row that scrolls sideways, fading out at the edges so it's clear there's more */
+  .demo-chips { white-space: nowrap; overflow-x: auto; padding: 6px 8px 10px; scrollbar-width: none; mask-image: linear-gradient(to right, transparent, #000 8px, #000 calc(100% - 28px), transparent); }
 }
-@keyframes demo-rise { from { opacity: 0; transform: translateY(16px); } }
+@keyframes demo-rise { from { opacity: 0; transform: translateY(24px); } }
 
 @media (prefers-reduced-motion: reduce) {
   .demo-shell *, .demo-shell *::before, .demo-shell *::after { animation-duration: 0.01ms !important; animation-delay: 0ms !important; transition-duration: 0.01ms !important; transition-delay: 0ms !important; }

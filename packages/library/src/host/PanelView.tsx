@@ -1,9 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Renderer } from "@openuidev/react-lang";
-import { ChevronLeftIcon } from "lucide-react";
 import { cn } from "cn";
 import { watLibrary } from "../library";
-import { Button } from "../ui/button";
 import { draw, InkBox, Sketch } from "../ink/ink";
 import { Duck, Eraser, Mascot, type MascotState } from "../ink/art";
 import type { Session } from "./sessions";
@@ -50,18 +48,26 @@ function Sent({ session }: { session: Session }) {
   const json = useMemo(() => JSON.stringify(session.context, null, 2), [session.context]);
   const parts = json.split(/(\[redacted:[a-z0-9-]+\])/gi);
   const redactions = parts.filter((_, i) => i % 2 === 1).length;
+  // fixed seed: the same pencil line every time it opens
+  const rule = useMemo(() => [draw.line(0, 3, 400, 3.6, { seed: 71, roughness: 0.7, bowing: 0.6, strokeWidth: 1.3, stroke: "color-mix(in srgb, var(--ink) 55%, transparent)" })], []);
   return (
-    <div className="max-h-[45%] overflow-auto border-t bg-muted/40 px-4 py-3" id="wat-sent" role="region" aria-label="What wat sent to the model">
-      <p className="mb-2 text-xs text-muted-foreground">
-        This is everything the model saw. {redactions ? `${redactions} secret-looking ${redactions === 1 ? "value was" : "values were"} removed first.` : "File contents are never included."}
-      </p>
-      <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">{parts.map((p, i) => (i % 2 ? <mark key={i} className="rounded-xs bg-warn/25 px-0.5 text-foreground">{p}</mark> : p))}</pre>
-      {session.resent && (
-        <>
-          <p className="mt-3 mb-2 text-xs text-muted-foreground">Its first screen failed wat's checks, so wat sent this back with the same context, and the model redrew it:</p>
-          <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all" data-wat-resent="">{session.resent}</pre>
-        </>
-      )}
+    <div className="relative flex max-h-[45%] min-h-0 shrink-0 animate-[wat-drawer-in_200ms_cubic-bezier(0.2,0.7,0.2,1)_both] flex-col bg-(--paper)">
+      {/* a pencil line across the panel, not a hairline border */}
+      <svg viewBox="0 0 400 6" preserveAspectRatio="none" className="pointer-events-none absolute inset-x-3 -top-[3px] h-1.5 w-[calc(100%-1.5rem)] overflow-visible [&_path]:[vector-effect:non-scaling-stroke]" aria-hidden="true">
+        <Sketch shapes={rule} />
+      </svg>
+      <div className="min-h-0 overflow-auto px-4 pt-3 pb-2 [scrollbar-width:thin]" id="wat-sent" role="region" aria-label="What wat sent to the model">
+        <p className="mb-2 text-[13px] leading-snug text-muted-foreground text-pretty">
+          This is everything the model saw. {redactions ? `${redactions} secret-looking ${redactions === 1 ? "value was" : "values were"} removed first.` : "File contents are never included."}
+        </p>
+        <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{parts.map((p, i) => (i % 2 ? <mark key={i} className="rounded-xs bg-warn/25 px-0.5 text-foreground">{p}</mark> : p))}</pre>
+        {session.resent && (
+          <>
+            <p className="mt-3 mb-2 text-[13px] leading-snug text-muted-foreground text-pretty">Its first screen failed wat's checks, so wat sent this back with the same context, and the model redrew it:</p>
+            <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]" data-wat-resent="">{session.resent}</pre>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -79,15 +85,16 @@ function useSystemTheme(): "light" | "dark" {
 
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
+// One line each: the bubble sits in the header, beside the duck.
 const TIPS = [
   "Esc tucks me away.",
   `${MOD}[ goes back a screen.`,
-  `${MOD}Z undoes the last thing I did.`,
+  `${MOD}Z undoes what I just did.`,
   "Enter presses the yellow button.",
-  "Press ? and I'll show you every key.",
-  "Press / to ask me something, right here.",
-  "Point at a button and its shell command shows at the bottom.",
-  "I never send what's inside your files. Peek at What wat sent.",
+  "? shows every key.",
+  "/ asks me something, right here.",
+  "Point at a button to see its command.",
+  "I never send what's in your files.",
   "Quack.",
 ];
 
@@ -159,21 +166,44 @@ function useDuck(session: Session | null, command: string): { state: MascotState
   };
 }
 
-/** A speech bubble drawn under the duck. */
+/**
+ * A speech bubble coming out of the duck's beak: in the header, to its right, over the trigger for
+ * the few seconds it shows. The tail is drawn over the bubble's outline, so the two are one shape.
+ */
 function Bubble({ text }: { text: string }) {
   return (
-    <div className="pointer-events-none absolute top-11 left-3 z-30 max-w-64 animate-[wat-row-open_220ms_both]" role="status" aria-live="polite">
-      <svg viewBox="0 0 20 12" className="ml-3 -mb-px block h-3 w-5" aria-hidden="true">
-        <path d="M2 12 Q6 4 4 0 Q10 6 16 12" fill="var(--paper)" stroke="var(--ink)" strokeWidth="1.5" strokeLinejoin="round" />
-      </svg>
-      <InkBox fill="none" radius={14} weight={1.5} key={text} className="bg-(--paper) px-3 py-2 text-[15px] leading-snug">
+    <div className="pointer-events-none absolute top-1/2 left-full z-30 ml-2 flex -translate-y-1/2 origin-left animate-[wat-bubble-in_220ms_cubic-bezier(0.3,0.7,0.3,1.15)_both] items-center" role="status" aria-live="polite">
+      <InkBox fill="none" radius={13} weight={1.5} key={text} className="bg-(--paper) px-3 py-1.5 w-max max-w-[calc(100vw-9rem)] text-[15px] leading-snug text-balance">
         {text}
       </InkBox>
+      <svg viewBox="0 0 12 14" className="absolute top-1/2 -left-[9px] h-3.5 w-3 -translate-y-1/2" aria-hidden="true">
+        <path d="M12 2 Q6 6 0 5.5 Q6 9 12 12" fill="var(--paper)" stroke="var(--ink)" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
+      </svg>
     </div>
   );
 }
 
-type Swap = { from: Session; dir: 1 | -1; scroll: number; height: number };
+/** A back arrow, drawn: fixed seed, so it never jitters. */
+function BackArrow() {
+  const shapes = useMemo(
+    () => [
+      draw.path("M17.5 11.2 C13 11 9 11.1 5 11", { seed: 61, roughness: 0.5, bowing: 0.6, strokeWidth: 1.8, stroke: "currentColor" }),
+      draw.path("M10 5.6 L4.6 11 L10 16.4", { seed: 62, roughness: 0.45, bowing: 0.3, strokeWidth: 1.8, stroke: "currentColor" }),
+    ],
+    [],
+  );
+  return (
+    <svg viewBox="0 0 22 22" width={20} height={20} className="overflow-visible" aria-hidden="true">
+      <Sketch shapes={shapes} />
+    </svg>
+  );
+}
+
+/** Header buttons share one look: 32px to hit, soft until pointed at. */
+const HEAD_BTN = "grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:text-foreground";
+
+/** height: how far the eraser travels (px); ms: how long it takes. */
+type Swap = { from: Session; dir: 1 | -1; scroll: number; height: number; ms: number };
 
 const HOTKEY = MOD === "⌘" ? "⌥Space" : "Alt+Space";
 
@@ -188,7 +218,7 @@ export function Ready({ onPickModel }: { onPickModel?: () => void } = {}) {
     [HOTKEY, "or press, anywhere"],
   ];
   return (
-    <Page className="pt-4">
+    <Page>
       {onPickModel ? (
         <>
           <Title>One thing first.</Title>
@@ -249,8 +279,82 @@ function Crumbs({ swap }: { swap: Swap }) {
         const at = (i + 0.5) / 9;
         const y = swap.dir === 1 ? at * swap.height : (1 - at) * swap.height;
         const x = 18 + ((i * 37 + swap.from.id.length * 11) % 64);
-        return <span key={i} className="wat-crumb" style={{ top: y, left: `${x}%`, animationDelay: `${Math.round(at * 470)}ms`, transform: `rotate(${(i * 47) % 90}deg)` }} />;
+        return <span key={i} className="wat-crumb" style={{ top: y, left: `${x}%`, animationDelay: `${Math.round(at * swap.ms * 0.9)}ms`, transform: `rotate(${(i * 47) % 90}deg)` }} />;
       })}
+    </>
+  );
+}
+
+/**
+ * A screen's body. While it streams in, the panel's skeleton stays up until the Renderer has
+ * drawn something, so there is never a blank frame between the two; when that first thing is the
+ * Renderer's own copy of the same skeleton (Screen.tsx), it takes over as it is: already drawn,
+ * pulsing in step (styles.css, .wat-handoff), instead of being inked on a second time.
+ */
+function Body({ busy, dim, children }: { busy: boolean; dim: boolean; children: ReactNode }) {
+  const body = useRef<HTMLDivElement>(null);
+  const held = useRef<HTMLDivElement>(null);
+  // Loading lines that take over from the panel's skeleton come already drawn (styles.css), and
+  // stay that way once the stream ends, so they are never drawn a second time.
+  const [tookOver, setTookOver] = useState(busy);
+  if (busy && !tookOver) setTookOver(true);
+  useLayoutEffect(() => {
+    const b = body.current;
+    const k = held.current;
+    if (!b || !k) return;
+    const since = performance.now();
+    let gone = false;
+    // (the skeleton's own strokes end their draw-on too: only its fade counts)
+    const faded = (e: AnimationEvent) => {
+      if (e.target !== k || !gone) return;
+      k.hidden = true;
+      k.removeEventListener("animationend", faded);
+    };
+    // These observers run before paint, so the hand-over lands in one frame. The
+    // panel's skeleton leaves the flow where it stands (the screen takes its place) and fades out
+    // over what is arriving: a screen's own loading lines need a frame to measure themselves, and
+    // this way that frame is never blank.
+    const sync = () => {
+      // drawn: something you can see, and no loading line still waiting to measure itself
+      const unmeasured = [...b.querySelectorAll(".animate-pulse > svg")].some((svg) => !svg.querySelector("path"));
+      const drawn = b.offsetHeight > 0 && !unmeasured && !!(b.querySelector("path, img") || b.textContent?.trim());
+      if (drawn === gone) return;
+      gone = drawn;
+      if (drawn) {
+        b.style.setProperty("--held", `${-Math.round(performance.now() - since)}ms`);
+        // The same skeleton, from the Screen: it simply takes over (two of them would double the lines).
+        if (b.querySelector('[aria-label="Building the screen"]')) return void (k.hidden = true);
+        Object.assign(k.style, { position: "absolute", left: "0", right: "0", top: `${k.offsetTop}px`, pointerEvents: "none", animation: "wat-fade-out 220ms ease-out forwards" });
+        k.addEventListener("animationend", faded);
+      } else {
+        k.removeAttribute("style");
+        k.hidden = false;
+      }
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(b);
+    const mo = new MutationObserver(sync);
+    mo.observe(b, { childList: true, subtree: true });
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+      k.removeEventListener("animationend", faded);
+    };
+  }, [busy]);
+  return (
+    <>
+      {/* (one wrapper deeper than the Renderer's root, so styles.css's "no 70% fade" rule leaves its pulse alone) */}
+      {busy && (
+        <div ref={held}>
+          <div>
+            <ScreenSkeleton />
+          </div>
+        </div>
+      )}
+      <div ref={body} className={cn(dim && "pointer-events-none opacity-40 transition-opacity duration-300", tookOver && "wat-handoff")}>
+        {children}
+      </div>
     </>
   );
 }
@@ -349,10 +453,21 @@ export function PanelView(p: PanelProps) {
   const [shown, setShown] = useState<Session | null>(session);
   const [swap, setSwap] = useState<Swap | null>(null);
   const lastDepth = useRef(p.depth);
+  // How tall each screen was when it was last on show: going back, the eraser knows where the
+  // screen it uncovers ends.
+  const heights = useRef(new Map<string, number>());
   if (session !== shown) {
     if (session && shown && session.id !== shown.id && !reducedMotion()) {
       const m = mainRef.current;
-      setSwap({ from: shown, dir: p.depth < lastDepth.current ? -1 : 1, scroll: m?.scrollTop ?? 0, height: Math.max(240, m?.clientHeight ?? 600) });
+      const view = Math.max(240, m?.clientHeight ?? 600);
+      const scroll = m?.scrollTop ?? 0;
+      const old = m?.querySelector<HTMLElement>(`[data-screen="${CSS.escape(shown.id)}"]`)?.offsetHeight ?? view;
+      heights.current.set(shown.id, old);
+      // The eraser rubs down to the end of the taller screen (as far as can be seen), not on
+      // through the empty paper under a short one; a short wipe is a quicker one.
+      const height = Math.round(Math.min(view, Math.max(260, old - scroll, heights.current.get(session.id) ?? 0) + 20));
+      const ms = Math.round(Math.min(520, Math.max(320, 180 + height * 0.55)));
+      setSwap({ from: shown, dir: p.depth < lastDepth.current ? -1 : 1, scroll, height, ms });
     } else if (session?.id !== shown?.id) setSwap(null);
     setShown(session);
   }
@@ -364,7 +479,7 @@ export function PanelView(p: PanelProps) {
   }, [session?.id]);
   useEffect(() => {
     if (!swap) return;
-    const t = setTimeout(() => setSwap(null), 580);
+    const t = setTimeout(() => setSwap(null), swap.ms + 60);
     return () => clearTimeout(t);
   }, [swap]);
   // In settings the duck is about the settings: a failed screen underneath doesn't worry it.
@@ -511,7 +626,7 @@ export function PanelView(p: PanelProps) {
     if (s.error && !s.lang && NO_KEY.test(s.error) && p.settings) {
       const who = /no api key for (.+?) yet/i.exec(s.error)?.[1];
       return (
-        <Page role="alert" className="pt-4">
+        <Page role="alert">
           <header className="flex items-end justify-between gap-3">
             <Title>{who ? `${who} needs a key.` : "wat needs a model."}</Title>
             <svg viewBox="-40 -58 90 62" className="h-14 w-20 shrink-0" aria-hidden="true">
@@ -528,7 +643,7 @@ export function PanelView(p: PanelProps) {
     }
     if (s.error && !s.lang && NO_KEY.test(s.error))
       return (
-        <Page role="alert" className="pt-4">
+        <Page role="alert">
           <Title>wat needs a model key.</Title>
           <Lede>Put one in ~/.wat/config.json, then try again.</Lede>
           <InkBox dashed radius={10} weight={1.3} className="px-4 py-3 font-mono text-[13px] leading-relaxed whitespace-pre">
@@ -541,7 +656,7 @@ export function PanelView(p: PanelProps) {
       );
     if (s.error && !s.lang)
       return (
-        <Page role="alert" className="pt-6">
+        <Page role="alert">
           <Title>That screen didn't come out.</Title>
           <Lede>{s.error}</Lede>
           <div className="flex items-center gap-4">
@@ -556,9 +671,8 @@ export function PanelView(p: PanelProps) {
           </div>
         </Page>
       );
-    if (s.streaming && !s.lang) return <ScreenSkeleton />;
     return (
-      <div className="wat-screen">
+      <div className="wat-screen relative">
       {/* wat's own check caught a problem: this screen is being redrawn, and the fixed one rubs it out. */}
       {s.fixing && (
         <p className="mb-3 text-[15px] text-pen" role="status" data-wat-fixing="">
@@ -574,8 +688,9 @@ export function PanelView(p: PanelProps) {
           </button>
         </p>
       )}
-      <div className={s.fixing ? "pointer-events-none opacity-40 transition-opacity duration-300" : undefined}>
-      <Renderer
+      <Body busy={!!s.streaming} dim={!!s.fixing}>
+      {/* Until the first of the program arrives there is nothing to render: the skeleton above stands in. */}
+      {(s.lang || !s.streaming) && <Renderer
         key={s.id}
         library={watLibrary}
         response={s.lang || null}
@@ -591,8 +706,8 @@ export function PanelView(p: PanelProps) {
           if (event.type === "continue_conversation" && event.humanFriendlyMessage) p.onAsk(event.humanFriendlyMessage);
           else if (event.type === "open_url") void p.toolProvider.open_url?.({ url: String(event.params.url ?? "") }).catch(() => setToast("wat only opens localhost links."));
         }}
-      />
-      </div>
+      />}
+      </Body>
       </div>
     );
   }
@@ -605,25 +720,28 @@ export function PanelView(p: PanelProps) {
           <feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" />
         </filter>
       </svg>
-      <header className="relative flex h-11 shrink-0 items-center gap-2 px-3">
+      <header className="relative flex h-11 shrink-0 items-center gap-1.5 px-3">
         {sheetOpen ? (
-          <Button type="button" variant="ghost" size="icon-xs" className="-ml-1.5" onClick={closeSheet} aria-label="Back to the screen" title="Back  Esc">
-            <ChevronLeftIcon />
-          </Button>
+          <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_ease-out_both]")} onClick={closeSheet} aria-label="Back to the screen" title="Back  Esc">
+            <BackArrow />
+          </button>
         ) : settingsOpen ? (
-          <Button type="button" variant="ghost" size="icon-xs" className="-ml-1.5" onClick={() => closeSettings()} aria-label="Back to the screen" title="Back  Esc">
-            <ChevronLeftIcon />
-          </Button>
+          <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_ease-out_both]")} onClick={() => closeSettings()} aria-label="Back to the screen" title="Back  Esc">
+            <BackArrow />
+          </button>
         ) : (
           p.depth > 1 && (
-            <Button type="button" variant="ghost" size="icon-xs" className="-ml-1.5" onClick={p.onBack} aria-label={`Back (${p.depth - 1} earlier)`} title="Back  ⌘[">
-              <ChevronLeftIcon />
-            </Button>
+            <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_ease-out_both]")} onClick={p.onBack} aria-label={`Back (${p.depth - 1} earlier)`} title={`Back  ${MOD}[`}>
+              <BackArrow />
+            </button>
           )
         )}
-        <button type="button" className="-my-1 -ml-1 shrink-0 rounded-lg" onClick={duck.poke} aria-label="wat's duck. Click for a tip." title="Quack">
-          <Mascot state={duck.state} beat={duck.beat} size={44} />
-        </button>
+        <span className="relative -my-1 -ml-1 flex shrink-0">
+          <button type="button" className="rounded-lg" onClick={duck.poke} aria-label="wat's duck. Click for a tip." title="Quack">
+            <Mascot state={duck.state} beat={duck.beat} size={44} />
+          </button>
+          {duck.tip && <Bubble text={duck.tip} />}
+        </span>
         {settingsOpen || sheetOpen ? (
           <span className="flex min-w-0 flex-1 items-center gap-2 font-mono text-xs">
             <span className="text-muted-foreground select-none">wat</span>
@@ -641,14 +759,13 @@ export function PanelView(p: PanelProps) {
             aria-pressed={settingsOpen}
             title={`Settings  ${MOD},`}
             onClick={() => (settingsOpen ? closeSettings() : openSettings())}
-            className="relative -mr-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:text-foreground aria-pressed:text-foreground"
+            className={cn(HEAD_BTN, "relative -mr-1.5 aria-pressed:text-foreground")}
           >
             <Gear />
             {/* a red-pen dot until a model is chosen */}
             {ready === false && !settingsOpen && <span className="absolute top-1 right-0.5 size-2 rounded-full bg-pen" aria-hidden="true" />}
           </button>
         )}
-        {duck.tip && <Bubble text={duck.tip} />}
       </header>
 
       {/* Focus waits on <main> while a screen is being drawn (tabIndex -1: never a Tab stop). Inside
@@ -685,6 +802,7 @@ export function PanelView(p: PanelProps) {
                 <div
                   key={s.id}
                   className={leaving ? "wat-leaving absolute inset-x-0 top-0" : current && swap ? "wat-arriving" : undefined}
+                  style={swap && (leaving || current) ? { animationDuration: `${swap.ms}ms` } : undefined}
                   hidden={!current && !leaving}
                   inert={!current || undefined}
                   aria-hidden={!current || undefined}
@@ -697,8 +815,13 @@ export function PanelView(p: PanelProps) {
             })}
             {swap && (
               <>
-                <div className="wat-eraser" aria-hidden="true">
-                  <div><Eraser /></div>
+                <div className="wat-eraser" style={{ animationDuration: `${swap.ms}ms` }} aria-hidden="true">
+                  <div>
+                    {/* set down at the start of the line and lifted off at the end, not popped in and out */}
+                    <div style={{ animation: `wat-eraser-lift ${swap.ms}ms linear both` }}>
+                      <Eraser />
+                    </div>
+                  </div>
                 </div>
                 <Crumbs swap={swap} />
               </>
@@ -726,9 +849,9 @@ export function PanelView(p: PanelProps) {
         ) : (
           <>
         {session?.context && (
-          <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" aria-expanded={showSent} aria-controls="wat-sent" onClick={() => setShowSent((v) => !v)}>
+          <button type="button" className="shrink-0 rounded-md px-2 py-1 text-muted-foreground decoration-current/40 underline-offset-4 transition-colors hover:text-foreground hover:underline aria-expanded:text-foreground" aria-expanded={showSent} aria-controls="wat-sent" onClick={() => setShowSent((v) => !v)}>
             {showSent ? "Hide what wat sent" : "What wat sent"}
-          </Button>
+          </button>
         )}
         <span className="flex-1" />
         {/* Once the keyboard is in use, where the rest of the keys are. */}
@@ -738,7 +861,7 @@ export function PanelView(p: PanelProps) {
             keys
           </span>
         )}
-        <span role="status" aria-live="polite" className={toast ? "pr-2 text-foreground" : "pr-2"}>
+        <span role="status" aria-live="polite" className={cn("min-w-0 pr-2 text-right leading-tight text-balance [overflow-wrap:anywhere] line-clamp-2", toast && "animate-[wat-row-open_220ms_both] text-foreground")} key={toast ? `t:${toast}` : "status"}>
           {toast ||
             (dataError
               ? "Some live data didn't load."

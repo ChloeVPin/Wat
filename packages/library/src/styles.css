@@ -297,3 +297,16 @@ html[data-still] path[pathLength] { stroke-dasharray: none !important; }
 /* An amended message is written in, left to right, under the struck-out one. */
 .wat-git-write { animation: wat-git-write 520ms cubic-bezier(0.4, 0.1, 0.4, 1) 300ms both; }
 @keyframes wat-git-write { from { clip-path: inset(-0.3em 100% -0.3em -0.3em); } to { clip-path: inset(-0.3em -0.3em -0.3em -0.3em); } }
+
+/* ---- Panel shell (PanelView) ---- */
+/* The duck's tip pops out of its beak; a back arrow fades in where it pushes the duck along. */
+@keyframes wat-bubble-in { from { opacity: 0; transform: translateX(-6px) scale(0.9); } }
+@keyframes wat-head-in { from { opacity: 0; transform: translateX(5px); } }
+/* What wat sent rises from the footer it was opened from. */
+@keyframes wat-drawer-in { from { opacity: 0; transform: translateY(10px); } }
+/* The eraser is set down as the wipe starts and lifted off as it ends. */
+@keyframes wat-eraser-lift { 0% { opacity: 0; transform: scale(1.12); } 10%, 88% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(1.08); } }
+/* Loading lines that take over from the panel's skeleton (PanelView Body) come already drawn, their
+   pulse in step with it, so the hand-over can't be seen and the page is never blank. */
+.wat-handoff .animate-pulse > svg path { animation: none !important; stroke-dasharray: none !important; opacity: 1 !important; }
+.wat-handoff .animate-pulse { animation-delay: var(--held, 0ms) !important; }
