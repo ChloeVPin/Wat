@@ -7,6 +7,10 @@
  *
  * Small sizes are drawn, not shrunk: no grid or question mark, and thicker pens, so the duck still
  * reads at 16 px.
+ *
+ * It also writes the duck in the menu bar (assets/tray*.png): on Linux the duck in colour with no
+ * tile; on macOS a template image (black and clear only, which macOS paints to suit a light or dark
+ * menu bar): the duck's silhouette with the wing, the beak's line and the eye left clear.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -81,16 +85,51 @@ const LINUX: Look = { margin: 3, detail: true, pen: 1, border: true };
 const small = (base: Look, px: number): Look =>
   px <= 24 ? { ...base, detail: false, border: false, pen: 1.9 } : px <= 48 ? { ...base, detail: false, pen: 1.6 } : px <= 64 ? { ...base, pen: 1.25 } : base;
 
+/** The duck alone, filling the width of a 100-unit square (it is about 79 x 52), belly low. */
+function trayDuck(pen: number): string {
+  const s = 97 / 79;
+  const ink = renderToStaticMarkup(
+    <svg>
+      <Duck x={50 - 5.75 * s} y={50 + 24.25 * s} scale={s} mood="plain" seed={3} />
+    </svg>,
+  ).replace(/^<svg>|<\/svg>$/g, "");
+  return ink.replace(/stroke-width:([\d.]+)/g, (_, n) => `stroke-width:${(Number(n) * pen).toFixed(2)}`);
+}
+/**
+ * Each part of the duck's drawing, in the order Duck draws them, restyled by `edit`. A new part in
+ * Duck stops this until it is named here.
+ */
+const PARTS = ["body", "body line", "beak", "beak line", "mouth", "wing", "wing line", "wing crease", "eye", "eye line", "eye glint"] as const;
+function eachPart(markup: string, edit: (part: (typeof PARTS)[number], style: string) => string): string {
+  let i = 0;
+  const out = markup.replace(/<path ([^>]*)style="([^"]*)"/g, (_, attrs: string, style: string) => `<path ${attrs}style="${edit(PARTS[i++]!, style)}"`);
+  if (i !== PARTS.length) throw new Error(`the duck has ${i} parts, icons.tsx knows ${PARTS.length}: name the new ones in PARTS`);
+  return out;
+}
+/** In colour. At 1x the mouth and the wing's crease are left out: a pixel-wide line there only muddies the beak and the wing. */
+const trayColour = (pen: number, small: boolean) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" style="${VARS}">${eachPart(trayDuck(pen), (part, style) => (small && (part === "mouth" || part === "wing crease") ? style.replace(/stroke:[^;]+/, "stroke:none") : style))}</svg>`;
+/** The template: every part of the duck in a mask, white (kept) or black (left clear). */
+function trayTemplate(pen: number): string {
+  const clear = new Set(["mouth", "wing line", "wing crease", "eye", "eye line"]);
+  const masked = eachPart(trayDuck(pen), (part, style) => {
+    const colour = clear.has(part) ? "#000" : "#fff";
+    return style.replace(/stroke:(?!none)[^;]+/, `stroke:${colour}`).replace(/fill:(?!none)[^;]+/, `fill:${colour}`);
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><mask id="duck" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="#000"/>${masked}</mask></defs><rect width="100" height="100" fill="#000" mask="url(#duck)"/></svg>`;
+}
+
 async function main() {
   fs.mkdirSync(path.join(out, "icons"), { recursive: true });
   const browser = await chromium.launch();
   const page = await browser.newPage();
-  const png = async (look: Look, px: number): Promise<Buffer> => {
+  const render = async (markup: string, px: number): Promise<Buffer> => {
     await page.setViewportSize({ width: px, height: px });
-    await page.setContent(`<!doctype html><html><body style="margin:0;background:transparent">${svg(small(look, px)).replace("<svg ", `<svg width="${px}" height="${px}" `)}</body></html>`);
+    await page.setContent(`<!doctype html><html><body style="margin:0;background:transparent">${markup.replace("<svg ", `<svg width="${px}" height="${px}" `)}</body></html>`);
     // macOS draws its own shadow under a tile in the Dock; the PNG is the tile only.
     return page.screenshot({ omitBackground: true, clip: { x: 0, y: 0, width: px, height: px } });
   };
+  const png = (look: Look, px: number) => render(svg(small(look, px)), px);
   for (const px of [16, 24, 32, 48, 64, 128, 256, 512, 1024]) fs.writeFileSync(path.join(out, "icons", `${px}x${px}.png`), await png(LINUX, px));
   fs.copyFileSync(path.join(out, "icons", "512x512.png"), path.join(out, "icon.png"));
 
@@ -109,8 +148,17 @@ async function main() {
   head.write("icns", 0, "ascii");
   head.writeUInt32BE(body.length + 8, 4);
   fs.writeFileSync(path.join(out, "icon.icns"), Buffer.concat([head, body]));
+
+  // The menu bar: 16 pt (16 px, and 32 px for Retina) on macOS, 32 px (and 64) on Linux. Pens are
+  // thicker at 1x, where a pixel is a large part of a line.
+  const assets = path.join(here, "../assets");
+  fs.writeFileSync(path.join(assets, "trayTemplate.png"), await render(trayTemplate(4.4), 16));
+  fs.writeFileSync(path.join(assets, "trayTemplate@2x.png"), await render(trayTemplate(2.2), 32));
+  fs.writeFileSync(path.join(assets, "tray.png"), await render(trayColour(2.8, true), 32));
+  fs.writeFileSync(path.join(assets, "tray@2x.png"), await render(trayColour(1.8, false), 64));
+  fs.copyFileSync(path.join(out, "icon.png"), path.join(assets, "icon.png"));
   await browser.close();
-  console.log("icons written to", path.relative(process.cwd(), out));
+  console.log("icons written to", path.relative(process.cwd(), out), "and", path.relative(process.cwd(), assets));
 }
 main().catch((e) => {
   console.error(e);
