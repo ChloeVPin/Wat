@@ -116,8 +116,8 @@ How to try it, the safety rules and the checks: `README.md`.
   session's own variables), broader than its login needs. See `apps/panel/src/main/ai/README.md`.
 - When a chain stops part way, the screen says what ran and shows the whole command, but offers no
   button to finish the remaining steps: that is left to the terminal.
-- The web demo's "Install wat" link points at github.com, not a repository: there is no public
-  repo yet (`REPO_URL` in `apps/web-demo/src/App.tsx`).
+- The web demo's "Install wat" link points at https://github.com/ChloeVPin/wat, which doesn't
+  exist yet: the owner creates it and pushes main (`REPO_URL` in `apps/web-demo/src/App.tsx`).
 
 ## Dec 9 (day 1): M0 groundwork
 

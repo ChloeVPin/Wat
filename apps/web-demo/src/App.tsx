@@ -26,8 +26,8 @@ const DEMO_AGENTS: DetectedAgent[] = [
   { id: "qwen", name: "Qwen Code", installed: false, path: null, login: "unknown", signIn: "Run `qwen` in a terminal and sign in, then try again.", install: "npm i -g @qwen-code/qwen-code" },
 ];
 const DEMO_ONLY = "The demo machine can't change who draws its screens.";
-// TODO(owner): the public repo's address, once there is one. Every "Install wat" link reads it.
-const REPO_URL = "https://github.com/";
+// The public repo. Every "Install wat" link reads it.
+const REPO_URL = "https://github.com/ChloeVPin/wat";
 
 /** Settings on the demo machine: everything can be looked at, nothing can be saved. */
 function demoSettings(model: () => string | null, recorded: () => boolean): SettingsBridge {
