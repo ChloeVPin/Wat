@@ -22,9 +22,12 @@ type Shell = "bash" | "zsh";
  * Each limit is about three times the worst reading, capped at the 5 ms these tests are named for.
  * Under load each reading is the best of several runs: the others also time whatever else the
  * machine was doing (a parallel typecheck once made one run 10x the usual).
+ *
+ * On GitHub's macOS runner a nudge costs more: connecting to the app (and fish's fork of curl)
+ * read 3436 µs for zsh and 4262 for fish, so there the nudge limit is 12 ms, three times that.
  */
 const RECORD_LIMIT_US = { bash: 4000, zsh: 2000, fish: 5000 } as const;
-const NUDGE_LIMIT_US = 5000;
+const NUDGE_LIMIT_US = process.platform === "darwin" ? 12_000 : 5000;
 function shellArgs(shell: "bash" | "zsh" | "fish", prog: string): string[] {
   return shell === "fish" ? ["--no-config", "-c", prog] : ["-c", prog];
 }
@@ -46,6 +49,11 @@ function bestMicros(shell: "bash" | "zsh" | "fish", prog: string, env: Record<st
   return best;
 }
 const UTF8 = process.platform === "darwin" ? "en_US.UTF-8" : "C.UTF-8";
+/** `ls` of a missing path: GNU ls exits 2, the BSD ls of macOS 1. */
+const LS_MISSING = spawnSync("ls", ["/no/such/dir-for-wat"]).status;
+/** The tests' bash (macOS's /bin/bash is 3.2): before 4.2 the hook's clock counts whole seconds. */
+const BASH_V = (spawnSync("bash", ["-c", 'echo "${BASH_VERSINFO[0]} ${BASH_VERSINFO[1]}"'], { encoding: "utf8" }).stdout ?? "0 0").trim().split(" ").map(Number);
+const bashAtLeast = (major: number, minor: number): boolean => BASH_V[0]! > major || (BASH_V[0] === major && BASH_V[1]! >= minor);
 const interactiveArgs: Record<Shell, string[]> = { bash: ["--norc", "--noprofile", "-i"], zsh: ["-f", "-i"] };
 
 interface Session {
@@ -130,9 +138,10 @@ function sharedHookTests(shell: Shell): void {
   });
 
   it("records exit codes, durations and the directory the command ran in", () => {
-    const s = session(shell, ["(exit 42)", "sleep 0.3", "mkdir sub && cd sub", "false", "sh -c 'kill -9 $$'"]);
+    const seconds = shell === "bash" && !bashAtLeast(4, 2);
+    const s = session(shell, ["(exit 42)", seconds ? "sleep 1.1" : "sleep 0.3", "mkdir sub && cd sub", "false", "sh -c 'kill -9 $$'"]);
     expect(s.entries.map((e) => e.exit)).toEqual([42, 0, 0, 1, 137]);
-    expect(s.entries[1]!.duration).toBeGreaterThanOrEqual(250);
+    expect(s.entries[1]!.duration).toBeGreaterThanOrEqual(seconds ? 1000 : 250);
     expect(s.entries[1]!.duration).toBeLessThan(5000);
     expect(s.entries[2]!.cwd).not.toMatch(/sub$/); // where it was typed
     expect(s.entries[3]!.cwd).toMatch(/\/sub$/);
@@ -255,7 +264,7 @@ describe("bash hook (executed in a real interactive bash)", () => {
     expect(s.entries.map((e) => e.cmd)).toEqual(["echo one", "echo two"]);
   });
 
-  it("works under set -u, with an array PROMPT_COMMAND, and with the date(1) clock of old bash", () => {
+  it("works under set -u, with an array PROMPT_COMMAND, and with the seconds clock of old bash", () => {
     const s = session("bash", ["__wat_clock=date", "sleep 1.1; false", 'declare -p PROMPT_COMMAND > pc'], {
       prelude: ["set -u", "PROMPT_COMMAND=('true')"],
     });
@@ -265,7 +274,10 @@ describe("bash hook (executed in a real interactive bash)", () => {
     expect(e.duration).toBeGreaterThanOrEqual(1000);
     expect(e.duration).toBeLessThan(4000);
     expect(Math.abs((e.started as number) - Date.now())).toBeLessThan(60_000);
-    expect(readFileSync(join(s.home, "pc"), "utf8")).toMatch(/\[0\]="__wat_precmd" \[1\]="true" \[2\]="__wat_arm"/);
+    const pc = readFileSync(join(s.home, "pc"), "utf8");
+    // From 5.1 bash runs every element; before, only [0], so the hook goes around what is there.
+    if (bashAtLeast(5, 1)) expect(pc).toMatch(/\[0\]="__wat_precmd" \[1\]="true" \[2\]="__wat_arm"/);
+    else expect(pc).toMatch(/\[0\]=[^[]*__wat_precmd[^[]*true[^[]*__wat_arm[^[]*$/);
   });
 
   it("does nothing in a non-interactive shell", () => {
@@ -339,7 +351,7 @@ describe.skipIf(!has("tmux"))("end to end in tmux: hook → wat → app", () => 
       const body = app.seen.find((s) => s.url === "/ask")!.body as { question: string; context: Record<string, unknown> };
       expect(body.question).toBe("why did that fail");
       const ctx = body.context;
-      expect(ctx).toMatchObject({ cmd: "ls /no/such/dir-for-wat", exit: 2, outputSource: "tmux" });
+      expect(ctx).toMatchObject({ cmd: "ls /no/such/dir-for-wat", exit: LS_MISSING, outputSource: "tmux" });
       expect(ctx.historyId).toMatch(/^h_\d+_\d+$/);
       expect(ctx.tmuxPane).toMatch(/^%\d+$/);
       expect(ctx.tty).toMatch(/^\/dev\//);
@@ -537,7 +549,7 @@ describe.skipIf(!has("tmux"))("failure nudge (real shells in tmux → fake app)"
       const nudges = () => app.seen.filter((x) => x.url === "/nudge");
       const s = await tmuxSession(shell, [
         "ls /no/such/dir-for-nudge",
-        "grep zzz-not-there /etc/hostname",
+        "grep zzz-not-there /etc/hosts",
         "true",
         "sh -c 'exit 130'",
         "sh -c 'exit 3'",
@@ -546,9 +558,9 @@ describe.skipIf(!has("tmux"))("failure nudge (real shells in tmux → fake app)"
       ], { watHome, settle: () => nudges().length >= 2 });
       await new Promise((r) => setTimeout(r, 300)); // anything late would show up here
       const failed = s.entries.filter((e) => e.exit !== 0);
-      expect(failed.map((e) => e.exit)).toEqual([2, 1, 130, 3, 4]);
+      expect(failed.map((e) => e.exit)).toEqual([LS_MISSING, 1, 130, 3, 4]);
       expect(nudges().map((n) => n.body)).toEqual([
-        { id: failed[0]!.id, exit: 2 },
+        { id: failed[0]!.id, exit: LS_MISSING },
         { id: failed[3]!.id, exit: 3 },
       ]);
       for (const n of nudges()) {
@@ -603,7 +615,7 @@ describe.skipIf(!has("tmux"))("failure nudge (real shells in tmux → fake app)"
     writeFileSync(join(watHome, "runtime.json"), JSON.stringify({ port, token: "tok", pid: 1 }), { mode: 0o600 });
     const s2 = await tmuxSession(shell, ["ls /no/such/two"], { watHome });
     for (const s of [s1, s2]) expect(s.screen).not.toMatch(/__wat|refused|ztcp|dev\/tcp|curl:|Job \d/);
-    expect(s2.entries.map((e) => e.exit)).toEqual([2, 2]);
+    expect(s2.entries.map((e) => e.exit)).toEqual([LS_MISSING, LS_MISSING]);
   });
 });
 
@@ -642,7 +654,7 @@ describe("failure nudge cost", () => {
     return { micros, nudges: app.seen.filter((x) => x.url === "/nudge").length };
   }
 
-  it.each(shells)("%s: under 5 ms per failed command, every nudge delivered", async (shell) => {
+  it.each(shells)(`%s: under ${NUDGE_LIMIT_US / 1000} ms per failed command, every nudge delivered`, async (shell) => {
     // Twice each, the better of the two: one run can be slowed by whatever else the machine is doing.
     const lives = [await measure(shell, true), await measure(shell, true)];
     const nones = [await measure(shell, false), await measure(shell, false)];
@@ -688,7 +700,7 @@ describe.skipIf(!has("tmux") || !has("fish"))("end to end in tmux: fish hook →
       type("wat why did that fail");
       await until("POST /ask", () => app.seen.some((s) => s.url === "/ask"));
       const ctx = (app.seen.find((s) => s.url === "/ask")!.body as { question: string; context: Record<string, unknown> }).context;
-      expect(ctx).toMatchObject({ cmd: "ls /no/such/dir-for-wat", exit: 2, outputSource: "tmux" });
+      expect(ctx).toMatchObject({ cmd: "ls /no/such/dir-for-wat", exit: LS_MISSING, outputSource: "tmux" });
       expect(ctx.output).toMatch(/^demo> ls \/no\/such\/dir-for-wat\n/);
       expect(ctx.output).toMatch(/No such file or directory$/);
       expect(ctx.output).not.toMatch(/wat why/);
