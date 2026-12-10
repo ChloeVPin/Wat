@@ -5,7 +5,7 @@ import { timeAgo } from "@wat/tools/format";
 import { cn } from "cn";
 import { arr, bool, mutation, nodes, obj, oneOf, str } from "../util";
 import { InkBox, PenCircle, RED, SOFT, Strike } from "../ink/ink";
-import { Check, Cmd, Lede, Page, ReadFailed, RunButton, RunOutcome, Skeleton, Title, useReadFailure, useReading, useSettled, type Outcome } from "./shared";
+import { Check, Cmd, Lede, onToolEvent, Page, ReadFailed, RunButton, RunOutcome, Skeleton, Title, useReadFailure, useReading, useSettled, type Outcome } from "./shared";
 import { Notice } from "./basics";
 
 /* ---- Motion helpers (BranchCleaner uses them too) ---------------------------------- */
@@ -165,6 +165,60 @@ const list = (names: string[]) =>
 
 const statusWord = (s: string) => (s === "A" ? "added" : s === "D" ? "deleted" : s === "R" ? "renamed" : "modified");
 
+type Ran = { tool: string; args: Record<string, unknown> };
+/**
+ * What the buttons on this screen changed in `repo`, tool by tool, with the arguments each was
+ * run with: the done state says exactly that, not what the option's effect promised.
+ */
+function useRan(repo: string): Ran[] {
+  const [ran, setRan] = useState<Ran[]>([]);
+  const at = useRef(repo);
+  at.current = repo;
+  useEffect(
+    () =>
+      onToolEvent((e) => {
+        if (!e.ok || e.note || !e.args) return;
+        const r = str(e.args.repo);
+        if (r && at.current && r !== at.current) return;
+        setRan((all) => [...all, { tool: e.tool, args: e.args! }]);
+      }),
+    [],
+  );
+  return ran;
+}
+
+const plainPath = (p: string) => p.trim().replace(/^\.?\//, "").replace(/\/$/, "");
+/** A .gitignore pattern that plainly covers the file: the path itself, or its name anywhere. */
+const covers = (pattern: string, path: string) => {
+  const pat = plainPath(pattern);
+  const p = plainPath(path);
+  return !!pat && (pat === p || (!pattern.trim().startsWith("/") && !pat.includes("/") && pat === p.split("/").pop()));
+};
+
+/**
+ * One true sentence about the files a finished undo untracked and ignored: ".env stays on disk,
+ * untracked and ignored." Empty when it did neither.
+ */
+function fileFates(ran: Ran[]): string {
+  const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))];
+  // (a path given absolute is said as the repo's own: ".env", not "/Users/sam/code/api/.env")
+  const inRepo = (r: Ran) => {
+    const p = str(r.args.path);
+    const repo = str(r.args.repo).replace(/\/$/, "");
+    return repo && p.startsWith(`${repo}/`) ? p.slice(repo.length + 1) : p;
+  };
+  const untracked = uniq(ran.filter((r) => r.tool === "git_untrack").map(inRepo));
+  const ignored = uniq(ran.filter((r) => r.tool === "gitignore_add").map((r) => str(r.args.pattern)));
+  const out: string[] = [];
+  if (untracked.length) {
+    const all = untracked.every((p) => ignored.some((pat) => covers(pat, p)));
+    out.push(`${list(untracked)} ${untracked.length === 1 ? "stays" : "stay"} on disk, untracked${all ? " and ignored" : ""}.`);
+  }
+  const more = ignored.filter((pat) => !untracked.some((p) => covers(pat, p)));
+  if (more.length) out.push(`${list(more)} ${more.length === 1 ? "is" : "are"} in .gitignore now.`);
+  return out.join(" ");
+}
+
 /** A red rubber stamp in the corner of a note. */
 function Stamp({ children }: { children: ReactNode }) {
   return (
@@ -278,6 +332,7 @@ export const CommitUndo = defineComponent({
     const commits = readCommits(props.log);
     const options = nodes(props.options, "UndoOption");
     const notes = nodes(props.notes, "Notice");
+    const ran = useRan(str(log.repo));
 
     // The commit we were asked about. Once it is undone the log no longer contains it,
     // so remember it to keep showing what happened.
@@ -363,13 +418,27 @@ export const CommitUndo = defineComponent({
         ) : (
           "A backup ref keeps a copy if you want it back."
         );
-      else if (gone) lede = doneEffect === "keep-staged" ? "Every change is still here, staged." : "Every change is still in your files.";
-      else if (doneEffect === "message-only") lede = "Same changes, new message.";
+      else if (gone) {
+        // Said of what ran: the reset's own mode, and any file it untracked or ignored on the way.
+        const mode = str([...ran].reverse().find((r) => r.tool === "git_undo_commit")?.args.mode);
+        const staged = mode ? mode === "soft" : doneEffect === "keep-staged";
+        const fates = fileFates(ran);
+        lede = fates
+          ? `${fates} ${staged ? "The rest is still staged." : "The rest is still in your files."}`
+          : staged
+            ? "Every change is still here, staged."
+            : "Every change is still in your files.";
+      } else if (doneEffect === "message-only") lede = "Same changes, new message.";
       else if (doneEffect === "revert") lede = "A new commit reverses it. Push it when you're ready.";
       else if (secrets.length && target.pushed) {
-        lede = `The keys are still in its history on ${upstream}, so rotate them.`;
-        alarm = true;
-      }
+        const fates = fileFates(ran);
+        lede = (
+          <>
+            {fates && `${fates} `}
+            <span className="text-destructive">The keys are still in its history on {upstream}, so rotate them.</span>
+          </>
+        );
+      } else lede = fileFates(ran);
     } else if (secrets.length) {
       title = `Your last commit includes ${list(secrets)}`;
       lede = target.pushed ? `It's on ${upstream}, so treat the keys as leaked and rotate them.` : "Not pushed yet, so nothing has left this machine.";

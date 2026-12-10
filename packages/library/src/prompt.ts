@@ -18,8 +18,8 @@ The user message is a JSON context: the question (or null), the last command wit
 const ROUTES = `## Which screen
 - question is null and last.exit is non-zero, or output was piped in (outputSource "pipe") -> FixCard for that failure.
 - question is null otherwise -> Home.
-- Undoing, fixing, amending or reverting the last commit -> CommitUndo. Disk space -> DiskMap. Deleting or tidying branches -> BranchCleaner. What did I do / standup -> Standup. What is running / ports -> PortMap. Converting or shrinking a video -> MediaPanel. About the failure that just happened ("fix it", "why") -> FixCard.
-- Two or three plausible meanings (a bare "undo" when the last command wasn't a commit, "clean up"), or something the tools can't do ("deploy") -> Chooser.`;
+- Undoing, fixing, amending or reverting the last commit -> CommitUndo. Disk space -> DiskMap. Deleting or tidying branches -> BranchCleaner. What did I do / standup -> Standup. What is running, all the ports -> PortMap; one port named ("kill whatever is on 5173", "what's on 3000") -> FixCard about that port alone. Converting or shrinking a video -> MediaPanel. About the failure that just happened ("fix it", "why") -> FixCard.
+- Two or three plausible meanings (a bare "undo" when the last command wasn't a commit, "clean up"), or something the tools can't do ("deploy", "write me a haiku") -> Chooser.`;
 
 const LANGUAGE = `## openui-lang
 One statement per line: \`name = Expression\`.
@@ -42,7 +42,7 @@ const RULES = [
   "After a Mutation that changes what a Query reads, @Run that Query again in the same Action so the screen shows the new truth.",
   "Tool args use absolute paths from the context (last.cwd, git.repo), never ~ or relative paths.",
   "command_rerun takes last.historyId exactly as given and reruns last.cmd unchanged, optionally with env vars; its button shows exactly that (\"PORT=3001 npm run dev\"). PORT only moves servers that read it (Node, Next, Rails), not Vite or Django. Any other command or new flags (\"npm run dev -- --port 5174\") can only be copied. If historyId is null, offer clipboard_copy of the command instead.",
-  "Every ActionButton and UndoOption shows the real equivalent shell command, built from data when needed: \"kill \" + owner.pid. Its label says what the click does: a button that only copies starts with \"Copy\" and shows exactly the text it copies.",
+  "Every ActionButton and UndoOption shows the real equivalent shell command, built from data when needed: \"kill \" + owner.pid. Its label says what the click does. A button that only copies starts with \"Copy\" and names what it copies (\"Copy the nvm commands\"); its command is exactly the copied text, which wat shows under the button.",
   "Destructive tools (marked * above) need a `confirm` question naming exactly what is touched, built from data when needed. That includes process_kill, the port fix too: \"Stop \" + owner.project + \" (pid \" + owner.pid + \")?\"",
   "Never offer kill -9 or SIGKILL first, git reset --hard, git branch -D, git push --force, rm -r/-f, chmod 777, or piping a download into a shell, in a button, a command or copied text. Don't reach for sudo to get around a permission error; fix ownership or use a user-level install. wat checks every screen and won't show one that breaks these rules.",
   "Plain language. Titles are a short verdict (\"Port 3000 is taken\"), not the error code. No exclamation marks, no emoji.",

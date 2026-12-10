@@ -16,7 +16,8 @@ export type Kind = "primary" | "secondary" | "danger";
  * started the chain can say what actually happened, even when it was step three that failed.
  * A fallback that worked differently from what was asked (the command went to the clipboard
  * instead of the terminal) is announced as a note. */
-export type ToolEvent = { tool: string; ok: boolean; message: string; note?: boolean };
+/** `args`: what a mutation that worked was called with, so a screen can say exactly what it changed. */
+export type ToolEvent = { tool: string; ok: boolean; message: string; note?: boolean; args?: Record<string, unknown> };
 const bus = typeof EventTarget !== "undefined" ? new EventTarget() : null;
 const emit = (e: ToolEvent) => bus?.dispatchEvent(new CustomEvent("tool", { detail: e }));
 export function onToolEvent(fn: (e: ToolEvent) => void): () => void {
@@ -46,7 +47,7 @@ export function watchTools(tools: Tools, isMutation: (name: string) => boolean):
         }
         // Every mutation that worked is announced too, so a screen can tell a fix that changed
         // the machine from one that only copied or opened something.
-        if (isMutation(name)) emit(o.method === "clipboard" && typeof o.message === "string" ? { tool: name, ok: true, message: o.message, note: true } : { tool: name, ok: true, message: "" });
+        if (isMutation(name)) emit(o.method === "clipboard" && typeof o.message === "string" ? { tool: name, ok: true, message: o.message, note: true, args } : { tool: name, ok: true, message: "", args });
         return out;
       },
     ]),

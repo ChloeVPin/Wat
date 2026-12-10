@@ -154,12 +154,14 @@ const FIXES = [
   // id, button, [tool, args] in order, done title, machine check
   // Stopping a process asks first, naming it: the second press runs the fix.
   ["port", "Kill it and rerun", [["process_kill", { pid: 48211 }], ["command_rerun", { historyId: "h_1765300000000_a1" }]], "Killed and rerunning", (t, m) => t.ok(!m.ports.some((p) => p.pid === 48211), "old-landing (pid 48211) was stopped"), { asks: ["Stop old-landing?", "node · pid 48211"] }],
+  // One port named in a question ("kill whatever is on 5173"): a stop for that port alone.
+  ["stop-port", "Stop it", [["process_kill", { pid: 61904 }]], "Stopped", (t, m) => t.ok(!m.ports.some((p) => p.pid === 61904), "docs (pid 61904) was stopped"), { asks: ["Stop docs?", "node · pid 61904"] }],
   ["port", "Use 3001 instead", [["command_rerun", { historyId: "h_1765300000000_a1", env: { PORT: "3001" } }]], "Rerunning on 3001", (t, m) => t.ok(m.ports.some((p) => p.pid === 48211), "old-landing still running")],
   // Opening the page on the port only looks, and a copy only hands the fix over (nothing has run
   // yet): the button says what it did, and the card keeps the problem and its fixes. Only a fix
   // that changed the machine turns the page "fixed".
   ["port", "Open what's on 3000", [["open_url", { url: "http://localhost:3000" }]], "Opened", null, { looks: true }],
-  ["node-version", "Copy the fix", [["clipboard_copy", { text: "nvm install 22 && nvm use 22 && npm install" }]], "Copied, paste it in your terminal", (t, m) => t.eq(m.clipboard, "nvm install 22 && nvm use 22 && npm install", "clipboard"), { looks: true }],
+  ["node-version", "Copy the nvm commands", [["clipboard_copy", { text: "nvm install 22 && nvm use 22 && npm install" }]], "Copied, paste it in your terminal", (t, m) => t.eq(m.clipboard, "nvm install 22 && nvm use 22 && npm install", "clipboard"), { looks: true }],
   ["missing-module", "Copy the install", [["clipboard_copy", { text: "pnpm add dotenv && node scripts/seed.js" }]], "Copied, paste it in your terminal", null, { looks: true }],
   ["missing-module", "Run it again", [["command_rerun", { historyId: "h_1765301100000_f6" }]], "Sent to your terminal"],
   ["permission", "Copy the chmod fix", [["clipboard_copy", { text: "chmod +x scripts/deploy.sh && ./scripts/deploy.sh" }]], "Copied, paste it in your terminal", null, { looks: true }],
@@ -225,6 +227,27 @@ for (const [id, label, steps, done, machine, opts = {}] of FIXES) {
     t.eq(after.clipboard, before.clipboard, "clipboard untouched");
   }).query = `&fail-tool=${tool}`;
 }
+
+// Once a fix that changed the machine worked, the header's red exit code is history: struck, grey.
+// A look (open, copy) leaves it red: nothing is fixed yet.
+flow("port: once fixed, the header's exit 1 is struck out; a look leaves it red", [], async (t, g) => {
+  const exit = g.page.locator("header [data-wat-exit]").first();
+  t.eq(await exit.getAttribute("data-wat-exit"), "", "red before anything ran");
+  const look = await g.run("Open what's on 3000");
+  await g.press(look);
+  await g.waitPhase(look, "done");
+  await g.page.waitForTimeout(400);
+  t.eq(await exit.getAttribute("data-wat-exit"), "", "still red after only looking");
+  const h = await g.run("Kill it and rerun");
+  await g.press(h);
+  t.eq(await g.phase(h), "confirm", "the kill asks first");
+  await beat(g);
+  await g.press(h);
+  await g.waitPhase(h, "done");
+  await g.page.waitForFunction(() => document.querySelector("header [data-wat-exit]")?.getAttribute("data-wat-exit") === "fixed", null, { timeout: 5000 }).catch(() => {});
+  t.eq(await exit.getAttribute("data-wat-exit"), "fixed", "struck out once fixed");
+  t.ok(/exit 1.*fixed since/s.test(await exit.textContent()), "and a screen reader hears that it was fixed since");
+});
 
 // A failure reported as {ok: false, message} (how the real tools answer) reads the same.
 flow("port: Use 3001 instead, command_rerun answers ok:false", [], async (t, g) => {
@@ -369,6 +392,11 @@ flow("env: Undo commit, keep changes, ignore .env", [["env", "Undo commit, keep 
   t.ok(!m.staged.includes(".env"), ".env is no longer staged");
   t.ok(m.backups.length === 0 || m.backups.every((b) => b.ref.startsWith("refs/wat/backup/")), "any backup is a wat ref");
   t.ok(await g.sees("Undone, .env ignored"), "the screen says it is undone");
+  // Every sentence is true for what ran: .env was untracked, so it is not "still staged".
+  // (once the log read after the undo is back)
+  await g.screen.getByText("The rest is still staged.", { exact: false }).first().waitFor({ timeout: 5000 }).catch(() => {});
+  t.ok(await g.sees(".env stays on disk, untracked and ignored. The rest is still staged."), "the lede says where .env is and where the rest is");
+  t.ok(!(await g.sees("Every change is still here, staged.")), "never says every change is staged");
 });
 flow("env: Undo and unstage everything", [["env", "Undo and unstage everything"]], async (t, g) => {
   const h = await g.run("Undo and unstage everything");
@@ -697,7 +725,16 @@ flow("port: What wat sent shows the context, and never file contents", [], async
   const region = g.page.getByRole("region", { name: "What wat sent to the model" });
   const text = await region.innerText();
   t.ok(text.includes("npm run dev") && text.includes("EADDRINUSE"), "the failed command and its output are shown");
-  t.ok(text.includes("File contents are never included."), "says file contents are never sent");
+  t.ok(text.includes("wat's own instructions"), "says wat's own instructions went too");
+  t.ok(text.includes("File contents are never sent."), "says file contents are never sent");
+  // It opens in the screen's own scroll, after the screen: nothing on the screen is covered.
+  t.ok(await g.page.locator("main #wat-sent").count(), "it is part of the screen's scroll");
+  await g.page.waitForTimeout(700);
+  const box = await region.boundingBox();
+  const main = await g.page.locator("main").first().boundingBox();
+  t.ok(box && main && box.y < main.y + main.height, "and it is scrolled into view");
+  const fix = await g.button("Kill it and rerun").first().boundingBox();
+  t.ok(fix && box && fix.y + fix.height <= box.y, "below the fixes, not over them");
 });
 
 flow("port: a model that thinks before it writes is timed in the footer, not left silent", [], async (t, g) => {

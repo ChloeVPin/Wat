@@ -30,6 +30,7 @@ export const watLibrary = createLibrary({
         "- FixCard is for any failed command. Evidence lines are copied verbatim from the output; never invent output.",
         "- Port in use: put a PortOwner in facts, fed by a port_owner Query with a 3 second refresh (4th Query argument), and @Run that Query after the kill so the card flips to free. The kill button asks first, naming the process: confirm \"Stop \" + owner.project + \" (pid \" + owner.pid + \")?\".",
         "- Port held by Docker (the daemon says \"port is already allocated\", or port_owner says isDocker): never process_kill, that pid is Docker itself. Offer to copy `docker ps --filter publish=PORT` to find the container, and the same run on another host port.",
+        "- One port named in a question (\"kill whatever is on 5173\"): a FixCard for that port alone, not PortMap. Title \"What's on port 5173\", no evidence (nothing failed), a PortOwner from port_owner, and one primary ActionButton that stops it: process_kill with the confirm naming the process, then @Run the Query.",
         "- Exactly one ActionButton is \"primary\" and it comes first. At most three actions.",
       ],
     },
@@ -48,7 +49,10 @@ export const watLibrary = createLibrary({
     {
       name: "Ambiguity",
       components: ["Chooser", "Choice"],
-      notes: ["- Use Chooser when the request has two or three plausible meanings, or is not something wat can act on. Never answer with prose."],
+      notes: [
+        "- Use Chooser when the request has two or three plausible meanings, or is not something wat can act on. Never answer with prose.",
+        "- Not something wat does (a poem, a deploy, an email): the question says so in a few plain words (\"wat doesn't write poems.\"), and the choices are only screens wat really has (what's running, disk, branches, yesterday's work). Never a choice that does the thing after all, in any form.",
+      ],
     },
   ],
 });

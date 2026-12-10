@@ -26,12 +26,14 @@ const DEMO_AGENTS: DetectedAgent[] = [
   { id: "qwen", name: "Qwen Code", installed: false, path: null, login: "unknown", signIn: "Run `qwen` in a terminal and sign in, then try again.", install: "npm i -g @qwen-code/qwen-code" },
 ];
 const DEMO_ONLY = "The demo always draws with its hosted model.";
+// TODO(owner): the public repo's address, once there is one. Every "Install wat" link reads it.
+const REPO_URL = "https://github.com/";
 
 /** Settings on the demo machine: everything can be looked at, nothing can be saved. */
 function demoSettings(model: () => string | null): SettingsBridge {
   const state = () => ({
     provider: null,
-    active: { kind: "api" as const, preset: null, label: "Hosted model", baseUrl: "", api: "chat" as const, model: model() ?? "" },
+    active: { kind: "api" as const, preset: null, label: "The demo's hosted model", baseUrl: "", api: "chat" as const, model: model() ?? "" },
     source: "none" as const, ready: true, problem: null, keySet: false, keySource: null, keyStorage: "keychain" as const,
   });
   return {
@@ -169,7 +171,7 @@ export function App() {
     <div className="demo demo-shell" data-theme={theme}>
       <header className="demo-top">
         <p className="demo-note" role="note">
-          <b>Demo machine.</b> Nothing here touches your computer. <a href="https://github.com/" data-repo-link>Install wat</a>
+          <b>Demo machine.</b> Nothing here touches your computer. <a href={REPO_URL} data-repo-link>Install wat</a>
           <span className="demo-wide"> for the real thing</span>.
         </p>
         <button type="button" className="demo-theme" onClick={() => setTheme(next)} aria-label={`Switch to ${next} mode`}>
@@ -241,7 +243,7 @@ export function App() {
                 settings={settings}
                 settingsReadOnly={
                   <>
-                    The demo draws with {hosted.current ? <b className="font-mono text-[13px]">{hosted.current}</b> : "a hosted model"}, so nothing here is saved. In the app, you pick.
+                    The demo always draws with {hosted.current ? <b className="font-mono text-[13px]">{hosted.current}</b> : "its own hosted model"}. Below are the choices you get in the app; nothing here is saved.
                   </>
                 }
               />

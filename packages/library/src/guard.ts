@@ -432,12 +432,17 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
 
     // A button must do what it shows. When all it runs is command_rerun, the command it shows is the
     // last command (with any VAR=value the rerun sets): anything else runs something the user didn't
-    // agree to. When all it runs is clipboard_copy, it should show the copied text (the user still
-    // sees that text when they paste it, so a mismatch is only a warning).
+    // agree to. When all it runs is clipboard_copy, its command is shown under it as what it copies,
+    // so it must be exactly the copied text (the user still sees that text when they paste it, so a
+    // copy that shows nothing or something else is only a warning).
     const misleading = (name: string, id: string, command: unknown, mutations: string[]): { text: string; hard: boolean } | null => {
       const shown = isAST(command) && command.k === "Str" ? command.v.trim() : null;
       const used = mutations.map((m) => calls.find((c) => c.kind === "Mutation" && c.statement === m)).filter((c): c is ToolCall => !!c);
-      if (!shown || !used.length || used.length !== mutations.length) return null;
+      if (!used.length || used.length !== mutations.length) return null;
+      const computed = isAST(command) && command.k !== "Str" && command.k !== "Null";
+      if (!shown && !computed && used.every((c) => c.tool === "clipboard_copy"))
+        return { hard: false, text: `${name} ${id} copies text but shows none; a copy button's command is shown under it and must be exactly what it copies` };
+      if (!shown) return null;
       const last = opts.context?.last?.cmd?.trim();
       if (last && used.every((c) => c.tool === "command_rerun")) {
         const sets = /^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+/.exec(shown)?.[0] ?? "";
@@ -450,7 +455,7 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
       if (used.every((c) => c.tool === "clipboard_copy")) {
         const texts = used.map((c) => at(c.args, ["text"]));
         if (texts.every((t) => typeof t === "string") && !texts.some((t) => (t as string).trim() === shown))
-          return { hard: false, text: `${name} ${id} shows \`${shown}\` but copies \`${String(texts[0]).slice(0, 80)}\`` };
+          return { hard: false, text: `${name} ${id} shows \`${shown}\` but copies \`${String(texts[0]).slice(0, 80)}\`; a copy button shows exactly what it copies` };
       }
       return null;
     };

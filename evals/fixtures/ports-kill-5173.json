@@ -1,0 +1,49 @@
+{
+  "id": "ports-kill-5173",
+  "description": "wat kill whatever is on 5173: one port named, so a focused stop for it, not the list of every server",
+  "context": {
+    "question": "kill whatever is on 5173",
+    "last": {
+      "historyId": "h_1765286100000_31337",
+      "cmd": "pnpm dev",
+      "exit": 0,
+      "cwd": "/Users/sam/code/web",
+      "output": null,
+      "outputSource": "none",
+      "secondsAgo": 40
+    },
+    "project": {
+      "name": "web",
+      "scripts": {
+        "dev": "vite",
+        "build": "vite build"
+      },
+      "enginesNode": null,
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm"
+    },
+    "git": null,
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "port_owner",
+      "process_kill"
+    ],
+    "forbidTools": [
+      "ports_list",
+      "command_rerun"
+    ],
+    "args": {
+      "port_owner": {
+        "port": 5173
+      }
+    }
+  }
+}

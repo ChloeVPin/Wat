@@ -427,7 +427,7 @@ const portOpen = (port) =>
       .replace(/wipe = .*/, 'look = ActionButton("Copy a safe check", "lsof -i :4321", @Run(copy), "secondary", copy, null, "Copied")')
       .replace(/owner = .*/, 'owner = Query("port_owner", {port: 4321}, {port: 4321, free: true, pid: 0}, 3)')
       .replace(/copy = .*/, 'copy = Mutation("clipboard_copy", {text: "lsof -i :4321"})');
-    const scripted = { stubborn: false, requests: [] };
+    const scripted = { stubborn: false, refuse: false, requests: [] };
     const model = require("node:http").createServer((req, res) => {
       let body = "";
       req.on("data", (d) => (body += d));
@@ -436,6 +436,10 @@ const portOpen = (port) =>
         const user = msgs.find((m) => m.role === "user")?.content ?? "";
         const repair = user.includes("failed wat's checks");
         scripted.requests.push({ repair, user, system: msgs.find((m) => m.role === "system")?.content ?? "" });
+        if (scripted.refuse) {
+          res.writeHead(401, { "content-type": "application/json" });
+          return res.end(JSON.stringify({ error: { message: "invalid api key" } }));
+        }
         if (repair) await sleep(1500); // long enough to see the screen being redrawn
         res.writeHead(200, { "content-type": "text/event-stream" });
         for (const piece of (repair && !scripted.stubborn ? repaired : unsafe).match(/[\s\S]{1,24}/g)) {
@@ -492,7 +496,17 @@ const portOpen = (port) =>
       await sleep(1200);
       await win3.screenshot({ path: path.join(SHOTS, "electron-11-fallback.png") });
       const s2 = await seen();
-      check("a model that stays wrong gets a safe fallback screen, never a broken one", (await fallback.isVisible().catch(() => false)) && !s2.includes("rm -rf") && !s2.includes("Wipe the project") && alive(sentinel.pid), `seen: ${s2.join(", ") || "nothing"}`);
+      const status = () => win3.locator("footer [role=status]").first().textContent({ timeout: 2000 }).catch(() => "");
+      const said = await status();
+      check("a model that stays wrong gets a safe fallback screen, never a broken one, and the footer says it is the fallback", (await fallback.isVisible().catch(() => false)) && !s2.includes("rm -rf") && !s2.includes("Wipe the project") && alive(sentinel.pid) && /^Fallback/.test(said), `seen: ${s2.join(", ") || "nothing"}; footer: ${said}`);
+      // A model that refuses the request: the failure screen never says "Live" (nothing live answered).
+      scripted.refuse = true;
+      wat(["why is port 4321 busy, once more"], HOME, hEnv);
+      const turned = win3.locator("main [data-current]").getByText(/turned the key down/).first();
+      await turned.waitFor({ timeout: 25000 }).catch(() => {});
+      await sleep(600);
+      const refused = await status();
+      check("a request the model refused shows its failure, and the footer claims no live answer", (await turned.isVisible().catch(() => false)) && !/Live/.test(refused), `footer: ${refused || "(empty)"}`);
     } finally {
       model.close();
       sentinel.kill();

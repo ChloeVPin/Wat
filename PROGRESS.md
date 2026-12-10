@@ -40,6 +40,9 @@ How to try it, the safety rules and the checks: `README.md`.
   scrollback without re-running; the failure nudge reaching the menu-bar duck.
 - Speed (`node evals/perf.cjs`, mock model): Ready screen 0.76 s after launch, first screen 0.1 s
   after `wat`, no long tasks while streaming; a cold start's first ask is drawn (5 of 5).
+- Words and small UX (Dec 10, later): 51 fixtures (new: "kill whatever is on 5173", "write me a
+  haiku"); live, the 15 port/ambiguous/out-of-scope/node/docker fixtures pass 15/15. 166 visual states,
+  102 flows, Electron e2e 30 checks (new: the fallback footer says so; a refused request never says "Live").
 
 **Not verified here**
 - Anything macOS-only: vibrancy, the terminal making room, iTerm2/Terminal.app capture and rerun

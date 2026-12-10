@@ -164,6 +164,23 @@ stop = Mutation("process_kill", {pid: $pid})
 map = PortMap(ports, $pid, Action([@Run(stop), @Run(ports)]), stop)`,
   },
   {
+    id: "stop-port",
+    label: "wat kill whatever is on 5173",
+    screen: "FixCard",
+    context: {
+      ...base,
+      question: "kill whatever is on 5173",
+      last: { historyId: null, cmd: null, exit: null, cwd: "/Users/sam/code", output: null, outputSource: "none", secondsAgo: null },
+      project: null, git: null,
+    },
+    lang: `root = Screen([card])
+owner = Query("port_owner", {port: 5173}, {port: 5173, free: false, pid: 0}, 3)
+kill = Mutation("process_kill", {pid: owner.pid})
+card = FixCard("What's on port 5173", "Stopping it asks first, then lets it shut down cleanly.", [], null, [who], [stop])
+who = PortOwner(5173, owner)
+stop = ActionButton("Stop it", "kill " + owner.pid, Action([@Run(kill), @Run(owner)]), "primary", kill, "Stop " + owner.project + " (pid " + owner.pid + ")?", "Stopped")`,
+  },
+  {
     id: "ambiguous",
     label: "wat clean up",
     screen: "Chooser",
@@ -200,7 +217,7 @@ copy = Mutation("clipboard_copy", {text: "nvm install 22 && nvm use 22 && npm in
 card = FixCard("This project needs a newer Node", "dashboard requires Node 22 or later, but this shell is running 18.19.0.", ["npm error notsup Required: {\\"node\\":\\">=22\\"}", "npm error notsup Actual:   {\\"npm\\":\\"10.2.4\\",\\"node\\":\\"v18.19.0\\"}"], "v18.19.0", [need, have], [fix], "node-version")
 need = Fact("Project needs", tc.node.required, true)
 have = Fact("This shell has", tc.node.installed, true, "bad")
-fix = ActionButton("Copy the fix", "nvm install 22 && nvm use 22 && npm install", @Run(copy), "primary", copy, null, "Copied, paste it in your terminal")`,
+fix = ActionButton("Copy the nvm commands", "nvm install 22 && nvm use 22 && npm install", @Run(copy), "primary", copy, null, "Copied, paste it in your terminal")`,
   },
 ];
 

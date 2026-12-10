@@ -531,7 +531,10 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
   const [presets, setPresets] = useState<PresetInfo[] | null>(null);
   const [agents, setAgents] = useState<DetectedAgent[] | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [tab, setTab] = useState<"acp" | "api">("acp");
+  // Read-only (the demo) picks nothing: what draws there is the note's to say, and the tabs are
+  // only the choices the app would offer.
+  const browsing = !!readOnly;
+  const [tab, setTab] = useState<"acp" | "api" | null>(browsing ? null : "acp");
 
   // agent side
   const [agent, setAgent] = useState<string | null>(null);
@@ -565,6 +568,7 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
         setPresets(p);
         setAgents(a);
         setKeys(Object.fromEntries(p.map((x) => [keyRef(x.id, x.editableUrl ? x.baseUrl : ""), { set: x.keySet, source: x.keySource }])));
+        if (browsing) return;
         const prov = s.provider;
         if (prov?.kind === "acp") {
           setTab("acp");
@@ -589,12 +593,13 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
       (e) => live && setLoadError(msg(e)),
     );
     return () => void (live = false);
-  }, [bridge]);
+  }, [bridge, browsing]);
 
   // Focus lands on the chosen tab, so Tab and arrows go on from there.
   const loaded = !!ps && !!presets && !!agents;
   useEffect(() => {
-    if (loaded) tabsRef.current?.querySelector<HTMLButtonElement>("[aria-selected=true]")?.focus({ preventScroll: true });
+    const tabs = tabsRef.current;
+    if (loaded) (tabs?.querySelector<HTMLButtonElement>("[aria-selected=true]") ?? tabs?.querySelector<HTMLButtonElement>("[role=tab]"))?.focus({ preventScroll: true });
   }, [loaded]);
 
   const loadModels = useCallback(
@@ -758,7 +763,7 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
   const tabId = (t: string) => `wat-settings-${t}`;
 
   return (
-    <Page className="pt-2 pb-2" data-settings={tab}>
+    <Page className="pt-2 pb-2" data-settings={tab ?? "none"}>
       <div className="flex flex-col gap-1.5">
         <Title>Who draws your screens?</Title>
         <Now ps={ps} />
@@ -789,7 +794,7 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
               id={tabId(t)}
               aria-selected={on}
               aria-controls={`${tabId(t)}-panel`}
-              tabIndex={on ? 0 : -1}
+              tabIndex={on || (!tab && t === "acp") ? 0 : -1}
               data-roving=""
               fill={on ? "hatch" : "none"}
               weight={on ? 2 : 1.3}
@@ -936,7 +941,7 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
             </div>
           )}
         </section>
-      ) : (
+      ) : tab === "api" ? (
         <section id={`${tabId("api")}-panel`} role="tabpanel" aria-labelledby={tabId("api")} className="flex flex-col gap-4">
           <div role="group" aria-label="Providers" className="flex flex-wrap gap-1.5" onKeyDown={onRoving}>
             {(presets ?? []).map((p, i) => {
@@ -1026,7 +1031,7 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
             </div>
           )}
         </section>
-      )}
+      ) : null}
 
       {/* Try it, then keep it. */}
       {loaded && (

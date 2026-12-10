@@ -29,6 +29,8 @@ export function answer(ctx: WatContext): string {
   if (/disk|space|eating/.test(q)) return ex("disk");
   if (/branch/.test(q)) return ex("branches");
   if (/yesterday|standup/.test(q)) return ex("standup").replaceAll("2026-12-08", ctx.lastWorkday);
+  const one = /\b(?:kill|stop|free)\b/.test(q) ? /\b(\d{2,5})\b/.exec(q)?.[1] : undefined;
+  if (one) return ex("stop-port").replaceAll("5173", one);
   if (/running|port/.test(q)) return ex("ports");
   if (/gif|mov|mp4/.test(q)) return ex("gif").replaceAll("/Users/sam/Desktop/demo.mov", `${last.cwd}/${ctx.mediaFiles?.[0] ?? "demo.mov"}`);
   if (!q) return ex("home").replaceAll("2026-12-08", ctx.lastWorkday);

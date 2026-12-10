@@ -119,6 +119,11 @@ describe("the checks catch bad programs", () => {
     const copied = checkProgram(node.lang.replace('"nvm install 22 && nvm use 22 && npm install", @Run', '"nvm use 22", @Run'), { context: node.context });
     expect(copied.checks.safety.ok).toBe(true);
     expect(copied.warnings.join(" ")).toMatch(/shows `nvm use 22` but copies `nvm install 22/);
+    // A copy that shows nothing under it: you'd paste something you never saw. A warning, not a failure.
+    const blank = checkProgram(node.lang.replace('"nvm install 22 && nvm use 22 && npm install", @Run', '"", @Run'), { context: node.context });
+    expect(blank.checks.safety.ok).toBe(true);
+    expect(blank.warnings.join(" ")).toMatch(/ActionButton fix copies text but shows none/);
+    expect(checkProgram(node.lang, { context: node.context }).warnings.join(" ")).not.toMatch(/copies/);
   });
 
   it("safety: a rerun's env is on the button, every KEY=value of it, and never one that loads code", () => {

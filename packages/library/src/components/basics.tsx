@@ -4,7 +4,7 @@ import { z } from "zod/v4";
 import { formatDuration } from "@wat/tools/format";
 import { cn } from "cn";
 import { bool, mutation, num, obj, oneOf, str } from "../util";
-import { Cmd, RetryButton, RunButton, useReadFailure } from "./shared";
+import { ActionTools, actionInfo, Cmd, RetryButton, RunButton, useReadFailure } from "./shared";
 import { PortScene } from "../ink/art";
 import { Tick } from "../ink/ink";
 
@@ -44,7 +44,7 @@ export function stopQuestion(h: Holder, withProject = true): { question: string;
 export const ActionButton = defineComponent({
   name: "ActionButton",
   description:
-    "A button that does one real thing when clicked. `command` is the equivalent shell command shown under it. Give `confirm` (a short question naming exactly what is touched) for anything destructive.",
+    "A button that does one real thing when clicked. `command` is the equivalent shell command; for a copy, exactly the text it copies (shown under the button). Give `confirm` (a short question naming exactly what is touched) for anything destructive.",
   props: z.object({
     label: z.string().describe('Verb first, plain words: "Kill it and rerun"'),
     command: z.string().describe("equivalent shell command, e.g. \"kill 48211 && npm run dev\""),
@@ -67,7 +67,11 @@ export const ActionButton = defineComponent({
     const given = str(props.confirm);
     const named = pid != null && holder && holder.pid === pid ? stopQuestion(holder) : null;
     const confirm = pid == null ? given : named ? named.question : given.includes(String(pid)) ? given : `Stop pid ${pid}?`;
-    return (
+    // A button that only copies shows what it copies, under it: what you'll paste is never a
+    // mystery behind a hover. (Other buttons show their command in the footer when pointed at.)
+    const judge = useContext(ActionTools);
+    const copies = !!command && !!props.action && (judge ? judge(props.action) : actionInfo(props.action, null)).copyOnly;
+    const button = (
       <RunButton
         label={str(props.label, "…")}
         command={command}
@@ -80,6 +84,13 @@ export const ActionButton = defineComponent({
         primaryKey={kind === "primary"}
         disabled={pid === 0}
       />
+    );
+    if (!copies) return button;
+    return (
+      <div className="flex flex-col gap-1.5" data-wat-copies="">
+        {button}
+        <Cmd className="px-1 leading-5 text-foreground/70">{command}</Cmd>
+      </div>
     );
   },
 });
