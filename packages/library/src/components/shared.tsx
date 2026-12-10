@@ -6,7 +6,7 @@ import { Duck } from "../ink/art";
 import { projectHue } from "@wat/tools/format";
 import { isDestructive, isMutation } from "@wat/tools/specs";
 import type { MutationState } from "../util";
-import { keyboardInUse, useKeyboardInUse } from "../host/keys";
+import { keyboardInUse, pressedByKey, useKeyboardInUse } from "../host/keys";
 
 export type Kind = "primary" | "secondary" | "danger";
 
@@ -16,7 +16,7 @@ export type Kind = "primary" | "secondary" | "danger";
  * started the chain can say what actually happened, even when it was step three that failed.
  * A fallback that worked differently from what was asked (the command went to the clipboard
  * instead of the terminal) is announced as a note. */
-/** `args`: what a mutation that worked was called with, so a screen can say exactly what it changed. */
+/** `args`: what the mutation was called with, so a screen can say exactly what it changed (or what failed). */
 export type ToolEvent = { tool: string; ok: boolean; message: string; note?: boolean; args?: Record<string, unknown> };
 const bus = typeof EventTarget !== "undefined" ? new EventTarget() : null;
 const emit = (e: ToolEvent) => bus?.dispatchEvent(new CustomEvent("tool", { detail: e }));
@@ -36,13 +36,13 @@ export function watchTools(tools: Tools, isMutation: (name: string) => boolean):
           out = await fn(args);
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e);
-          if (isMutation(name)) emit({ tool: name, ok: false, message });
+          if (isMutation(name)) emit({ tool: name, ok: false, message, args });
           throw e;
         }
         const o = (out && typeof out === "object" ? out : {}) as { ok?: unknown; message?: unknown; method?: unknown };
         if (o.ok === false) {
           const message = typeof o.message === "string" && o.message ? o.message : "That didn't work.";
-          if (isMutation(name)) emit({ tool: name, ok: false, message });
+          if (isMutation(name)) emit({ tool: name, ok: false, message, args });
           throw new Error(message);
         }
         // Every mutation that worked is announced too, so a screen can tell a fix that changed
@@ -272,7 +272,9 @@ export function Check({ className }: { className?: string }) {
 
 /** Shared page furniture so every screen has the same rhythm. */
 export function Page({ className, ...props }: React.ComponentProps<"article">) {
-  return <article className={cn("flex flex-col gap-5", className)} {...props} />;
+  // (an alert or status is a div: an article can't take those roles)
+  const Tag = (props.role ? "div" : "article") as "article";
+  return <Tag className={cn("flex flex-col gap-5", className)} {...props} />;
 }
 export function Title({ className, ...props }: React.ComponentProps<"h1">) {
   return <h1 className={cn("text-[26px] leading-[1.15] font-bold tracking-tight text-balance", className)} {...props} />;
@@ -371,7 +373,17 @@ type Phase = "idle" | "confirm" | "running" | "done" | "error";
  * The host knows the program, so it can say which tools a button's Action([...]) steps run:
  * whether it changes the machine at all, only copies, or does something that can't be taken back. */
 export type ActionInfo = { mutates: boolean; copyOnly: boolean; destructive: boolean };
-export const ActionTools = createContext<((action: unknown) => ActionInfo) | null>(null);
+/** Judges an action; `tool` says which tool a Mutation statement calls (to name what is left of a chain). */
+export type ActionJudge = ((action: unknown) => ActionInfo) & { tool?: (statementId: string) => string | undefined };
+export const ActionTools = createContext<ActionJudge | null>(null);
+
+/** The machine a screen is about, as its context names it ("macOS 15.2", "Linux 6.8.0"). */
+export const MachineOS = createContext("");
+/** Where trash_paths puts things there: the Mac's Trash, or the freedesktop Trash everywhere else. */
+export function trashDir(os: string): string {
+  const name = os || (typeof navigator !== "undefined" ? navigator.platform : "");
+  return /mac|darwin/i.test(name) ? "~/.Trash/" : "~/.local/share/Trash/files/";
+}
 
 const runSteps = (action: unknown): { statementId: string; refType: string }[] => {
   const a = (action && typeof action === "object" ? action : {}) as { steps?: unknown };
@@ -396,6 +408,59 @@ export function actionInfo(action: unknown, tools: Map<string, string> | null): 
   };
 }
 
+/* ---- What is left of a chain that stopped part way ---------------------------------------
+ * A chain stops at the first change that fails. The changes before it ran and stay done (an undo
+ * that ran must never run twice), so finishing means running the failed step and the ones after
+ * it, and nothing before. */
+export type Rest = { action: { steps: unknown[] }; label: string; command?: string; ran: number };
+
+/** "the file" for a path given absolute: its name. */
+const fileName = (v: unknown) => (typeof v === "string" ? v.replace(/\/+$/, "").split("/").pop() ?? "" : "");
+/** What each step left does, in a few words, with the arguments of the step that failed when there are some. */
+const DOES: Record<string, (a: Record<string, unknown>, part: string) => string> = {
+  git_untrack: (a) => `untrack ${fileName(a.path) || "the file"}`,
+  gitignore_add: (a) => `ignore ${typeof a.pattern === "string" && a.pattern ? a.pattern : "it"}`,
+  command_rerun: (_, part) => (part ? `rerun ${part}` : "rerun it"),
+  process_kill: (a) => (Number(a.pid) > 0 ? `stop pid ${a.pid}` : "stop it"),
+  git_undo_commit: () => "undo the commit",
+  git_revert: () => "revert the commit",
+  git_discard_last: () => "drop the commit",
+  clipboard_copy: () => "copy it",
+  open_url: () => "open the page",
+  trash_paths: () => "move them to the Trash",
+  git_delete_branches: () => "delete the branches",
+  media_convert: () => "convert it",
+};
+
+/**
+ * The steps left once a chain stopped: the failed change and everything after it, named for what
+ * they do ("Untrack .env and ignore it", "Rerun npm run dev"). `events`: the tool events of the
+ * run that stopped, in order (each change reports once). `command`: the button's command, whose
+ * `&&` parts are its changes when there are as many of them. null when nothing is left.
+ */
+export function restOf(action: unknown, events: ToolEvent[], command: string | undefined, tool?: (id: string) => string | undefined): Rest | null {
+  const a = (action && typeof action === "object" ? action : {}) as { steps?: unknown };
+  const all: unknown[] = Array.isArray(a.steps) ? a.steps : [action];
+  const isChange = (s: unknown): s is { type: string; statementId: string; refType: string } =>
+    !!s && typeof s === "object" && (s as { type?: unknown }).type === "run" && (s as { refType?: unknown }).refType === "mutation";
+  const ran = events.filter((e) => e.ok && e.tool && isMutation(e.tool)).length;
+  const changes = all.filter(isChange);
+  if (ran === 0 || ran >= changes.length) return null;
+  const at = all.indexOf(changes[ran]!);
+  const steps = all.slice(at);
+  const failed = events.find((e) => !e.ok);
+  const parts = (command ?? "").split(/\s*&&\s*/).filter(Boolean);
+  const own = parts.length === changes.length ? parts.slice(ran) : [];
+  const left = changes.slice(ran).map((s, i) => {
+    const name = tool?.(s.statementId) ?? (i === 0 ? failed?.tool : undefined) ?? "";
+    const args = i === 0 && failed?.tool === name ? (failed.args ?? {}) : {};
+    return DOES[name]?.(args, own[i] ?? "") ?? "";
+  });
+  const said = left.every(Boolean) ? [...new Set(left)] : [];
+  const words = said.length ? (said.length === 1 ? said[0]! : `${said.slice(0, -1).join(", ")} and ${said[said.length - 1]}`) : "finish the rest";
+  return { action: { steps }, label: words[0]!.toUpperCase() + words.slice(1), command: own.length ? own.join(" && ") : undefined, ran };
+}
+
 export type RunButtonProps = {
   label: string;
   /** Equivalent shell command, shown beneath so the user can read what will happen. */
@@ -416,6 +481,9 @@ export type RunButtonProps = {
   /** Marks the button the Enter key runs. Only one per screen should set it. */
   primaryKey?: boolean;
   block?: boolean;
+  /** A button that finishes what another started (the rest of its chain) reports as that one, so
+   *  the screen treats the whole option as done, and as having changed the machine. */
+  reportAs?: string;
 };
 
 /**
@@ -442,20 +510,25 @@ export function RunButton(p: RunButtonProps) {
   const ran = useRef<string | undefined>(undefined);
   const kind = p.kind ?? "secondary";
 
+  // A chain that failed after an earlier step changed the machine (undone, then untracking .env
+  // failed) can't simply run again: that would repeat the steps that worked (undo a second commit,
+  // stop a pid that may now be someone else's). It stays failed, says why, and offers only what is left.
+  const [partial, setPartial] = useState(false);
   // The mutation's own status is the source of truth once we have started it.
   const status = p.result?.status;
   useEffect(() => {
     if (phase !== "running" && phase !== "done" && phase !== "error") return;
     if (status === "error") setPhase("error");
-    else if (status === "success" && phase === "error") setPhase("done");
-  }, [status, phase]);
+    // (not once it stopped part way: the mutation may have worked in the run that finished it,
+    // and that run says so itself)
+    else if (status === "success" && phase === "error" && !partial) setPhase("done");
+  }, [status, phase, partial]);
 
   const report = useContext(RunOutcome);
   const [note, setNote] = useState("");
-  // A chain that failed after an earlier step changed the machine (undone, then untracking .env
-  // failed) can't simply run again: that would repeat the steps that worked (undo a second commit,
-  // stop a pid that may now be someone else's). It stays failed, and says why.
-  const [partial, setPartial] = useState(false);
+  // What is left of it, offered as its own button: the failed step and the ones after it.
+  const [rest, setRest] = useState<Rest | null>(null);
+  const as = p.reportAs ?? p.label;
   const run = async () => {
     ran.current = p.command;
     setPhase("running");
@@ -475,27 +548,28 @@ export function RunButton(p: RunButtonProps) {
     if (failure) {
       const changed = events.some((e) => e.ok && !e.note && !ONLY_LOOKS.has(e.tool));
       setPartial(changed);
+      setRest(changed ? restOf(p.action, events, ran.current, judge?.tool) : null);
       // The chain stopped before its reads (@Run(log) at the end): read them anyway, so the
       // screen shows the machine as it is now, not the commit that was just undone.
       const reads = runSteps(p.action).filter((s) => s.refType !== "mutation");
       if (changed && reads.length) void Promise.resolve(trigger(p.label, undefined, { steps: reads } as never)).catch(() => {});
       setLocalError(failure.message);
       setPhase("error");
-      report?.({ label: p.label, phase: "error", note: failure.message, changed });
+      report?.({ label: as, phase: "error", note: failure.message, changed: changed || !!p.reportAs });
       setMood("worried");
       return;
     }
     const n = events.filter((e) => e.note).map((e) => e.message).pop() ?? "";
     setNote(n);
     setPhase((cur) => (cur === "running" ? "done" : cur));
-    report?.({ label: p.label, phase: "done", note: n, changed: events.some((e) => e.ok && !e.note && !ONLY_LOOKS.has(e.tool)) });
+    report?.({ label: as, phase: "done", note: n, changed: !!p.reportAs || events.some((e) => e.ok && !e.note && !ONLY_LOOKS.has(e.tool)) });
     setMood("happy");
   };
 
   const onClick = (e: React.MouseEvent) => {
     if (phase === "running" || phase === "done" || (phase === "error" && partial)) return;
-    // A click from a key press (Enter, Space, or 1-9 pressing it for you) comes with no mouse clicks counted.
-    const fromKeys = e.detail === 0;
+    // A press made with a key (Enter, Space, or 1-9 pressing it for you) arms; a screen reader's press is a click.
+    const fromKeys = pressedByKey(e.currentTarget);
     if (phase !== "confirm" && (question || (fromKeys && info.mutates && !info.copyOnly))) {
       armedAt.current = Date.now();
       setByKeys(!question);
@@ -541,11 +615,18 @@ export function RunButton(p: RunButtonProps) {
     setByKeys(false);
     box.current?.querySelector<HTMLElement>("[data-wat-act]")?.focus({ preventScroll: true });
   };
+  // The rest arrives under the button that stopped: focus, if it was there, goes with it.
+  const restRef = useRef<HTMLDivElement>(null);
+  const offered = stuck && !!rest;
+  useEffect(() => {
+    if (!offered || !box.current?.contains(document.activeElement)) return;
+    restRef.current?.querySelector<HTMLElement>("[data-wat-act]")?.focus({ preventScroll: true });
+  }, [offered]);
   // A button that goes away while hovered must not leave its command in the status line.
   useEffect(() => () => void window.dispatchEvent(new CustomEvent("wat:command", { detail: "" })), []);
 
   return (
-    <div ref={box} className={cn("flex flex-col gap-1.5", small && "items-end")} data-phase={failed ? "error" : phase} onMouseEnter={() => tell(true)} onMouseLeave={() => tell(false)} onFocus={onFocus} onBlur={() => tell(false)}>
+    <div ref={box} className={cn("flex flex-col gap-1.5", small && "items-end")} data-phase={failed ? "error" : phase} onMouseEnter={() => tell(true)} onMouseLeave={() => tell(false)} onFocus={(e) => !restRef.current?.contains(e.target) && onFocus()} onBlur={(e) => !restRef.current?.contains(e.target) && tell(false)}>
       <div className="flex items-center gap-3" data-run-row="">
         {/* A long label wraps, balanced, in the room the key leaves it; the key sits on its last line. */}
         <InkBox
@@ -566,7 +647,7 @@ export function RunButton(p: RunButtonProps) {
           disabled={inactive && phase === "idle"}
           aria-disabled={phase === "running" || done || stuck || undefined}
           title={command}
-          data-wat-primary={p.primaryKey && !done ? "" : undefined}
+          data-wat-primary={p.primaryKey && !done && !stuck ? "" : undefined}
           data-wat-act=""
         >
           <span className="flex min-w-0 flex-1 items-center gap-2 text-balance">
@@ -599,9 +680,31 @@ export function RunButton(p: RunButtonProps) {
       {asking && !again && p.confirmDetail && <div className="px-1 text-sm text-muted-foreground">{p.confirmDetail}</div>}
       <div role="status" aria-live="polite" className="empty:hidden">
         {failed && <p className="px-1 text-sm text-pen">{error || "That didn't work."}</p>}
-        {stuck && <p className="px-1 text-sm text-muted-foreground">The steps before it did run, so it won't run again from here.</p>}
+        {stuck && (
+          <p className="px-1 text-sm text-muted-foreground">
+            {rest
+              ? `${rest.ran === 1 ? "The first step ran" : `The first ${rest.ran} steps ran`}, so this button does only what's left.`
+              : "The steps before it did run, so it won't run again from here."}
+          </p>
+        )}
         {done && note && <p className="px-1 text-sm text-muted-foreground">{note}</p>}
       </div>
+      {stuck && rest && (
+        // Only what is left, as its own button, under the same rules: a click runs it, a key arms
+        // it, anything destructive asks first.
+        <div ref={restRef} className="pt-1.5" data-wat-rest="">
+          <RunButton
+            label={rest.label}
+            command={rest.command}
+            action={rest.action}
+            kind={kind === "danger" ? "danger" : kind}
+            doneLabel={p.doneLabel}
+            primaryKey={p.primaryKey}
+            block={p.block}
+            reportAs={as}
+          />
+        </div>
+      )}
     </div>
   );
 }

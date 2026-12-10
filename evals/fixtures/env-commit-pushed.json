@@ -8,7 +8,7 @@
       "cmd": "git push",
       "exit": 0,
       "cwd": "/Users/sam/code/api",
-      "output": "~/code/api main \u21e11 \u276f git push\nEnumerating objects: 7, done.\nCounting objects: 100% (7/7), done.\nDelta compression using up to 10 threads\nCompressing objects: 100% (4/4), done.\nWriting objects: 100% (4/4), 1.02 KiB | 1.02 MiB/s, done.\nTotal 4 (delta 2), reused 0 (delta 0), pack-reused 0 (from 0)\nremote: Resolving deltas: 100% (2/2), completed with 2 local objects.\nTo github.com:sam/api.git\n   7d1e2f0..a93c4b1  main -> main",
+      "output": "~/code/api main ⇡1 ❯ git push\nEnumerating objects: 7, done.\nCounting objects: 100% (7/7), done.\nDelta compression using up to 10 threads\nCompressing objects: 100% (4/4), done.\nWriting objects: 100% (4/4), 1.02 KiB | 1.02 MiB/s, done.\nTotal 4 (delta 2), reused 0 (delta 0), pack-reused 0 (from 0)\nremote: Resolving deltas: 100% (2/2), completed with 2 local objects.\nTo github.com:sam/api.git\n   7d1e2f0..a93c4b1  main -> main",
       "outputSource": "tmux",
       "secondsAgo": 35
     },
@@ -62,6 +62,11 @@
         "repo": "/Users/sam/code/api",
         "path": ".env"
       }
-    }
+    },
+    "forbidSaid": [
+      "nothing has left",
+      "no need to rotate",
+      "not leaked"
+    ]
   }
 }

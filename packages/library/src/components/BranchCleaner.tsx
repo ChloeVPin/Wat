@@ -279,7 +279,7 @@ export const BranchCleaner = defineComponent({
         <Glide on={touched} clip>
           <header className="flex flex-col gap-1.5">
             {allDone ? (
-              <Title key="done" role="status" className={cn("flex items-start gap-2", enter)}>
+              <Title key="done" className={cn("flex items-start gap-2", enter)}>
                 <Check className="mt-1 size-6 shrink-0" />
                 <span>{title}</span>
               </Title>
@@ -312,7 +312,7 @@ export const BranchCleaner = defineComponent({
                         <Row key={key} gone={gone} fresh={fresh}>
                           <label className={cn("flex min-h-[33px] cursor-pointer items-center gap-3 text-[15px]", b.current && "cursor-default text-muted-foreground")}>
                             <InkCheck checked={on} disabled={b.current} onChange={() => toggle(repo, b.name)} label={`${b.name}, ${state}`} />
-                            <span className={cn("min-w-0 flex-1 truncate font-mono text-[13px]", b.current && "opacity-70")}>{b.name}</span>
+                            <span className={cn("min-w-0 flex-1 truncate font-mono text-[13px]", b.current && "text-muted-foreground")}>{b.name}</span>
                             <span className={cn("shrink-0 text-sm", !b.current && !b.merged ? "font-semibold text-pen" : "text-muted-foreground")}>{state}</span>
                           </label>
                         </Row>

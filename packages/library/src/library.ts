@@ -40,8 +40,8 @@ export const watLibrary = createLibrary({
       notes: [
         "- CommitUndo derives its headline, file list, pushed badge and secret warning from the git_log result. Do not restate them.",
         "- Not pushed: offer keep-staged first (recommended), then keep-unstaged, then message-only. Pushed (context.git.lastCommit.pushed): offer revert (recommended) and nothing that rewrites the commit: no git_undo_commit in any mode, amend-message included, and no git_discard_last.",
-        "- Secret files (context.lastCommit.secretFiles not empty), not pushed: the recommended option also untracks and ignores them: Action([@Run(undo), @Run(untrack), @Run(ignore), @Run(log)]).",
-        "- Secret files, pushed: never offer revert or reset for it. Reverting a commit that added a file deletes that file from the user's disk, and rewriting history cannot unleak a key. Recommended: untrack and ignore only, keeping the files on disk: Action([@Run(untrack), @Run(ignore), @Run(log)]). The screen already tells them to rotate the keys.",
+        "- Secret files (context.git.lastCommit.secretFiles not empty), not pushed: nothing has left this machine, so there is nothing to rotate; CommitUndo already says so. Never write rotate, leaked or exposed anywhere on the screen. The recommended option also untracks and ignores them: Action([@Run(undo), @Run(untrack), @Run(ignore), @Run(log)]).",
+        "- Secret files, pushed: the keys have left this machine, and CommitUndo already tells them to rotate the keys. Never say they are safe or that rotating can wait. Never offer revert or reset for it: reverting a commit that added a file deletes that file from the user's disk, and rewriting history cannot unleak a key. Recommended: untrack and ignore only, keeping the files on disk: Action([@Run(untrack), @Run(ignore), @Run(log)]).",
         "- BranchCleaner's arguments, in order: branches, $repo, $selected, the delete Action, the delete Mutation itself (never an Action), then the optional remote step: BranchCleaner(branches, $repo, $names, Action([@Run(del), @Run(branches)]), del, Action([@Run(delRemote)])).",
       ],
     },

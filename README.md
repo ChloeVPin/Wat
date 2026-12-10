@@ -8,7 +8,7 @@ from a small library of hand-drawn components (rough.js strokes, Shantell Sans, 
 Every button is wired to a typed local tool. The model can't run anything: only your click does, and
 anything that changes your machine asks first, naming what it touches.
 
-![The web demo: npm run dev fails with EADDRINUSE; wat draws who holds port 3000 and offers Kill it and rerun](evals/screenshots/demo-light.png)
+![The web demo: npm run dev fails with EADDRINUSE; wat draws who holds port 3000 and offers Stop it and rerun](evals/screenshots/demo-light.png)
 
 <table>
 <tr>
@@ -17,7 +17,7 @@ anything that changes your machine asks first, naming what it touches.
 <td><img src="evals/screenshots/electron-4-env-undone.png" width="250" alt="Commit undone, .env ignored, every change still staged"></td>
 </tr>
 <tr>
-<td>Kill it and rerun asks first, naming the process.</td>
+<td>Stop it and rerun asks first, naming the process.</td>
 <td>Old build folders go to the Trash, after one more click.</td>
 <td>A commit with <code>.env</code> in it, undone; nothing lost.</td>
 </tr>
@@ -108,7 +108,7 @@ kill = Mutation("process_kill", {pid: owner.pid})
 rerun = Mutation("command_rerun", {historyId: "h_1765300000000_a1"})
 card = FixCard("Port 3000 is taken", "Another process is listening on port 3000.", ["Error: listen EADDRINUSE: address already in use :::3000"], "EADDRINUSE", [who], [fix])
 who = PortOwner(3000, owner)
-fix = ActionButton("Kill it and rerun", "kill " + owner.pid + " && npm run dev", Action([@Run(kill), @Run(owner), @Run(rerun)]), "primary", kill, "Stop " + owner.project + "?", "Killed and rerunning")
+fix = ActionButton("Stop it and rerun", "kill " + owner.pid + " && npm run dev", Action([@Run(kill), @Run(owner), @Run(rerun)]), "primary", kill, "Stop " + owner.project + "?", "Stopped and rerunning")
 ```
 
 Every program goes through wat's checks before a button can act (below): the desktop app, the

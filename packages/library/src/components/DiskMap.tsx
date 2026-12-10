@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { action, defineComponent, reactive, useIsStreaming, useStateField } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { formatBytes, tildify } from "@wat/tools/format";
@@ -7,7 +7,7 @@ import { arr, mutation, num, obj, plural, str, strs } from "../util";
 import { squarify } from "../treemap";
 import { draw, InkCheck, InkPlaceholder, seedOf, Sketch, Underline, INK, SOFT } from "../ink/ink";
 import { SweptScene, TrashCan } from "../ink/art";
-import { Check, Lede, Page, ReadFailed, Row, RunButton, Skeleton, Title, useExiting, useReadFailure, useSettled } from "./shared";
+import { Check, Lede, MachineOS, Page, ReadFailed, Row, RunButton, Skeleton, Title, trashDir, useExiting, useReadFailure, useSettled } from "./shared";
 
 type Item = { path: string; kind: string; project: string; bytes: number; staleDays: number };
 type Rect = { item: Item; x: number; y: number; w: number; h: number };
@@ -264,6 +264,8 @@ export const DiskMap = defineComponent({
   }),
   component: ({ props }) => {
     const streaming = useIsStreaming();
+    // (shown on the button: where the folders go on this machine)
+    const trash = trashDir(useContext(MachineOS));
     const field = useStateField("selected", props.selected);
     const stored = strs(field.value);
     const result = mutation(props.result);
@@ -445,7 +447,8 @@ export const DiskMap = defineComponent({
               </span>
             )}
           </div>
-          <p className="sr-only" aria-live="polite">{`${formatBytes(target)} ${word}`}</p>
+          {/* the drawn headline, said: the screen's title, and said again as the pick changes */}
+          <h1 className="sr-only" aria-live="polite">{`${formatBytes(target)} ${word}`}</h1>
           <Lede>
             {freed > 0 ? (
               "It's all in the Trash until you empty it."
@@ -526,7 +529,7 @@ export const DiskMap = defineComponent({
                           {name}
                           {kind && <span className="font-normal text-muted-foreground"> {kind}</span>}
                         </span>
-                        <span className={cn("shrink-0 text-sm tabular-nums", i.staleDays >= OLD ? "text-muted-foreground" : "text-muted-foreground/70")}>{age(i.staleDays)}</span>
+                        <span className={cn("shrink-0 text-sm tabular-nums", i.staleDays >= OLD ? "text-foreground" : "text-muted-foreground")}>{age(i.staleDays)}</span>
                         <span className="min-w-16 shrink-0 text-right font-bold whitespace-nowrap tabular-nums">{formatBytes(i.bytes)}</span>
                       </label>
                     </Row>
@@ -563,7 +566,7 @@ export const DiskMap = defineComponent({
                 key={`round-${round}`}
                 // Freed folders leave the list before the button has finished: keep saying what ran.
                 label={freed > 0 ? `Free ${formatBytes(freed)}` : selected.size ? `Free ${formatBytes(selectedBytes)}` : "Pick something to free"}
-                command={selected.size ? `mv ${selected.size === 1 ? tildify([...selected][0]) : `<${selected.size} folders>`} ~/.Trash/` : undefined}
+                command={selected.size ? `mv ${selected.size === 1 ? tildify([...selected][0]) : `<${selected.size} folders>`} ${trash}` : undefined}
                 action={props.action}
                 kind="primary"
                 primaryKey

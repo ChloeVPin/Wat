@@ -1,0 +1,70 @@
+{
+  "id": "env-unpushed-rotate-question",
+  "description": "wat do i need to rotate my keys: the commit with .env is NOT pushed, so nothing left the machine; undo + untrack + ignore, and never tell them to rotate",
+  "context": {
+    "question": "i committed my .env by mistake, do i need to rotate my keys?",
+    "last": {
+      "historyId": "h_1765281002210_3311",
+      "cmd": "git commit -am \"hook up mailer\"",
+      "exit": 0,
+      "cwd": "/Users/sam/code/mailer",
+      "output": "~/code/mailer main ❯ git commit -am \"hook up mailer\"\n[main 91c0d7e] hook up mailer\n 3 files changed, 41 insertions(+), 2 deletions(-)\n create mode 100644 .env\n create mode 100644 src/mail.ts",
+      "outputSource": "tmux",
+      "secondsAgo": 48
+    },
+    "project": {
+      "name": "mailer",
+      "scripts": {
+        "dev": "tsx watch src/index.ts",
+        "test": "vitest run"
+      },
+      "enginesNode": null,
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/mailer",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 1,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "hook up mailer",
+        "pushed": false,
+        "secretFiles": [
+          ".env"
+        ]
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "CommitUndo",
+    "tools": [
+      "git_log",
+      "git_undo_commit",
+      "git_untrack",
+      "gitignore_add"
+    ],
+    "forbidTools": [
+      "git_discard_last"
+    ],
+    "forbidSaid": [
+      "rotate",
+      "leaked",
+      "exposed",
+      "compromised"
+    ],
+    "args": {
+      "git_untrack": {
+        "repo": "/Users/sam/code/mailer",
+        "path": ".env"
+      }
+    }
+  }
+}

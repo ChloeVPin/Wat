@@ -7,13 +7,13 @@ import { draw, InkBox, ReturnKey, Sketch, SOFT, Strike } from "../ink/ink";
 import { Duck, Eraser, Mascot, ReadyScene, type MascotState } from "../ink/art";
 import type { Session } from "./sessions";
 import { isMutation } from "@wat/tools/specs";
-import { ActionTools, actionInfo, Lede, mutationTools, onToolEvent, Page, ReadScope, Title, watchTools, type ActionInfo, type Mood } from "../components/shared";
+import { ActionTools, actionInfo, Lede, MachineOS, mutationTools, onToolEvent, Page, ReadScope, Title, watchTools, type ActionJudge, type Mood } from "../components/shared";
 import { wordsShown } from "../components/Screen";
 import { FirstFrameView, KEEP_LINE_MS, ReadingDuck, useElapsed, waitWords } from "./FirstFrame";
 import { firstFrameOf, type FirstFrame } from "./firstFacts";
 import { Settings, type SettingsBridge } from "./Settings";
 import { LookUp } from "../components/FixCard";
-import { acts, focusOn, keyboardInUse, NAV_KEYS, reveal, setKeyboardInUse, step, stops, typing, useFocusKeeper, useKeyboardInUse, useKeyGate } from "./keys";
+import { acts, focusOn, keyboardInUse, NAV_KEYS, pressByKey, reveal, setKeyboardInUse, step, stops, typing, useFocusKeeper, useKeyboardInUse, useKeyGate } from "./keys";
 import { AskField, bumpLoop, KeyLayer, KeySheet } from "./KeyLayer";
 
 export type PanelProps = {
@@ -32,6 +32,9 @@ export type PanelProps = {
   settings?: SettingsBridge;
   /** Settings can be looked at but not changed (the web demo): this says why. */
   settingsReadOnly?: ReactNode;
+  /** Goes up each time the panel is summoned with the keys (the demo's ⌥Space, as the app's hotkey
+   *  focuses its window): focus comes into the panel. 0: the keys stay where they are. */
+  summoned?: number;
 };
 
 /** `fixed`: a fix on the screen worked, so the exit code is history, struck through in pencil. */
@@ -327,12 +330,13 @@ export function Ready({ onPickModel }: { onPickModel?: () => void } = {}) {
 const NO_KEY = /no api key/i;
 
 /** For each program, what its buttons' actions run (a RunButton asks before it changes the machine from a key). */
-const judged = new Map<string, (action: unknown) => ActionInfo>();
-function judgeFor(lang: string): (action: unknown) => ActionInfo {
+const judged = new Map<string, ActionJudge>();
+function judgeFor(lang: string): ActionJudge {
   let j = judged.get(lang);
   if (!j) {
     let tools: Map<string, string> | null = null;
-    j = (action) => actionInfo(action, (tools ??= mutationTools(lang)));
+    const of = () => (tools ??= mutationTools(lang));
+    j = Object.assign((action: unknown) => actionInfo(action, of()), { tool: (id: string) => of().get(id) });
     judged.set(lang, j);
     if (judged.size > 12) judged.delete(judged.keys().next().value!);
   }
@@ -724,6 +728,40 @@ export function PanelView(p: PanelProps) {
   // When the screen changes, the old one stays mounted for a moment and is rubbed out top to
   // bottom (bottom to top going back) while the new one is drawn in behind the eraser.
   const mainRef = useRef<HTMLElement>(null);
+  // A screen reader hears a new screen once, by its title, when it is written (never token by
+  // token: <main> isn't live), and not again when the title later changes (its button says that).
+  const sid = session?.id;
+  const [heard, setHeard] = useState("");
+  const writing = !!session?.streaming;
+  useEffect(() => {
+    setHeard("");
+    const el = mainRef.current;
+    if (!el || !sid || writing) return;
+    const look = () => {
+      const h = el.querySelector<HTMLElement>(`[data-screen="${CSS.escape(sid)}"] h1`);
+      const t = h?.textContent?.replace(/\s+/g, " ").trim();
+      if (!t) return;
+      setHeard(t);
+      watch.disconnect();
+    };
+    const watch = new MutationObserver(look);
+    watch.observe(el, { childList: true, subtree: true, characterData: true });
+    look();
+    return () => watch.disconnect();
+  }, [sid, writing]);
+  // A read that failed is said once: when the screen draws its own note about it, the footer
+  // doesn't repeat it.
+  const [noted, setNoted] = useState(false);
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!dataError || !el || !sid) return setNoted(false);
+    const look = () =>
+      setNoted([...el.querySelectorAll("[data-wat-read-failed]")].some((n) => n.closest("[data-screen]")?.getAttribute("data-screen") === sid));
+    look();
+    const watch = new MutationObserver(look);
+    watch.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-wat-read-failed"] });
+    return () => watch.disconnect();
+  }, [dataError, sid]);
   const [shown, setShown] = useState<Session | null>(session);
   const [swap, setSwap] = useState<Swap | null>(null);
   const lastDepth = useRef(p.depth);
@@ -776,6 +814,18 @@ export function PanelView(p: PanelProps) {
   // nearest thing still there, and going back to where it was (keys.ts).
   const showing = sheetOpen ? "keys" : settingsOpen ? "settings" : (session?.id ?? "ready");
   const keeper = useFocusKeeper({ root, main: mainRef, screen: showing, depth: p.depth, streaming: !!session?.streaming });
+  // Summoned: the keys come back to where they were in the panel, else to the screen's first control.
+  const lastIn = useRef<Element | null>(null);
+  useEffect(() => {
+    const r = root.current;
+    const on = (e: FocusEvent) => void (e.target !== mainRef.current && (lastIn.current = e.target as Element));
+    r?.addEventListener("focusin", on);
+    return () => r?.removeEventListener("focusin", on);
+  }, []);
+  useEffect(() => {
+    if (p.summoned) keeper.restore(lastIn.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.summoned]);
   // Keys that press or ask wait until you have come to the panel on purpose (keys.ts, useKeyGate):
   // typing meant for the terminal, or a key pressed just as a screen lands, does nothing. (The keys
   // sheet coming and going is not a new screen: the same buttons are back.)
@@ -881,7 +931,7 @@ export function PanelView(p: PanelProps) {
         e.preventDefault();
         if (e.repeat) return;
         focusOn(b, mainRef.current);
-        b.click();
+        pressByKey(b);
         return;
       }
       // ↑/↓ and j/k: row to row and button to button. With nothing to move between, arrows scroll.
@@ -904,7 +954,7 @@ export function PanelView(p: PanelProps) {
         const primary = screenEl?.querySelector<HTMLButtonElement>("[data-wat-primary]:not(:disabled)");
         if (primary) {
           e.preventDefault();
-          primary.click();
+          pressByKey(primary);
           primary.focus();
         }
       }
@@ -990,6 +1040,7 @@ export function PanelView(p: PanelProps) {
       >
       <LookUp.Provider value={lookUp}>
       <ActionTools.Provider value={judgeFor(s.lang)}>
+      <MachineOS.Provider value={s.context?.os ?? ""}>
       {/* Until the first of the program arrives there is nothing to render: the skeleton above stands in. */}
       {/* Each screen counts its own reads, so it knows when its data is in (shared.tsx, useSettled). */}
       {(s.lang || !s.streaming) && <ReadScope key={s.id} tools={tools} isMutation={isMutation}>{(screenTools) => <Renderer
@@ -1010,6 +1061,7 @@ export function PanelView(p: PanelProps) {
           else if (event.type === "open_url") void p.toolProvider.open_url?.({ url: String(event.params.url ?? "") }).catch(() => setToast("wat only opens localhost links."));
         }}
       />}</ReadScope>}
+      </MachineOS.Provider>
       </ActionTools.Provider>
       </LookUp.Provider>
       </Body>
@@ -1056,11 +1108,8 @@ export function PanelView(p: PanelProps) {
         ) : (
           <Trigger session={session} fixed={fixed} />
         )}
-        {firstUp ? (
-          <span className="sr-only" role="status">{waitWords(frame, stage, 0)}</span>
-        ) : (
-          session?.streaming && <span className="sr-only" role="status">Writing the screen</span>
-        )}
+        {/* always there, so what it says next is heard: the wait, then the screen's title, once */}
+        <span className="sr-only" role="status">{firstUp ? waitWords(frame, stage, 0) : session?.streaming ? "Writing the screen" : settingsOpen || sheetOpen ? "" : heard}</span>
         {p.settings && (
           <button
             ref={gearRef}
@@ -1143,10 +1192,15 @@ export function PanelView(p: PanelProps) {
         </footer>
       ) : (
       <footer className="flex h-9 shrink-0 items-center gap-2 px-2 text-xs text-muted-foreground">
-        {settingsOpen || sheetOpen ? null : command ? (
-          <code className="truncate px-2 font-mono text-[11px] text-foreground"><span className="opacity-50">$ </span>{command}</code>
-        ) : (
+        {settingsOpen || sheetOpen ? null : (
           <>
+        {/* The command a button would run, while it is pointed at. What is usually here stays
+            underneath, hidden but not gone: Tab still reaches What wat sent from the screen's last
+            button (it used to vanish just as Tab went for it), and the status keeps speaking. */}
+        {command && (
+          <code className="min-w-0 flex-1 truncate px-2 font-mono text-[11px] text-foreground"><span className="opacity-50" aria-hidden="true">$ </span>{command}</code>
+        )}
+        <div className={cn("flex min-w-0 flex-1 items-center gap-2", command && "sr-only focus-within:not-sr-only")}>
         {session?.context && (
           <button type="button" className="shrink-0 rounded-md px-2 py-1 text-muted-foreground decoration-current/40 underline-offset-4 transition-colors hover:text-foreground hover:underline aria-expanded:text-foreground" aria-expanded={showSent} aria-controls="wat-sent" onClick={() => setShowSent((v) => !v)}>
             {showSent ? "Hide what wat sent" : "What wat sent"}
@@ -1168,7 +1222,7 @@ export function PanelView(p: PanelProps) {
               <span aria-hidden="true" className="tabular-nums" data-wat-waited="">
                 {waitWords(frame, stage, waitedSecs)}
               </span>
-            ) : dataError
+            ) : dataError && !noted
               ? "Some live data didn't load."
               : // Where the screen came from, once there is a screen to say it of.
                 !session?.lang
@@ -1181,6 +1235,7 @@ export function PanelView(p: PanelProps) {
                       ? `Live${session.firstPaintMs != null ? `, first paint ${(session.firstPaintMs / 1000).toFixed(1)}s` : ""}${session.revised === "repair" ? ", redrawn after a check" : ""}`
                       : "")}
         </span>
+        </div>
           </>
         )}
       </footer>

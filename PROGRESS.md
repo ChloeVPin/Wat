@@ -80,6 +80,21 @@ How to try it, the safety rules and the checks: `README.md`.
   no twins on any of 17 states. Long primary labels wrap balanced, key on the last line (440 and 390
   px). After a fix the scene slides instead of jumping 53 px (frame by frame). Reduced motion: every
   drawing complete on the first frame. 166 visual states (118 rebaselined), 110 flows, e2e 34 checks.
+- Truths pass (Dec 10, later): a chain that stopped after a change offers one button for what is
+  left ("Rerun npm run dev" after a stop whose rerun failed; the .env undo's untrack and ignore), and
+  never repeats a step that ran. The disk command names the Trash the machine has (`~/.Trash/` on a
+  Mac, `~/.local/share/Trash/files/` on Linux). The footer no longer says live data didn't load when
+  the screen already says which read failed. One name per thing: "Stop it and rerun" (never "Kill"),
+  the Trash. The .env rule: unpushed, the screen never says rotate, leaked or exposed; pushed, it never
+  says it is safe. New eval check `forbidSaid` (words in the screen's own strings) and 2 fixtures.
+  Live, 21 fixtures (.env, undo, port, disk, branches and others), both prompts side by side at
+  11:19-11:23 UTC (three 429s on each side rerun together): new 21/21, old 18/21 (a FixCard for a
+  pushed .env; "rotate" and "leaked" for unpushed ones). A screen reader's press is a click; key
+  presses still arm and wait. axe on the demo (11 scenarios and the closed page, light/dark, desktop/phone): 48/48 clean,
+  before every state failed (main inside an aside, no main or h1). Text contrast measured past the grid:
+  60 texts under 4.5:1 before, 0 after (a darker muted ink, red and green). 200% zoom: nothing cut
+  off; reduced motion: the duck stands still. In the demo, Alt+Space hands the keys to the panel.
+  166 visual states (14 rebaselined), 115 flows, e2e 34 checks.
 - Security review, second round (Dec 10, later): attacks run against the guard, the key gate, the
   early-text gate and the context. Fixed with tests: a screen's own button (PortMap, DiskMap,
   BranchCleaner, MediaPanel, Standup) asks from live data, so its action may now run only that
@@ -158,8 +173,8 @@ How to try it, the safety rules and the checks: `README.md`.
   user's `config.toml` (a tool call ends the turn); OpenCode still starts the user's MCP servers,
   without offering their tools; Claude Code gets its whole `CLAUDE_CODE_*` prefix (minus a running
   session's own variables), broader than its login needs. See `apps/panel/src/main/ai/README.md`.
-- When a chain stops part way, the screen says what ran and shows the whole command, but offers no
-  button to finish the remaining steps: that is left to the terminal.
+- axe on the component gallery (a dev page): its panel's main sits inside an aside, and half-written
+  screens have no h1 until their title streams in.
 - The web demo's "Install wat" link points at https://github.com/ChloeVPin/wat, which doesn't
   exist yet: the owner creates it and pushes main (`REPO_URL` in `apps/web-demo/src/App.tsx`).
 

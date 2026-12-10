@@ -18,13 +18,15 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  *   &slow=<ms>              every read on the demo machine takes that much longer, to watch a
  *                           screen wait for its data (it must never say "nothing" before it's in)
  *   &fail-read=tool[:n],…   the first n reads (default 1) of that tool fail, so Try again works
+ *   &fail-first=tool[:n],…  the first n calls (default 1) of that tool fail, changes included,
+ *                           without touching the machine: a chain stops part way, then can finish
  */
 const SEARCH = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
 const SLOW = Math.max(0, Number(SEARCH.get("slow")) || 0);
 const read = (ms: number) => sleep(ms + SLOW);
-const failReads = () =>
+const failFirst = (param: string) =>
   new Map(
-    (SEARCH.get("fail-read") ?? "")
+    (SEARCH.get(param) ?? "")
       .split(",")
       .map((s) => s.trim().split(":"))
       .filter(([t]) => !!t)
@@ -224,7 +226,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
       await sleep(420);
       const p = state.ports.find((x) => x.pid === pid);
       if (!p) return { ok: false, pid, signal: signal ?? "SIGTERM", stillRunning: false, message: `No process with pid ${pid}.` };
-      if (p.isDocker) throw new Error("That port belongs to Docker. Stop the container instead of killing the proxy.");
+      if (p.isDocker) throw new Error("That port belongs to Docker. Stop its container instead.");
       state.ports = state.ports.filter((x) => x.pid !== pid);
       return { ok: true, pid, signal: signal ?? "SIGTERM", stillRunning: false, message: `Stopped ${p.project} (pid ${pid}).` };
     },
@@ -377,10 +379,11 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
   }
 
   // &fail-read: those reads fail their first n times (after their usual wait), then work.
-  const failing = failReads();
+  // &fail-first: the same for any tool, changes too (they fail before touching anything).
+  const failing = [...[...failFirst("fail-read")].filter(([name]) => !isMutation(name)), ...failFirst("fail-first")];
   for (const [name, n] of failing) {
     const impl = impls[name as keyof ToolImpls] as ((a: unknown) => Promise<unknown>) | undefined;
-    if (!impl || isMutation(name)) continue;
+    if (!impl) continue;
     let left = n;
     (impls as Record<string, unknown>)[name] = async (args: unknown) => {
       if (left <= 0) return impl(args);

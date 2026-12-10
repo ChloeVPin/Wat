@@ -238,6 +238,9 @@ describe("the checks catch bad programs", () => {
     expect(checkProgram(p, { expect: { ...base, tools: ["command_rerun"] } }).checks.expect.ok).toBe(false);
     expect(checkProgram(p, { expect: { ...base, forbidTools: ["process_kill"] } }).checks.expect.ok).toBe(false);
     expect(checkProgram(p, { expect: { ...base, forbidText: ["KILL "] } }).checks.expect.ok).toBe(false);
+    // forbidSaid reads every word the screen says, not only what it runs
+    expect(checkProgram(p, { expect: { ...base, forbidSaid: ["stop pid"] } }).checks.expect.ok).toBe(false);
+    expect(checkProgram(p, { expect: { ...base, forbidSaid: ["rotate"] } }).checks.expect.ok).toBe(true);
     expect(checkProgram(p, { expect: { ...base, args: { port_owner: { port: 8080 } } } }).checks.expect.ok).toBe(false);
   });
 });

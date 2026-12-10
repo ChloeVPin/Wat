@@ -46,13 +46,13 @@ export const ActionButton = defineComponent({
   description:
     "A button that does one real thing when clicked. `command` is the equivalent shell command; for a copy, exactly the text it copies (shown under the button). Give `confirm` (a short question naming exactly what is touched) for anything destructive.",
   props: z.object({
-    label: z.string().describe('Verb first, plain words: "Kill it and rerun"'),
+    label: z.string().describe('Verb first, plain words: "Stop it and rerun"'),
     command: z.string().describe("equivalent shell command, e.g. \"kill 48211 && npm run dev\""),
     action: action(),
     kind: z.enum(KINDS).optional().describe("primary for the one recommended fix (only one per screen)"),
     result: mutationRef.optional(),
     confirm: z.string().optional().describe('second-click question for destructive actions: "Stop pid 48211?"'),
-    doneLabel: z.string().optional().describe('what the button says after it worked: "Killed and rerun"'),
+    doneLabel: z.string().optional().describe('what the button says after it worked: "Stopped and rerunning"'),
   }),
   component: ({ props }) => {
     const lead = useContext(LeadAction);
@@ -99,7 +99,7 @@ const NOTICE = ["missing", "tip", "warning", "ok"] as const;
 export const Notice = defineComponent({
   name: "Notice",
   description:
-    'One honest line. "missing" = something wat could not determine and how to provide it; "tip"; "warning" = a consequence the user must know (e.g. rotate keys); "ok".',
+    'One honest line. "missing" = something wat could not determine and how to provide it; "tip"; "warning" = a consequence the user must know (e.g. others may already have pulled it); "ok".',
   props: z.object({
     kind: z.enum(NOTICE),
     text: z.string(),

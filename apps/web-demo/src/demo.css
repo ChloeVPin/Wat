@@ -46,11 +46,11 @@ body { background: #ececec; }
 .demo-shell :is(.demo-top, .demo-term-bar, .demo-chips) :is(button, a):focus-visible { outline: 2px solid var(--biro); outline-offset: 2px; border-radius: 6px; }
 
 .demo-top { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 14px 24px 12px; }
-.demo-note { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink-soft); }
+.demo-note { margin: 0; font-size: 14px; line-height: 1.45; color: var(--muted-foreground); }
 .demo-note b { font-weight: 700; color: var(--ink); background: linear-gradient(transparent 55%, var(--hl-wash) 55%, var(--hl-wash) 90%, transparent 90%); padding: 0 2px; margin: 0 -2px; }
 .demo-note a { color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-color: var(--hl); text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .demo-note a:hover { text-decoration-thickness: 4px; }
-.demo-theme { flex: none; font: inherit; font-size: 13.5px; color: var(--ink-soft); background: none; border: 0; padding: 2px 4px; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 4px; }
+.demo-theme { flex: none; font: inherit; font-size: 13.5px; color: var(--muted-foreground); background: none; border: 0; padding: 2px 4px; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 4px; }
 .demo-theme:hover { color: var(--ink); text-decoration-style: wavy; text-decoration-color: var(--hl); }
 
 .demo-stage { flex: 1; min-height: 0; display: flex; padding: 0 24px; }
@@ -106,7 +106,7 @@ body { background: #ececec; }
 /* Scenario chips: small inked buttons on the page. */
 /* inline-blocks in a balanced block, so a second row (if any) is as long as the first */
 .demo-chips { padding: 10px 20px 14px; text-wrap: balance; line-height: 0; scroll-padding-inline: 12px; }
-.demo-chips-label { display: inline-block; vertical-align: middle; margin: 4px 8px 4px 4px; font-size: 14px; line-height: 1.3; color: var(--ink-soft); }
+.demo-chips-label { display: inline-block; vertical-align: middle; margin: 4px 8px 4px 4px; font-size: 14px; line-height: 1.3; color: var(--muted-foreground); }
 .demo-chip { display: inline-block; vertical-align: middle; margin: 4px; font: inherit; font-size: 13.5px; font-weight: 600; line-height: 1.3; color: var(--ink); background: none; border: 0; padding: 5px 12px 6px; cursor: pointer; transition: transform 100ms; }
 .demo-chip::before { content: ""; position: absolute; inset: 4px 3px; z-index: -20; border-radius: 6px; background: var(--hl-wash); opacity: 0; transform: rotate(-0.8deg); transition: opacity 140ms; }
 .demo-chip:hover::before { opacity: 1; }

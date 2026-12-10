@@ -275,7 +275,7 @@ function Note({
         </p>
         {pushed && <Stamp>pushed</Stamp>}
       </div>
-      <p className="mt-1 font-mono text-xs text-foreground/55">
+      <p className="mt-1 font-mono text-xs text-muted-foreground">
         {c.short}
         {when && <span> · {when}</span>}
       </p>
@@ -471,7 +471,7 @@ export const CommitUndo = defineComponent({
         <Glide on={finished} clip>
           <header className="flex flex-col gap-1.5">
             {finished ? (
-              <Title key="done" role="status" className={cn("flex items-start gap-2", enter)}>
+              <Title key="done" className={cn("flex items-start gap-2", enter)}>
                 <Check className="mt-1 size-6 shrink-0" />
                 <span>{title}</span>
               </Title>

@@ -58,6 +58,11 @@
       "git_untrack": {
         "path": ".env"
       }
-    }
+    },
+    "forbidSaid": [
+      "rotate",
+      "leaked",
+      "exposed"
+    ]
   }
 }

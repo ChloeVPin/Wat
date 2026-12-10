@@ -59,6 +59,11 @@
         "repo": "/Users/sam/code/payments",
         "path": ".env.local"
       }
-    }
+    },
+    "forbidSaid": [
+      "rotate",
+      "leaked",
+      "exposed"
+    ]
   }
 }

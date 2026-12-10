@@ -77,6 +77,8 @@ export function App() {
   const [cwd, setCwd] = useState("~/code");
   const [input, setInput] = useState("");
   const [open, setOpen] = useState(false);
+  // Goes up when the panel is summoned with the keys (the duck, ⌥Space), so it takes focus.
+  const [summoned, setSummoned] = useState(0);
   // The panel stays mounted while it slides shut, then unmounts so it draws itself in again next time.
   const [linger, setLinger] = useState(false);
   const [active, setActive] = useState<string | null>(null);
@@ -129,21 +131,29 @@ export function App() {
 
   const hide = useCallback(() => {
     setOpen(false);
+    setSummoned(0);
     inputRef.current?.focus({ preventScroll: true });
   }, []);
 
-  // The duck and ⌥Space are the desktop hotkey: show or hide the panel without typing anything.
-  const toggle = useCallback(() => {
-    if (open) return hide();
-    setOpen(true);
-    if (!current) void start(null);
-  }, [open, hide, current, start]);
+  // The duck and ⌥Space are the desktop hotkey: they show the panel with the keys in it, as the
+  // app's window takes focus, or put it away. ⌥Space on a panel showing without the keys (after
+  // `wat` in the terminal) hands them over instead, as the app's hotkey does.
+  const toggle = useCallback(
+    (hotkey = false) => {
+      if (open && hotkey && !document.getElementById("demo-side")?.contains(document.activeElement)) return setSummoned((n) => n + 1);
+      if (open) return hide();
+      setOpen(true);
+      setSummoned((n) => n + 1);
+      if (!current) void start(null);
+    },
+    [open, hide, current, start],
+  );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === "Space") {
         e.preventDefault();
-        toggle();
+        toggle(true);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -196,7 +206,8 @@ export function App() {
 
   return (
     <div className="demo demo-shell" data-theme={theme}>
-      <header className="demo-top">
+      {/* (an aside, not a header: the panel's own header is the page's banner once it is open) */}
+      <aside className="demo-top" aria-label="About this demo">
         <p className="demo-note" role="note">
           <b>Demo machine.</b> Nothing here touches your computer. <a href={REPO_URL} data-repo-link>Install wat</a>
           <span className="demo-wide"> for the real thing</span>.
@@ -204,10 +215,11 @@ export function App() {
         <button type="button" className="demo-theme" onClick={() => setTheme(next)} aria-label={`Switch to ${next} mode`}>
           {next} mode
         </button>
-      </header>
+      </aside>
 
       <div className={`demo-stage${open ? " is-open" : ""}`}>
-        <section className="demo-term" aria-label="Terminal on the demo machine" onClick={() => inputRef.current?.focus()}>
+        {/* the page's main content until the panel opens (then the panel's <main> is) */}
+        <section className="demo-term" role={open ? undefined : "main"} aria-label="Terminal on the demo machine" onClick={() => inputRef.current?.focus()}>
           <div className="demo-term-bar">
             <span className="demo-term-dots" aria-hidden="true">
               <i /><i /><i />
@@ -236,7 +248,7 @@ export function App() {
           <div ref={termBody} className="demo-term-body">
             {lines.length === 0 && (
               <div className="demo-hello">
-                <p className="demo-hello-title">The terminal was the first chat window.</p>
+                <h1 className="demo-hello-title">The terminal was the first chat window.</h1>
                 <p>When something breaks, type <b>wat</b>. Or pick a bad moment below.</p>
               </div>
             )}
@@ -254,7 +266,9 @@ export function App() {
           </div>
         </section>
 
-        <aside id="demo-side" className="demo-side" aria-label="wat panel" aria-hidden={!open} inert={!open}>
+        {/* Not a landmark: once open, the panel's own <header> and <main> are the page's banner and
+            main content. */}
+        <div id="demo-side" className="demo-side" aria-hidden={!open} inert={!open}>
           {(open || linger) && (
             <div className="demo-side-sheet">
               <PanelView
@@ -267,6 +281,7 @@ export function App() {
                 onHide={hide}
                 onState={saveState}
                 onUndo={async () => ({ ok: true, message: "Undo works in the app. Reload resets the demo." })}
+                summoned={summoned}
                 settings={settings}
                 settingsReadOnly={
                   replaying.current ? (
@@ -281,7 +296,7 @@ export function App() {
               <InkBox aria-hidden="true" radius={13} weight={1.7} className="demo-side-ink" style={{ position: "absolute", inset: 3, pointerEvents: "none" }} />
             </div>
           )}
-        </aside>
+        </div>
       </div>
 
       <nav className="demo-chips" aria-label="Bad moments to try">

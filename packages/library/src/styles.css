@@ -13,10 +13,13 @@
   --paper-line: #eef0f3;
   --ink: #262a33;
   --ink-soft: #717887;
+  /* text in the soft ink, dark enough to read (4.5:1 on paper and on --muted); strokes keep --ink-soft */
+  --ink-muted: #656b79;
   --hl: #ffcf33;
   --hl-wash: #fff1b8;
-  --pen: #d9412c;
+  --pen: #cf3b27;
   --tick: #26915a;
+  --tick-ink: #1f7a4b;
   --biro: #3b5bdb;
   --beak: #f08a24;
   --eraser: #f4a7b4;
@@ -35,10 +38,12 @@
   --paper-line: #23262e;
   --ink: #ecebe4;
   --ink-soft: #9aa1ae;
+  --ink-muted: #9aa1ae;
   --hl: #f5c211;
   --hl-wash: #4a3f12;
   --pen: #ff7a66;
   --tick: #5fd08f;
+  --tick-ink: #5fd08f;
   --biro: #8aa2ff;
   --beak: #ff9d3d;
   --eraser: #d98593;
@@ -63,11 +68,11 @@
   --primary: var(--ink);
   --primary-foreground: var(--paper);
   --secondary-foreground: var(--ink);
-  --muted-foreground: var(--ink-soft);
+  --muted-foreground: var(--ink-muted);
   --accent-foreground: var(--ink);
   --destructive: var(--pen);
   --ring: var(--biro);
-  --ok: var(--tick);
+  --ok: var(--tick-ink);
 }
 
 /* The marks (ink/marks): arrows, ticks and keys that Shantell Sans and Geist Mono don't have
@@ -218,7 +223,9 @@
 /* Reduced motion: every drawing is there at once, finished. Delays go too: a draw-on's strokes are
    hidden until their turn, so with only the durations cut a drawing still popped in piece by piece. */
 @media (prefers-reduced-motion: reduce) {
-  .wat-root *, .wat-root *::before, .wat-root *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; }
+  /* (once: a loop cut to 0.01ms still loops, and shows a random point of it every frame, so the
+     duck shook instead of standing still) */
+  .wat-root *, .wat-root *::before, .wat-root *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; }
 }
 
 /* ---- Failure scenes (FixCard): each "fixed" state is drawn in with these ---- */

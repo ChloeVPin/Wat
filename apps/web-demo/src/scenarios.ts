@@ -61,7 +61,7 @@ fix = ActionButton("Copy the chmod fix", "chmod +x scripts/deploy.sh && ./script
     context: { ...base, question: null, last: failed("h_1765301300000_h8", "git push", "/Users/sam/code/api", PUSH_OUT), project: api, git: { ...apiGit, ahead: 2, behind: 3, lastCommit: { subject: "Add webhook retries", pushed: false, secretFiles: [] } } },
     lang: `root = Screen([card])
 copy = Mutation("clipboard_copy", {text: "git pull --rebase && git push"})
-card = FixCard("Someone pushed first", "origin/main has 3 commits you don't have, so your 2 can't go on top yet.", [" ! [rejected]        main -> main (non-fast-forward)"], "non-fast-forward", [behind, ahead], [fix], "push-rejected")
+card = FixCard("Someone pushed first", "origin/main has 3 new commits you don't have. Pull them first, then push your 2.", [" ! [rejected]        main -> main (non-fast-forward)"], "non-fast-forward", [behind, ahead], [fix], "push-rejected")
 behind = Fact("New on origin", 3)
 ahead = Fact("Yours, not pushed", 2)
 fix = ActionButton("Copy rebase and push", "git pull --rebase && git push", @Run(copy), "primary", copy, null, "Copied, paste it in your terminal")`,

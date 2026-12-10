@@ -147,7 +147,7 @@ const portOpen = (port) =>
     // until well after the fix is on screen. The panel shows without taking focus, so these keys
     // would reach the terminal; here they are sent to the panel itself, as a window manager that
     // focuses new windows (or focus following the mouse) would, to check that none of them acts.
-    const kill = win.getByRole("button", { name: /Kill it and rerun/ });
+    const kill = win.getByRole("button", { name: /Stop it and rerun/ });
     const BURST = ["Enter", "1", ..."ls", "Enter", " ", "1", "2", "Enter", ..."cd"];
     const burstSent = [];
     let typing = true;
@@ -179,7 +179,7 @@ const portOpen = (port) =>
       first ? `${firstIn} ms after the panel showed: "${first.line.trim().slice(0, 80)}"` : `never seen (panel shown: ${!!shownAt})`,
     );
     await shot("1-port");
-    check("FixCard shows Kill it and rerun", await kill.isVisible().catch(() => false));
+    check("FixCard shows Stop it and rerun", await kill.isVisible().catch(() => false));
     const oldPid = Number(fs.readFileSync(path.join(DEMO, ".pids"), "utf8").split("\n").find((l) => l.includes("old-landing"))?.split("\t")[0] || 0);
     const running = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
     const pressed = await win.evaluate(() => document.querySelectorAll("[data-phase=confirm], [data-phase=running], [data-phase=done]").length);
@@ -341,7 +341,8 @@ const portOpen = (port) =>
     wat(["clean up"], SH, { WAT_HOME: S });
     const pick = ws.getByRole("button", { name: /Pick a model/ });
     await pick.waitFor({ timeout: 15000 }).catch(() => {});
-    check("with no model, the no-key screen leads to settings", (await ws.getByText("wat needs a model.").isVisible().catch(() => false)) && (await pick.isVisible().catch(() => false)));
+    // (in main: the header's status line says a new screen's title too, once, for a screen reader)
+    check("with no model, the no-key screen leads to settings", (await ws.locator("main").getByText("wat needs a model.").isVisible().catch(() => false)) && (await pick.isVisible().catch(() => false)));
     await pick.click().catch(() => {});
     await ws.getByRole("tab", { name: "Your own API key" }).click().catch(() => {});
     await ws.getByRole("button", { name: "Custom", exact: true }).click().catch(() => {});
@@ -375,7 +376,7 @@ const portOpen = (port) =>
       `tried: ${latency.replace(/\s+/g, " ").trim()}; saved: ${JSON.stringify(saved)}`,
     );
     await ws.getByRole("button", { name: /^Try again/ }).click().catch(() => {});
-    const drawn = ws.getByText("Clean up what?");
+    const drawn = ws.locator("main").getByText("Clean up what?");
     await drawn.waitFor({ timeout: 25000 }).catch(() => {});
     await sleep(1200);
     await ws.screenshot({ path: path.join(SHOTS, "electron-14-settings-screen.png") });
@@ -410,10 +411,10 @@ const portOpen = (port) =>
     for (let i = 0; i < 40 && !fs.existsSync(runtime); i++) await sleep(250);
     const chosen = await win2.evaluate(() => window.wat.setProvider({ kind: "acp", agent: "claude" }));
     wat(["clean up"], HOME, { WAT_BASE_URL: "", WAT_API_KEY: "", WAT_MODEL: "" });
-    await win2.getByText("Clean up what?").waitFor({ timeout: 25000 }).catch(() => {});
+    await win2.locator("main").getByText("Clean up what?").waitFor({ timeout: 25000 }).catch(() => {});
     await sleep(800);
     await win2.screenshot({ path: path.join(SHOTS, "electron-9-acp.png") });
-    check("an ACP agent's screen renders in the real app", chosen.ok && (await win2.getByText("Clean up what?").isVisible().catch(() => false)), chosen.ok ? "" : chosen.message);
+    check("an ACP agent's screen renders in the real app", chosen.ok && (await win2.locator("main").getByText("Clean up what?").isVisible().catch(() => false)), chosen.ok ? "" : chosen.message);
     const agentMsgs = fs.existsSync(agentLog) ? fs.readFileSync(agentLog, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
     const init = agentMsgs.find((m) => m.received?.method === "initialize")?.received.params;
     const answers = ["fsAnswer", "fsWriteAnswer", "terminalAnswer"].map((k) => agentMsgs.find((m) => m[k])?.[k]);
@@ -541,7 +542,7 @@ const portOpen = (port) =>
       scripted.stubborn = true;
       await watch();
       wat(["why is port 4321 busy now"], HOME, hEnv);
-      const fallback = win3.getByText("That one didn't come out right.");
+      const fallback = win3.locator("main").getByText("That one didn't come out right.");
       await fallback.waitFor({ timeout: 25000 }).catch(() => {});
       await sleep(1200);
       await win3.screenshot({ path: path.join(SHOTS, "electron-11-fallback.png") });

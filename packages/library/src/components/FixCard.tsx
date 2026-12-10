@@ -372,6 +372,10 @@ export const FixCard = defineComponent({
     // rerun that could only go to the clipboard leaves the problem where it was: the card and its
     // fixes stay, and the button itself says what it did ("Copied").
     const worked = done && outcome?.changed && !LOOK.test(str(done.props.command).trim()) ? done : null;
+    // A fix that stopped part way after changing something (the process stopped, then the rerun
+    // failed): the problem as first written may no longer be true, and the other fixes were for it.
+    // The card says it stopped, and only that fix stays, offering what is left of it.
+    const halted = !worked && outcome?.phase === "error" && outcome.changed ? outcome.label : "";
     // The picture changes to its fixed state once the problem has been rubbed out above it.
     const [drawnFixed, setDrawnFixed] = useState(false);
     useEffect(() => {
@@ -421,7 +425,7 @@ export const FixCard = defineComponent({
         <header className="flex flex-col">
           {worked ? (
             <>
-              <Title key="done" className="flex items-start gap-2 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_both]" role="status">
+              <Title key="done" className="flex items-start gap-2 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_both]">
                 <Check className="mt-1 size-6 shrink-0" />
                 {str(worked.props.doneLabel) || "Fixed"}
               </Title>
@@ -436,18 +440,23 @@ export const FixCard = defineComponent({
                 </Unfold>
               )}
             </>
+          ) : halted ? (
+            <Title key="halted">It stopped part way</Title>
           ) : (
             <Title key="problem">{title || <Skeleton w="60%" h={22} />}</Title>
           )}
+          {/* What the fix did, said once from a region that was there before it (the title stays a
+              heading; the button that said it folds away with the problem). */}
+          <p role="status" className="sr-only">{worked ? str(worked.props.doneLabel) || "Fixed" : ""}</p>
           {cause && !quiet ? (
-            <Fold gone={!!worked}>
+            <Fold gone={!!worked || !!halted}>
               <Lede className="pt-1.5">{cause}</Lede>
             </Fold>
           ) : streaming && !quiet ? (
             <Skeleton w="90%" className="mt-2.5" />
           ) : null}
           {evidence.length > 0 && (
-            <Fold gone={!!worked}>
+            <Fold gone={!!worked || !!halted}>
               <pre className="pt-4 font-mono text-xs leading-[22px] whitespace-pre-wrap text-balance [overflow-wrap:anywhere] text-muted-foreground" aria-label="Relevant output">
                 {evidence.map((line, i) => (
                   <span key={i}>
@@ -481,12 +490,14 @@ export const FixCard = defineComponent({
           <Fold gone={!!worked}>
             <PortHolder.Provider value={live}>
               <div className="flex flex-col gap-3">
-                {actions.map((a, i) => (
-                  // The first fix is the primary one; it is drawn that way before its kind has streamed in.
-                  <LeadAction.Provider key={a.statementId ?? i} value={i === 0}>
-                    {renderNode(a)}
-                  </LeadAction.Provider>
-                ))}
+                {actions.map((a, i) =>
+                  halted && str(a.props.label) !== halted ? null : (
+                    // The first fix is the primary one; it is drawn that way before its kind has streamed in.
+                    <LeadAction.Provider key={a.statementId ?? i} value={i === 0}>
+                      {renderNode(a)}
+                    </LeadAction.Provider>
+                  ),
+                )}
               </div>
             </PortHolder.Provider>
           </Fold>

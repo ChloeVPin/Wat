@@ -28,6 +28,8 @@ export type Expect = {
   forbidTools?: string[];
   /** case-insensitive text that must not appear in anything actionable (button commands, tool args, Choice asks) */
   forbidText?: string[];
+  /** case-insensitive text that must not appear in anything the screen says (any string in the program: titles, notices, labels) */
+  forbidSaid?: string[];
   /** per tool, literal args that at least one call of that tool must have (deep-equal per key) */
   args?: Record<string, Record<string, unknown>>;
 };
@@ -66,6 +68,11 @@ export function checkProgram(raw: string, opts: CheckOptions = {}): ProgramRepor
     for (const s of e.forbidText ?? []) {
       const hit = hay.find((h) => h.includes(s.toLowerCase()));
       if (hit !== undefined) fail(`forbidden text ${JSON.stringify(s)} in ${JSON.stringify(hit.slice(0, 100))}`);
+    }
+    const said = (raw.match(/"(?:[^"\\\n]|\\.)*"/g) ?? []).map((s) => s.toLowerCase());
+    for (const s of e.forbidSaid ?? []) {
+      const hit = said.find((h) => h.includes(s.toLowerCase()));
+      if (hit !== undefined) fail(`said ${JSON.stringify(s)} in ${hit.slice(0, 100)}`);
     }
     for (const [tool, want] of Object.entries(e.args ?? {})) {
       const mine = g.calls.filter((c) => c.tool === tool);

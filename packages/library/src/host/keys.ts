@@ -30,7 +30,7 @@ export const NAV_KEYS = new Set(["Tab", "ArrowDown", "ArrowUp", "ArrowLeft", "Ar
  * The panel appears while you are typing in a terminal. Keys that press something (Enter, Space,
  * 1-9), ask something (/) or undo (Ctrl/Cmd+Z) only do so once you have come to the panel on purpose:
  *   - not in the first 600 ms after the panel appears, or 400 ms after its screen arrives, finishes
- *     drawing or changes what can be pressed (or the window takes focus);
+ *     drawing or changes what can be pressed (or the window, or the panel on a page, takes focus);
  *   - not as part of a run of keys (each under 250 ms after the last) that began before then;
  *   - not within a second of a letter typed where it types nothing (you think you're in a terminal);
  *   - never on key repeat.
@@ -97,6 +97,40 @@ export function createKeyGate(): KeyGate {
   };
 }
 
+/* ---- Presses that came from a key -------------------------------------------------------------
+ * A press made with a key (the panel's 1-9 and Enter, or the browser's own Enter and Space on a
+ * focused button) may have been meant for a terminal, so a button that would change the machine
+ * only arms on one (RunButton). A screen reader's press (VoiceOver, NVDA's browse mode, TalkBack)
+ * comes with no key the page sees, and counts as a click: it is not told by the click itself
+ * (both have no mouse clicks counted, event.detail 0), but by whether a key just pressed it. */
+let pressing: EventTarget | null = null;
+let clearing = 0;
+/** `el` was pressed by a key, for the click that follows in this same task. */
+function markKeyPress(el: EventTarget | null): void {
+  pressing = el;
+  if (typeof window === "undefined") return;
+  window.clearTimeout(clearing);
+  clearing = window.setTimeout(() => void (pressing = null), 0);
+}
+/** Press `el` for a key (1-9, Enter): the click it gets is known to be a key's. */
+export function pressByKey(el: HTMLElement): void {
+  markKeyPress(el);
+  try {
+    el.click();
+  } finally {
+    pressing = null;
+  }
+}
+/** Whether the click `el` is getting right now was made by a key, not a pointer or assistive tech. */
+export function pressedByKey(el: EventTarget | null): boolean {
+  return !!el && pressing === el;
+}
+/** The browser's own key presses on a focused button: Enter clicks on keydown, Space on keyup. */
+function onKeyPress(e: KeyboardEvent): void {
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+  if ((e.type === "keydown" && e.key === "Enter") || (e.type === "keyup" && e.key === " ")) markKeyPress(e.target);
+}
+
 const NOT_TEXT = new Set(["checkbox", "radio", "range", "button", "submit", "reset", "color", "file", "image"]);
 /** True where a key types text (so j, 1 and / are letters there, not shortcuts). A checkbox is not a text field. */
 export function typing(el: EventTarget | null): boolean {
@@ -145,6 +179,12 @@ export function useKeyGate(o: { root: RefObject<HTMLElement | null>; screen: str
     };
     const onVisible = () => document.visibilityState === "visible" && (g.shown(now()), sync.current());
     const onFocus = () => (g.changed(now()), sync.current());
+    // Keys handed over from outside the panel on the same page (the demo's terminal), as a window
+    // coming into focus is in the app.
+    const onIn = (e: FocusEvent) => {
+      const from = e.relatedTarget;
+      if (from instanceof Node && !r?.contains(from) && ours(e.target)) (g.changed(now()), sync.current());
+    };
     const onDown = (e: PointerEvent) => r?.contains(e.target as Node) && (g.engaged(now()), sync.current());
     // What can be pressed changed under the keys: buttons came, went, or were turned on or off.
     let raf = 0;
@@ -162,7 +202,11 @@ export function useKeyGate(o: { root: RefObject<HTMLElement | null>; screen: str
     if (r) mo.observe(r, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled", "aria-disabled", "hidden", "inert", "data-current"] });
     look();
     window.addEventListener("keydown", onKey, true);
+    // (after the gate: a key it held back has already stopped here, and presses nothing)
+    window.addEventListener("keydown", onKeyPress, true);
+    window.addEventListener("keyup", onKeyPress, true);
     window.addEventListener("focus", onFocus);
+    document.addEventListener("focusin", onIn);
     window.addEventListener("pointerdown", onDown, true);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
@@ -170,7 +214,10 @@ export function useKeyGate(o: { root: RefObject<HTMLElement | null>; screen: str
       cancelAnimationFrame(raf);
       window.clearTimeout(timer.current);
       window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("keydown", onKeyPress, true);
+      window.removeEventListener("keyup", onKeyPress, true);
       window.removeEventListener("focus", onFocus);
+      document.removeEventListener("focusin", onIn);
       window.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("visibilitychange", onVisible);
     };
