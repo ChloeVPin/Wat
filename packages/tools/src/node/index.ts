@@ -9,6 +9,7 @@ import os from "node:os";
 import { guard, isMutation, TOOL_NAMES, type ToolImpls, type ToolName } from "../specs.ts";
 import { diskJunk, trashPaths } from "./disk.ts";
 import { dockerRemove, dockerSummary } from "./docker.ts";
+import { folderFind, folderSize, revealPath, trashList, trashPutBack } from "./files.ts";
 import { chmodExec, dockerStart, packageAdd } from "./fixes.ts";
 import {
   commitsSince, gitBranches, gitDeleteBranches, gitDiscardLast, gitignoreAdd, gitLog, gitPullRebase, gitPush, gitRevert, gitStatus, gitUndoCommit, gitUntrack, reposScan,
@@ -59,6 +60,9 @@ export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
     media_probe: (a) => mediaProbe(a),
     commits_since: (a) => commitsSince(a, home()),
     toolchain: (a) => toolchain(a, home()),
+    trash_list: (a) => trashList(a, home()),
+    folder_find: (a) => folderFind(a, home()),
+    folder_size: (a) => folderSize(a, home()),
 
     process_kill: (a) => processKill(a, opts.own),
     command_rerun: (a) => commandRerun(a, home(), opts.clipboard),
@@ -76,6 +80,8 @@ export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
     git_push: (a) => gitPush(a, home()),
     docker_remove: (a) => dockerRemove(a),
     media_convert: (a, onProgress) => mediaConvert(a, onProgress, home()),
+    reveal_path: (a) => revealPath(a, home()),
+    trash_put_back: (a) => trashPutBack(a, home()),
     clipboard_copy: (a) => clipboardCopy(a, opts.clipboard),
     open_url: (a) => openUrl(a),
   };
@@ -86,6 +92,8 @@ const DEFAULT_INVERSE: Partial<Record<ToolName, Inverse>> = {
   process_kill: { kind: "guidance", message: "A stopped process can't be brought back. Start it again from your terminal." },
   clipboard_copy: { kind: "guidance", message: "Copying to the clipboard changed nothing on disk.", skip: true },
   open_url: { kind: "guidance", message: "Opening a URL changed nothing on disk.", skip: true },
+  reveal_path: { kind: "guidance", message: "Showing a file in the file manager changed nothing on disk.", skip: true },
+  trash_put_back: { kind: "guidance", message: "Move the item back to the Trash by hand if you want it there again." },
 };
 
 export function createNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
