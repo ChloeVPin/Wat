@@ -4,6 +4,7 @@ import { cn } from "cn";
 import { InkBox, InkSkeleton, Scribble, Tick, INK, OK, RED } from "../ink/ink";
 import { projectHue } from "@wat/tools/format";
 import type { MutationState } from "../util";
+import { keyboardInUse, useKeyboardInUse } from "../host/keys";
 
 export type Kind = "primary" | "secondary" | "danger";
 
@@ -162,8 +163,9 @@ export function useExiting<T>(items: T[], keyOf: (t: T) => string, ms = 560): { 
  * (a button that just said "Stopped" still says it while it is erased).
  */
 export function Row({ gone, fresh, children, className, ...rest }: { gone?: boolean; fresh?: boolean; children: ReactNode } & React.ComponentProps<"li">) {
+  // data-wat-row: ↑/↓ and j/k step through rows (host/keys.ts); a row on its way out is skipped.
   return (
-    <li className={cn(gone && "wat-row-out", fresh && "wat-row-in")} aria-hidden={gone || undefined} inert={gone || undefined} {...rest}>
+    <li className={cn(gone && "wat-row-out", fresh && "wat-row-in")} aria-hidden={gone || undefined} inert={gone || undefined} data-wat-row={gone ? undefined : ""} {...rest}>
       <div className={className}>{children}</div>
     </li>
   );
@@ -304,11 +306,20 @@ export function RunButton(p: RunButtonProps) {
   // hovered or focused, the way a browser shows where a link goes.
   const command = (phase === "running" || done ? ran.current : undefined) ?? p.command;
   const tell = (on: boolean) => window.dispatchEvent(new CustomEvent("wat:command", { detail: on ? command : "" }));
+  // Focus only tells while the keyboard is driving: a screen putting focus on its yellow button
+  // for you is not you pointing at it.
+  const onFocus = () => keyboardInUse() && tell(true);
+  const keys = useKeyboardInUse();
+  const box = useRef<HTMLDivElement>(null);
+  const cancel = () => {
+    setPhase("idle");
+    box.current?.querySelector<HTMLElement>("[data-wat-act]")?.focus({ preventScroll: true });
+  };
   // A button that goes away while hovered must not leave its command in the status line.
   useEffect(() => () => void window.dispatchEvent(new CustomEvent("wat:command", { detail: "" })), []);
 
   return (
-    <div className={cn("flex flex-col gap-1.5", small && "items-end")} data-phase={failed ? "error" : phase} onMouseEnter={() => tell(true)} onMouseLeave={() => tell(false)} onFocus={() => tell(true)} onBlur={() => tell(false)}>
+    <div ref={box} className={cn("flex flex-col gap-1.5", small && "items-end")} data-phase={failed ? "error" : phase} onMouseEnter={() => tell(true)} onMouseLeave={() => tell(false)} onFocus={onFocus} onBlur={() => tell(false)}>
       <div className="flex items-center gap-3" data-run-row="">
         <InkBox
           as="button"
@@ -329,6 +340,7 @@ export function RunButton(p: RunButtonProps) {
           aria-disabled={phase === "running" || done || undefined}
           title={command}
           data-wat-primary={p.primaryKey && !done ? "" : undefined}
+          data-wat-act=""
         >
           <span className="flex items-center gap-2">
             {phase === "running" && <Scribble color={filled ? INK : "currentColor"} />}
@@ -338,10 +350,13 @@ export function RunButton(p: RunButtonProps) {
           {showKey && <span className="text-sm font-normal opacity-60" aria-hidden="true">↵</span>}
         </InkBox>
         {phase === "confirm" && (
-          <button type="button" className="px-1 text-[15px] underline decoration-ink-soft underline-offset-4" onClick={() => setPhase("idle")}>
+          <button type="button" className="px-1 text-[15px] underline decoration-ink-soft underline-offset-4" onClick={cancel} aria-keyshortcuts="Escape" data-wat-cancel="">
             Cancel
+            {keys && !small && <span className="ml-1.5 inline-block font-mono text-xs no-underline opacity-55" aria-hidden="true">esc</span>}
           </button>
         )}
+        {/* out of the flow (sr-only), so arming doesn't move anything */}
+        <span role="status" aria-live="polite" className="sr-only">{phase === "confirm" ? "Press again to confirm, or Escape to cancel." : ""}</span>
       </div>
       {phase === "confirm" && p.confirmDetail && <div className="px-1 text-sm text-muted-foreground">{p.confirmDetail}</div>}
       <div role="status" aria-live="polite" className="empty:hidden">

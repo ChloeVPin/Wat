@@ -169,6 +169,37 @@ const portOpen = (port) =>
     await sleep(1500);
     await shot("8-home");
 
+    // 4b. Keyboard only. "?" shows the keys and Esc puts them away; "/" asks from inside the panel
+    //     and the new screen's yellow button gets focus; "1" only arms a destructive button, Esc
+    //     disarms it, and nothing was deleted.
+    const keysHeading = win.getByRole("heading", { name: "Keys" });
+    await win.keyboard.press("?");
+    const sheetShown = await keysHeading.waitFor({ timeout: 3000 }).then(() => true, () => false);
+    await win.keyboard.press("Escape");
+    await sleep(300);
+    const sheetGone = !(await keysHeading.isVisible().catch(() => false));
+    await win.keyboard.press("/");
+    await win.keyboard.type("which branches can I delete");
+    await win.keyboard.press("Enter");
+    await win.getByRole("button", { name: /^Delete \d+ branch/ }).first().waitFor({ timeout: 25000 }).catch(() => {});
+    await sleep(1500);
+    const focused = await win.evaluate(() => document.activeElement?.textContent?.trim() ?? "");
+    const branchCount = () => spawnSync("git", ["branch", "--format=%(refname:short)"], { cwd: api, encoding: "utf8" }).stdout.trim().split("\n").length;
+    const branchesBefore = branchCount();
+    const phase = () => win.evaluate(() => document.activeElement?.closest("[data-phase]")?.getAttribute("data-phase") ?? null);
+    await win.keyboard.press("1");
+    await sleep(500);
+    const armed = await phase();
+    await shot("8b-keys-armed");
+    await win.keyboard.press("Escape");
+    await sleep(400);
+    const disarmed = await phase();
+    check(
+      "keyboard: ? and Esc, / asks for a new screen with focus on its yellow button, 1 only arms, Esc disarms",
+      sheetShown && sheetGone && /^Delete \d+ branch/.test(focused) && armed === "confirm" && disarmed === "idle" && branchCount() === branchesBefore,
+      `focus "${focused.slice(0, 24)}", ${armed} -> ${disarmed}, ${branchesBefore} -> ${branchCount()} branches`,
+    );
+
     // 5. Settings bridge: a key goes in and never comes back out; at rest it is encrypted, 0600.
     const KEY = `sk-e2e-${require("node:crypto").randomBytes(16).toString("hex")}`;
     const ai = await win.evaluate(async (key) => {

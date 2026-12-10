@@ -14,7 +14,7 @@ type RowProps = { icon: LucideIcon; big: string; label: string; ask: string; loa
 function Row({ icon: Icon, big, label, ask, loading, quiet }: RowProps) {
   const trigger = useTriggerAction();
   return (
-    <InkBox as="button" type="button" radius={12} weight={quiet ? 1.1 : 1.6} stroke={quiet ? "var(--ink-soft)" : undefined} className={cn("flex w-full items-center gap-4 px-4 py-3 text-left transition-transform duration-100 active:translate-y-px", quiet && "text-muted-foreground")} onClick={() => trigger(ask)} disabled={loading}>
+    <InkBox as="button" type="button" radius={12} weight={quiet ? 1.1 : 1.6} stroke={quiet ? "var(--ink-soft)" : undefined} className={cn("flex w-full items-center gap-4 px-4 py-3 text-left transition-transform duration-100 active:translate-y-px", quiet && "text-muted-foreground")} onClick={() => trigger(ask)} disabled={loading} data-wat-act="">
       <Icon className="wat-wobble size-7 shrink-0" strokeWidth={1.6} aria-hidden="true" />
       {loading ? (
         <Skeleton w={150} h={22} />
@@ -84,7 +84,7 @@ export const Choice = defineComponent({
     const streaming = useIsStreaming();
     return (
       <li>
-        <InkBox as="button" type="button" radius={12} className="flex w-full flex-col gap-0.5 px-4 py-3 text-left transition-transform duration-100 active:translate-y-px disabled:opacity-50" disabled={streaming || !str(props.ask)} onClick={() => trigger(str(props.ask))}>
+        <InkBox as="button" type="button" radius={12} className="flex w-full flex-col gap-0.5 px-4 py-3 text-left transition-transform duration-100 active:translate-y-px disabled:opacity-50" disabled={streaming || !str(props.ask)} onClick={() => trigger(str(props.ask))} data-wat-act="">
           <span className="text-[17px] font-bold">{str(props.label, "…")}</span>
           <span className="text-sm text-muted-foreground">{str(props.detail)}</span>
         </InkBox>

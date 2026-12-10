@@ -11,6 +11,8 @@ import { isMutation } from "@wat/tools/specs";
 import { Lede, Page, Title, watchTools, type Mood } from "../components/shared";
 import { ScreenSkeleton } from "../components/Screen";
 import { Settings, type SettingsBridge } from "./Settings";
+import { acts, focusOn, keyboardInUse, NAV_KEYS, reveal, setKeyboardInUse, step, stops, typing, useFocusKeeper, useKeyboardInUse } from "./keys";
+import { AskField, bumpLoop, KeyLayer, KeySheet } from "./KeyLayer";
 
 export type PanelProps = {
   session: Session | null;
@@ -64,9 +66,6 @@ function Sent({ session }: { session: Session }) {
   );
 }
 
-const typing = (el: EventTarget | null) =>
-  el instanceof HTMLElement && (el.tagName === "TEXTAREA" || el.tagName === "INPUT" || el.tagName === "SELECT" || el.isContentEditable);
-
 function useSystemTheme(): "light" | "dark" {
   const [dark, setDark] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   useEffect(() => {
@@ -85,6 +84,8 @@ const TIPS = [
   `${MOD}[ goes back a screen.`,
   `${MOD}Z undoes the last thing I did.`,
   "Enter presses the yellow button.",
+  "Press ? and I'll show you every key.",
+  "Press / to ask me something, right here.",
   "Point at a button and its shell command shows at the bottom.",
   "I never send what's inside your files. Peek at What wat sent.",
   "Quack.",
@@ -192,7 +193,7 @@ export function Ready({ onPickModel }: { onPickModel?: () => void } = {}) {
         <>
           <Title>One thing first.</Title>
           <Lede className="-mt-2">wat needs a model to draw with: an agent you're signed into, or your own key.</Lede>
-          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="flex min-h-12 items-center justify-between gap-3 px-5 text-left text-[17px] font-semibold" onClick={onPickModel} data-wat-primary="">
+          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="flex min-h-12 items-center justify-between gap-3 px-5 text-left text-[17px] font-semibold" onClick={onPickModel} data-wat-primary="" data-wat-act="">
             Pick a model
             <span className="text-sm font-normal opacity-60" aria-hidden="true">↵</span>
           </InkBox>
@@ -294,6 +295,30 @@ export function PanelView(p: PanelProps) {
     });
   };
   useEffect(() => setSettingsOpen(false), [session?.id]);
+
+  // The keys sheet ("?") sits on top like settings; the ask field ("/") replaces the footer.
+  // Each remembers what had focus, to hand it back when it closes.
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const askFrom = useRef<Element | null>(null);
+  const openSheet = () => {
+    setShowSent(false);
+    setSheetOpen(true);
+    requestAnimationFrame(() => sheetRef.current?.focus({ preventScroll: true }));
+  };
+  const closeSheet = () => setSheetOpen(false);
+  const openAsk = () => {
+    if (asking) return;
+    askFrom.current = document.activeElement;
+    setAsking(true);
+  };
+  const closeAsk = () => {
+    if (!asking) return;
+    setAsking(false);
+    requestAnimationFrame(() => keeper.restore(askFrom.current));
+  };
+  useEffect(() => setSheetOpen(false), [session?.id]);
   useEffect(() => {
     const on = () => openSettings();
     window.addEventListener("wat:settings", on);
@@ -343,7 +368,24 @@ export function PanelView(p: PanelProps) {
     return () => clearTimeout(t);
   }, [swap]);
   // In settings the duck is about the settings: a failed screen underneath doesn't worry it.
-  const duck = useDuck(settingsOpen ? null : session, command);
+  const duck = useDuck(settingsOpen || sheetOpen ? null : session, command);
+
+  // Focus never gets lost: a new screen hands it to its first control, a finished action to the
+  // nearest thing still there, and going back to where it was (keys.ts).
+  const showing = sheetOpen ? "keys" : settingsOpen ? "settings" : (session?.id ?? "ready");
+  const keeper = useFocusKeeper({ root, main: mainRef, screen: showing, depth: p.depth, streaming: !!session?.streaming });
+  // The drawn focus loop and the number badges show while the keyboard is in use, not the mouse.
+  const keys = useKeyboardInUse();
+  useEffect(() => {
+    const off = () => setKeyboardInUse(false);
+    const moved = (e: PointerEvent) => Math.abs(e.movementX) + Math.abs(e.movementY) > 3 && off();
+    window.addEventListener("pointerdown", off, true);
+    window.addEventListener("pointermove", moved, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", off, true);
+      window.removeEventListener("pointermove", moved);
+    };
+  }, []);
 
   // Screens on the back stack stay mounted, hidden and inert, so going back returns to exactly
   // what was there: a fix that worked still says so, instead of being rebuilt from live data
@@ -371,10 +413,26 @@ export function PanelView(p: PanelProps) {
   }, [toast]);
 
   useEffect(() => {
+    // The panel's own keys (numbers, j/k, ?, /) only act while focus is the panel's: in the web
+    // demo the terminal and the page around the panel keep their keys.
+    const ours = (t: EventTarget | null) => t === document.body || t === document.documentElement || (t instanceof Node && !!root.current?.contains(t));
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       const mod = e.metaKey || e.ctrlKey;
+      const scope = ours(e.target);
+      const wasKeys = keyboardInUse();
+      if (scope && !mod && !e.altKey && NAV_KEYS.has(e.key) && !typing(e.target)) setKeyboardInUse(true);
       if (e.defaultPrevented) return;
+      const screenEl = root.current?.querySelector<HTMLElement>("[data-current]") ?? null;
       if (e.key === "Escape") {
+        // One step at a time: a button waiting to be confirmed, then whatever sits on top of the
+        // screen, then the panel itself.
+        if (sheetOpen) return closeSheet();
+        const armed = [...(screenEl?.querySelectorAll<HTMLElement>('[data-phase="confirm"] [data-wat-cancel]') ?? [])];
+        if (armed.length) {
+          (armed.find((c) => c.closest("[data-phase]")?.contains(document.activeElement)) ?? armed[0]!).click();
+          return;
+        }
         if (settingsOpen) closeSettings();
         else if (showSent) setShowSent(false);
         else p.onHide?.();
@@ -388,7 +446,8 @@ export function PanelView(p: PanelProps) {
       }
       if (mod && e.key === "[") {
         e.preventDefault();
-        if (settingsOpen) closeSettings();
+        if (sheetOpen) closeSheet();
+        else if (settingsOpen) closeSettings();
         else p.onBack();
         return;
       }
@@ -397,10 +456,46 @@ export function PanelView(p: PanelProps) {
         void p.onUndo().then((r) => setToast(r.message));
         return;
       }
-      if (e.key === "Enter" && !mod && !e.shiftKey && !typing(e.target)) {
+      if (mod || e.altKey || !scope || typing(e.target)) return;
+      if (e.key === "?") {
+        e.preventDefault();
+        if (sheetOpen) closeSheet();
+        else openSheet();
+        return;
+      }
+      if (e.key === "/") {
+        e.preventDefault();
+        openAsk();
+        return;
+      }
+      // 1-9 press the numbered buttons (a destructive one only arms: its confirm still asks).
+      if (/^[1-9]$/.test(e.key)) {
+        const b = acts(screenEl)[Number(e.key) - 1];
+        if (!b) return;
+        e.preventDefault();
+        if (e.repeat) return;
+        focusOn(b, mainRef.current);
+        b.click();
+        return;
+      }
+      // ↑/↓ and j/k: row to row and button to button. With nothing to move between, arrows scroll.
+      const dir = e.key === "ArrowDown" || e.key === "j" ? 1 : e.key === "ArrowUp" || e.key === "k" ? -1 : 0;
+      if (dir) {
+        if (!stops(screenEl).length) return;
+        e.preventDefault();
+        // The first key after the mouse (or after a screen put focus somewhere for you) only shows
+        // where focus is; the next one moves it.
+        const at = document.activeElement;
+        if (!wasKeys && at instanceof HTMLElement && at !== mainRef.current && screenEl?.contains(at)) return reveal(at, mainRef.current);
+        const next = step(screenEl, dir, at);
+        if (next) focusOn(next, mainRef.current, !e.repeat);
+        else bumpLoop(dir);
+        return;
+      }
+      if (e.key === "Enter" && !e.shiftKey) {
         // A focused button handles its own Enter; otherwise Enter runs the screen's primary action.
         if (e.target instanceof HTMLElement && (e.target.tagName === "BUTTON" || e.target.tagName === "A")) return;
-        const primary = root.current?.querySelector<HTMLButtonElement>("[data-current] [data-wat-primary]:not(:disabled)");
+        const primary = screenEl?.querySelector<HTMLButtonElement>("[data-wat-primary]:not(:disabled)");
         if (primary) {
           e.preventDefault();
           primary.click();
@@ -424,7 +519,7 @@ export function PanelView(p: PanelProps) {
             </svg>
           </header>
           <Lede className="-mt-2">{who ? "Add one in settings and this screen gets drawn." : "An agent you're signed into, or your own API key."}</Lede>
-          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="flex min-h-12 items-center justify-between gap-3 px-5 text-left text-[17px] font-semibold" onClick={openSettings} data-wat-primary="">
+          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="flex min-h-12 items-center justify-between gap-3 px-5 text-left text-[17px] font-semibold" onClick={openSettings} data-wat-primary="" data-wat-act="">
             {who ? "Add a key" : "Pick a model"}
             <span className="text-sm font-normal opacity-60" aria-hidden="true">↵</span>
           </InkBox>
@@ -439,7 +534,7 @@ export function PanelView(p: PanelProps) {
           <InkBox dashed radius={10} weight={1.3} className="px-4 py-3 font-mono text-[13px] leading-relaxed whitespace-pre">
             {`{\n  "apiKey": "your key",\n  "model": "model name"\n}`}
           </InkBox>
-          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="min-h-12 self-start px-5 text-[17px] font-semibold" onClick={() => p.onAsk(s.question ?? "")} data-wat-primary="">
+          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="min-h-12 self-start px-5 text-[17px] font-semibold" onClick={() => p.onAsk(s.question ?? "")} data-wat-primary="" data-wat-act="">
             Try again
           </InkBox>
         </Page>
@@ -450,11 +545,11 @@ export function PanelView(p: PanelProps) {
           <Title>That screen didn't come out.</Title>
           <Lede>{s.error}</Lede>
           <div className="flex items-center gap-4">
-            <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="min-h-12 self-start px-5 text-[17px] font-semibold" onClick={() => p.onAsk(s.question ?? "")} data-wat-primary="">
+            <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="min-h-12 self-start px-5 text-[17px] font-semibold" onClick={() => p.onAsk(s.question ?? "")} data-wat-primary="" data-wat-act="">
               Try again
             </InkBox>
             {p.settings && (
-              <button type="button" className="text-[15px] underline decoration-current/40 underline-offset-4" onClick={openSettings}>
+              <button type="button" className="text-[15px] underline decoration-current/40 underline-offset-4" onClick={openSettings} data-wat-act="">
                 Change the model
               </button>
             )}
@@ -474,7 +569,7 @@ export function PanelView(p: PanelProps) {
       {s.error && (
         <p className="mb-3 flex items-baseline gap-2 text-[15px] text-pen" role="alert">
           This screen got cut off.
-          <button type="button" className="underline decoration-current/50 underline-offset-4" onClick={() => p.onAsk(s.question ?? "")}>
+          <button type="button" className="underline decoration-current/50 underline-offset-4" onClick={() => p.onAsk(s.question ?? "")} data-wat-act="">
             Try again
           </button>
         </p>
@@ -511,7 +606,11 @@ export function PanelView(p: PanelProps) {
         </filter>
       </svg>
       <header className="relative flex h-11 shrink-0 items-center gap-2 px-3">
-        {settingsOpen ? (
+        {sheetOpen ? (
+          <Button type="button" variant="ghost" size="icon-xs" className="-ml-1.5" onClick={closeSheet} aria-label="Back to the screen" title="Back  Esc">
+            <ChevronLeftIcon />
+          </Button>
+        ) : settingsOpen ? (
           <Button type="button" variant="ghost" size="icon-xs" className="-ml-1.5" onClick={() => closeSettings()} aria-label="Back to the screen" title="Back  Esc">
             <ChevronLeftIcon />
           </Button>
@@ -525,10 +624,10 @@ export function PanelView(p: PanelProps) {
         <button type="button" className="-my-1 -ml-1 shrink-0 rounded-lg" onClick={duck.poke} aria-label="wat's duck. Click for a tip." title="Quack">
           <Mascot state={duck.state} beat={duck.beat} size={44} />
         </button>
-        {settingsOpen ? (
+        {settingsOpen || sheetOpen ? (
           <span className="flex min-w-0 flex-1 items-center gap-2 font-mono text-xs">
             <span className="text-muted-foreground select-none">wat</span>
-            <span>settings</span>
+            <span>{sheetOpen ? "keys" : "settings"}</span>
           </span>
         ) : (
           <Trigger session={session} />
@@ -552,16 +651,29 @@ export function PanelView(p: PanelProps) {
         {duck.tip && <Bubble text={duck.tip} />}
       </header>
 
-      <main className="relative flex-1 overflow-x-hidden overflow-y-auto px-4 pt-2 pb-4 [scrollbar-color:color-mix(in_srgb,var(--ink-soft)_45%,transparent)_transparent] [scrollbar-width:thin]" aria-live="off" ref={mainRef}>
+      {/* Focus waits on <main> while a screen is being drawn (tabIndex -1: never a Tab stop). Inside
+          it the keyboard's focus is the drawn loop (KeyLayer), not the browser's ring. */}
+      <main
+        className="relative flex-1 overflow-x-hidden overflow-y-auto px-4 pt-2 pb-4 outline-none [scrollbar-color:color-mix(in_srgb,var(--ink-soft)_45%,transparent)_transparent] [scrollbar-width:thin] [&_:focus-visible]:outline-none"
+        aria-live="off"
+        ref={mainRef}
+        tabIndex={-1}
+      >
+        <KeyLayer main={mainRef} on={keys && !asking} />
+        {sheetOpen && (
+          <div data-current="" data-screen="keys" className="animate-[wat-row-open_240ms_both] outline-none" ref={sheetRef} tabIndex={-1} role="region" aria-label="Keyboard shortcuts">
+            <KeySheet hasUndo={!!p.onUndo} />
+          </div>
+        )}
         {settingsOpen && p.settings && (
-          <div data-current="" className="animate-[wat-row-open_240ms_both]">
+          <div data-current={!sheetOpen || undefined} data-screen="settings" className="animate-[wat-row-open_240ms_both]" hidden={sheetOpen} inert={sheetOpen || undefined}>
             <Settings bridge={p.settings} readOnly={p.settingsReadOnly} copy={copy} onDone={settingsDone} doneLabel={waiting ? "Try again" : "Back to it"} />
           </div>
         )}
         {/* The screen stays mounted under the settings, so it comes back exactly as it was. */}
-        <div hidden={settingsOpen} inert={settingsOpen || undefined}>
+        <div hidden={settingsOpen || sheetOpen} inert={settingsOpen || sheetOpen || undefined}>
         {!session ? (
-          <div data-current={!settingsOpen || undefined}>{p.idle ?? <Ready onPickModel={p.settings && ready === false ? openSettings : undefined} />}</div>
+          <div data-current={(!settingsOpen && !sheetOpen) || undefined} data-screen="ready">{p.idle ?? <Ready onPickModel={p.settings && ready === false ? openSettings : undefined} />}</div>
         ) : (
           <div className={cn("relative", swap && "wat-swap")} data-dir={swap?.dir === -1 ? "back" : undefined} style={swap ? ({ "--vh": `${swap.height}px` } as CSSProperties) : undefined}>
             {/* One shape for every slot, so a screen keeps its state whether it is showing, being
@@ -576,7 +688,8 @@ export function PanelView(p: PanelProps) {
                   hidden={!current && !leaving}
                   inert={!current || undefined}
                   aria-hidden={!current || undefined}
-                  data-current={(current && !settingsOpen) || undefined}
+                  data-current={(current && !settingsOpen && !sheetOpen) || undefined}
+                  data-screen={s.id}
                 >
                   <div style={leaving ? { marginTop: -swap!.scroll } : undefined}>{screen(current ? session : s)}</div>
                 </div>
@@ -595,9 +708,20 @@ export function PanelView(p: PanelProps) {
         </div>
       </main>
 
-      {showSent && !settingsOpen && session?.context && <Sent session={session} />}
+      {showSent && !settingsOpen && !sheetOpen && session?.context && <Sent session={session} />}
+      {asking ? (
+        <footer className="shrink-0">
+          <AskField
+            onClose={closeAsk}
+            onAsk={(q) => {
+              setAsking(false);
+              p.onAsk(q);
+            }}
+          />
+        </footer>
+      ) : (
       <footer className="flex h-9 shrink-0 items-center gap-2 px-2 text-xs text-muted-foreground">
-        {settingsOpen ? null : command ? (
+        {settingsOpen || sheetOpen ? null : command ? (
           <code className="truncate px-2 font-mono text-[11px] text-foreground"><span className="opacity-50">$ </span>{command}</code>
         ) : (
           <>
@@ -607,6 +731,13 @@ export function PanelView(p: PanelProps) {
           </Button>
         )}
         <span className="flex-1" />
+        {/* Once the keyboard is in use, where the rest of the keys are. */}
+        {keys && !toast && (
+          <span className="flex items-center gap-1.5 pr-1" aria-hidden="true">
+            <InkBox radius={4} weight={1.1} seed={77} stroke="var(--ink-soft)" className="px-1.5 font-mono text-[11px] leading-[18px]"><kbd>?</kbd></InkBox>
+            keys
+          </span>
+        )}
         <span role="status" aria-live="polite" className={toast ? "pr-2 text-foreground" : "pr-2"}>
           {toast ||
             (dataError
@@ -620,6 +751,7 @@ export function PanelView(p: PanelProps) {
           </>
         )}
       </footer>
+      )}
     </div>
   );
 }

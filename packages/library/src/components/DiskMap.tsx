@@ -218,6 +218,9 @@ export const DiskMap = defineComponent({
                   type="button"
                   className="absolute"
                   style={{ left: `${(x / MAP_W) * 100}%`, top: `${(y / MAP_H) * 100}%`, width: `${(w / MAP_W) * 100}%`, height: `${(h / MAP_H) * 100}%` }}
+                  // The list below is the keyboard's way through these (↑/↓, Space); tabbing
+                  // through every tile of the map first would be dozens of stops.
+                  tabIndex={-1}
                   aria-pressed={selected.has(item.path)}
                   aria-label={`${item.project} ${KIND_LABEL[item.kind] ?? item.kind}, ${formatBytes(item.bytes)}`}
                   title={`${tildify(item.path)}, ${formatBytes(item.bytes)}`}

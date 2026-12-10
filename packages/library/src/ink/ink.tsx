@@ -46,6 +46,8 @@ export const INK = "var(--ink)";
 export const HL = "var(--hl)";
 export const RED = "var(--pen)";
 export const OK = "var(--tick)";
+/** Blue biro: whatever the keyboard adds to the page (the focus loop, the number badges) is in it. */
+export const BIRO = "var(--biro)";
 export const SOFT = "var(--ink-soft)";
 
 export function seedOf(s: string): number {
@@ -333,11 +335,39 @@ export function InkCheck({ checked, onChange, label, disabled }: { checked: bool
         {/* only a tick the user just made is drawn on; ticks that were already there just show */}
         <Sketch shapes={mark} animate={ticking && !first.current} duration={180} />
       </svg>
-      <input type="checkbox" className="peer absolute inset-0 size-full cursor-default opacity-0" checked={checked} onChange={onChange} aria-label={label} disabled={disabled} />
-      <span className="pointer-events-none absolute -inset-1 hidden rounded-md outline-2 outline-(--biro) peer-focus-visible:block" />
+      {/* Its focus is the panel's drawn loop (FocusLoop), around the whole row. */}
+      <input type="checkbox" className="absolute inset-0 size-full cursor-default opacity-0" checked={checked} onChange={onChange} aria-label={label} disabled={disabled} />
     </span>
   );
 }
+
+/**
+ * The keyboard's focus, drawn: a blue biro loop around the focused thing. The parent sizes and
+ * moves it (it glides from row to row); the stroke keeps its weight while it stretches, and is
+ * inked on when it first appears.
+ */
+export const FocusLoop = memo(function FocusLoop({ w, h, radius = 10, animate }: { w: number; h: number; radius?: number; animate?: boolean }) {
+  const shapes = useMemo(
+    () => (w > 4 && h > 4 ? [roughPath(roundRect(1.5, 1.5, w - 3, h - 3, Math.min(radius, h / 2 - 2)), { seed: 909, roughness: 0.95, bowing: 1.1, stroke: BIRO, strokeWidth: 1.9 })] : []),
+    [w, h, radius],
+  );
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="size-full overflow-visible [&_path]:[vector-effect:non-scaling-stroke]" aria-hidden="true">
+      <Sketch shapes={shapes} animate={animate} duration={230} />
+    </svg>
+  );
+});
+
+/** A circled number in blue biro: the key that presses the button it sits on. */
+export const KeyBadge = memo(function KeyBadge({ n }: { n: number }) {
+  const shapes = useMemo(() => [draw.circle(11, 11, 18.5, { seed: 70 + n, roughness: 0.75, stroke: BIRO, strokeWidth: 1.5, fill: "var(--paper)", fillStyle: "solid" })], [n]);
+  return (
+    <svg viewBox="0 0 22 22" width={22} height={22} className="block overflow-visible" aria-hidden="true">
+      <Sketch shapes={shapes} animate duration={200} stagger={0} />
+      <text x="11" y="15.4" textAnchor="middle" style={{ fontFamily: "var(--font-sans)", fontSize: 12.5, fontWeight: 800, fill: BIRO }}>{n}</text>
+    </svg>
+  );
+});
 
 /** A pencil going round and round: the drawn spinner. */
 export function Scribble({ size = 16, color = INK, className }: { size?: number; color?: string; className?: string }) {
