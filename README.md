@@ -69,6 +69,24 @@ removes it all.
 A screen says nothing about your machine until its reads are back: no "Disk is clean" before the
 disk was read. If a read fails, the screen shows the machine's own error and a Try again.
 
+## What the model writes
+
+The port fix, as the model streams it (one button kept). A `Query` reads the machine, a `Mutation`
+names a typed tool, only a button's action runs one, and the confirm names what it stops from live data:
+
+```
+root = Screen([card])
+owner = Query("port_owner", {port: 3000}, {port: 3000, free: false, pid: 0}, 3)
+kill = Mutation("process_kill", {pid: owner.pid})
+rerun = Mutation("command_rerun", {historyId: "h_1765300000000_a1"})
+card = FixCard("Port 3000 is taken", "Another process is listening on port 3000.", ["Error: listen EADDRINUSE: address already in use :::3000"], "EADDRINUSE", [who], [fix])
+who = PortOwner(3000, owner)
+fix = ActionButton("Kill it and rerun", "kill " + owner.pid + " && npm run dev", Action([@Run(kill), @Run(owner), @Run(rerun)]), "primary", kill, "Stop " + owner.project + "?", "Killed and rerunning")
+```
+
+Every program goes through wat's checks before a button can act (below): the desktop app, the
+hosted demo and the evals share them (`packages/library/src/guard.ts`).
+
 ## Safety
 
 - **Only a click runs a mutation.** A program that runs a mutation anywhere but a button's action is
