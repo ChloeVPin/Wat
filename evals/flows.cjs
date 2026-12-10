@@ -424,6 +424,17 @@ flow("env: undo fails half way (untrack)", [], async (t, g) => {
   t.eq((await g.mutations()).map((c) => c.tool), ["git_undo_commit", "git_untrack"], "gitignore_add never runs after the failure");
   t.ok(await g.sees("git_untrack failed on the demo machine (simulated)."), "the failing step's message is on the screen");
   t.ok(!(await g.sees("Undone, .env ignored")), "never claims it worked");
+  // The undo worked before untrack failed: running the chain again would undo a second commit.
+  const subject = (await g.machine()).repos[API].commits[0]?.subject;
+  const stuck = g.button(/^Stopped part way/).first();
+  t.ok(await stuck.isVisible(), "it says it stopped part way, and offers no Try again");
+  const undone = g.page.getByText("The commit is undone, but a later step failed", { exact: false }).first();
+  t.ok(await undone.waitFor({ timeout: 4000 }).then(() => true, () => false), "once the log is read again, the screen says the commit is already undone");
+  t.ok(!(await g.button(/Undo and unstage everything/).count()), "no other undo is offered (it would undo the commit before)");
+  await stuck.click({ force: true, timeout: 2000 }).catch(() => {}); // (aria-disabled: force the press)
+  await g.page.waitForTimeout(500);
+  t.eq((await g.mutations()).map((c) => c.tool), ["git_undo_commit", "git_untrack"], "pressing it runs nothing again");
+  t.eq((await g.machine()).repos[API].commits[0]?.subject, subject, "no second commit is undone");
 }).query = "&fail-tool=git_untrack";
 
 /* DiskMap */

@@ -231,7 +231,7 @@ export const setMood = (m: Mood) => typeof window !== "undefined" && window.disp
 /**
  * Screens that change once an action has worked (FixCard, CommitUndo) listen here. `changed`:
  * a step changed the machine (not just a copy, a page opened, or a command put on the clipboard
- * instead of being run).
+ * instead of being run). On "error" it means the chain stopped part way, after changing something.
  */
 export type Outcome = { label: string; phase: "done" | "error"; note: string; changed?: boolean };
 /** Tools that look or hand something over; they don't change the machine. */
@@ -452,6 +452,10 @@ export function RunButton(p: RunButtonProps) {
 
   const report = useContext(RunOutcome);
   const [note, setNote] = useState("");
+  // A chain that failed after an earlier step changed the machine (undone, then untracking .env
+  // failed) can't simply run again: that would repeat the steps that worked (undo a second commit,
+  // stop a pid that may now be someone else's). It stays failed, and says why.
+  const [partial, setPartial] = useState(false);
   const run = async () => {
     ran.current = p.command;
     setPhase("running");
@@ -469,9 +473,15 @@ export function RunButton(p: RunButtonProps) {
     }
     const failure = events.find((e) => !e.ok);
     if (failure) {
+      const changed = events.some((e) => e.ok && !e.note && !ONLY_LOOKS.has(e.tool));
+      setPartial(changed);
+      // The chain stopped before its reads (@Run(log) at the end): read them anyway, so the
+      // screen shows the machine as it is now, not the commit that was just undone.
+      const reads = runSteps(p.action).filter((s) => s.refType !== "mutation");
+      if (changed && reads.length) void Promise.resolve(trigger(p.label, undefined, { steps: reads } as never)).catch(() => {});
       setLocalError(failure.message);
       setPhase("error");
-      report?.({ label: p.label, phase: "error", note: failure.message });
+      report?.({ label: p.label, phase: "error", note: failure.message, changed });
       setMood("worried");
       return;
     }
@@ -483,7 +493,7 @@ export function RunButton(p: RunButtonProps) {
   };
 
   const onClick = (e: React.MouseEvent) => {
-    if (phase === "running" || phase === "done") return;
+    if (phase === "running" || phase === "done" || (phase === "error" && partial)) return;
     // A click from a key press (Enter, Space, or 1-9 pressing it for you) comes with no mouse clicks counted.
     const fromKeys = e.detail === 0;
     if (phase !== "confirm" && (question || (fromKeys && info.mutates && !info.copyOnly))) {
@@ -500,6 +510,7 @@ export function RunButton(p: RunButtonProps) {
 
   const failed = phase === "error" || (phase !== "idle" && phase !== "confirm" && status === "error");
   const done = !failed && phase === "done";
+  const stuck = failed && partial;
   const error = p.result?.error || localError;
   const inactive = p.disabled || streaming || !p.action;
 
@@ -509,6 +520,7 @@ export function RunButton(p: RunButtonProps) {
   let text: ReactNode = p.label;
   if (asking && !again) text = question;
   else if (done) text = p.doneLabel || (info.copyOnly ? "Copied" : "Done");
+  else if (stuck) text = "Stopped part way";
   else if (failed) text = "Try again";
 
   const showKey = (p.primaryKey && (phase === "idle" || asking) && !inactive) || again;
@@ -551,7 +563,7 @@ export function RunButton(p: RunButtonProps) {
           )}
           onClick={onClick}
           disabled={inactive && phase === "idle"}
-          aria-disabled={phase === "running" || done || undefined}
+          aria-disabled={phase === "running" || done || stuck || undefined}
           title={command}
           data-wat-primary={p.primaryKey && !done ? "" : undefined}
           data-wat-act=""
@@ -586,6 +598,7 @@ export function RunButton(p: RunButtonProps) {
       {asking && !again && p.confirmDetail && <div className="px-1 text-sm text-muted-foreground">{p.confirmDetail}</div>}
       <div role="status" aria-live="polite" className="empty:hidden">
         {failed && <p className="px-1 text-sm text-pen">{error || "That didn't work."}</p>}
+        {stuck && <p className="px-1 text-sm text-muted-foreground">The steps before it did run, so it won't run again from here.</p>}
         {done && note && <p className="px-1 text-sm text-muted-foreground">{note}</p>}
       </div>
     </div>

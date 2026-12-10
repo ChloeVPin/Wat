@@ -93,6 +93,8 @@ type CommitRow = { sha: string; short: string; subject: string; at: string; push
 
 /** The commit the screen is about, for the options' confirm step. */
 const Target = createContext<CommitRow | null>(null);
+/** The option whose chain stopped part way; the others are put away (they'd act on a branch this screen no longer shows). */
+const Halted = createContext("");
 
 const shorten = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
 
@@ -114,7 +116,9 @@ export const UndoOption = defineComponent({
     const effect = oneOf(props.effect, EFFECTS, "keep-staged");
     const recommended = bool(props.recommended);
     const target = useContext(Target);
+    const halted = useContext(Halted);
     const discard = effect === "discard";
+    if (halted && halted !== str(props.label, "…")) return null;
     const files = target?.files.length ?? 0;
     return (
       <li className="flex flex-col gap-1">
@@ -357,6 +361,9 @@ export const CommitUndo = defineComponent({
     // The commit left the branch: it is struck through and peeled off the stack, leaving the
     // one before it on top, which is exactly where the branch now points.
     const gone = finished && !rewrites && !stillThere;
+    // An option that failed after an earlier step of it worked (undone, then untracking .env
+    // failed): the branch may have moved, so nothing else is offered, and the screen says so.
+    const halted = outcome?.phase === "error" && outcome.changed ? outcome.label : "";
     const [peeled, setPeeled] = useState(false);
     useEffect(() => (gone ? later(() => setPeeled(true), PEEL_SWAP) : undefined), [gone]);
 
@@ -439,6 +446,9 @@ export const CommitUndo = defineComponent({
           </>
         );
       } else lede = fileFates(ran);
+    } else if (halted) {
+      title = "It stopped part way";
+      lede = stillThere ? "A step failed after an earlier one had run, so the rest didn't run." : "The commit is undone, but a later step failed, so the rest didn't run.";
     } else if (secrets.length) {
       title = `Your last commit includes ${list(secrets)}`;
       lede = target.pushed ? `It's on ${upstream}, so treat the keys as leaked and rotate them.` : "Not pushed yet, so nothing has left this machine.";
@@ -456,6 +466,7 @@ export const CommitUndo = defineComponent({
     return (
       <RunOutcome.Provider value={setOutcome}>
       <Target.Provider value={target}>
+      <Halted.Provider value={halted}>
       <Page data-tone={finished ? "ok" : secrets.length ? "bad" : "info"}>
         <Glide on={finished} clip>
           <header className="flex flex-col gap-1.5">
@@ -502,7 +513,7 @@ export const CommitUndo = defineComponent({
                 c={target}
                 files
                 secrets={!gone}
-                struck={gone || !!reworded}
+                struck={gone || !!reworded || (!!halted && !stillThere)}
                 reworded={reworded}
                 pushed={target.pushed && !gone}
                 className={cn("-rotate-1", gone && "wat-git-peel")}
@@ -540,6 +551,7 @@ export const CommitUndo = defineComponent({
           <InkBox dashed stroke="color-mix(in srgb, var(--ink-soft) 50%, transparent)" weight={1.2} radius={12} className="h-12 animate-pulse" aria-hidden="true" />
         ) : null}
       </Page>
+      </Halted.Provider>
       </Target.Provider>
       </RunOutcome.Provider>
     );
