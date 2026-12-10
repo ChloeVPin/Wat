@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { request as httpRequest } from "node:http";
-import { runtimeFile } from "./paths.ts";
+import { runtimeFile, watHome } from "./paths.ts";
 import type { OutputSource } from "./capture.ts";
 
 type Env = Record<string, string | undefined>;
@@ -211,7 +211,14 @@ export function launchApp(env: Env = process.env, platform: NodeJS.Platform = pr
   // executable, the AppImage, or the macOS .app. `--from-cli` keeps the panel hidden until the ask.
   const bundled = env.WAT_APP;
   if (bundled && bundled.startsWith("/")) {
-    if (platform === "darwin") return spawnSync("open", ["-g", "-a", bundled, "--args", "--from-cli"], { stdio: "ignore", timeout: 5000, env: appEnv(env) }).status === 0;
+    if (platform === "darwin") {
+      // `open` starts the app through Launch Services (so it, not the terminal, is the app asking for
+      // macOS permissions), with the login session's environment rather than this shell's. Hand it
+      // where this `wat` looks for it, or a WAT_HOME set in the shell would have the app answer where
+      // `wat` never looks. (Nothing secret goes on this command line.) Older `open`s lack --env.
+      const opened = (extra: string[]) => spawnSync("open", ["-g", "-a", bundled, ...extra, "--args", "--from-cli"], { stdio: "ignore", timeout: 5000, env: appEnv(env) }).status === 0;
+      return opened(["--env", `WAT_HOME=${watHome(env)}`]) || opened([]);
+    }
     const child = spawn(bundled, ["--from-cli"], { detached: true, stdio: "ignore", cwd: env.HOME || "/", env: appEnv(env) });
     child.on("error", () => {});
     child.unref();
