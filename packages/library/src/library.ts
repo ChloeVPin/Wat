@@ -4,6 +4,7 @@ import { ActionButton, Fact, Notice, PortOwner } from "./components/basics";
 import { FixCard } from "./components/FixCard";
 import { CommitUndo, UndoOption } from "./components/CommitUndo";
 import { DiskMap } from "./components/DiskMap";
+import { FolderFindPanel, FolderSizePanel, TrashPanel } from "./components/Files";
 import { Choice, Chooser, Home } from "./components/Home";
 import { Standup } from "./components/Standup";
 import { BranchCleaner } from "./components/BranchCleaner";
@@ -11,16 +12,16 @@ import { PortMap } from "./components/PortMap";
 import { MediaPanel } from "./components/MediaPanel";
 import { makeScreen } from "./components/Screen";
 
-export const SCREENS = ["FixCard", "CommitUndo", "DiskMap", "Home", "Standup", "BranchCleaner", "MediaPanel", "PortMap", "Chooser"] as const;
+export const SCREENS = ["FixCard", "CommitUndo", "DiskMap", "TrashPanel", "FolderFindPanel", "FolderSizePanel", "Home", "Standup", "BranchCleaner", "MediaPanel", "PortMap", "Chooser"] as const;
 export type ScreenName = (typeof SCREENS)[number];
 
 const Screen = makeScreen(
-  z.union([FixCard.ref, CommitUndo.ref, DiskMap.ref, Home.ref, Standup.ref, BranchCleaner.ref, MediaPanel.ref, PortMap.ref, Chooser.ref]),
+  z.union([FixCard.ref, CommitUndo.ref, DiskMap.ref, TrashPanel.ref, FolderFindPanel.ref, FolderSizePanel.ref, Home.ref, Standup.ref, BranchCleaner.ref, MediaPanel.ref, PortMap.ref, Chooser.ref]),
 );
 
 export const watLibrary = createLibrary({
   root: "Screen",
-  components: [Screen, FixCard, PortOwner, Fact, Notice, ActionButton, CommitUndo, UndoOption, DiskMap, Home, Standup, BranchCleaner, MediaPanel, PortMap, Chooser, Choice],
+  components: [Screen, FixCard, PortOwner, Fact, Notice, ActionButton, CommitUndo, UndoOption, DiskMap, TrashPanel, FolderFindPanel, FolderSizePanel, Home, Standup, BranchCleaner, MediaPanel, PortMap, Chooser, Choice],
   componentGroups: [
     { name: "Root", components: ["Screen"], notes: ["- root = Screen([x]) where x is exactly ONE of the screens below. Write this line first."] },
     {
@@ -51,10 +52,13 @@ export const watLibrary = createLibrary({
       ],
     },
     {
-      name: "Disk",
-      components: ["DiskMap"],
+      name: "Disk and files",
+      components: ["DiskMap", "TrashPanel", "FolderFindPanel", "FolderSizePanel"],
       notes: [
         '- Asked to delete one kind of folder ("rm -rf every node_modules"): pass that kind last, DiskMap(junk, $picked, Action([@Run(trash), @Run(junk)]), trash, ["node_modules"]), so only those start selected. DiskMap itself says they go to the Trash instead.',
+        "- \"what's in my trash\" or \"how big is my trash\": TrashPanel. Declare $trashPath and $trashOriginal as empty strings, pass them to the panel and to reveal_path/trash_put_back. The put-back button is only for rows whose originalPath is known; its confirm names the item and destination.",
+        "- \"where is my <name> folder\": FolderFindPanel with one folder_find Query using withSize: true when size is asked. Declare $folderPath for the selected match and use it in reveal_path.",
+        "- \"how big is <path>\" or \"what is taking space in <path>\": FolderSizePanel with one folder_size Query. Both file screens use reveal_path only from a click for \"Show in Finder/Files\"; never read file contents, and never offer emptying or permanently deleting the Trash.",
       ],
     },
     { name: "Everyday", components: ["Home", "Standup", "PortMap", "MediaPanel"] },

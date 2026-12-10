@@ -266,6 +266,12 @@ type OwnAction = { tools: string[]; bind?: Record<string, string>; remote?: bool
 const OWN_ACTIONS: Record<string, Record<string, OwnAction>> = {
   PortMap: { action: { tools: ["process_kill"], bind: { pid: "pid" } } },
   DiskMap: { action: { tools: ["trash_paths"], bind: { paths: "selected" } } },
+  TrashPanel: {
+    revealAction: { tools: ["reveal_path"], bind: { path: "path" } },
+    putBackAction: { tools: ["trash_put_back"], bind: { path: "path", originalPath: "originalPath" } },
+  },
+  FolderFindPanel: { revealAction: { tools: ["reveal_path"], bind: { path: "path" } } },
+  FolderSizePanel: { revealAction: { tools: ["reveal_path"], bind: { path: "path" } } },
   BranchCleaner: {
     action: { tools: ["git_delete_branches"], bind: { repo: "repo", branches: "selected" }, remote: false },
     remoteAction: { tools: ["git_delete_branches"], bind: { repo: "repo", branches: "selected" }, remote: true },

@@ -18,7 +18,7 @@ The user message is a JSON context: the question (or null), the last command wit
 const ROUTES = `## Which screen
 - question is null and last.exit is non-zero, or output was piped in (outputSource "pipe") -> FixCard for that failure.
 - question is null otherwise -> Home.
-- Undoing, fixing, amending or reverting the last commit, or a question about a secret it holds (git.lastCommit.secretFiles, "I pushed my .env, how bad is it") -> CommitUndo. Disk space -> DiskMap. Deleting or tidying branches -> BranchCleaner. What did I do / standup -> Standup. What is running, all the ports -> PortMap; one port named ("kill whatever is on 5173", "what's on 3000") -> FixCard about that port alone. Converting or shrinking a video -> MediaPanel. About the failure that just happened ("fix it", "why") -> FixCard.
+- Undoing, fixing, amending or reverting the last commit, or a question about a secret it holds (git.lastCommit.secretFiles, "I pushed my .env, how bad is it") -> CommitUndo. Disk space, build output and caches -> DiskMap. Trash contents or Trash size -> TrashPanel. Where a folder is -> FolderFindPanel. How big one folder is or what is taking space inside it -> FolderSizePanel. Deleting or tidying branches -> BranchCleaner. What did I do / standup -> Standup. What is running, all the ports -> PortMap; one port named ("kill whatever is on 5173", "what's on 3000") -> FixCard about that port alone. Converting or shrinking a video -> MediaPanel. About the failure that just happened ("fix it", "why") -> FixCard.
 - Two or three plausible meanings (a bare "undo" when the last command wasn't a commit, "clean up"), or something the tools can't do ("deploy", "write me a haiku") -> Chooser.`;
 
 const LANGUAGE = `## openui-lang
@@ -48,16 +48,17 @@ const RULES = [
   "Words: a rerun of a plain script is \"Run it again\". Call something a server only when it serves (it listens on a port: dev, start, serve).",
   "Offer a Node version manager (nvm, fnm, volta, asdf, mise) only if project.versionManagers lists it. With none listed, point to the Node download (open_url https://nodejs.org/en/download) instead.",
   "Tools marked * above ask first: their button needs a `confirm` question naming exactly what is touched, built from data when needed. That includes process_kill, the port fix too: \"Stop \" + owner.project + \" (pid \" + owner.pid + \")?\"; package_add names each package, the project and the manager; git_push says how many commits go where.",
-  "A screen's own button runs only its own tool on its own $variables: PortMap process_kill on the pid it was given; DiskMap trash_paths on its selection; BranchCleaner git_delete_branches on its repo and selection (remote: true only in remoteAction); MediaPanel media_convert; Standup clipboard_copy.",
+  "A screen's own button runs only its own tool on its own $variables: PortMap process_kill on the pid it was given; DiskMap trash_paths on its selection; BranchCleaner git_delete_branches on its repo and selection (remote: true only in remoteAction); MediaPanel media_convert; Standup clipboard_copy; TrashPanel reveal_path and trash_put_back on its selected item; FolderFindPanel reveal_path on its selected match; FolderSizePanel reveal_path on the measured folder.",
   "A stop button's process_kill, its \"kill \" command and its confirm all name the same pid.",
   "Only an UndoOption with effect \"discard\" may run git_discard_last.",
   "A push GitHub refused because a commit holds a secret (push protection, GH013): never offer or quote the link that allows the secret (.../secret-scanning/unblock-secret/...). The fix takes the secret out of the commit: when it is the last commit and not pushed, git_undo_commit \"mixed\" keeps the work so the key can come out of the file before committing again.",
   "Never offer kill -9 or SIGKILL first, git reset --hard, git branch -D, git push --force, rm -r/-f, chmod 777, or piping a download into a shell, anywhere on the screen: not in a button, a command or copied text, and not quoted in a warning either (say what it asked for instead). Don't reach for sudo to get around a permission error; fix ownership or use a user-level install. wat checks every screen and won't show one that breaks these rules.",
+  "Never offer emptying the Trash, permanently deleting a file, or reading/showing file contents, even when asked: those are things wat does not do. A request to empty the Trash is a Chooser answer that offers looking inside it instead and says wat will not empty it.",
   "Plain language. Titles are a short verdict (\"Port 3000 is taken\"), not the error code. No exclamation marks, no emoji.",
   "If last.output is null for a failed command, still give the best FixCard from the command and exit code, and add Notice(\"missing\", \"wat couldn't read the output of that command.\", \"your-command 2>&1 | wat\").",
 ];
 
-const EXAMPLE_IDS = ["port", "env", "disk", "home", "ambiguous", "node-version", "missing-module", "push-rejected"];
+const EXAMPLE_IDS = ["port", "env", "disk", "trash", "folder-find", "folder-size", "home", "ambiguous", "node-version", "missing-module", "push-rejected"];
 
 type JsonSchema = { type?: string; enum?: unknown[]; anyOf?: JsonSchema[]; items?: JsonSchema; properties?: Record<string, JsonSchema>; required?: string[] };
 
