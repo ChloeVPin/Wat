@@ -81,12 +81,13 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
   const HOME = path.join(tmp, "home");
   fs.mkdirSync(HOME);
   lendKeychains(HOME);
-  // A user's PATH without node. On macOS tmux comes from Homebrew, whose bin also holds a node on
-  // some machines: a dir of its own puts tmux, and only tmux, on the PATH.
+  // A user's PATH without node. On macOS that is what an app opened from the Finder gets (lsof is
+  // in /usr/sbin there), and tmux comes from Homebrew, whose bin also holds a node on some
+  // machines: a dir of its own puts tmux, and only tmux, on the PATH.
   const userBin = path.join(tmp, "bin");
   fs.mkdirSync(userBin);
   if (MAC) fs.symlinkSync(fs.realpathSync(TMUX), path.join(userBin, "tmux"));
-  const USER_PATH = `/usr/bin:/bin:${userBin}`;
+  const USER_PATH = `${MAC ? "/usr/bin:/bin:/usr/sbin:/sbin" : "/usr/bin:/bin"}:${userBin}`;
   let app, mock, squatter, cold = null, darkMode = false;
   let appLog = "";
   const tmuxEnv = {
@@ -346,15 +347,18 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
     else {
       // (the app's runtime.json can outlive it: only one written after this is the new app's)
       fs.rmSync(runtime, { force: true });
+      // (counted, not matched: `clear` leaves tmux's scrollback on macOS, where the last run's
+      // lines would answer at once)
       type("clear");
-      await until(() => !/Address already in use|wat → panel/.test(pane()), 5000);
+      tmux("clear-history", "-t", "proof");
+      const busy = count(/Address already in use/g), handed = count(/wat → panel|can't reach/g);
       type(serve);
-      await until(() => /Address already in use/.test(pane()), 15000);
+      await until(() => count(/Address already in use/g) > busy, 15000);
       const t2 = Date.now();
       type("wat");
-      await until(() => /wat → panel|can't reach/.test(pane()), 30000);
+      await until(() => count(/wat → panel|can't reach/g) > handed, 30000);
       const coldMs = Date.now() - t2;
-      const said = pane();
+      const said = pane().split(serve).pop() ?? ""; // what this `wat` said
       const rt = await until(() => { try { const r = JSON.parse(fs.readFileSync(runtime, "utf8")); return alive(r.pid) ? r : null; } catch { return null; } }, 10000);
       cold = rt?.pid ?? null;
       check("with the app not running, the packaged wat starts it and hands it the ask", /wat → panel/.test(said) && !!cold && alive(cold), `${coldMs} ms until "${/wat → panel/.test(said) ? "wat → panel" : said.trim().split("\n").slice(-4).join(" / ")}"`);
