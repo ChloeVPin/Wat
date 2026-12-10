@@ -1,17 +1,22 @@
 #!/usr/bin/env node
 // The PACKAGED app, end to end, as someone who just downloaded it: no repo, no Node on PATH.
 //
-//   pnpm --filter @wat/panel package      (builds dist/*.tar.gz, *.AppImage, *.deb)
-//   xvfb-run -a -s "-screen 0 2560x1800x24" node apps/panel/scripts/packaged-e2e.cjs [--from <tar.gz|AppImage|dir>] [--shots <dir>]
+//   Linux:  pnpm --filter @wat/panel package      (dist/*.tar.gz, *.AppImage, *.deb)
+//           xvfb-run -a -s "-screen 0 2560x1800x24" node apps/panel/scripts/packaged-e2e.cjs [--from <tar.gz|AppImage|dir>] [--shots <dir>]
+//   macOS:  pnpm --filter @wat/panel package:mac  (dist/mac-arm64/wat.app, *.zip, *.dmg)
+//           node apps/panel/scripts/packaged-e2e.cjs --from <wat.app|zip> [--shots <dir>]
 //
 // A scratch HOME and PATH (/usr/bin:/bin: no node there), the app started by hand the way a launcher
 // would, its first-run settings, "wat in your terminal" clicked (link + zsh hook), then a real port
-// conflict in a real zsh in tmux and the packaged `wat` typed after it. Uses the mock model, or a
-// live one when WAT_API_KEY/WAT_BASE_URL/WAT_MODEL are set. Prints sizes and timings.
+// conflict in a real zsh in tmux and the packaged `wat` typed after it: the screen it draws, in light
+// and dark. Then the app is quit and `wat` typed again: the packaged command starts the app itself
+// (WAT_APP) and hands it the ask. Last, the command is made out of date (an AppImage replaced in
+// place, an app that moved) and the app, opened by hand, offers to replace it. Uses the mock model, or
+// a live one when WAT_API_KEY/WAT_BASE_URL/WAT_MODEL are set. Prints sizes and timings.
 //
 // Runs as any user. As root (CI containers, this sandbox) Electron needs --no-sandbox, which a
 // launcher started by hand passes here; the CLI starting the app itself can't, so that step only
-// runs as a normal user.
+// runs as a normal user. Everything else runs with Chromium's sandbox on, as a user's would.
 const { spawn, spawnSync, execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const net = require("node:net");
@@ -21,13 +26,15 @@ const path = require("node:path");
 const ROOT = path.resolve(__dirname, "../../..");
 const PANEL = path.join(ROOT, "apps/panel");
 const { chromium } = require(require.resolve("playwright", { paths: [path.join(ROOT, "evals")] }));
+const MAC = process.platform === "darwin";
+const ROOT_USER = process.getuid?.() === 0;
 
 const arg = (name) => {
   const i = process.argv.indexOf(name);
   return i > 0 ? process.argv[i + 1] : undefined;
 };
 const live = !!(process.env.WAT_API_KEY && process.env.WAT_BASE_URL);
-const SHOTS = arg("--shots") || fs.mkdtempSync(path.join(os.tmpdir(), "wat-packaged-shots-"));
+const SHOTS = path.resolve(arg("--shots") || fs.mkdtempSync(path.join(os.tmpdir(), "wat-packaged-shots-")));
 fs.mkdirSync(SHOTS, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
@@ -35,6 +42,7 @@ const check = (name, ok, detail = "") => {
   results.push({ name, ok });
   console.log(`${ok ? "pass" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
 };
+const note = (s) => console.log(`note  ${s}`);
 const freePort = () => new Promise((res) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
 const until = async (f, ms, step = 150) => {
   const end = Date.now() + ms;
@@ -45,106 +53,158 @@ const until = async (f, ms, step = 150) => {
   }
 };
 const mb = (n) => `${(n / 1e6).toFixed(1)} MB`;
-const duSync = (p) => Number(execFileSync("du", ["-sb", p], { encoding: "utf8" }).split("\t")[0]);
+const duSync = (p) => Number(execFileSync("du", ["-sk", p], { encoding: "utf8" }).split("\t")[0]) * 1024;
+const which = (bin) => spawnSync("sh", ["-c", `command -v ${bin}`], { encoding: "utf8" }).stdout.trim();
+const noFuse = !["/bin/fusermount", "/usr/bin/fusermount", "/usr/bin/fusermount3"].some((f) => fs.existsSync(f)) || !fs.existsSync("/dev/fuse");
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+// The tools the scratch PATH doesn't have, by their full path: tmux (Homebrew's on a Mac) and zsh.
+const TMUX = which("tmux") || "tmux";
+const ZSH = MAC ? "/bin/zsh" : which("zsh") || "/usr/bin/zsh";
+const PYTHON = MAC ? "/usr/bin/python3" : "python3";
 
 (async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "wat-packaged-"));
+  // Real paths: on macOS the temp dir is under /var, a link to /private/var.
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "wat-packaged-")));
+  // tmux's socket path has a length limit that a macOS temp dir nearly uses up on its own.
+  const tmuxDir = fs.mkdtempSync("/tmp/wpk-");
   const HOME = path.join(tmp, "home");
   fs.mkdirSync(HOME);
   const USER_PATH = "/usr/bin:/bin";
-  let app, mock, squatter;
-  const tmuxEnv = { HOME, PATH: USER_PATH, TERM: "xterm-256color", LANG: "C.UTF-8", TMUX_TMPDIR: tmp, SHELL: "/usr/bin/zsh" };
-  const tmux = (...a) => spawnSync("tmux", ["-L", "wat-packaged", ...a], { env: tmuxEnv, encoding: "utf8" });
-  const done = (code) => {
-    // The app is its own process group (an AppImage's runtime starts the app as a child): stop the
-    // whole group, and wait for it, so nothing writes into the scratch home once it is removed.
-    const group = app?.pid;
-    try { if (group) process.kill(-group, "SIGTERM"); } catch {}
+  let app, mock, squatter, cold = null, darkMode = false;
+  const tmuxEnv = {
+    HOME, PATH: USER_PATH, TERM: "xterm-256color", LANG: "C.UTF-8", TMUX_TMPDIR: tmuxDir, SHELL: ZSH,
+    // A desktop session's terminal: the app the packaged `wat` starts needs the display.
+    ...(MAC ? {} : { DISPLAY: process.env.DISPLAY || "", XAUTHORITY: process.env.XAUTHORITY || "" }),
+  };
+  const tmux = (...a) => spawnSync(TMUX, ["-L", "wat-packaged", ...a], { env: tmuxEnv, encoding: "utf8" });
+  const setDark = (on) => spawnSync("osascript", ["-e", `tell application "System Events" to tell appearance preferences to set dark mode to ${on}`], { encoding: "utf8", timeout: 15000 });
+  // Quit as a user's quit would: SIGTERM to the app, which closes its own helpers. Then whatever is
+  // left of its process group (an AppImage's runtime starts the app as a child), so nothing writes
+  // into the scratch home once it is removed. The waits are real sleeps: the app is this script's
+  // child, and node only reaps it (so it stops answering signal 0) while the event loop runs.
+  const gone = (pid) => { if (alive(pid)) return false; try { process.kill(-pid, 0); return false; } catch { return true; } };
+  const stop = async (pid) => {
+    if (!pid) return;
+    try { process.kill(pid, "SIGTERM"); } catch {}
+    for (let i = 0; i < 50 && alive(pid); i++) await sleep(100);
+    try { process.kill(-pid, "SIGTERM"); } catch {}
+    for (let i = 0; i < 30 && !gone(pid); i++) await sleep(100);
+  };
+  const done = async (code) => {
+    await stop(app?.pid);
+    await stop(cold);
     try { mock?.kill(); } catch {}
     try { squatter?.kill(); } catch {}
     tmux("kill-server");
-    for (let i = 0; group && i < 50; i++) {
-      try { process.kill(-group, 0); } catch { break; }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-    }
+    if (darkMode) setDark(false);
     fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmuxDir, { recursive: true, force: true });
     const failed = results.filter((r) => !r.ok).length;
     console.log(`\n${results.length - failed}/${results.length} passed; screenshots in ${SHOTS}`);
     process.exit(code ?? (failed ? 1 : 0));
   };
-  setTimeout(() => (check("finished within 6 minutes", false), done(1)), 6 * 60_000).unref();
+  setTimeout(() => (check("finished within 8 minutes", false), void done(1)), 8 * 60_000).unref();
 
   try {
     // ── The download, unpacked where a user would put it ──
     const dist = path.join(PANEL, "dist");
-    const from = arg("--from") || fs.readdirSync(dist).filter((f) => f.endsWith(".tar.gz")).map((f) => path.join(dist, f))[0];
-    if (!from || !fs.existsSync(from)) throw new Error("nothing to test: build it first (pnpm --filter @wat/panel package) or pass --from");
-    let exe, appImage = null;
+    const from = path.resolve(arg("--from") || fs.readdirSync(dist).filter((f) => f.endsWith(".tar.gz")).map((f) => path.join(dist, f))[0] || "");
+    if (!arg("--from") && !fs.existsSync(from)) throw new Error("nothing to test: build it first (pnpm --filter @wat/panel package) or pass --from");
+    if (!fs.existsSync(from)) throw new Error(`not found: ${from}`);
+    let exe, appImage = null, appDir;
     if (from.endsWith(".tar.gz")) {
       fs.mkdirSync(path.join(tmp, "apps"));
       execFileSync("tar", ["-xzf", from, "-C", path.join(tmp, "apps")]);
-      const dir = path.join(tmp, "apps", fs.readdirSync(path.join(tmp, "apps"))[0]);
-      exe = path.join(dir, "wat-app");
-      console.log(`download ${path.basename(from)}: ${mb(fs.statSync(from).size)}; unpacked ${mb(duSync(dir))}`);
+      appDir = path.join(tmp, "apps", fs.readdirSync(path.join(tmp, "apps"))[0]);
+      exe = path.join(appDir, "wat-app");
+      console.log(`download ${path.basename(from)}: ${mb(fs.statSync(from).size)}; unpacked ${mb(duSync(appDir))}`);
     } else if (from.endsWith(".AppImage")) {
       appImage = path.join(tmp, "Apps", "wat.AppImage");
       fs.mkdirSync(path.dirname(appImage));
       fs.copyFileSync(from, appImage);
       fs.chmodSync(appImage, 0o755);
       exe = appImage;
-      // Without FUSE (containers, CI) an AppImage can't mount: it unpacks itself each run instead.
-      if (!fs.existsSync("/bin/fusermount") && !fs.existsSync("/usr/bin/fusermount") && !fs.existsSync("/usr/bin/fusermount3")) Object.assign(tmuxEnv, { APPIMAGE_EXTRACT_AND_RUN: "1", TMPDIR: tmp });
+      // Without FUSE (containers) an AppImage can't mount: it unpacks itself each run instead.
+      if (noFuse) Object.assign(tmuxEnv, { APPIMAGE_EXTRACT_AND_RUN: "1", TMPDIR: tmp });
       console.log(`download ${path.basename(from)}: ${mb(fs.statSync(from).size)}`);
+    } else if (from.endsWith(".zip")) {
+      // The macOS zip, as Finder unpacks it (ditto keeps the signature's extended attributes).
+      fs.mkdirSync(path.join(tmp, "Applications"));
+      execFileSync("ditto", ["-x", "-k", from, path.join(tmp, "Applications")]);
+      appDir = path.join(tmp, "Applications", "wat.app");
+      exe = path.join(appDir, "Contents/MacOS/wat");
+      console.log(`download ${path.basename(from)}: ${mb(fs.statSync(from).size)}; unpacked ${mb(duSync(appDir))}`);
+    } else if (from.endsWith(".app")) {
+      appDir = from;
+      exe = path.join(from, "Contents/MacOS/wat");
+      console.log(`app ${from}: ${mb(duSync(from))}`);
     } else {
+      appDir = from;
       exe = path.join(from, "wat-app");
-      console.log(`unpacked app ${from}: ${mb(duSync(from))}`);
+      console.log(`installed app ${from}: ${mb(duSync(from))}`);
     }
     check("no node on the user's PATH", spawnSync("sh", ["-c", "command -v node"], { env: { PATH: USER_PATH } }).status !== 0, USER_PATH);
 
-    // ── A model: the offline mock, or a live one from the environment ──
-    const model = live
-      ? { WAT_API_KEY: process.env.WAT_API_KEY, WAT_BASE_URL: process.env.WAT_BASE_URL, WAT_MODEL: process.env.WAT_MODEL || "" }
-      : await (async () => {
-          const port = await freePort();
-          mock = spawn(path.join(ROOT, "evals/node_modules/.bin/tsx"), ["mock-model.ts"], { cwd: path.join(ROOT, "evals"), env: { ...process.env, PORT: String(port) }, stdio: "ignore" });
-          await until(() => new Promise((r) => { const c = net.connect(port, "127.0.0.1"); c.on("connect", () => (c.destroy(), r(true))); c.on("error", () => r(false)); }), 15000);
-          return { WAT_API_KEY: "mock", WAT_BASE_URL: `http://127.0.0.1:${port}/v1`, WAT_MODEL: "mock" };
-        })();
+    // ── A model: the offline mock (saved in settings, as a user would), or a live one from the environment ──
+    let mockUrl = null;
+    if (!live) {
+      const port = await freePort();
+      mock = spawn(path.join(ROOT, "evals/node_modules/.bin/tsx"), ["mock-model.ts"], { cwd: path.join(ROOT, "evals"), env: { ...process.env, PORT: String(port) }, stdio: "ignore" });
+      await until(() => new Promise((r) => { const c = net.connect(port, "127.0.0.1"); c.on("connect", () => (c.destroy(), r(true))); c.on("error", () => r(false)); }), 15000);
+      mockUrl = `http://127.0.0.1:${port}/v1`;
+    }
+    const model = live ? { WAT_API_KEY: process.env.WAT_API_KEY, WAT_BASE_URL: process.env.WAT_BASE_URL, WAT_MODEL: process.env.WAT_MODEL || "" } : {};
     const MODEL_WAIT = live ? 120_000 : 20_000;
 
     // ── Opened by hand, the first time ──
-    const cdp = await freePort();
     const appEnv = {
-      HOME, PATH: USER_PATH, DISPLAY: process.env.DISPLAY, XAUTHORITY: process.env.XAUTHORITY || "", LANG: "C.UTF-8", SHELL: "/usr/bin/zsh",
-      ...(appImage ? { APPIMAGE_EXTRACT_AND_RUN: "1", TMPDIR: tmp } : {}),
+      HOME, PATH: USER_PATH, LANG: "C.UTF-8", SHELL: ZSH,
+      ...(MAC ? { USER: os.userInfo().username, TMPDIR: os.tmpdir() } : { DISPLAY: process.env.DISPLAY, XAUTHORITY: process.env.XAUTHORITY || "" }),
+      ...(appImage && noFuse ? { APPIMAGE_EXTRACT_AND_RUN: "1", TMPDIR: tmp } : {}),
       // A live model needs this machine's network setup: a proxy and its CA, in sandboxes. Not
       // SSL_CERT_FILE: with it set, Electron's main process ignores NODE_EXTRA_CA_CERTS.
       ...(live ? Object.fromEntries(["HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy", "NODE_EXTRA_CA_CERTS"].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) : {}),
       ...model,
     };
     const scale = process.env.WAT_SHOT_SCALE || "2";
-    const t0 = Date.now();
-    app = spawn(exe, [...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), `--remote-debugging-port=${cdp}`, `--force-device-scale-factor=${scale}`], { env: appEnv, stdio: ["ignore", "pipe", "pipe"], detached: true });
-    let appLog = "";
-    app.stdout.on("data", (d) => (appLog += d));
-    app.stderr.on("data", (d) => (appLog += d));
     const runtime = path.join(HOME, ".wat", "runtime.json");
-    await until(() => fs.existsSync(runtime), 30000, 25);
-    const bridgeMs = Date.now() - t0;
-    check("the app starts and its bridge is up (runtime.json, mode 600)", fs.existsSync(runtime) && (fs.statSync(runtime).mode & 0o777) === 0o600, `${bridgeMs} ms`);
-    const browser = await until(() => chromium.connectOverCDP(`http://127.0.0.1:${cdp}`).catch(() => null), 20000, 100);
-    const page = await until(() => browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().endsWith("index.html")), 10000, 50);
-    page.on("console", (m) => m.type() === "error" && console.log("  renderer:", m.text().slice(0, 300)));
+    let appLog = "";
+    /** Starts the app the way a launcher would, with a debugging port for this check to look in. */
+    const openByHand = async () => {
+      const cdp = await freePort();
+      const t0 = Date.now();
+      fs.rmSync(runtime, { force: true });
+      app = spawn(exe, [...(ROOT_USER ? ["--no-sandbox"] : []), `--remote-debugging-port=${cdp}`, ...(MAC ? [] : [`--force-device-scale-factor=${scale}`])], { env: appEnv, stdio: ["ignore", "pipe", "pipe"], detached: true });
+      app.stdout.on("data", (d) => (appLog += d));
+      app.stderr.on("data", (d) => (appLog += d));
+      await until(() => fs.existsSync(runtime), 30000, 25);
+      const bridgeMs = Date.now() - t0;
+      const browser = await until(() => chromium.connectOverCDP(`http://127.0.0.1:${cdp}`).catch(() => null), 20000, 100);
+      const page = browser && (await until(() => browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().endsWith("index.html")), 10000, 50));
+      page?.on("console", (m) => m.type() === "error" && console.log("  renderer:", m.text().slice(0, 300)));
+      return { page, browser, bridgeMs, t0 };
+    };
+    const first = await openByHand();
+    const page = first.page;
+    check("the app starts and its bridge is up (runtime.json, mode 600)", fs.existsSync(runtime) && (fs.statSync(runtime).mode & 0o777) === 0o600, `${first.bridgeMs} ms${ROOT_USER ? ", as root: --no-sandbox" : ", Chromium sandbox on"}`);
+    if (!page) throw new Error(`no panel page to look at\n${appLog.slice(-2000)}`);
     await page.getByText("Who draws your screens?").waitFor({ timeout: 20000 });
-    const settingsMs = Date.now() - t0;
+    const settingsMs = Date.now() - first.t0;
     check("first open shows settings", true, `drawn ${settingsMs} ms after launch`);
+    const shot = async (name) => page.screenshot({ path: path.join(SHOTS, `packaged-${name}.png`) });
+    // The whole screen, as a person sees it: the panel docked at the edge, the menu-bar duck, vibrancy.
+    const screenShot = (name) => {
+      const file = path.join(SHOTS, `packaged-${name}-screen.png`);
+      const r = MAC ? spawnSync("screencapture", ["-x", "-t", "png", file], { timeout: 15000 }) : spawnSync("sh", ["-c", `command -v import >/dev/null && import -window root '${file}'`], { timeout: 15000 });
+      if (r.status !== 0) note(`no screen capture for ${name}${MAC ? " (screencapture failed)" : " (needs ImageMagick's import)"}`);
+    };
     const section = page.locator("[data-terminal-setup]");
     await section.waitFor({ timeout: 10000 });
     await page.waitForTimeout(700);
-    await page.screenshot({ path: path.join(SHOTS, "packaged-1-first-run.png") });
+    await shot("1-first-run");
     await section.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
-    await page.screenshot({ path: path.join(SHOTS, "packaged-2-terminal-offer.png") });
+    await shot("2-terminal-offer");
 
     // ── "wat in your terminal": shown first, then made ──
     await section.getByRole("button", { name: "Set it up" }).click();
@@ -155,16 +215,22 @@ const duSync = (p) => Number(execFileSync("du", ["-sb", p], { encoding: "utf8" }
     check("it says what it will touch: ~/.local/bin/wat and the lines for ~/.zshrc", /~\/\.local\/bin\/wat/.test(asked) && /eval "\$\(wat init zsh\)"/.test(asked) && /~\/\.zshrc/.test(asked));
     check("nothing is touched before the click", !fs.existsSync(path.join(HOME, ".local/bin/wat")) && !fs.existsSync(path.join(HOME, ".zshrc")));
     await section.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: path.join(SHOTS, "packaged-3-terminal-ask.png") });
+    await shot("3-terminal-ask");
     await section.getByRole("button", { name: /Make these changes/ }).click();
     await page.locator('[data-terminal-setup="done"]').waitFor({ timeout: 10000 });
     await page.waitForTimeout(500);
-    await page.screenshot({ path: path.join(SHOTS, "packaged-4-terminal-done.png") });
+    await shot("4-terminal-done");
     const link = path.join(HOME, ".local/bin/wat");
-    const linked = appImage ? fs.readFileSync(link, "utf8").includes(appImage) : fs.readlinkSync(link).endsWith("/resources/cli/wat");
+    const linked = appImage ? fs.readFileSync(link, "utf8").includes(appImage) : /\/[Rr]esources\/cli\/wat$/.test(fs.readlinkSync(link));
     check(appImage ? "~/.local/bin/wat runs this AppImage" : "~/.local/bin/wat links to the app's own wat", linked, appImage ? "script" : fs.readlinkSync(link));
     const rc = fs.readFileSync(path.join(HOME, ".zshrc"), "utf8");
     check("~/.zshrc gets the PATH line and the hook", rc.includes('export PATH="$HOME/.local/bin:$PATH"') && rc.includes('eval "$(wat init zsh)"'), rc.trim().split("\n").join(" | "));
+    if (mockUrl) {
+      // The mock, chosen as a user would in this screen (a server on this machine; no key), so the
+      // app the packaged `wat` starts later finds it in its own settings.
+      const set = await page.evaluate((baseUrl) => window.wat.setProvider({ kind: "api", preset: "custom", baseUrl, model: "mock" }), mockUrl);
+      check("the model is saved in settings", set.ok, set.ok ? mockUrl : set.message);
+    }
     // Back out of settings: Esc.
     await page.keyboard.press("Escape");
 
@@ -172,19 +238,21 @@ const duSync = (p) => Number(execFileSync("du", ["-sb", p], { encoding: "utf8" }
     // The old dev server nobody stopped, in a project of its own.
     const old = path.join(HOME, "code", "old-landing");
     fs.mkdirSync(old, { recursive: true });
-    squatter = spawn("python3", ["-m", "http.server", "3000", "--bind", "127.0.0.1"], { stdio: "ignore", cwd: old });
-    await sleep(600);
+    squatter = spawn(PYTHON, ["-m", "http.server", "3000", "--bind", "127.0.0.1"], { stdio: "ignore", cwd: old });
+    await sleep(800);
     const project = path.join(HOME, "code", "site");
     fs.mkdirSync(project, { recursive: true });
-    tmux("new-session", "-d", "-s", "proof", "-x", "150", "-y", "40", "-c", project, "zsh -i");
-    const pane = () => tmux("capture-pane", "-p", "-t", "proof").stdout;
+    tmux("new-session", "-d", "-s", "proof", "-x", "150", "-y", "40", "-c", project, `${ZSH} -i`);
+    const pane = () => tmux("capture-pane", "-p", "-S", "-200", "-t", "proof").stdout;
     const type = (line) => tmux("send-keys", "-t", "proof", "-l", "--", line).status === 0 && tmux("send-keys", "-t", "proof", "Enter");
+    const count = (re) => (pane().match(re) ?? []).length;
     await until(() => /%|#|\$/.test(pane()), 8000);
     type("whence -p wat; command -v node || echo no node; echo hook=$WAT_SHELL_HOOK");
     await until(() => /hook=/.test(pane()), 8000);
     const shellSees = pane();
-    check("a new zsh finds wat, no node, and loads the hook", shellSees.includes(`${HOME}/.local/bin/wat`) && /no node/.test(shellSees) && /hook=zsh/.test(shellSees));
-    type("python3 -m http.server 3000 --bind 127.0.0.1");
+    check("a new zsh finds wat, no node, and loads the hook", shellSees.includes(`${HOME}/.local/bin/wat`) && /no node/.test(shellSees) && /hook=zsh/.test(shellSees), shellSees.trim().split("\n").slice(-3).join(" / "));
+    const serve = `${PYTHON} -m http.server 3000 --bind 127.0.0.1`;
+    type(serve);
     await until(() => /Address already in use/.test(pane()), 15000);
     check("the command fails in the pane", /Address already in use/.test(pane()));
     const t1 = Date.now();
@@ -192,9 +260,9 @@ const duSync = (p) => Number(execFileSync("du", ["-sb", p], { encoding: "utf8" }
     await until(() => /wat → panel|can't reach/.test(pane()), 20000);
     const cliMs = Date.now() - t1;
     check("the packaged wat sends it to the panel", /wat → panel/.test(pane()), `${cliMs} ms until "wat → panel"`);
-    // "Port 3000" on screen, then the model's screen saying who
-    // holds the port: read from this machine, not from the failed command. If the panel says it
-    // couldn't make a screen, there is no point waiting out the clock.
+    // "Port 3000" on screen, then the model's screen saying who holds the port: read from this
+    // machine, not from the failed command. If the panel says it couldn't make a screen, there is no
+    // point waiting out the clock.
     const body = () => page.evaluate(() => document.body.innerText).catch(() => "");
     await page.getByText(/Port 3000|didn't come out/).first().waitFor({ timeout: MODEL_WAIT }).catch(() => {});
     const firstMs = Date.now() - t1;
@@ -203,17 +271,100 @@ const duSync = (p) => Number(execFileSync("du", ["-sb", p], { encoding: "utf8" }
     const named = await body();
     check(`the panel shows the port fix (${live ? "live model" : "mock model"})`, /Port 3000/.test(named) && named.includes("old-landing"), `"Port 3000" ${firstMs} ms, the holder named ${screenMs} ms from typing wat`);
     await page.waitForTimeout(live ? 4000 : 1500); // the rest of the screen, and its drawing
-    await page.screenshot({ path: path.join(SHOTS, `packaged-5-port-${live ? "live" : "mock"}.png`) });
+    await shot(`5-port-${live ? "live" : "mock"}-light`);
+    screenShot("5-port-light");
     const text = await body();
     const killPid = /\bkill (\d+)/.exec(text)?.[1];
     check("it offers to stop that server, by its pid", killPid !== undefined && Number(killPid) === squatter.pid, `kill ${killPid ?? "(none shown)"}, squatter pid ${squatter.pid}`);
+    // Docked: the right edge of the work area, a 12 px margin, the full height less the margins.
+    const geo = await page.evaluate(() => ({ x: screenX, y: screenY, w: outerWidth, h: outerHeight, aw: screen.availWidth, ah: screen.availHeight, al: screen.availLeft, at: screen.availTop }));
+    const gap = geo.al + geo.aw - (geo.x + geo.w);
+    check("the panel is docked to the right edge, full height", gap >= 6 && gap <= 18 && geo.w >= 380 && geo.w <= 640 && geo.h >= geo.ah - 40, JSON.stringify(geo));
+    // Dark: the OS's own setting where this check may change it (macOS), else the page's.
+    if (MAC) darkMode = setDark(true).status === 0;
+    if (!darkMode) await page.emulateMedia({ colorScheme: "dark" });
+    await page.waitForTimeout(1200);
+    const isDark = await page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches);
+    check(`dark: the panel follows ${darkMode ? "the system's dark mode" : "prefers-color-scheme"}`, isDark);
+    await shot(`6-port-${live ? "live" : "mock"}-dark`);
+    screenShot("6-port-dark");
+    if (darkMode) (setDark(false), (darkMode = false));
+    else await page.emulateMedia({ colorScheme: null });
     fs.writeFileSync(path.join(SHOTS, "pane.txt"), pane());
+    console.log(`\ntimings: bridge up ${first.bridgeMs} ms, settings drawn ${settingsMs} ms after launch; wat → panel ${cliMs} ms; "Port 3000" ${firstMs} ms, holder named ${screenMs} ms\n`);
 
-    console.log(`\ntimings: bridge up ${bridgeMs} ms, settings drawn ${settingsMs} ms after launch; wat → panel ${cliMs} ms; "Port 3000" ${firstMs} ms, holder named ${screenMs} ms`);
+    // ── The app isn't running: the packaged `wat` starts it (WAT_APP) ──
+    await first.browser.close().catch(() => {});
+    await stop(app.pid);
+    check("the app quits", !alive(app.pid));
+    app = null;
+    if (ROOT_USER && !MAC) note("as root, the app can't start without --no-sandbox, which only a launcher by hand passes: skipping the cold start");
+    else {
+      type("clear");
+      type(serve);
+      await until(() => /Address already in use/.test(pane()), 15000);
+      const t2 = Date.now();
+      type("wat");
+      await until(() => /wat → panel|can't reach/.test(pane()), 30000);
+      const coldMs = Date.now() - t2;
+      const said = pane();
+      const rt = fs.existsSync(runtime) ? JSON.parse(fs.readFileSync(runtime, "utf8")) : null;
+      cold = rt?.pid ?? null;
+      check("with the app not running, the packaged wat starts it and hands it the ask", /wat → panel/.test(said) && !!cold && alive(cold), `${coldMs} ms until "${/wat → panel/.test(said) ? "wat → panel" : said.trim().split("\n").slice(-4).join(" / ")}"`);
+      if (cold && !MAC) {
+        // Started the way a user's would be: no --no-sandbox, unless the AppImage's own launcher adds
+        // it (it does where the kernel keeps user namespaces from unprivileged apps, Ubuntu 24.04).
+        const argv = fs.readFileSync(`/proc/${cold}/cmdline`, "utf8").split("\0").filter(Boolean);
+        const unsandboxed = argv.includes("--no-sandbox");
+        if (appImage) note(`the AppImage's launcher ${unsandboxed ? "added --no-sandbox (user namespaces are blocked here)" : "kept the sandbox"}`);
+        else check("it runs with Chromium's sandbox on", !unsandboxed && argv.includes("--from-cli"), argv.slice(0, 3).join(" "));
+      }
+      await sleep(live ? 30000 : 4000);
+      screenShot("7-cold-start");
+      if (cold) await stop(cold);
+      check("and quits again", !cold || !alive(cold));
+      cold = null;
+    }
+
+    // ── Out of date: an AppImage replaced in place keeps the old hooks in its script; an app that
+    //    moved leaves a link to where it was. Opened by hand, the app offers to replace it. ──
+    if (appImage) fs.writeFileSync(link, fs.readFileSync(link, "utf8").replace(/__wat_precmd/, "__wat_precmd_old"), { mode: 0o755 });
+    else {
+      fs.rmSync(link);
+      fs.symlinkSync(path.join(tmp, "old-copy", MAC ? "wat.app/Contents/Resources" : "resources", "cli", "wat"), link);
+    }
+    const again = await openByHand();
+    const p2 = again.page;
+    let offered = "";
+    if (p2) {
+      const sec = p2.locator("[data-terminal-setup]");
+      await sec.getByText(/from an older copy of wat/).waitFor({ timeout: 15000 }).catch(() => {});
+      offered = ((await sec.innerText().catch(() => "")) || "").replace(/\s+/g, " ");
+      await p2.waitForTimeout(2500); // the section is kept in view while the page above it settles
+      await p2.screenshot({ path: path.join(SHOTS, "packaged-8-stale-offer.png") });
+    }
+    check("an out-of-date wat command: opened by hand, the app offers to replace it", /from an older copy of wat/.test(offered) && /Replace it/.test(offered), offered.slice(0, 120));
+    if (p2) {
+      const sec = p2.locator("[data-terminal-setup]");
+      const state = () => (appImage ? fs.readFileSync(link, "utf8") : fs.readlinkSync(link));
+      const before = state();
+      await sec.getByRole("button", { name: "Replace it" }).click().catch(() => {});
+      await p2.waitForTimeout(1200);
+      const shown = ((await sec.innerText().catch(() => "")) || "").replace(/\s+/g, " ");
+      const untouched = state() === before;
+      await p2.screenshot({ path: path.join(SHOTS, "packaged-9-stale-ask.png") });
+      await sec.getByRole("button", { name: /Make these changes/ }).click().catch(() => {});
+      await p2.locator('[data-terminal-setup="done"]').waitFor({ timeout: 10000 }).catch(() => {});
+      const fixed = appImage ? !state().includes("__wat_precmd_old") && state().includes(appImage) : /\/[Rr]esources\/cli\/wat$/.test(state()) && fs.existsSync(state());
+      check("Replace names the file, changes nothing until clicked, then puts this app's wat back", /Replace ~\/\.local\/bin\/wat/.test(shown) && untouched && fixed, shown.slice(0, 140));
+      await again.browser.close().catch(() => {});
+    }
+
     if (results.some((r) => !r.ok)) console.log("\napp log:\n" + appLog.split("\n").filter((l) => !/dbus/.test(l)).slice(-30).join("\n"));
-    done();
+    await done();
   } catch (e) {
     check("ran to the end", false, e.stack || String(e));
-    done(1);
+    if (appLog) console.log("\napp log:\n" + appLog.split("\n").filter((l) => !/dbus/.test(l)).slice(-30).join("\n"));
+    await done(1);
   }
 })();
