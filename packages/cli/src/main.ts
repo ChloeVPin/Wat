@@ -182,7 +182,9 @@ async function runAsk(question: string | null, env: Env): Promise<number> {
   } else {
     const entry = pickEntry(readHistory(env), { tty, tmuxPane });
     const captured = captureOutput(entry, { env, tty });
-    if (captured.source === "none") notes.push(...noOutputNotes(entry, captured, env).map((n) => dim(n, process.stderr, env)));
+    // A question about something else ("what's eating my disk") doesn't need the last failure, so
+    // no hint about the hook that would have recorded it.
+    if (captured.source === "none" && (entry || !question)) notes.push(...noOutputNotes(entry, captured, env).map((n) => dim(n, process.stderr, env)));
     body = {
       question,
       context: {

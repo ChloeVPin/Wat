@@ -309,6 +309,8 @@ describe("honest about missing output", () => {
     expect((await runCli([], { env })).stderr).toBe("");
     writeFileSync(join(home, "history.jsonl"), "");
     expect((await runCli([], { env })).stderr).toBe("wat: no shell hook in this terminal, so wat can't see what just failed. Set it up once: wat setup\n");
+    // a question doesn't depend on the last failure: no hint then
+    expect((await runCli(["whats", "eating", "my", "disk"], { env })).stderr).toBe("");
     expect((await runCli([], { env: { ...env, WAT_SHELL_HOOK: "zsh" } })).stderr).toBe("");
   });
 });
