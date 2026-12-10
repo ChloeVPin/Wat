@@ -63,6 +63,8 @@ pnpm --filter @wat/panel start    # the duck appears in the menu bar / tray; Alt
 Then break something and type `wat`, or ask: `wat why is my disk full`. `wat doctor` checks the whole
 setup and says what to fix. `scripts/demo-setup.sh` builds a throwaway playground (a port squatter, a
 committed `.env`, stale build folders, merged branches); `scripts/demo-reset.sh` removes it.
+If Electron exits at start because its sandbox can't run (as root, or some Linux setups), start it
+with `pnpm --filter @wat/panel start --no-sandbox`.
 
 ## How it works
 

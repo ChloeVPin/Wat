@@ -27,6 +27,10 @@
     "onlyBuiltDependencies": [
       "esbuild",
       "electron"
+    ],
+    "ignoredBuiltDependencies": [
+      "@openuidev/lang-core",
+      "electron-winstaller"
     ]
   }
 }
