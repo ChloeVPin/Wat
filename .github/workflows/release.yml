@@ -4,10 +4,11 @@
 #   git tag v0.1.0 && git push origin v0.1.0
 #
 # Run it by hand (Actions > release > Run workflow) to build and check without releasing: the
-# packages are kept as the run's artifacts.
+# packages, and screenshots of each packaged app at work, are kept as the run's artifacts.
 #
 # macOS builds are ad-hoc signed, not notarized (there is no Apple Developer ID here): the README's
 # Install section says how to open them the first time.
+# Actions are pinned to a commit (the tag is in the comment), as in ci.yml.
 name: release
 
 on:
@@ -35,25 +36,28 @@ jobs:
             os: macos-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: pnpm/action-setup@v4 # version from package.json "packageManager"
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0; pnpm's version is package.json "packageManager"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
 
       - name: Electron and electron-builder downloads cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cache/electron
             ~/.cache/electron-builder
             ~/Library/Caches/electron
             ~/Library/Caches/electron-builder
-          key: package-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: package-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
 
       - run: pnpm install --frozen-lockfile
 
@@ -83,19 +87,43 @@ jobs:
           # No certificate here: never pick one up from the runner's keychain.
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
 
-      # The packaged app from the tar.gz, as a downloaded app: scratch HOME, no Node on PATH, its
-      # first-run settings, "wat in your terminal", a real port conflict in zsh in tmux, the packaged
-      # `wat`, the screen it draws (mock model). Ubuntu 24.04 stops unprivileged user namespaces,
-      # which Chromium's sandbox needs; allowing them is what the deb's AppArmor profile does.
-      - name: Check the Linux package end to end
+      # Each Linux package as a user meets it, run by the runner's own (non-root) user with Chromium's
+      # sandbox on and the system left as it is (Ubuntu 24.04 keeps unprivileged user namespaces from
+      # apps without an AppArmor rule): a scratch HOME, no Node on PATH, the first-run settings, "wat in
+      # your terminal", a real port conflict in zsh in tmux, the packaged `wat`, the screen it draws in
+      # light and dark (mock model), then `wat` starting the app itself, and the app offering to
+      # replace an out-of-date `wat` command. apps/panel/scripts/packaged-e2e.cjs.
+      - name: Tools for the Linux checks
         if: matrix.target == 'linux'
-        run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb tmux zsh lsof
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          xvfb-run -a -s "-screen 0 2560x1800x24" node apps/panel/scripts/packaged-e2e.cjs --shots packaged-shots
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb tmux zsh lsof imagemagick libfuse2t64
 
-      # What can be checked without a screen session: the signature, the fuses, the `wat` command
-      # on the app's own runtime (no Node), and that the app starts and opens its bridge.
+      # The .deb, installed: its AppArmor rule lets /opt/wat/wat-app use the sandbox.
+      - name: Check the .deb, installed
+        if: ${{ !cancelled() && matrix.target == 'linux' }}
+        run: |
+          sudo apt-get install -y ./apps/panel/dist/wat-*-linux-amd64.deb
+          test -f /etc/apparmor.d/wat-app
+          xvfb-run -a -s "-screen 0 2560x1800x24" node apps/panel/scripts/packaged-e2e.cjs --from /opt/wat --shots packaged-shots/linux-deb
+
+      # The AppImage, mounted with FUSE (libfuse2, as on a desktop that runs AppImages): where user
+      # namespaces are blocked, its launcher (electron-builder's AppRun) starts the app without the
+      # sandbox, and the check notes which it did.
+      - name: Check the AppImage
+        if: ${{ !cancelled() && matrix.target == 'linux' }}
+        run: xvfb-run -a -s "-screen 0 2560x1800x24" node apps/panel/scripts/packaged-e2e.cjs --from apps/panel/dist/wat-*-linux-x86_64.AppImage --shots packaged-shots/linux-appimage
+
+      # The tar.gz has no AppArmor rule; on Ubuntu 24.04 it needs Chromium's setuid sandbox helper
+      # (README "Install"), which is what a user of it does once.
+      - name: Check the tar.gz
+        if: ${{ !cancelled() && matrix.target == 'linux' }}
+        run: |
+          mkdir -p ~/apps && tar -xzf apps/panel/dist/wat-*-linux-x64.tar.gz -C ~/apps
+          dir=$(echo ~/apps/wat-*)
+          sudo chown root:root "$dir/chrome-sandbox" && sudo chmod 4755 "$dir/chrome-sandbox"
+          xvfb-run -a -s "-screen 0 2560x1800x24" node apps/panel/scripts/packaged-e2e.cjs --from "$dir" --shots packaged-shots/linux-targz
+
+      # What can be checked without a person: the signature, the fuses, the `wat` command on the app's
+      # own runtime (no Node), and the app starting.
       - name: Check the macOS package
         if: matrix.target == 'mac'
         run: |
@@ -103,21 +131,35 @@ jobs:
           app="apps/panel/dist/mac-arm64/wat.app"
           [ "$(uname -m)" = arm64 ] || app="apps/panel/dist/mac/wat.app"
           codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv "$app" 2>&1 | grep -E "Signature=adhoc|flags="
           node node_modules/.pnpm/node_modules/@electron/fuses/dist/bin.js read --app "$app" | tee fuses.txt
           grep -q "RunAsNode is Enabled" fuses.txt
           grep -q "EnableNodeOptionsEnvironmentVariable is Disabled" fuses.txt
+          grep -q "EnableNodeCliInspectArguments is Disabled" fuses.txt
+          plutil -extract LSUIElement raw "$app/Contents/Info.plist" | grep -q true
+          test -f "$app/Contents/Resources/app.asar"
           home="$(mktemp -d)"
           env -i HOME="$home" PATH=/usr/bin:/bin "$app/Contents/Resources/cli/wat" --version
           env -i HOME="$home" PATH=/usr/bin:/bin "$app/Contents/Resources/cli/wat" init zsh | grep "__wat_precmd" > /dev/null
           env -i HOME="$home" PATH=/usr/bin:/bin "$app/Contents/Resources/cli/wat" doctor || true
-          HOME="$home" "$app/Contents/MacOS/wat" --from-cli &
-          pid=$!
-          for _ in $(seq 1 60); do [ -f "$home/.wat/runtime.json" ] && break; sleep 0.5; done
-          kill "$pid" || true
-          test -f "$home/.wat/runtime.json" || { echo "the app never opened its bridge"; exit 1; }
+          for a in arm64 x64; do ls -l apps/panel/dist/wat-*-mac-$a.dmg apps/panel/dist/wat-*-mac-$a.zip; done
+
+      # The packaged Mac app at work, from the zip as a user unpacks it: the same check as Linux's (the
+      # app's first-run settings, "wat in your terminal", a port conflict in zsh in tmux, the packaged
+      # `wat`, `wat` starting the app through Launch Services, the out-of-date command offered), with
+      # screenshots of the panel and of the whole screen (menu bar, docking, vibrancy) in light and dark.
+      - name: Tools for the macOS check
+        if: matrix.target == 'mac'
+        run: brew install tmux
+
+      - name: Check the macOS app at work
+        if: ${{ !cancelled() && matrix.target == 'mac' }}
+        run: |
+          arch=arm64; [ "$(uname -m)" = arm64 ] || arch=x64
+          node apps/panel/scripts/packaged-e2e.cjs --from apps/panel/dist/wat-*-mac-$arch.zip --shots packaged-shots/mac
 
       - name: Upload the packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: wat-${{ matrix.target }}
           if-no-files-found: error
@@ -129,11 +171,11 @@ jobs:
             apps/panel/dist/*.dmg
             apps/panel/dist/*.zip
 
-      - name: Upload what the Linux check saw
-        if: always() && matrix.target == 'linux'
-        uses: actions/upload-artifact@v4
+      - name: Upload what the checks saw
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: packaged-shots
+          name: packaged-shots-${{ matrix.target }}
           path: packaged-shots/
           if-no-files-found: ignore
           retention-days: 14
@@ -147,7 +189,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: wat-*
           path: dist
@@ -165,7 +207,7 @@ jobs:
           cat > notes.md <<'EOF'
           **macOS**: `wat-*-mac-arm64.dmg` (Apple Silicon) or `wat-*-mac-x64.dmg` (Intel). Drag wat to Applications. It isn't notarized, so the first time: open it, then System Settings > Privacy & Security > Open Anyway (or run `xattr -dr com.apple.quarantine /Applications/wat.app`).
 
-          **Linux**: `wat-*-linux-x86_64.AppImage` (`chmod +x` it and run it), `wat-*-linux-amd64.deb`, or `wat-*-linux-x64.tar.gz`.
+          **Linux**: `wat-*-linux-amd64.deb` (`sudo apt install ./wat-*.deb`), `wat-*-linux-x86_64.AppImage` (`chmod +x` it and run it), or `wat-*-linux-x64.tar.gz`.
 
           The first time it opens on settings: pick who draws the screens, then "wat in your terminal" puts the `wat` command on your PATH and the shell hook in your rc file (it shows exactly what it changes first). Then break something and type `wat`.
           EOF

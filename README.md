@@ -32,9 +32,11 @@ Download from [Releases](https://github.com/ChloeVPin/wat/releases) (built by
 - **macOS** (`arm64` for Apple silicon, `x64` for Intel): open the `.dmg` and drag wat to
   Applications. It isn't signed by Apple, so the first launch is blocked: open System Settings →
   Privacy & Security and click **Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/wat.app`).
-- **Linux** (x64): the `.AppImage` (`chmod +x`, then run it), the `.deb` (`sudo apt install ./wat-*.deb`),
-  or the `.tar.gz` (run `wat-app` inside; on Ubuntu 24.04 and later use the `.deb` or the AppImage, which
-  handle its sandbox rules).
+- **Linux** (x64): the `.deb` (`sudo apt install ./wat-*.deb`), the `.AppImage` (`chmod +x`, then run it;
+  Ubuntu 24.04 needs `sudo apt install libfuse2t64` for any AppImage), or the `.tar.gz` (run `wat-app`
+  inside). Ubuntu 24.04 and later keep apps without an AppArmor rule from Chromium's sandbox: the `.deb`
+  installs one and the AppImage's launcher copes, but for the `.tar.gz` make its sandbox helper setuid
+  once: `sudo chown root:root chrome-sandbox && sudo chmod 4755 chrome-sandbox`.
 
 The first time you open it, Settings offers **wat in your terminal**. It shows exactly what it would
 do (`~/.local/bin/wat`, a link to the app's own `wat` command, and the lines it adds to `~/.zshrc`,
@@ -46,10 +48,13 @@ its Keychain item, which holds the key that encrypts saved API keys). `NODE_OPTI
 off for the app itself.
 
 From source: `pnpm install && pnpm package` builds the Linux packages into `apps/panel/dist/`
-(`pnpm --filter @wat/panel package:mac` on a Mac). To check a Linux build the way a user would meet it
-(scratch home, no Node on PATH, the Settings step, a port conflict in zsh in tmux, the packaged `wat`):
-`xvfb-run -a -s "-screen 0 2560x1800x24" node apps/panel/scripts/packaged-e2e.cjs --from apps/panel/dist/wat-<version>-linux-x64.tar.gz`
-(needs tmux, zsh and python3; add `WAT_API_KEY`, `WAT_BASE_URL`, `WAT_MODEL` for a live model).
+(`pnpm --filter @wat/panel package:mac` on a Mac). To check a build the way a user would meet it
+(scratch home, no Node on PATH, the Settings step, a port conflict in zsh in tmux, the packaged `wat`,
+`wat` starting the app, the offer to replace an out-of-date `wat`, screenshots in light and dark):
+`node apps/panel/scripts/packaged-e2e.cjs --from <package>`, where the package is the `.tar.gz`,
+`.AppImage`, an installed directory (`/opt/wat`), the Mac `.zip` or a `wat.app` (on Linux, under
+`xvfb-run -a -s "-screen 0 2560x1800x24"`; needs tmux, zsh and python3; add `WAT_API_KEY`,
+`WAT_BASE_URL`, `WAT_MODEL` for a live model). `release.yml` runs it on each Linux package and on macOS.
 
 **Or run it from a checkout**, no packaging (Node 22, pnpm 10, git; built for macOS first, verified on Linux):
 
