@@ -4,12 +4,13 @@ import { ChevronLeftIcon } from "lucide-react";
 import { cn } from "cn";
 import { watLibrary } from "../library";
 import { Button } from "../ui/button";
-import { InkBox } from "../ink/ink";
-import { Eraser, Mascot, type MascotState } from "../ink/art";
+import { draw, InkBox, Sketch } from "../ink/ink";
+import { Duck, Eraser, Mascot, type MascotState } from "../ink/art";
 import type { Session } from "./sessions";
 import { isMutation } from "@wat/tools/specs";
 import { Lede, Page, Title, watchTools, type Mood } from "../components/shared";
 import { ScreenSkeleton } from "../components/Screen";
+import { Settings, type SettingsBridge } from "./Settings";
 
 export type PanelProps = {
   session: Session | null;
@@ -23,6 +24,10 @@ export type PanelProps = {
   theme?: "light" | "dark";
   /** Shown when there is no session yet. */
   idle?: ReactNode;
+  /** Choosing the model (Electron: window.wat). Without it there is no settings gear. */
+  settings?: SettingsBridge;
+  /** Settings can be looked at but not changed (the web demo): this says why. */
+  settingsReadOnly?: ReactNode;
 };
 
 function Trigger({ session }: { session: Session | null }) {
@@ -171,8 +176,11 @@ type Swap = { from: Session; dir: 1 | -1; scroll: number; height: number };
 
 const HOTKEY = MOD === "⌘" ? "⌥Space" : "Alt+Space";
 
-/** What the panel shows before anything has been asked: three ways in, and nothing else. */
-export function Ready() {
+/**
+ * What the panel shows before anything has been asked: three ways in, and nothing else. Until a
+ * model is chosen, picking one comes first.
+ */
+export function Ready({ onPickModel }: { onPickModel?: () => void } = {}) {
   const rows: [string, string][] = [
     ["wat", "after something breaks"],
     ["wat what's eating my disk", "or just ask"],
@@ -180,8 +188,19 @@ export function Ready() {
   ];
   return (
     <Page className="pt-4">
-      <Title>Ready when you are.</Title>
-      <ul className="flex flex-col gap-3">
+      {onPickModel ? (
+        <>
+          <Title>One thing first.</Title>
+          <Lede className="-mt-2">wat needs a model to draw with: an agent you're signed into, or your own key.</Lede>
+          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="flex min-h-12 items-center justify-between gap-3 px-5 text-left text-[17px] font-semibold" onClick={onPickModel} data-wat-primary="">
+            Pick a model
+            <span className="text-sm font-normal opacity-60" aria-hidden="true">↵</span>
+          </InkBox>
+        </>
+      ) : (
+        <Title>Ready when you are.</Title>
+      )}
+      <ul className={cn("flex flex-col gap-3", onPickModel && "pt-3 opacity-60")}>
         {rows.map(([cmd, hint], i) => (
           <li key={cmd} className="flex items-center gap-3">
             <InkBox radius={8} weight={1.3} className="shrink-0 px-2.5 py-1 font-mono text-[13px]" seed={40 + i}>
@@ -197,6 +216,29 @@ export function Ready() {
 }
 
 const NO_KEY = /no api key/i;
+
+/** A cog, drawn. Seven teeth, fixed seed, so it never jitters. */
+function Gear({ size = 20 }: { size?: number }) {
+  const shapes = useMemo(() => {
+    const n = 7;
+    const pts: string[] = [];
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      const d = Math.PI / n;
+      for (const [r, t] of [[6.6, a - d * 0.95], [9.4, a - d * 0.5], [9.4, a + d * 0.5], [6.6, a + d * 0.95]] as const)
+        pts.push(`${(11 + r * Math.cos(t)).toFixed(2)} ${(11 + r * Math.sin(t)).toFixed(2)}`);
+    }
+    return [
+      draw.path(`M${pts.join("L")}Z`, { seed: 51, roughness: 0.45, bowing: 0.4, strokeWidth: 1.6, stroke: "currentColor" }),
+      draw.circle(11, 11, 6, { seed: 52, roughness: 0.3, strokeWidth: 1.5, stroke: "currentColor" }),
+    ];
+  }, []);
+  return (
+    <svg viewBox="0 0 22 22" width={size} height={size} className="overflow-visible" aria-hidden="true">
+      <Sketch shapes={shapes} />
+    </svg>
+  );
+}
 
 /** Crumbs the eraser leaves behind, along the line it rubs. */
 function Crumbs({ swap }: { swap: Swap }) {
@@ -232,6 +274,50 @@ export function PanelView(p: PanelProps) {
     setCommand("");
   }, [session?.id]);
 
+  // Settings sit on top of the screen, which stays mounted underneath and comes back as it was.
+  // A new screen arriving (wat typed in a terminal) takes over from them.
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [ready, setReady] = useState<boolean | null>(null);
+  const gearRef = useRef<HTMLButtonElement>(null);
+  const screenScroll = useRef(0);
+  const openSettings = () => {
+    if (!p.settings || settingsOpen) return;
+    screenScroll.current = mainRef.current?.scrollTop ?? 0;
+    setShowSent(false);
+    setSettingsOpen(true);
+  };
+  const closeSettings = (focusGear = true) => {
+    setSettingsOpen(false);
+    requestAnimationFrame(() => {
+      if (mainRef.current) mainRef.current.scrollTop = screenScroll.current;
+      if (focusGear) gearRef.current?.focus({ preventScroll: true });
+    });
+  };
+  useEffect(() => setSettingsOpen(false), [session?.id]);
+  useEffect(() => {
+    const on = () => openSettings();
+    window.addEventListener("wat:settings", on);
+    return () => window.removeEventListener("wat:settings", on);
+  });
+  useEffect(() => {
+    if (!p.settings || settingsOpen) return;
+    let live = true;
+    p.settings.getProviderState().then((s) => live && setReady(s.ready), () => {});
+    return () => void (live = false);
+  }, [p.settings, settingsOpen]);
+  // The no-key screen (or any screen that failed before it drew) is waiting on a model: once one
+  // is saved, the same question is asked again.
+  const waiting = !!session?.error && !session.lang;
+  const settingsDone = () => {
+    closeSettings(!waiting);
+    if (waiting && session) p.onAsk(session.question ?? "");
+  };
+  // Install lines are copied with the same tool screens use (Electron: the main process's clipboard).
+  const copy = useMemo(() => {
+    const viaTool = p.toolProvider.clipboard_copy;
+    return (text: string): Promise<unknown> => (viaTool ? viaTool({ text }) : navigator.clipboard.writeText(text).then(() => ({ ok: true })));
+  }, [p.toolProvider]);
+
   // When the screen changes, the old one stays mounted for a moment and is rubbed out top to
   // bottom (bottom to top going back) while the new one is drawn in behind the eraser.
   const mainRef = useRef<HTMLElement>(null);
@@ -256,7 +342,8 @@ export function PanelView(p: PanelProps) {
     const t = setTimeout(() => setSwap(null), 580);
     return () => clearTimeout(t);
   }, [swap]);
-  const duck = useDuck(session, command);
+  // In settings the duck is about the settings: a failed screen underneath doesn't worry it.
+  const duck = useDuck(settingsOpen ? null : session, command);
 
   // Screens on the back stack stay mounted, hidden and inert, so going back returns to exactly
   // what was there: a fix that worked still says so, instead of being rebuilt from live data
@@ -286,14 +373,23 @@ export function PanelView(p: PanelProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
+      if (e.defaultPrevented) return;
       if (e.key === "Escape") {
-        if (showSent) setShowSent(false);
+        if (settingsOpen) closeSettings();
+        else if (showSent) setShowSent(false);
         else p.onHide?.();
+        return;
+      }
+      if (mod && e.key === ",") {
+        e.preventDefault();
+        if (settingsOpen) closeSettings();
+        else openSettings();
         return;
       }
       if (mod && e.key === "[") {
         e.preventDefault();
-        p.onBack();
+        if (settingsOpen) closeSettings();
+        else p.onBack();
         return;
       }
       if (mod && e.key.toLowerCase() === "z" && !e.shiftKey && !typing(e.target) && p.onUndo) {
@@ -317,6 +413,24 @@ export function PanelView(p: PanelProps) {
   });
 
   function screen(s: Session) {
+    if (s.error && !s.lang && NO_KEY.test(s.error) && p.settings) {
+      const who = /no api key for (.+?) yet/i.exec(s.error)?.[1];
+      return (
+        <Page role="alert" className="pt-4">
+          <header className="flex items-end justify-between gap-3">
+            <Title>{who ? `${who} needs a key.` : "wat needs a model."}</Title>
+            <svg viewBox="-40 -58 90 62" className="h-14 w-20 shrink-0" aria-hidden="true">
+              <Duck mood="wat" seed={31} />
+            </svg>
+          </header>
+          <Lede className="-mt-2">{who ? "Add one in settings and this screen gets drawn." : "An agent you're signed into, or your own API key."}</Lede>
+          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="flex min-h-12 items-center justify-between gap-3 px-5 text-left text-[17px] font-semibold" onClick={openSettings} data-wat-primary="">
+            {who ? "Add a key" : "Pick a model"}
+            <span className="text-sm font-normal opacity-60" aria-hidden="true">↵</span>
+          </InkBox>
+        </Page>
+      );
+    }
     if (s.error && !s.lang && NO_KEY.test(s.error))
       return (
         <Page role="alert" className="pt-4">
@@ -335,9 +449,16 @@ export function PanelView(p: PanelProps) {
         <Page role="alert" className="pt-6">
           <Title>That screen didn't come out.</Title>
           <Lede>{s.error}</Lede>
-          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="min-h-12 self-start px-5 text-[17px] font-semibold" onClick={() => p.onAsk(s.question ?? "")} data-wat-primary="">
-            Try again
-          </InkBox>
+          <div className="flex items-center gap-4">
+            <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="min-h-12 self-start px-5 text-[17px] font-semibold" onClick={() => p.onAsk(s.question ?? "")} data-wat-primary="">
+              Try again
+            </InkBox>
+            {p.settings && (
+              <button type="button" className="text-[15px] underline decoration-current/40 underline-offset-4" onClick={openSettings}>
+                Change the model
+              </button>
+            )}
+          </div>
         </Page>
       );
     if (s.streaming && !s.lang) return <ScreenSkeleton />;
@@ -390,22 +511,57 @@ export function PanelView(p: PanelProps) {
         </filter>
       </svg>
       <header className="relative flex h-11 shrink-0 items-center gap-2 px-3">
-        {p.depth > 1 && (
-          <Button type="button" variant="ghost" size="icon-xs" className="-ml-1.5" onClick={p.onBack} aria-label={`Back (${p.depth - 1} earlier)`} title="Back  ⌘[">
+        {settingsOpen ? (
+          <Button type="button" variant="ghost" size="icon-xs" className="-ml-1.5" onClick={() => closeSettings()} aria-label="Back to the screen" title="Back  Esc">
             <ChevronLeftIcon />
           </Button>
+        ) : (
+          p.depth > 1 && (
+            <Button type="button" variant="ghost" size="icon-xs" className="-ml-1.5" onClick={p.onBack} aria-label={`Back (${p.depth - 1} earlier)`} title="Back  ⌘[">
+              <ChevronLeftIcon />
+            </Button>
+          )
         )}
         <button type="button" className="-my-1 -ml-1 shrink-0 rounded-lg" onClick={duck.poke} aria-label="wat's duck. Click for a tip." title="Quack">
           <Mascot state={duck.state} beat={duck.beat} size={44} />
         </button>
-        <Trigger session={session} />
+        {settingsOpen ? (
+          <span className="flex min-w-0 flex-1 items-center gap-2 font-mono text-xs">
+            <span className="text-muted-foreground select-none">wat</span>
+            <span>settings</span>
+          </span>
+        ) : (
+          <Trigger session={session} />
+        )}
         {session?.streaming && <span className="sr-only" role="status">Writing the screen</span>}
+        {p.settings && (
+          <button
+            ref={gearRef}
+            type="button"
+            aria-label={ready === false ? "Settings: no model chosen yet" : "Settings"}
+            aria-pressed={settingsOpen}
+            title={`Settings  ${MOD},`}
+            onClick={() => (settingsOpen ? closeSettings() : openSettings())}
+            className="relative -mr-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:text-foreground aria-pressed:text-foreground"
+          >
+            <Gear />
+            {/* a red-pen dot until a model is chosen */}
+            {ready === false && !settingsOpen && <span className="absolute top-1 right-0.5 size-2 rounded-full bg-pen" aria-hidden="true" />}
+          </button>
+        )}
         {duck.tip && <Bubble text={duck.tip} />}
       </header>
 
-      <main className="relative flex-1 overflow-x-hidden overflow-y-auto px-4 pt-2 pb-4" aria-live="off" ref={mainRef}>
+      <main className="relative flex-1 overflow-x-hidden overflow-y-auto px-4 pt-2 pb-4 [scrollbar-color:color-mix(in_srgb,var(--ink-soft)_45%,transparent)_transparent] [scrollbar-width:thin]" aria-live="off" ref={mainRef}>
+        {settingsOpen && p.settings && (
+          <div data-current="" className="animate-[wat-row-open_240ms_both]">
+            <Settings bridge={p.settings} readOnly={p.settingsReadOnly} copy={copy} onDone={settingsDone} doneLabel={waiting ? "Try again" : "Back to it"} />
+          </div>
+        )}
+        {/* The screen stays mounted under the settings, so it comes back exactly as it was. */}
+        <div hidden={settingsOpen} inert={settingsOpen || undefined}>
         {!session ? (
-          p.idle ?? <Ready />
+          <div data-current={!settingsOpen || undefined}>{p.idle ?? <Ready onPickModel={p.settings && ready === false ? openSettings : undefined} />}</div>
         ) : (
           <div className={cn("relative", swap && "wat-swap")} data-dir={swap?.dir === -1 ? "back" : undefined} style={swap ? ({ "--vh": `${swap.height}px` } as CSSProperties) : undefined}>
             {/* One shape for every slot, so a screen keeps its state whether it is showing, being
@@ -420,7 +576,7 @@ export function PanelView(p: PanelProps) {
                   hidden={!current && !leaving}
                   inert={!current || undefined}
                   aria-hidden={!current || undefined}
-                  data-current={current || undefined}
+                  data-current={(current && !settingsOpen) || undefined}
                 >
                   <div style={leaving ? { marginTop: -swap!.scroll } : undefined}>{screen(current ? session : s)}</div>
                 </div>
@@ -436,11 +592,12 @@ export function PanelView(p: PanelProps) {
             )}
           </div>
         )}
+        </div>
       </main>
 
-      {showSent && session?.context && <Sent session={session} />}
+      {showSent && !settingsOpen && session?.context && <Sent session={session} />}
       <footer className="flex h-9 shrink-0 items-center gap-2 px-2 text-xs text-muted-foreground">
-        {command ? (
+        {settingsOpen ? null : command ? (
           <code className="truncate px-2 font-mono text-[11px] text-foreground"><span className="opacity-50">$ </span>{command}</code>
         ) : (
           <>

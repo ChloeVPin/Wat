@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Duck, InkBox } from "@wat/library";
-import { PanelView, useSessions } from "@wat/library/host";
+import { PanelView, useSessions, type DetectedAgent, type SettingsBridge } from "@wat/library/host";
+import { PRESETS } from "@wat/library/model";
 import { createSim, type TermLine } from "./sim";
 import { makeAsk } from "./ask";
 import { SCENARIOS, type Scenario } from "./scenarios";
@@ -12,6 +13,35 @@ const params = new URLSearchParams(location.search);
 /** Matches the width/margin transition on .demo-side in demo.css. */
 const SLIDE_MS = 450;
 const DAY_DUCK = { "--ink": "#262a33", "--hl": "#ffcf33", "--beak": "#f08a24" } as React.CSSProperties;
+
+/** A few agents as the demo machine would find them: what the real settings show, nothing more. */
+const DEMO_AGENTS: DetectedAgent[] = [
+  { id: "claude", name: "Claude Code", installed: true, path: null, login: "signed-in", signIn: "Run `claude` in a terminal and sign in, then try again.", install: "npm i -g @agentclientprotocol/claude-agent-acp" },
+  { id: "codex", name: "Codex", installed: true, path: null, login: "unknown", signIn: "Run `codex login` in a terminal, then try again.", install: "npm i -g @agentclientprotocol/codex-acp" },
+  { id: "gemini", name: "Gemini CLI", installed: false, path: null, login: "unknown", signIn: "Run `gemini` in a terminal and sign in, then try again.", install: "npm i -g @google/gemini-cli" },
+  { id: "opencode", name: "OpenCode", installed: false, path: null, login: "unknown", signIn: "Run `opencode auth login` in a terminal, then try again.", install: "npm i -g opencode-ai" },
+  { id: "goose", name: "goose", installed: false, path: null, login: "unknown", signIn: "Run `goose configure` in a terminal, then try again.", install: "brew install block-goose-cli" },
+  { id: "qwen", name: "Qwen Code", installed: false, path: null, login: "unknown", signIn: "Run `qwen` in a terminal and sign in, then try again.", install: "npm i -g @qwen-code/qwen-code" },
+];
+const DEMO_ONLY = "The demo always draws with its hosted model.";
+
+/** Settings on the demo machine: everything can be looked at, nothing can be saved. */
+function demoSettings(model: () => string | null): SettingsBridge {
+  const state = () => ({
+    provider: null,
+    active: { kind: "api" as const, preset: null, label: "Hosted model", baseUrl: "", api: "chat" as const, model: model() ?? "" },
+    source: "none" as const, ready: true, problem: null, keySet: false, keySource: null, keyStorage: "keychain" as const,
+  });
+  return {
+    getProviderState: async () => state(),
+    listPresets: async () => PRESETS.map((p) => ({ id: p.id, label: p.label, baseUrl: p.baseUrl, api: p.api, needsKey: p.needsKey, editableUrl: p.editableUrl, keyUrl: p.keyUrl ?? null, keyEnv: [...p.keyEnv], keySet: false, keySource: null })),
+    listModels: async (t) => (t && "agent" in t ? { ok: true, models: [] } : { ok: false, message: "The demo machine has no keys, so it can't list models." }),
+    setProvider: async () => ({ ok: false, message: DEMO_ONLY }),
+    setKey: async () => ({ ok: false, message: DEMO_ONLY }),
+    testProvider: async () => ({ ok: false, ms: 0, message: DEMO_ONLY }),
+    detectAgents: async () => DEMO_AGENTS,
+  };
+}
 
 export function App() {
   const [theme, setTheme] = useState<Theme>(() => (params.get("theme") as Theme) || systemTheme());
@@ -29,6 +59,10 @@ export function App() {
   const sim = useMemo(() => createSim(print), [print]);
   const ask = useMemo(() => makeAsk(sim, { forceRecorded: params.has("recorded") }), [sim]);
   const { current, depth, start, back, saveState } = useSessions(ask);
+  // The hosted model's name, as the demo server reports it (recorded replays have none).
+  const hosted = useRef<string | null>(null);
+  if (current?.source === "live" && current.model) hosted.current = current.model;
+  const settings = useMemo(() => demoSettings(() => hosted.current), []);
 
   useEffect(() => {
     termEnd.current?.scrollIntoView({ block: "end" });
@@ -182,6 +216,12 @@ export function App() {
                 onHide={hide}
                 onState={saveState}
                 onUndo={async () => ({ ok: true, message: "On your machine ⌘Z reverses the last action. The demo machine resets on reload." })}
+                settings={settings}
+                settingsReadOnly={
+                  <>
+                    The demo draws with {hosted.current ? <b className="font-mono text-[13px]">{hosted.current}</b> : "a hosted model"}, so nothing here is saved. In the app, you pick.
+                  </>
+                }
               />
               <InkBox aria-hidden="true" radius={13} weight={1.7} className="demo-side-ink" style={{ position: "absolute", inset: 3, pointerEvents: "none" }} />
             </div>

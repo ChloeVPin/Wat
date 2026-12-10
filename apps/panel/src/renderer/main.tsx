@@ -1,18 +1,31 @@
 import "@wat/library/jitless";
 import { StrictMode, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
-import { PanelView, useSessions, type AskEvent, type AskFn } from "@wat/library/host";
+import { PanelView, useSessions, type AskEvent, type AskFn, type SettingsBridge } from "@wat/library/host";
 import { TOOL_NAMES } from "@wat/tools/specs";
 import "./panel.css";
 
-type Bridge = {
+type Bridge = SettingsBridge & {
   tool: (name: string, args: unknown) => Promise<unknown>;
   undo: () => Promise<{ ok: boolean; message: string }>;
   hide: () => void;
   onAsk: (cb: (req: { question: string | null }) => void) => () => void;
+  /** the tray menu's "Settings…" */
+  onSettings?: (cb: () => void) => () => void;
   stream: (id: string, question: string | null, cb: (ev: AskEvent | { type: "end" }) => void) => () => void;
 };
 const bridge = (window as unknown as { wat: Bridge }).wat;
+
+/** The settings half of the bridge (keys go in, never come back; see src/main/ai/README.md). */
+const settings: SettingsBridge = {
+  getProviderState: () => bridge.getProviderState(),
+  listPresets: () => bridge.listPresets(),
+  listModels: (target) => bridge.listModels(target),
+  setProvider: (p) => bridge.setProvider(p),
+  setKey: (target, key) => bridge.setKey(target, key),
+  testProvider: () => bridge.testProvider(),
+  detectAgents: () => bridge.detectAgents(),
+};
 
 /** Turn the IPC event stream into the async iterable the shared host expects. */
 const ask: AskFn = ({ question }, signal) => {
@@ -44,7 +57,8 @@ function Panel() {
   const { current, depth, start, back, saveState } = useSessions(ask, { persist: true });
   const tools = useMemo(() => Object.fromEntries(TOOL_NAMES.map((n) => [n, (args: Record<string, unknown>) => bridge.tool(n, args)])), []);
   useEffect(() => bridge.onAsk(({ question }) => void start(question)), [start]);
-  return <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void start(q || null)} onBack={back} onHide={bridge.hide} onUndo={bridge.undo} onState={saveState} />;
+  useEffect(() => bridge.onSettings?.(() => window.dispatchEvent(new CustomEvent("wat:settings"))), []);
+  return <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void start(q || null)} onBack={back} onHide={bridge.hide} onUndo={bridge.undo} onState={saveState} settings={settings} />;
 }
 
 createRoot(document.getElementById("root")!).render(

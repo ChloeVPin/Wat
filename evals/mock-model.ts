@@ -39,13 +39,20 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const port = Number(process.env.PORT ?? 8791);
   http
     .createServer((req, res) => {
+      // The settings screen lists models and sends a one-word connection check: answer both.
+      if (req.method === "GET" && /\/models(\?|$)/.test(req.url ?? "")) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ object: "list", data: [{ id: "mock", object: "model" }, { id: "mock-careful", object: "model" }] }));
+        return;
+      }
       let body = "";
       req.on("data", (c) => (body += c));
       req.on("end", async () => {
         let lang: string;
         try {
           const messages = JSON.parse(body || "{}").messages ?? [];
-          lang = answer(JSON.parse(messages[messages.length - 1]?.content ?? "{}"));
+          const user = messages[messages.length - 1]?.content ?? "{}";
+          lang = user === "ok?" ? "ok" : answer(JSON.parse(user));
         } catch (e) {
           res.writeHead(400, { "content-type": "application/json" });
           res.end(JSON.stringify({ error: { message: `mock model: ${e instanceof Error ? e.message : e}` } }));

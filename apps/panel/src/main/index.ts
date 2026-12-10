@@ -146,13 +146,22 @@ function createTray() {
   watchTray(tray, icon, tip);
   const menu = Menu.buildFromTemplate([
     { label: "Show wat", accelerator: hotkey, click: show },
+    { label: "Settings…", click: openSettings },
     { type: "separator" },
     { label: "Quit wat", role: "quit" },
   ]);
   tray.on("click", toggle);
   if (mac) tray.on("right-click", () => tray?.popUpContextMenu(menu));
   // Some Linux trays only ever open a menu, never send a click.
-  else tray.setContextMenu(Menu.buildFromTemplate([{ label: "Show or hide wat", click: toggle }, { type: "separator" }, { label: "Quit wat", role: "quit" }]));
+  else tray.setContextMenu(Menu.buildFromTemplate([{ label: "Show or hide wat", click: toggle }, { label: "Settings…", click: openSettings }, { type: "separator" }, { label: "Quit wat", role: "quit" }]));
+}
+
+/** The panel, open on its settings (choosing the model). */
+function openSettings() {
+  show();
+  const send = () => win?.webContents.send("wat:settings");
+  if (win?.webContents.isLoading()) win.webContents.once("did-finish-load", send);
+  else send();
 }
 
 // ── CLI bridge: 127.0.0.1 only, random port, bearer token in a 0600 file ──

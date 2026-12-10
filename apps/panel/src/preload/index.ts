@@ -11,6 +11,11 @@ contextBridge.exposeInMainWorld("wat", {
     ipcRenderer.on("wat:ask", f);
     return () => ipcRenderer.removeListener("wat:ask", f);
   },
+  onSettings: (cb: () => void) => {
+    const f = () => cb();
+    ipcRenderer.on("wat:settings", f);
+    return () => ipcRenderer.removeListener("wat:settings", f);
+  },
   stream: (id: string, question: string | null, cb: (ev: StreamEvent) => void) => {
     const ch = `wat:stream:${id}`;
     const f = (_e: unknown, ev: StreamEvent) => {

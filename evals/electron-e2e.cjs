@@ -63,7 +63,8 @@ const portOpen = (port) =>
     check("demo playground builds", setup.status === 0, setup.status ? setup.stderr.slice(-300) : `port ${demoPort}`);
     check("old-landing squats on the port", await portOpen(demoPort));
 
-    if (!live) {
+    // The mock model also serves the settings check below, so it runs even with a live model.
+    {
       mock = spawn(path.join(ROOT, "evals/node_modules/.bin/tsx"), ["mock-model.ts"], { cwd: __dirname, env: { ...env, PORT: String(mockPort) }, stdio: ["ignore", "pipe", "pipe"] });
       for (let i = 0; i < 40 && !(await portOpen(mockPort)); i++) await sleep(250);
     }
@@ -185,6 +186,64 @@ const portOpen = (port) =>
     const secretsFile = path.join(WAT_HOME, "secrets.json");
     const secretsMode = fs.existsSync(secretsFile) ? (fs.statSync(secretsFile).mode & 0o777).toString(8) : "missing";
     check("secrets.json is 0600 and holds no plaintext key", secretsMode === "600" && !fs.readFileSync(secretsFile, "utf8").includes(KEY.slice(7)), secretsMode);
+
+    // 5b. Settings, through the UI only: a machine with no model shows the no-key screen, which
+    //     leads to settings; the mock model is set up as a custom server with a key, "Try it" is a
+    //     dry run that leaves config.json as it was, "Use" saves it, and the same question is then
+    //     answered by the model just chosen.
+    await app.close().catch(() => {});
+    const S = path.join(tmp, "wathome-settings");
+    // Its own HOME too, so this app's saved screens (localStorage) don't join the next app's back stack.
+    const SH = path.join(tmp, "home-settings");
+    fs.mkdirSync(SH, { recursive: true });
+    const sEnv = { ...appEnv, WAT_HOME: S, HOME: SH, XDG_DATA_HOME: path.join(SH, ".local/share"), XDG_CONFIG_HOME: path.join(SH, ".config") };
+    for (const k of ["WAT_BASE_URL", "WAT_API_KEY", "WAT_MODEL", "WAT_PROVIDER"]) delete sEnv[k];
+    app = await _electron.launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox"], env: sEnv });
+    const ws = await app.firstWindow();
+    ws.on("console", (m) => m.type() === "error" && console.log("  renderer:", m.text().replace(/\s+/g, " ").slice(0, 400)));
+    for (let i = 0; i < 40 && !fs.existsSync(path.join(S, "runtime.json")); i++) await sleep(250);
+    wat(["clean up"], SH, { WAT_HOME: S });
+    const pick = ws.getByRole("button", { name: /Pick a model/ });
+    await pick.waitFor({ timeout: 15000 }).catch(() => {});
+    check("with no model, the no-key screen leads to settings", (await ws.getByText("wat needs a model.").isVisible().catch(() => false)) && (await pick.isVisible().catch(() => false)));
+    await pick.click().catch(() => {});
+    await ws.getByRole("tab", { name: "Your own API key" }).click().catch(() => {});
+    await ws.getByRole("button", { name: "Custom", exact: true }).click().catch(() => {});
+    await ws.getByLabel("Server URL").fill(`http://127.0.0.1:${mockPort}/v1`).catch(() => {});
+    await ws.getByLabel("Server URL").press("Tab").catch(() => {});
+    const UIKEY = `sk-ui-${require("node:crypto").randomBytes(12).toString("hex")}`;
+    await ws.getByLabel("Key, if it needs one").fill(UIKEY).catch(() => {});
+    await ws.getByLabel("Key, if it needs one").press("Enter").catch(() => {});
+    await ws.getByText("Key saved").waitFor({ timeout: 5000 }).catch(() => {});
+    await ws.getByRole("option", { name: "mock", exact: true }).click({ timeout: 10000 }).catch(() => {});
+    await ws.getByRole("button", { name: /^Try it/ }).click().catch(() => {});
+    const useIt = ws.getByRole("button", { name: /^Use / });
+    await useIt.waitFor({ timeout: 20000 }).catch(() => {});
+    const cfgFile = path.join(S, "config.json");
+    const readCfg = () => (fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, "utf8")) : {});
+    const afterTry = readCfg();
+    const latency = (await ws.locator("[data-trial=ok]").textContent().catch(() => "")) ?? "";
+    await sleep(1200);
+    await ws.screenshot({ path: path.join(SHOTS, "electron-12-settings-tried.png") });
+    await useIt.click().catch(() => {});
+    await ws.getByText("Saved.").waitFor({ timeout: 5000 }).catch(() => {});
+    await sleep(1000);
+    await ws.screenshot({ path: path.join(SHOTS, "electron-13-settings-saved.png") });
+    const saved = readCfg().provider;
+    const keyInPage = await ws.evaluate((k) => document.documentElement.outerHTML.includes(k), UIKEY);
+    const sFile = path.join(S, "secrets.json");
+    check(
+      "settings UI: a dry run leaves config alone, Use saves the custom server; the key stays out of the page and the file",
+      !afterTry.provider && /\d/.test(latency) && saved?.kind === "api" && saved.preset === "custom" && saved.model === "mock" && saved.baseUrl === `http://127.0.0.1:${mockPort}/v1` &&
+        !keyInPage && fs.existsSync(sFile) && !fs.readFileSync(sFile, "utf8").includes(UIKEY.slice(6)) && !JSON.stringify(readCfg()).includes(UIKEY.slice(6)),
+      `tried: ${latency.replace(/\s+/g, " ").trim()}; saved: ${JSON.stringify(saved)}`,
+    );
+    await ws.getByRole("button", { name: /^Try again/ }).click().catch(() => {});
+    const drawn = ws.getByText("Clean up what?");
+    await drawn.waitFor({ timeout: 25000 }).catch(() => {});
+    await sleep(1200);
+    await ws.screenshot({ path: path.join(SHOTS, "electron-14-settings-screen.png") });
+    check("the model chosen in settings draws the screen that was waiting", await drawn.isVisible().catch(() => false));
 
     // 6. An ACP agent instead of an API: the real app starts a (scripted) signed-in agent, which
     //    gets no fs/terminal capability, has its fs/terminal requests refused, and still draws the screen.

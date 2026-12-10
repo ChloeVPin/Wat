@@ -72,10 +72,18 @@ export function readProvider(file: string): ProviderConfig | null {
 /** Write the provider choice, keeping every other setting; atomic, 0600. */
 export function writeProvider(file: string, provider: ProviderConfig | null) {
   let current: ConfigFile = {};
-  if (fs.existsSync(file)) {
-    current = readConfigFile(file);
-    // Never clobber a file wat can't parse: the person may be mid-edit.
-    if (!Object.keys(current).length && fs.readFileSync(file, "utf8").trim()) throw new Error(`${file} isn't valid JSON; fix it first.`);
+  const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+  if (text.trim()) {
+    // Never clobber a file wat can't parse: the person may be mid-edit. (An empty {} is fine:
+    // it is what clearing the only setting leaves behind.)
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new Error(`${file} isn't valid JSON; fix it first.`);
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(`${file} isn't valid JSON; fix it first.`);
+    current = parsed as ConfigFile;
   }
   const next: ConfigFile = { ...current };
   if (provider) next.provider = provider;

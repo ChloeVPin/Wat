@@ -173,3 +173,21 @@ test("secrets: a loosened file is tightened, junk is ignored, a foreign cipherte
   assert.throws(() => none.set("api:x", "k"), /can't store a key safely/);
   h.done();
 });
+
+test("clearing the provider and choosing again works; a config file that isn't JSON is left alone", () => {
+  const h = home();
+  const p = new Providers({ configFile: h.configFile, secrets: h.secrets, env: {} });
+  assert.equal(p.setProvider({ kind: "acp", agent: "claude" }).ok, true);
+  assert.equal(p.setProvider(null).ok, true);
+  assert.equal(fs.readFileSync(h.configFile, "utf8").trim(), "{}");
+  const again = p.setProvider({ kind: "api", preset: "openai", model: "m" });
+  assert.equal(again.ok, true, again.ok ? "" : again.message);
+  assert.deepEqual(readProvider(h.configFile), { kind: "api", preset: "openai", model: "m" });
+  fs.writeFileSync(h.configFile, '{"hotkey": "Alt+W",');
+  const broken = p.setProvider({ kind: "acp", agent: "claude" });
+  assert.equal(broken.ok, false);
+  assert.equal(fs.readFileSync(h.configFile, "utf8"), '{"hotkey": "Alt+W",');
+  fs.writeFileSync(h.configFile, "[1]");
+  assert.equal(p.setProvider({ kind: "acp", agent: "claude" }).ok, false);
+  h.done();
+});

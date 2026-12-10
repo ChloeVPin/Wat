@@ -1,0 +1,1135 @@
+/**
+ * Who draws the screens: an agent the user is already signed into (ACP), or their own API key.
+ * Everything goes through the host's bridge (Electron: window.wat, contract in
+ * apps/panel/src/main/ai/README.md).
+ *
+ * Keys go in and never come back: the key field is an uncontrolled password input, its value is
+ * read once when it is handed to setKey and cleared on success, and nothing here can ask for a
+ * key. "Try it" is a dry run: it points wat at the choice, asks for one word, then puts back
+ * whatever was there before, worked or not. Only "Use …" keeps a choice.
+ */
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { cn } from "cn";
+import { draw, InkBox, InkSkeleton, Scribble, Sketch, Tick, Underline, INK, SOFT } from "../ink/ink";
+import { Duck, Mascot } from "../ink/art";
+import { Lede, Page, Title, setMood } from "../components/shared";
+import { checkBaseUrl, normalizeBaseUrl, type ApiKind, type ModelInfo } from "../model";
+
+/* ---- The bridge (mirrors apps/panel/src/main/ai/providers.ts) ---- */
+
+export type ProviderConfig =
+  | { kind: "api"; preset: string; baseUrl?: string; api?: ApiKind; model: string }
+  | { kind: "acp"; agent: string; model?: string };
+export type KeyStorage = "keychain" | "file" | "unavailable";
+export type ProviderState = {
+  provider: ProviderConfig | null;
+  active:
+    | { kind: "api"; preset: string | null; label: string; baseUrl: string; api: ApiKind; model: string }
+    | { kind: "acp"; agent: string; name: string; model: string | null }
+    | null;
+  source: "config" | "env" | "none";
+  ready: boolean;
+  problem: string | null;
+  keySet: boolean;
+  keySource: "stored" | "env" | "config-file" | null;
+  keyStorage: KeyStorage;
+};
+export type PresetInfo = {
+  id: string; label: string; baseUrl: string; api: ApiKind; needsKey: boolean; editableUrl: boolean;
+  keyUrl: string | null; keyEnv: string[]; keySet: boolean; keySource: "stored" | "env" | null;
+};
+export type Login = "signed-in" | "signed-out" | "unknown";
+export type ModelsResult = { ok: true; models: ModelInfo[]; current?: string; login?: Login } | { ok: false; message: string; login?: Login };
+export type DetectedAgent = { id: string; name: string; installed: boolean; path: string | null; login: Login; signIn: string; install: string };
+export type ModelTarget = { preset: string; baseUrl?: string; api?: ApiKind } | { agent: string };
+export type SettingsBridge = {
+  getProviderState(): Promise<ProviderState>;
+  listPresets(): Promise<PresetInfo[]>;
+  listModels(target?: ModelTarget): Promise<ModelsResult>;
+  setProvider(p: ProviderConfig | null): Promise<{ ok: true; state: ProviderState } | { ok: false; message: string }>;
+  setKey(target: { preset: string; baseUrl?: string }, key: string | null): Promise<{ ok: true; keySet: boolean; keyStorage: KeyStorage } | { ok: false; message: string }>;
+  testProvider(): Promise<{ ok: boolean; ms: number; message: string }>;
+  detectAgents(): Promise<DetectedAgent[]>;
+};
+
+export type SettingsProps = {
+  bridge: SettingsBridge;
+  /** The host can't change anything (the web demo): say why, and keep the saving controls off. */
+  readOnly?: ReactNode;
+  /** Copy text (an install command) to the clipboard. */
+  copy?: (text: string) => Promise<unknown>;
+  /** Saved: back to whatever was going on. */
+  onDone: () => void;
+  /** The done button's words ("Try again" when a screen was waiting for a model). */
+  doneLabel?: string;
+};
+
+const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+};
+const secs = (ms: number) => (ms < 100 ? `${Math.max(1, Math.round(ms))} ms` : `${(ms / 1000).toFixed(1)} s`);
+/** Agents most people have, suggested when none are installed. */
+const SUGGESTED = ["claude", "codex", "gemini"];
+
+function sameChoice(a: ProviderConfig | null, b: ProviderConfig | null): boolean {
+  if (!a || !b) return a === b;
+  if (a.kind === "acp") return b.kind === "acp" && a.agent === b.agent && (a.model ?? "") === (b.model ?? "");
+  return b.kind === "api" && a.preset === b.preset && a.model === b.model && (a.baseUrl ?? "") === (b.baseUrl ?? "") && (a.api ?? "") === (b.api ?? "");
+}
+
+/** Does what wat uses now match what config.json says? If not, WAT_PROVIDER/WAT_BASE_URL decide. */
+function takes(p: ProviderConfig, s: ProviderState): boolean {
+  const a = s.active;
+  if (!a) return false;
+  return p.kind === "acp" ? a.kind === "acp" && a.agent === p.agent : a.kind === "api" && a.preset === p.preset && a.model === p.model;
+}
+const ENV_WINS = "WAT_PROVIDER or WAT_BASE_URL is set where wat runs, and that wins over settings. Unset it and restart wat.";
+
+/* ---- Drawn bits ---- */
+
+function Doodle({ kind, className }: { kind: "agent" | "key"; className?: string }) {
+  const shapes = useMemo(
+    () =>
+      kind === "agent"
+        ? [
+            draw.path("M3 6Q3 3 6 3H26Q29 3 29 6V21Q29 24 26 24H6Q3 24 3 21Z", { seed: 41, roughness: 0.6, strokeWidth: 1.6 }),
+            draw.path("M8 10L12.5 13.5L8 17", { seed: 42, roughness: 0.4, strokeWidth: 1.8 }),
+            draw.line(15, 18, 22, 18, { seed: 43, roughness: 0.4, strokeWidth: 1.8 }),
+          ]
+        : [
+            draw.circle(9, 14, 11, { seed: 44, roughness: 0.6, strokeWidth: 1.6 }),
+            draw.circle(8, 14, 2.4, { seed: 45, roughness: 0.2, strokeWidth: 1.2 }),
+            draw.path("M14.5 14H29M24 14V19M28 14V18", { seed: 46, roughness: 0.5, strokeWidth: 1.7 }),
+          ],
+    [kind],
+  );
+  return (
+    <svg viewBox="0 0 32 27" className={cn("h-6 w-7 shrink-0 overflow-visible", className)} aria-hidden="true">
+      <Sketch shapes={shapes} />
+    </svg>
+  );
+}
+
+/** A hand-drawn button. Primary is scribbled in with highlighter; Enter presses it. */
+function Btn({ primary, busy, children, className, keyHint = primary, ...rest }: { primary?: boolean; busy?: boolean; keyHint?: boolean; children: ReactNode; className?: string } & React.ComponentProps<"button">) {
+  return (
+    <InkBox
+      as="button"
+      type="button"
+      fill={primary ? "hatch" : "none"}
+      weight={primary ? 2 : 1.5}
+      radius={12}
+      className={cn("flex min-h-12 items-center justify-between gap-3 px-5 text-left text-[17px] font-semibold transition-transform duration-100 active:translate-y-px disabled:opacity-45", className)}
+      data-wat-primary={primary ? "" : undefined}
+      aria-busy={busy || undefined}
+      {...rest}
+    >
+      <span className="flex items-center gap-2">
+        {busy && <Scribble />}
+        {children}
+      </span>
+      {keyHint && !busy && <span className="text-sm font-normal opacity-60" aria-hidden="true">↵</span>}
+    </InkBox>
+  );
+}
+
+/** Text that acts: small, underlined, pencil-coloured. */
+function Link({ className, danger, ...rest }: React.ComponentProps<"button"> & { danger?: boolean }) {
+  return <button type="button" className={cn("text-[14px] underline decoration-current/40 underline-offset-4 disabled:opacity-45", danger ? "text-pen" : "text-muted-foreground hover:text-foreground", className)} {...rest} />;
+}
+
+/** Arrow keys move between the buttons of a group; Tab enters and leaves it in one step. */
+function onRoving(e: KeyboardEvent<HTMLElement>) {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (!step && e.key !== "Home" && e.key !== "End") return;
+  const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[data-roving]:not(:disabled)")];
+  const i = items.indexOf(document.activeElement as HTMLButtonElement);
+  if (i < 0) return;
+  e.preventDefault();
+  const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (i + step! + items.length) % items.length;
+  items.forEach((b, j) => (b.tabIndex = j === next ? 0 : -1));
+  items[next]!.focus();
+  return items[next]!;
+}
+
+function Copy({ text, copy, label = "Copy", className }: { text: string; copy?: (t: string) => Promise<unknown>; label?: string; className?: string }) {
+  const [state, setState] = useState<"idle" | "done" | "error">("idle");
+  useEffect(() => {
+    if (state === "idle") return;
+    const t = setTimeout(() => setState("idle"), 1600);
+    return () => clearTimeout(t);
+  }, [state]);
+  if (!copy) return null;
+  return (
+    <InkBox
+      as="button"
+      type="button"
+      radius={7}
+      weight={1.2}
+      stroke={state === "done" ? "var(--tick)" : undefined}
+      className={cn("flex h-7 shrink-0 items-center gap-1 px-2 text-[13px] font-semibold", state === "done" && "text-ok", state === "error" && "text-pen", className)}
+      onClick={() =>
+        void copy(text).then(
+          (r) => setState((r as { ok?: unknown } | undefined)?.ok === false ? "error" : "done"),
+          () => setState("error"),
+        )
+      }
+      aria-label={`${label}: ${text}`}
+    >
+      {state === "done" ? <><Tick size={13} />Copied</> : state === "error" ? "Couldn't copy" : label}
+    </InkBox>
+  );
+}
+
+/** A shell line to run, with a copy button. */
+function CommandLine({ text, copy }: { text: string; copy?: (t: string) => Promise<unknown> }) {
+  const runnable = !/^see /i.test(text);
+  return (
+    <div className="flex items-center gap-2">
+      <code className="min-w-0 flex-1 font-mono text-[12px] leading-snug [overflow-wrap:anywhere]">
+        {runnable && <span className="select-none opacity-50" aria-hidden="true">$ </span>}
+        {text}
+      </code>
+      {runnable && <Copy text={text} copy={copy} />}
+    </div>
+  );
+}
+
+/** "Run `claude` in a terminal and sign in" → its command, for a copy button. */
+const quoted = (s: string) => /`([^`]+)`/.exec(s)?.[1] ?? null;
+
+/* ---- Picking a model ---- */
+
+type Models = { status: "loading" } | { status: "ok"; models: ModelInfo[]; current?: string; login?: Login } | { status: "error"; message: string; login?: Login };
+type Row = { id: string | null; label?: string; free?: boolean };
+
+/**
+ * A search box over the provider's model list. Arrow keys move, Enter picks; anything typed that
+ * isn't in the list can still be used as is (lists are sometimes partial).
+ */
+function ModelPicker({ state, value, onPick, defaultRow, loadingText, disabled }: { state: Models | undefined; value: string | null; onPick: (id: string | null) => void; defaultRow?: string; loadingText: string; disabled?: boolean }) {
+  const [q, setQ] = useState("");
+  const [active, setActive] = useState(0);
+  const listId = useId();
+  const inputId = useId();
+  const listRef = useRef<HTMLUListElement>(null);
+  const models = state?.status === "ok" ? state.models : [];
+  const needle = q.trim().toLowerCase();
+  const rows = useMemo<Row[]>(() => {
+    const hits = needle ? models.filter((m) => m.id.toLowerCase().includes(needle) || m.label?.toLowerCase().includes(needle)) : models;
+    const out: Row[] = [];
+    if (defaultRow && !needle) out.push({ id: null, label: defaultRow });
+    out.push(...hits.slice(0, 200));
+    if (needle && !models.some((m) => m.id === q.trim())) out.push({ id: q.trim(), free: true });
+    // The saved model stays pickable even when the list doesn't have it.
+    if (!needle && value && !models.some((m) => m.id === value)) out.splice(defaultRow ? 1 : 0, 0, { id: value });
+    return out;
+  }, [models, needle, q, defaultRow, value]);
+  const more = needle ? 0 : Math.max(0, models.length - 200);
+  useEffect(() => setActive(0), [needle]);
+  // Show the chosen model when the list arrives.
+  const loaded = state?.status === "ok";
+  useLayoutEffect(() => {
+    if (!loaded) return;
+    const i = rows.findIndex((r) => r.id === value);
+    if (i >= 0) listRef.current?.querySelectorAll("[role=option]")[i]?.scrollIntoView({ block: "nearest" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
+  const move = (to: number) => {
+    const n = Math.max(0, Math.min(rows.length - 1, to));
+    setActive(n);
+    listRef.current?.querySelectorAll("[role=option]")[n]?.scrollIntoView({ block: "nearest" });
+  };
+  const pick = (r: Row | undefined) => {
+    if (!r) return;
+    onPick(r.id);
+    if (r.free) setQ("");
+  };
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown") (e.preventDefault(), move(active + 1));
+    else if (e.key === "ArrowUp") (e.preventDefault(), move(active - 1));
+    else if (e.key === "PageDown") (e.preventDefault(), move(active + 6));
+    else if (e.key === "PageUp") (e.preventDefault(), move(active - 6));
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      pick(rows[active]);
+    } else if (e.key === "Escape" && q) {
+      // Esc clears the search first; the next one goes back.
+      e.preventDefault();
+      e.stopPropagation();
+      setQ("");
+    }
+  };
+  const optionId = (i: number) => `${listId}-${i}`;
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-3">
+        <label htmlFor={inputId} className="text-[15px] font-semibold">Model</label>
+        {value && <span className="truncate font-mono text-[12px] text-muted-foreground" title={value}>{value}</span>}
+      </div>
+      {state?.status === "error" && <p className="text-[14px] leading-snug text-pen" role="alert">{state.message}</p>}
+      <InkBox radius={10} weight={1.4} className="flex flex-col overflow-hidden" animate={false}>
+        <input
+          id={inputId}
+          role="combobox"
+          aria-expanded="true"
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={rows.length ? optionId(active) : undefined}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={onKey}
+          disabled={disabled}
+          placeholder={state?.status === "error" ? "Type a model name" : models.length > 8 ? `Search ${models.length} models` : "Search, or type a name"}
+          autoComplete="off"
+          spellCheck={false}
+          className="h-10 w-full border-b border-dashed border-ink-soft/40 bg-transparent px-3 font-mono text-[13px] outline-none placeholder:font-sans placeholder:text-[14px] placeholder:text-muted-foreground/80"
+        />
+        <ul id={listId} role="listbox" aria-label="Models" ref={listRef} className="max-h-[188px] overflow-y-auto py-1">
+          {state?.status === "loading" && (
+            <li className="flex items-center gap-2 px-3 py-2 text-[14px] text-muted-foreground" aria-live="polite">
+              <Scribble size={14} color={SOFT} />
+              {loadingText}
+            </li>
+          )}
+          {rows.map((r, i) => {
+            const chosen = !r.free && r.id === value;
+            return (
+              <li
+                key={`${r.id}-${i}`}
+                id={optionId(i)}
+                role="option"
+                aria-selected={chosen}
+                onMouseMove={() => active !== i && setActive(i)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pick(r)}
+                className={cn(
+                  "mx-1 flex min-h-8 items-center gap-2 rounded-md px-2 text-[13px]",
+                  i === active && "bg-muted",
+                  chosen && "bg-(--hl-wash) font-semibold",
+                  disabled && "pointer-events-none opacity-60",
+                )}
+              >
+                <span className="w-4 shrink-0">{chosen && <Tick size={14} />}</span>
+                {r.free ? (
+                  <span className="min-w-0 truncate">
+                    Use <span className="font-mono">“{r.id}”</span>
+                  </span>
+                ) : r.id === null ? (
+                  <span className="min-w-0 truncate font-sans text-[14px]">
+                    {r.label}
+                    {state?.status === "ok" && state.current && <span className="ml-2 font-mono text-[12px] text-muted-foreground">{state.current}</span>}
+                  </span>
+                ) : (
+                  <>
+                    <span className="min-w-0 truncate font-mono">{r.id}</span>
+                    {r.label && <span className="ml-auto shrink-0 truncate pl-2 font-sans text-[12px] text-muted-foreground">{r.label}</span>}
+                  </>
+                )}
+              </li>
+            );
+          })}
+          {state?.status === "ok" && !rows.length && <li className="px-3 py-2 text-[14px] text-muted-foreground">It didn't list any.</li>}
+          {more > 0 && <li className="px-3 py-1.5 text-[13px] text-muted-foreground">{more} more. Type to narrow down.</li>}
+        </ul>
+      </InkBox>
+    </div>
+  );
+}
+
+/* ---- The key ---- */
+
+const STORAGE: Record<KeyStorage, string> = {
+  keychain: "Kept in the system keychain. It never comes back to this screen.",
+  file: "No keyring on this machine, so it's kept in ~/.wat/secrets.json, readable only by you.",
+  unavailable: "This machine can't store keys.",
+};
+
+function KeyField({ preset, keySet, keySource, storage, readOnly, copy, onSave }: {
+  preset: PresetInfo; keySet: boolean; keySource: "stored" | "env" | null; storage: KeyStorage; readOnly: boolean;
+  copy?: (t: string) => Promise<unknown>;
+  /** null forgets; resolves to an error message, or "" when it worked */
+  onSave: (key: string | null) => Promise<string>;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  const inputId = useId();
+  const noteId = useId();
+  const [filled, setFilled] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [replacing, setReplacing] = useState(false);
+  const [forgetArmed, setForgetArmed] = useState(false);
+  const [optionalOpen, setOptionalOpen] = useState(false);
+  useEffect(() => {
+    setReplacing(false);
+    setForgetArmed(false);
+    setError("");
+    setOptionalOpen(false);
+  }, [preset.id]);
+  useEffect(() => {
+    if (!forgetArmed) return;
+    const t = setTimeout(() => setForgetArmed(false), 4000);
+    return () => clearTimeout(t);
+  }, [forgetArmed]);
+
+  const save = async () => {
+    const el = ref.current;
+    const key = el?.value.trim() ?? "";
+    if (!key || busy) return;
+    setBusy(true);
+    setError("");
+    const e = await onSave(key);
+    setBusy(false);
+    if (e) return setError(e);
+    // Handed over: the field forgets it at once.
+    if (el) el.value = "";
+    setFilled(false);
+    setReplacing(false);
+  };
+  const forget = async () => {
+    if (!forgetArmed) return setForgetArmed(true);
+    setBusy(true);
+    const e = await onSave(null);
+    setBusy(false);
+    setForgetArmed(false);
+    if (e) setError(e);
+  };
+
+  const env = preset.keyEnv[0];
+  const optional = !preset.needsKey;
+  const editing = !keySet || replacing;
+  // A local server usually needs no key: the field waits behind a link.
+  if (optional && preset.id !== "custom" && !keySet && !optionalOpen)
+    return (
+      <div>
+        <Link onClick={() => setOptionalOpen(true)} disabled={readOnly}>Add a key, if your server wants one</Link>
+      </div>
+    );
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-3">
+        <label htmlFor={inputId} className="text-[15px] font-semibold">
+          {optional ? "Key, if it needs one" : "API key"}
+        </label>
+        {preset.keyUrl && editing && (
+          <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+            <span className="truncate">get one at {hostOf(preset.keyUrl).replace(/^www\./, "")}</span>
+            <Copy text={preset.keyUrl} copy={copy} label="Copy link" className="h-6 px-1.5 text-[12px]" />
+          </span>
+        )}
+      </div>
+      {editing ? (
+        <div className="flex items-stretch gap-2">
+          <InkBox radius={10} weight={1.4} className="flex min-w-0 flex-1 items-center" animate={false}>
+            <input
+              ref={ref}
+              id={inputId}
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              autoCapitalize="off"
+              data-1p-ignore=""
+              data-lpignore="true"
+              aria-describedby={noteId}
+              aria-invalid={!!error || undefined}
+              disabled={readOnly || busy || storage === "unavailable"}
+              placeholder={readOnly ? "Not on the demo machine" : keySource === "env" ? "Paste a different key" : "Paste your key"}
+              onChange={(e) => setFilled(!!e.target.value.trim())}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") (e.preventDefault(), void save());
+                if (e.key === "Escape" && replacing) (e.preventDefault(), e.stopPropagation(), setReplacing(false));
+              }}
+              className="h-10 w-full min-w-0 bg-transparent px-3 font-mono text-[14px] tracking-wider outline-none placeholder:font-sans placeholder:tracking-normal placeholder:text-muted-foreground/80"
+            />
+          </InkBox>
+          <InkBox as="button" type="button" radius={10} weight={1.5} fill={filled ? "wash" : "none"} tone="var(--hl-wash)" className="flex shrink-0 items-center gap-1.5 px-3.5 text-[15px] font-semibold disabled:opacity-45" onClick={() => void save()} disabled={!filled || busy || readOnly}>
+            {busy && <Scribble size={14} />}
+            Save
+          </InkBox>
+        </div>
+      ) : (
+        <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="flex items-center gap-1.5 text-[15px] font-semibold text-ok">
+            <Tick size={16} />
+            {keySource === "env" && env ? <span>From <span className="font-mono text-[13px]">${env}</span></span> : "Key saved"}
+          </span>
+          <span className="flex-1" />
+          <Link onClick={() => (setReplacing(true), setTimeout(() => ref.current?.focus(), 0))} disabled={readOnly || busy}>
+            {keySource === "env" ? "Use another" : "Replace"}
+          </Link>
+          {keySource === "stored" && (
+            <Link danger={forgetArmed} onClick={() => void forget()} disabled={readOnly || busy}>
+              {forgetArmed ? "Forget it for good?" : "Forget"}
+            </Link>
+          )}
+        </div>
+      )}
+      <p id={noteId} className={cn("text-[13px] leading-snug", error ? "text-pen" : "text-muted-foreground")} role={error ? "alert" : undefined}>
+        {error || (storage === "unavailable" && env ? `This machine can't store keys. Set ${env} instead.` : keySource === "env" && !editing ? `Set where wat runs. A saved key would win over it.` : STORAGE[storage])}
+      </p>
+    </div>
+  );
+}
+
+/* ---- Trying a choice ---- */
+
+type Trial = { key: string; phase: "testing"; started: number } | { key: string; phase: "ok"; ms: number } | { key: string; phase: "failed"; message: string };
+
+function useTicker(on: boolean, ms = 100): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(t);
+  }, [on, ms]);
+  return now;
+}
+
+/** The duck with a stopwatch: writing while it waits, a hop and the time when it answers. */
+function TrialNote({ trial }: { trial: Trial }) {
+  const now = useTicker(trial.phase === "testing");
+  const state = trial.phase === "testing" ? "writing" : trial.phase === "ok" ? "happy" : "worried";
+  return (
+    <div className="flex items-center gap-3 animate-[wat-row-open_260ms_both]" role="status" aria-live="polite" data-trial={trial.phase}>
+      <div className="flex w-16 shrink-0 justify-center pt-2">
+        <Mascot state={state} size={56} />
+      </div>
+      {trial.phase === "failed" ? (
+        <p className="min-w-0 flex-1 text-[14px] leading-snug text-pen [overflow-wrap:anywhere]">{trial.message}</p>
+      ) : (
+        <div className="flex min-w-0 flex-col">
+          <span className="text-[28px] leading-none font-extrabold tabular-nums">
+            {trial.phase === "ok" ? <Underline>{secs(trial.ms)}</Underline> : secs(Math.max(0, now - trial.started))}
+          </span>
+          <span className="mt-1 text-[14px] text-muted-foreground">
+            {trial.phase === "testing" ? "waiting for its first word" : trial.ms > 6000 ? "to its first word. It thinks a while." : "to its first word"}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---- The screen ---- */
+
+type Done = { name: string; model: string | null; ms: number | null };
+
+export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to it" }: SettingsProps) {
+  const [ps, setPs] = useState<ProviderState | null>(null);
+  const [presets, setPresets] = useState<PresetInfo[] | null>(null);
+  const [agents, setAgents] = useState<DetectedAgent[] | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [tab, setTab] = useState<"acp" | "api">("acp");
+
+  // agent side
+  const [agent, setAgent] = useState<string | null>(null);
+  const [agentModel, setAgentModel] = useState<string | null>(null);
+  const [showInstall, setShowInstall] = useState<string | null>(null);
+  const [showOthers, setShowOthers] = useState(false);
+  const [looking, setLooking] = useState(false);
+
+  // key side
+  const [presetId, setPresetId] = useState<string | null>(null);
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const [urlDraft, setUrlDraft] = useState("");
+  const [api, setApi] = useState<ApiKind>("chat");
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  const [keys, setKeys] = useState<Record<string, { set: boolean; source: "stored" | "env" | null }>>({});
+
+  const [models, setModels] = useState<Record<string, Models>>({});
+  const [trial, setTrial] = useState<Trial | null>(null);
+  const [done, setDone] = useState<Done | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const tabsRef = useRef<HTMLDivElement>(null);
+
+  // Load once: what wat uses now, the providers it knows, the agents on this machine.
+  useEffect(() => {
+    let live = true;
+    Promise.all([bridge.getProviderState(), bridge.listPresets(), bridge.detectAgents()]).then(
+      ([s, p, a]) => {
+        if (!live) return;
+        setPs(s);
+        setPresets(p);
+        setAgents(a);
+        setKeys(Object.fromEntries(p.map((x) => [keyRef(x.id, x.editableUrl ? x.baseUrl : ""), { set: x.keySet, source: x.keySource }])));
+        const prov = s.provider;
+        if (prov?.kind === "acp") {
+          setTab("acp");
+          setAgent(prov.agent);
+          setAgentModel(prov.model ?? null);
+        } else if (prov?.kind === "api" || (s.active?.kind === "api" && (s.active.preset || s.active.baseUrl))) {
+          setTab("api");
+          const id = prov?.kind === "api" ? prov.preset : s.active?.kind === "api" ? (s.active.preset ?? "custom") : "custom";
+          const pi = p.find((x) => x.id === id);
+          const url = prov?.kind === "api" ? (prov.baseUrl ?? pi?.baseUrl ?? "") : s.active?.kind === "api" ? s.active.baseUrl : "";
+          setPresetId(id);
+          if (pi?.editableUrl) {
+            setUrls((u) => ({ ...u, [id]: url }));
+            setUrlDraft(url);
+          }
+          const model = prov?.kind === "api" ? prov.model : s.active?.kind === "api" ? s.active.model : "";
+          if (model) setChosen((c) => ({ ...c, [id]: model }));
+          if (prov?.kind === "api" && prov.api) setApi(prov.api);
+          if (prov?.kind === "api") setKeys((k) => ({ ...k, [keyRef(id, pi?.editableUrl ? url : "")]: { set: s.keySet, source: s.keySource === "config-file" ? null : s.keySource } }));
+        } else setTab(a.some((x) => x.installed) ? "acp" : "api");
+      },
+      (e) => live && setLoadError(msg(e)),
+    );
+    return () => void (live = false);
+  }, [bridge]);
+
+  // Focus lands on the chosen tab, so Tab and arrows go on from there.
+  const loaded = !!ps && !!presets && !!agents;
+  useEffect(() => {
+    if (loaded) tabsRef.current?.querySelector<HTMLButtonElement>("[aria-selected=true]")?.focus({ preventScroll: true });
+  }, [loaded]);
+
+  const loadModels = useCallback(
+    async (ref: string, target: ModelTarget) => {
+      setModels((m) => ({ ...m, [ref]: { status: "loading" } }));
+      let r: ModelsResult;
+      try {
+        r = await bridge.listModels(target);
+      } catch (e) {
+        r = { ok: false, message: msg(e) };
+      }
+      setModels((m) => ({ ...m, [ref]: r.ok ? { status: "ok", models: r.models, current: r.current, login: r.login } : { status: "error", message: r.message, login: r.login } }));
+    },
+    [bridge],
+  );
+
+  const preset = presets?.find((p) => p.id === presetId) ?? null;
+  const url = preset?.editableUrl ? normalizeBaseUrl(urls[preset.id] ?? preset.baseUrl) : (preset?.baseUrl ?? "");
+  const urlProblem = preset?.editableUrl ? (url ? checkBaseUrl(url) : "Add the server's address, like https://host/v1.") : null;
+  const keyInfo = preset ? (keys[keyRef(preset.id, preset.editableUrl ? url : "")] ?? { set: false, source: null }) : { set: false, source: null };
+  const apiTarget: ModelTarget | null = preset ? { preset: preset.id, ...(preset.editableUrl ? { baseUrl: url } : {}), ...(preset.id === "custom" ? { api } : {}) } : null;
+  const apiRef = apiTarget ? `api:${JSON.stringify(apiTarget)}` : "";
+  const canList = !!preset && !urlProblem && (!preset.needsKey || keyInfo.set);
+  useEffect(() => {
+    if (tab === "api" && canList && apiTarget && !models[apiRef]) void loadModels(apiRef, apiTarget);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, canList, apiRef]);
+
+  const agentInfo = agents?.find((a) => a.id === agent) ?? null;
+  const agentRef = agent ? `acp:${agent}` : "";
+  const pickAgent = (id: string) => {
+    setAgent(id);
+    if (id !== agent) setAgentModel(ps?.provider?.kind === "acp" && ps.provider.agent === id ? (ps.provider.model ?? null) : null);
+    // Listing an agent's models starts it for a moment (no prompt), so only when it's picked.
+    if (!models[`acp:${id}`] || models[`acp:${id}`]!.status === "error") void loadModels(`acp:${id}`, { agent: id });
+  };
+
+  const apiModel = preset ? (chosen[preset.id] ?? null) : null;
+  const candidate: ProviderConfig | null =
+    tab === "acp"
+      ? agentInfo?.installed
+        ? { kind: "acp", agent: agentInfo.id, ...(agentModel ? { model: agentModel } : {}) }
+        : null
+      : preset && apiModel && !urlProblem && (keyInfo.set || !preset.needsKey)
+        ? { kind: "api", preset: preset.id, model: apiModel, ...(preset.editableUrl && url !== preset.baseUrl ? { baseUrl: url } : {}), ...(preset.id === "custom" ? { api } : {}) }
+        : null;
+  const candidateKey = candidate ? JSON.stringify(candidate) : "";
+  const hint =
+    tab === "acp"
+      ? !agent ? "Pick an agent." : !agentInfo?.installed ? "Install it first." : ""
+      : !preset ? "Pick a provider." : urlProblem ? (urlDraft.trim() ? "" : "Add the server's URL.") : preset.needsKey && !keyInfo.set ? "Add a key first." : !apiModel ? "Pick a model." : "";
+  const nameOf = (p: ProviderConfig) =>
+    p.kind === "acp" ? (agents?.find((a) => a.id === p.agent)?.name ?? p.agent) : p.preset === "custom" ? hostOf(p.baseUrl ?? url) : (presets?.find((x) => x.id === p.preset)?.label ?? p.preset);
+  const current = trial && trial.key === candidateKey ? trial : null;
+  useEffect(() => setSaveError(""), [candidateKey]);
+  // The trial's answer (and the button that keeps it) comes into view, however far down it is.
+  const actionsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!current) return;
+    const smooth = !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    actionsRef.current?.scrollIntoView({ block: "nearest", behavior: smooth ? "smooth" : "auto" });
+  }, [current?.phase, current?.key]);
+
+  // One trial at a time: each one points wat at its choice and puts the old one back.
+  const trying = trial?.phase === "testing";
+  const tryIt = async () => {
+    if (!candidate || readOnly || trying) return;
+    const key = candidateKey;
+    const prev = ps?.provider ?? null;
+    setTrial({ key, phase: "testing", started: Date.now() });
+    const put = await bridge.setProvider(candidate).catch((e) => ({ ok: false as const, message: msg(e) }));
+    if (!put.ok) return setTrial({ key, phase: "failed", message: put.message });
+    let result: { ok: boolean; ms: number; message: string };
+    if (!takes(candidate, put.state)) result = { ok: false, ms: 0, message: put.state.ready ? ENV_WINS : (put.state.problem ?? "That didn't take.") };
+    else {
+      try {
+        result = await bridge.testProvider();
+      } catch (e) {
+        result = { ok: false, ms: 0, message: msg(e) };
+      }
+    }
+    // A dry run: whatever was chosen before comes back.
+    if (!sameChoice(prev, candidate)) await bridge.setProvider(prev).catch(() => {});
+    setTrial(result.ok ? { key, phase: "ok", ms: result.ms } : { key, phase: "failed", message: result.message });
+    setMood(result.ok ? "happy" : "worried");
+  };
+
+  const use = async () => {
+    if (!candidate || readOnly || saving) return;
+    setSaving(true);
+    setSaveError("");
+    const r = await bridge.setProvider(candidate).catch((e) => ({ ok: false as const, message: msg(e) }));
+    setSaving(false);
+    if (!r.ok) return setSaveError(r.message);
+    setPs(r.state);
+    setDone({ name: nameOf(candidate), model: candidate.model ?? null, ms: current?.phase === "ok" ? current.ms : null });
+    setMood("happy");
+  };
+
+  const saveKey = async (key: string | null): Promise<string> => {
+    if (!preset) return "Pick a provider first.";
+    const target = { preset: preset.id, ...(preset.editableUrl ? { baseUrl: url } : {}) };
+    const r = await bridge.setKey(target, key).catch((e) => ({ ok: false as const, message: msg(e) }));
+    if (!r.ok) return r.message;
+    const fallback = presets?.find((p) => p.id === preset.id)?.keySource === "env" && !preset.editableUrl;
+    setKeys((k) => ({ ...k, [keyRef(preset.id, preset.editableUrl ? url : "")]: r.keySet ? { set: true, source: "stored" } : fallback ? { set: true, source: "env" } : { set: false, source: null } }));
+    // A new key may see a different list (or any list at all).
+    // (The first list for a provider that needed the key loads by itself once the key is set.)
+    if (apiTarget && models[apiRef] && (r.keySet || !preset.needsKey)) void loadModels(apiRef, apiTarget);
+    if (ps) setPs({ ...ps, keyStorage: r.keyStorage });
+    return "";
+  };
+
+  /* ---- Saved ---- */
+  if (done)
+    return (
+      <Page className="pt-2" data-settings="saved">
+        <header className="flex items-end justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Tick size={30} className="-mb-1" />
+            <Title>Saved.</Title>
+          </div>
+          <svg viewBox="-40 -60 90 64" className="h-14 w-20 shrink-0" aria-hidden="true">
+            <Duck mood="happy" seed={21} />
+          </svg>
+        </header>
+        <InkBox radius={12} weight={1.6} className="flex flex-col gap-1 px-4 py-3.5">
+          <span className="text-[14px] text-muted-foreground">wat draws with</span>
+          <span className="text-[22px] leading-tight font-bold">{done.name}</span>
+          {done.model && <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{done.model}</span>}
+        </InkBox>
+        {done.ms != null && (
+          <p className="flex items-center gap-2 text-[15px]">
+            <Tick size={16} />
+            First word in <b className="tabular-nums">{secs(done.ms)}</b>
+          </p>
+        )}
+        <div className="flex items-center gap-4">
+          <Btn primary onClick={onDone} className="flex-1" autoFocus>
+            {doneLabel}
+          </Btn>
+          <Link onClick={() => (setDone(null), setTrial(null))}>Change</Link>
+        </div>
+      </Page>
+    );
+
+  if (loadError)
+    return (
+      <Page className="pt-2" role="alert">
+        <Title>Settings didn't load.</Title>
+        <Lede>{loadError}</Lede>
+      </Page>
+    );
+
+  const envDecides = !!ps?.provider && !!ps.active && !takes(ps.provider, ps);
+  const installed = (agents ?? []).filter((a) => a.installed).sort((a, b) => Number(b.login === "signed-in") - Number(a.login === "signed-in"));
+  const missing = (agents ?? []).filter((a) => !a.installed);
+  const suggested = installed.length ? [] : missing.filter((a) => SUGGESTED.includes(a.id));
+  const others = missing.filter((a) => !suggested.includes(a));
+  const am = agentRef ? models[agentRef] : undefined;
+  const tabId = (t: string) => `wat-settings-${t}`;
+
+  return (
+    <Page className="pt-2 pb-2" data-settings={tab}>
+      <div className="flex flex-col gap-1.5">
+        <Title>Who draws your screens?</Title>
+        <Now ps={ps} />
+      </div>
+
+      {readOnly && (
+        <InkBox dashed radius={10} weight={1.3} className="px-3.5 py-2.5 text-[14px] leading-snug" role="note">
+          {readOnly}
+        </InkBox>
+      )}
+      {envDecides && !readOnly && <p className="text-[14px] leading-snug text-pen" role="note">{ENV_WINS}</p>}
+
+      {/* The two ways in. */}
+      <div role="tablist" aria-label="Where the model comes from" className="grid grid-cols-2 gap-3" ref={tabsRef} onKeyDown={(e) => onRoving(e)?.click()}>
+        {(
+          [
+            ["acp", "agent", "An agent you're signed into"],
+            ["api", "key", "Your own API key"],
+          ] as const
+        ).map(([t, doodle, label]) => {
+          const on = tab === t;
+          return (
+            <InkBox
+              key={t}
+              as="button"
+              type="button"
+              role="tab"
+              id={tabId(t)}
+              aria-selected={on}
+              aria-controls={`${tabId(t)}-panel`}
+              tabIndex={on ? 0 : -1}
+              data-roving=""
+              fill={on ? "hatch" : "none"}
+              weight={on ? 2 : 1.3}
+              stroke={on ? INK : "color-mix(in srgb, var(--ink-soft) 70%, transparent)"}
+              radius={14}
+              className={cn("flex min-h-[84px] flex-col items-start justify-between gap-2 px-3.5 py-3 text-left transition-transform duration-100 active:translate-y-px", !on && "text-muted-foreground hover:text-foreground")}
+              onClick={() => {
+                if (t !== tab) setTab(t);
+              }}
+            >
+              <Doodle kind={doodle} />
+              <span className="text-[16px] leading-tight font-semibold">{label}</span>
+            </InkBox>
+          );
+        })}
+      </div>
+
+      {!loaded ? (
+        <div className="flex flex-col gap-3" aria-hidden="true">
+          <InkSkeleton w="70%" h={16} />
+          <InkSkeleton w="45%" h={16} />
+          <InkSkeleton w="60%" h={16} />
+        </div>
+      ) : tab === "acp" ? (
+        <section id={`${tabId("acp")}-panel`} role="tabpanel" aria-labelledby={tabId("acp")} className="flex flex-col gap-4">
+          {installed.length ? (
+            <div role="group" aria-label="Agents on this machine" className="grid grid-cols-2 gap-2.5" onKeyDown={onRoving}>
+              {installed.map((a, i) => {
+                const on = a.id === agent;
+                const ready = a.login === "signed-in" || (models[`acp:${a.id}`]?.status === "ok" && (models[`acp:${a.id}`] as { login?: Login }).login === "signed-in");
+                return (
+                  <InkBox
+                    key={a.id}
+                    as="button"
+                    type="button"
+                    aria-pressed={on}
+                    tabIndex={on || (!agent && i === 0) ? 0 : -1}
+                    data-roving=""
+                    fill={on ? "hatch" : "none"}
+                    weight={on ? 2 : 1.4}
+                    radius={12}
+                    className="flex min-h-14 items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-transform duration-100 active:translate-y-px"
+                    onClick={() => pickAgent(a.id)}
+                  >
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate text-[16px] leading-tight font-semibold">{a.name}</span>
+                      <span className={cn("text-[13px]", on ? "text-foreground/75" : "text-muted-foreground")}>{ready ? "signed in" : "installed"}</span>
+                    </span>
+                    {ready && <Tick size={18} />}
+                  </InkBox>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="flex items-center gap-3">
+              <svg viewBox="-40 -58 90 62" className="h-12 w-[70px] shrink-0" aria-hidden="true">
+                <Duck mood="wat" seed={31} />
+              </svg>
+              <p className="text-[16px] leading-snug">No agents on this machine yet. Install one and sign in, or use a key.</p>
+            </div>
+          )}
+
+          {agentInfo?.installed && (
+            <AgentDetail
+              agent={agentInfo}
+              state={am}
+              value={agentModel}
+              onPick={setAgentModel}
+              copy={copy}
+              retry={() => void loadModels(agentRef, { agent: agentInfo.id })}
+              fetch={() => void loadModels(agentRef, { agent: agentInfo.id })}
+            />
+          )}
+
+          {suggested.length > 0 && (
+            <ul className="flex flex-col gap-2.5">
+              {suggested.map((a) => (
+                <InkBox as="li" key={a.id} dashed radius={12} weight={1.3} className="flex flex-col gap-1.5 px-3.5 py-2.5">
+                  <span className="text-[16px] font-semibold">{a.name}</span>
+                  <CommandLine text={a.install} copy={copy} />
+                </InkBox>
+              ))}
+            </ul>
+          )}
+
+          {others.length > 0 && installed.length > 0 && !showOthers && (
+            <div>
+              <Link onClick={() => setShowOthers(true)} aria-expanded={false}>
+                {others.length} more agents wat can use
+              </Link>
+            </div>
+          )}
+          {others.length > 0 && (!installed.length || showOthers) && (
+            <div className="flex flex-col gap-2">
+              <span className="text-[13px] text-muted-foreground">{installed.length ? "Others wat can use" : "More agents"}</span>
+              <div role="group" aria-label="Agents to install" className="flex flex-wrap gap-1.5" onKeyDown={onRoving}>
+                {others.map((a, i) => (
+                  <InkBox
+                    key={a.id}
+                    as="button"
+                    type="button"
+                    dashed
+                    radius={8}
+                    weight={1.1}
+                    stroke="color-mix(in srgb, var(--ink-soft) 75%, transparent)"
+                    fill={showInstall === a.id ? "wash" : "none"}
+                    tone="var(--muted)"
+                    aria-expanded={showInstall === a.id}
+                    tabIndex={i === 0 ? 0 : -1}
+                    data-roving=""
+                    className="px-2.5 py-1 text-[13px] text-muted-foreground hover:text-foreground"
+                    onClick={() => setShowInstall((s) => (s === a.id ? null : a.id))}
+                  >
+                    {a.name}
+                  </InkBox>
+                ))}
+              </div>
+              {showInstall && (
+                <div className="animate-[wat-row-open_200ms_both] px-1">
+                  <CommandLine text={missing.find((a) => a.id === showInstall)?.install ?? ""} copy={copy} />
+                </div>
+              )}
+            </div>
+          )}
+
+          {!installed.length && (
+            <div className="flex items-center gap-4">
+              <Link
+                disabled={looking}
+                onClick={async () => {
+                  setLooking(true);
+                  const a = await bridge.detectAgents().catch(() => agents ?? []);
+                  setAgents(a);
+                  setLooking(false);
+                }}
+              >
+                {looking ? "Looking…" : "Look again"}
+              </Link>
+              <Link onClick={() => setTab("api")}>Use a key instead</Link>
+            </div>
+          )}
+        </section>
+      ) : (
+        <section id={`${tabId("api")}-panel`} role="tabpanel" aria-labelledby={tabId("api")} className="flex flex-col gap-4">
+          <div role="group" aria-label="Providers" className="flex flex-wrap gap-1.5" onKeyDown={onRoving}>
+            {(presets ?? []).map((p, i) => {
+              const on = p.id === presetId;
+              const has = keys[keyRef(p.id, p.editableUrl ? p.baseUrl : "")]?.set;
+              return (
+                <InkBox
+                  key={p.id}
+                  as="button"
+                  type="button"
+                  aria-pressed={on}
+                  tabIndex={on || (!presetId && i === 0) ? 0 : -1}
+                  data-roving=""
+                  fill={on ? "hatch" : "none"}
+                  weight={on ? 1.8 : 1.15}
+                  stroke={on ? INK : "color-mix(in srgb, var(--ink-soft) 80%, transparent)"}
+                  radius={8}
+                  className="flex min-h-8 items-center gap-1 px-2.5 py-0.5 text-[14px] transition-transform duration-100 active:translate-y-px"
+                  onClick={() => {
+                    if (on) return;
+                    setPresetId(p.id);
+                    if (p.editableUrl) setUrlDraft(urls[p.id] ?? p.baseUrl);
+                  }}
+                  title={has ? `${p.label}: key saved` : p.label}
+                >
+                  {p.label}
+                  {has && <Tick size={12} />}
+                </InkBox>
+              );
+            })}
+          </div>
+
+          {preset && (
+            <div className="flex flex-col gap-4" key={preset.id}>
+              {preset.editableUrl && (
+                <UrlField
+                  value={urlDraft}
+                  onChange={setUrlDraft}
+                  onCommit={() => setUrls((u) => ({ ...u, [preset.id]: normalizeBaseUrl(urlDraft) }))}
+                  problem={urlDraft && normalizeBaseUrl(urlDraft) === url ? urlProblem : null}
+                  placeholder={preset.baseUrl || "https://host/v1"}
+                  disabled={!!readOnly}
+                />
+              )}
+              {preset.id === "custom" && (
+                <div className="flex flex-col gap-2">
+                  <span className="text-[15px] font-semibold" id="wat-api-kind">It speaks</span>
+                  <div role="group" aria-labelledby="wat-api-kind" className="flex flex-wrap gap-1.5" onKeyDown={onRoving}>
+                    {(
+                      [
+                        ["chat", "/chat/completions", "OpenAI chat completions"],
+                        ["responses", "/responses", "OpenAI responses"],
+                        ["anthropic", "/messages", "Anthropic messages"],
+                      ] as const
+                    ).map(([k, path, label]) => (
+                      <InkBox
+                        key={k}
+                        as="button"
+                        type="button"
+                        aria-pressed={api === k}
+                        aria-label={label}
+                        title={label}
+                        tabIndex={api === k ? 0 : -1}
+                        data-roving=""
+                        fill={api === k ? "hatch" : "none"}
+                        weight={api === k ? 1.8 : 1.15}
+                        stroke={api === k ? INK : "color-mix(in srgb, var(--ink-soft) 80%, transparent)"}
+                        radius={8}
+                        className="min-h-8 px-2.5 py-0.5 font-mono text-[12px]"
+                        onClick={() => setApi(k)}
+                      >
+                        {path}
+                      </InkBox>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <KeyField preset={preset} keySet={keyInfo.set} keySource={keyInfo.source} storage={ps?.keyStorage ?? "unavailable"} readOnly={!!readOnly} copy={copy} onSave={saveKey} />
+              {canList || apiModel ? (
+                <ModelPicker
+                  state={canList ? models[apiRef] : undefined}
+                  value={apiModel}
+                  onPick={(id) => id && setChosen((c) => ({ ...c, [preset.id]: id }))}
+                  loadingText={`Asking ${preset.id === "custom" ? hostOf(url) : preset.label} for its models…`}
+                />
+              ) : null}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Try it, then keep it. */}
+      {loaded && (
+        <div className="flex scroll-mb-4 flex-col gap-3 pt-1" ref={actionsRef}>
+          {current && <TrialNote trial={current} />}
+          {readOnly ? null : current?.phase === "ok" ? (
+            <div className="flex items-center gap-4">
+              <Btn primary onClick={() => void use()} busy={saving} disabled={saving} className="flex-1">
+                Use {candidate ? nameOf(candidate) : ""}
+              </Btn>
+              <Link onClick={() => void tryIt()} disabled={trying}>Try again</Link>
+            </div>
+          ) : !candidate ? null : (
+            <div className="flex items-center gap-4">
+              <Btn primary onClick={() => void tryIt()} disabled={trying} busy={trying} className="flex-1">
+                {trying ? "Trying…" : current?.phase === "failed" ? "Try again" : "Try it"}
+              </Btn>
+              {current?.phase === "failed" && (
+                <Link onClick={() => void use()} disabled={saving}>
+                  Save anyway
+                </Link>
+              )}
+            </div>
+          )}
+          {!candidate && hint && !readOnly && !(tab === "acp" && !installed.length) && <p className="text-[14px] text-muted-foreground">{hint}</p>}
+          {saveError && <p className="text-[14px] text-pen" role="alert">{saveError}</p>}
+        </div>
+      )}
+    </Page>
+  );
+}
+
+const keyRef = (preset: string, url: string) => {
+  let origin = "";
+  try {
+    origin = url ? new URL(normalizeBaseUrl(url)).origin : "";
+  } catch {
+    origin = url;
+  }
+  return `${preset}|${origin}`;
+};
+
+/** What wat uses right now, in one line. */
+function Now({ ps }: { ps: ProviderState | null }) {
+  if (!ps) return <InkSkeleton w="55%" h={14} />;
+  const a = ps.active;
+  if (!ps.ready || !a)
+    return (
+      <p className="text-[15px] leading-snug text-pen">
+        {!ps.provider && (!ps.problem || /no api key yet/i.test(ps.problem)) ? "Nobody yet." : ps.problem}
+      </p>
+    );
+  const name = a.kind === "acp" ? a.name : a.label;
+  return (
+    <p className="flex min-w-0 items-center gap-2 text-[15px]">
+      <Tick size={16} />
+      <span className="shrink-0 font-semibold">{name}</span>
+      {a.model && <span className="min-w-0 truncate font-mono text-[12px] text-muted-foreground">{a.model}</span>}
+    </p>
+  );
+}
+
+function UrlField({ value, onChange, onCommit, problem, placeholder, disabled }: { value: string; onChange: (v: string) => void; onCommit: () => void; problem: string | null; placeholder: string; disabled: boolean }) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-2">
+      <label htmlFor={id} className="text-[15px] font-semibold">Server URL</label>
+      <InkBox radius={10} weight={1.4} className="flex items-center" animate={false}>
+        <input
+          id={id}
+          type="url"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={onCommit}
+          onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), onCommit())}
+          placeholder={placeholder}
+          spellCheck={false}
+          autoComplete="off"
+          disabled={disabled}
+          aria-invalid={!!problem || undefined}
+          className="h-10 w-full min-w-0 bg-transparent px-3 font-mono text-[13px] outline-none placeholder:text-muted-foreground/70"
+        />
+      </InkBox>
+      {problem && <p className="text-[13px] text-pen" role="alert">{problem}</p>}
+    </div>
+  );
+}
+
+/** A picked agent: its models (it starts for a moment to list them), or how to sign in. */
+function AgentDetail({ agent, state, value, onPick, copy, retry, fetch }: { agent: DetectedAgent; state: Models | undefined; value: string | null; onPick: (id: string | null) => void; copy?: (t: string) => Promise<unknown>; retry: () => void; fetch: () => void }) {
+  if (state?.status === "error") {
+    const cmd = state.login === "signed-out" ? quoted(agent.signIn) : null;
+    return (
+      <div className="flex flex-col gap-2" role="alert">
+        <p className="text-[14px] leading-snug text-pen">{state.message}</p>
+        {cmd && <CommandLine text={cmd} copy={copy} />}
+        <div>
+          <Link onClick={retry}>Check again</Link>
+        </div>
+      </div>
+    );
+  }
+  if (!state)
+    return (
+      <div className="flex items-center justify-between gap-3 text-[15px]">
+        <span className="min-w-0 truncate">
+          Model: <span className={cn(value ? "font-mono text-[13px]" : "text-muted-foreground")}>{value ?? "its default"}</span>
+        </span>
+        <Link onClick={fetch}>See its models</Link>
+      </div>
+    );
+  if (state.status === "ok" && !state.models.length)
+    return <p className="text-[14px] text-muted-foreground">It picks its own model.</p>;
+  return <ModelPicker state={state} value={value} onPick={onPick} defaultRow="Its default" loadingText={`Starting ${agent.name} to ask…`} />;
+}
