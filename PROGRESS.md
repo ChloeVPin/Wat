@@ -1,6 +1,45 @@
 # Progress
 
+## Dec 10: where it stands
+
+Every goal of the brief has a working implementation, verified on Linux; macOS-only paths have not run.
+How to try it, the safety rules and the checks: `README.md`.
+
+**Verified on Linux (this sandbox)**
+- `pnpm check`: typechecks (5 packages), 636 unit tests, the mock eval with its 100% parse/tools/safety
+  gate, 156 visual states, every flow on the demo machine (keyboard-only included), and the real
+  Electron app end to end in tmux (25 checks).
+- Live model (an OpenAI-compatible reasoning model, low effort), all 49 fixtures: 49/49 pass, every
+  first answer passed (no repair or fallback needed). Median first paint 9.3 s, nearly all of it the
+  model's own first token (9.1 s): half the screens start within 7 s, a few waited 40 s to 4 min.
+- Terminal: the zsh, bash and fish hooks in real shells; `wat doctor` in each; capture from tmux
+  scrollback without re-running; the failure nudge reaching the menu-bar duck.
+- Speed (`node evals/perf.cjs`, mock model): Ready screen 0.76 s after launch, first screen 0.1 s
+  after `wat`, no long tasks while streaming; a cold start's first ask is drawn (5 of 5).
+
+**Not verified here**
+- Anything macOS-only: vibrancy, the terminal making room, iTerm2/Terminal.app capture and rerun
+  (AppleScript), the macOS Trash, pbcopy, the menu-bar icon. The code paths exist; none has run.
+- Real ACP agents: the client is tested against a scripted fake agent and in the e2e; no signed-in
+  Claude Code / Codex / Gemini session was available.
+- CI on GitHub: the workflow mirrors `pnpm check`, but the repo has no remote yet.
+
+**Known gaps**
+- No packaged app (.dmg, signing, start at login): the desktop app runs from a clone.
+- A slow model is the slowest part: the panel counts the wait, but a reasoning model's first token
+  can take tens of seconds. No faster default model or provider was chosen or measured here.
+- The GIF screen shows the film strip and the size, not a frame of the clip itself.
+- `command_rerun` types into tmux (default server), iTerm2 and Terminal.app. In kitty, WezTerm,
+  Zellij, Ghostty, VS Code, or tmux on a custom socket, it copies the command to the clipboard
+  instead, and says so.
+
 ## Dec 9 (day 1): M0 groundwork
+
+_Kept as written that day. Since then: live model calls and evals, the Electron e2e with real tools,
+the eval runner (49 fixtures) and a README are done; the MediaPanel has no preview frame of the clip,
+and Cmd/Ctrl+Z in the web demo only says that undo works in the app. The native-macOS design below was
+replaced by the hand-drawn one, and the apostrophe question is answered: the Ready screen now suggests
+`wat why is my disk full`._
 
 **Works**
 - Tool contract (`packages/tools/src/specs.ts`): 25 typed tools, zod-validated at one choke point (`guard`).
