@@ -20,8 +20,9 @@ body { background: #ececec; }
 /* ── The shell: a notebook page with your real (dark) terminal on it. The wat panel slides in
    from the right and the terminal makes room for it. ── */
 .demo-shell {
-  --hand: "Shantell Sans Variable", "Comic Neue", ui-rounded, system-ui, sans-serif;
-  --mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+  /* (the marks: arrows and ticks the two fonts lack, drawn in the same hand; styles.css) */
+  --hand: "wat marks", "Shantell Sans Variable", "Comic Neue", ui-rounded, system-ui, sans-serif;
+  --mono: "wat marks mono", "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --ease-out-of-view: cubic-bezier(0.4, 0, 0.6, 1);
   --slide: 450ms;

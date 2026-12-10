@@ -1,5 +1,6 @@
 // wat is drawn, not rendered: every box, button and picture goes through rough.js so it looks
-// inked by hand. Seeds are fixed per element so nothing jitters between renders.
+// inked by hand. Seeds come from what each drawing is and says (wordsOf), so nothing jitters
+// between renders and nothing is redrawn because something else on the page changed.
 //
 // Motion has one idea: things are drawn in front of you. Outlines are inked stroke by stroke,
 // highlighter hatching is scribbled in, and a press redraws the box. Ink that is already on the
@@ -13,7 +14,7 @@
 // re-renders on every streamed token reuses both, and `Sketch` skips rendering when its shapes are
 // the same. Boxes are measured by one shared ResizeObserver after the browser's own layout,
 // never by reading geometry in the middle of a React commit (which forces an extra layout).
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { isValidElement, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import rough from "roughjs";
 import { cn } from "cn";
@@ -57,9 +58,60 @@ export function seedOf(s: string): number {
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 2147483647;
   return h || 1;
 }
-export function useSeed(): number {
-  const id = useId();
-  return useMemo(() => seedOf(id), [id]);
+/**
+ * The first words a drawing holds: its children's text and aria-labels, a few dozen characters at
+ * most. What a box says (and what it is) picks its wobble, not where it sits in the tree, so
+ * adding or moving something elsewhere on the page never redraws its ink.
+ */
+export function wordsOf(node: ReactNode, max = 48): string {
+  let out = "";
+  const walk = (n: ReactNode): void => {
+    if (out.length >= max || n == null || typeof n === "boolean") return;
+    if (typeof n === "string" || typeof n === "number") out += `${n} `;
+    else if (Array.isArray(n)) n.forEach(walk);
+    else if (isValidElement(n)) {
+      const p = n.props as { children?: ReactNode; "aria-label"?: unknown };
+      if (typeof p["aria-label"] === "string") out += `${p["aria-label"]} `;
+      walk(p.children);
+    }
+  };
+  walk(node);
+  return out.trim().slice(0, max);
+}
+
+/** Seeds of the drawings on the page, and which variations of each are taken (useKeptSeed). */
+const inUse = new Map<number, Set<number>>();
+
+/**
+ * A seed from what a drawing is (`role`) and the first words it shows, kept from then on: a
+ * label that changes later ("Undo" becoming "Undoing") leaves the ink where it is. Until it has
+ * words (a box mounted empty while text streams in) the seed comes from `fallback` and isn't kept.
+ * A drawing that says just what another one on the page already says (three buttons that each
+ * start as "Nothing selected") takes the next variation of it, in the order they appeared, so
+ * twins aren't stamped from one hand. (Settled before the first paint: boxes measure after it.)
+ */
+function useKeptSeed(role: string, words: () => string, fallback = ""): number {
+  const kept = useRef(0);
+  let base = kept.current;
+  if (!base) {
+    const w = words();
+    base = seedOf(`${role}|${w || fallback}`);
+    if (w) kept.current = base;
+  }
+  const [nth, setNth] = useState(0);
+  useLayoutEffect(() => {
+    let taken = inUse.get(base);
+    if (!taken) inUse.set(base, (taken = new Set()));
+    let k = 0;
+    while (taken.has(k)) k++;
+    taken.add(k);
+    setNth(k);
+    return () => {
+      taken.delete(k);
+      if (!taken.size) inUse.delete(base);
+    };
+  }, [base]);
+  return nth ? seedOf(`${base}#${nth}`) : base;
 }
 
 /** True for a moment after mount and after `key` changes: long enough to play a draw-on. */
@@ -271,7 +323,9 @@ export type InkBoxProps = {
  * the same moment (a remount) picks up from the old box's ink the same way.
  */
 export function InkBox({ as = "div", fill = "none", tone = HL, stroke = INK, weight = 1.6, radius = 10, dashed, outline = true, seed, animate = true, className, style, children, onPointerDown, ...rest }: InkBoxProps) {
-  const auto = useSeed();
+  // What it says: its label, its title (four "Stop" buttons in a list differ by what each stops), its text.
+  const said = [rest["aria-label"], rest.title].map((x) => (typeof x === "string" ? x : null));
+  const auto = useKeptSeed(`box|${as}|${rest.role ?? ""}`, () => wordsOf([...said, children]), className);
   // Pressing a drawn button redraws it, so it looks freshly inked under your finger.
   const [press, setPress] = useState(0);
   const s = (seed ?? auto) + press * 7919;
@@ -387,7 +441,7 @@ export function InkBox({ as = "div", fill = "none", tone = HL, stroke = INK, wei
 
 /** A felt-tip swipe under a few words. */
 export function Underline({ children, color = HL, className }: { children: ReactNode; color?: string; className?: string }) {
-  const s = useSeed();
+  const s = useKeptSeed("underline", () => wordsOf(children));
   const [ref, { w, h, delay }] = useBox<HTMLSpanElement>();
   const drawing = useDrawOn(color);
   const shapes = useMemo(() => (w ? [draw.line(0, h - 3, w, h - 4, { seed: s, roughness: 1.4, stroke: color, strokeWidth: 5 })] : []), [w, h, s, color]);
@@ -403,7 +457,7 @@ export function Underline({ children, color = HL, className }: { children: React
 
 /** A pen stroke struck through text, drawn on when it appears. */
 export function Strike({ children, color = RED, delay = 0, className }: { children: ReactNode; color?: string; delay?: number; className?: string }) {
-  const s = useSeed();
+  const s = useKeptSeed("strike", () => wordsOf(children));
   const [ref, { w, h }] = useBox<HTMLSpanElement>();
   const shapes = useMemo(() => (w ? [draw.line(-4, h * 0.58, w + 4, h * 0.48, { seed: s, roughness: 1.1, bowing: 2, stroke: color, strokeWidth: 2.6 })] : []), [w, h, s, color]);
   return (
@@ -425,7 +479,7 @@ export function Strike({ children, color = RED, delay = 0, className }: { childr
  * and the line above.
  */
 export function loopAround(w: number, h: number): [number, number][] {
-  const a = w / 2 + 5;
+  const a = w / 2 + 4;
   const b = h / 2 + 2.5;
   // where the letters' ink ends: the run's ends, and a little inside the line's height
   const gx = w / 2 - 1;
@@ -433,22 +487,25 @@ export function loopAround(w: number, h: number): [number, number][] {
   let n = 2;
   while (n < 4 && (gx / a) ** n + (gy / b) ** n > 0.95) n += 0.25;
   const steps = 36;
-  const start = Math.PI * 0.86;
+  // Starts (and so overlaps) up at the top left, over the word: an overlap at the side reached
+  // out into the "(" or quote glued to a circled word.
+  const start = Math.PI * 1.22;
   const pts: [number, number][] = [];
   for (let i = 0; i <= steps; i++) {
     const t = start + Math.PI * 2 * 1.08 * (i / steps);
     const c = Math.cos(t);
     const s = Math.sin(t);
-    // opens out a few px as it goes round, so the overlap sits just outside where it started
+    // opens out a little as it goes round, so the overlap sits just outside where it started
+    // (no further than the 7px either side of a circled word, wobble included)
     const k = i / steps;
-    pts.push([w / 2 + (a + 3 * k) * Math.sign(c) * Math.abs(c) ** (2 / n), h / 2 + (b + 2 * k) * Math.sign(s) * Math.abs(s) ** (2 / n)]);
+    pts.push([w / 2 + (a + 2.5 * k) * Math.sign(c) * Math.abs(c) ** (2 / n), h / 2 + (b + 2 * k) * Math.sign(s) * Math.abs(s) ** (2 / n)]);
   }
   return pts;
 }
 
 /** The red-pen ring a reviewer draws around the one thing that matters. */
 export function PenCircle({ children, color = RED, className }: { children: ReactNode; color?: string; className?: string }) {
-  const s = useSeed();
+  const s = useKeptSeed("ring", () => wordsOf(children));
   const [ref, { w, h, delay }] = useBox<HTMLSpanElement>();
   const drawing = useDrawOn(color, 1600);
   const shapes = useMemo(() => (w ? [draw.curve(loopAround(w, h), { seed: s, roughness: 0.7, bowing: 1, stroke: color, strokeWidth: 1.8 })] : []), [w, h, s, color]);
@@ -463,7 +520,7 @@ export function PenCircle({ children, color = RED, className }: { children: Reac
 }
 
 export function Tick({ size = 18, color = OK, className }: { size?: number; color?: string; className?: string }) {
-  const s = useSeed();
+  const s = seedOf(`tick|${size}`);
   const drawing = useDrawOn(color);
   const shapes = useMemo(() => [draw.linear([[3, 11], [8, 16], [17, 4]], { seed: s, roughness: 0.8, stroke: color, strokeWidth: 2.6 })], [s, color]);
   return (
@@ -475,7 +532,7 @@ export function Tick({ size = 18, color = OK, className }: { size?: number; colo
 
 /** A hand-drawn checkbox mark; the real <input> sits on top for keyboard and screen readers. */
 export function InkCheck({ checked, onChange, label, disabled }: { checked: boolean; onChange: () => void; label: string; disabled?: boolean }) {
-  const s = useSeed();
+  const s = useKeptSeed("check", () => label);
   const ticking = useDrawOn(checked, 600);
   // Toggled since it mounted. A box that mounts ticked (a row revealed or redrawn) and then
   // re-renders within useDrawOn's window must not draw its tick on again.

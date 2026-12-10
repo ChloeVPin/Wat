@@ -226,7 +226,7 @@ export const MediaPanel = defineComponent({
         <div className="flex flex-col gap-3" aria-live="polite">
           <FilmFrame running={running}>
             <p key={made ? "made" : "guess"} className={cn("flex items-baseline gap-2", made && "wat-settle")}>
-              {!made && <span className="text-3xl leading-none font-bold text-muted-foreground" aria-hidden="true">≈</span>}
+              {!made && <span className="text-3xl leading-none font-semibold text-muted-foreground" aria-hidden="true">≈</span>}
               <span className={cn("text-5xl leading-none font-extrabold tracking-tight tabular-nums", over && "text-pen")}>{sizeNum}</span>
               <span className="text-xl font-bold">{sizeUnit}</span>
               <span className="sr-only">{made ? "saved" : "estimated"}</span>

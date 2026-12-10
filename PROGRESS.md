@@ -74,6 +74,12 @@ How to try it, the safety rules and the checks: `README.md`.
   look (frame probe of the branch, port and disk flows: none drops below fully drawn; before, the next
   repo's button had no border for ~300 ms). Loading lines are one drawing everywhere; the return key
   is drawn, not a font glyph. 166 visual states, 102 flows, e2e 30 checks.
+- Drawn pass (Dec 10, later): no icon font left (Home's rows and the Standup pencil are drawn,
+  lucide-react is gone); arrows, ≈, ⇡⇣, ticks and keys come from "wat marks", drawn in the same hand,
+  never an OS font. Outlines are seeded by what each box says: the same on two loads (11 states hashed),
+  no twins on any of 17 states. Long primary labels wrap balanced, key on the last line (440 and 390
+  px). After a fix the scene slides instead of jumping 53 px (frame by frame). Reduced motion: every
+  drawing complete on the first frame. 166 visual states (118 rebaselined), 110 flows, e2e 34 checks.
 - Security review, second round (Dec 10, later): attacks run against the guard, the key gate, the
   early-text gate and the context. Fixed with tests: a screen's own button (PortMap, DiskMap,
   BranchCleaner, MediaPanel, Standup) asks from live data, so its action may now run only that

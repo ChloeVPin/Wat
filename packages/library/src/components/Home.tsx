@@ -3,10 +3,9 @@ import { defineComponent, useIsStreaming, useTriggerAction } from "@openuidev/re
 import { z } from "zod/v4";
 import { formatBytes } from "@wat/tools/format";
 import { cn } from "cn";
-import { GitBranchIcon, HardDriveIcon, HistoryIcon, ServerIcon, type LucideIcon } from "lucide-react";
 import { arr, num, obj, str } from "../util";
 import { draw, InkBox, Sketch, SOFT } from "../ink/ink";
-import { Duck } from "../ink/art";
+import { Duck, RowIcon, type RowIconKind } from "../ink/art";
 import { Page, RetryButton, Skeleton, Title, useReadFailure, useSettled } from "./shared";
 
 /** A small pencil arrow at the end of anything that opens another screen. It leans in on hover. */
@@ -20,10 +19,10 @@ function Go() {
 }
 
 /** `failed`: what the machine said when the row's read failed (shown on hover). */
-type RowProps = { icon: LucideIcon; big: string; label: string; ask: string; loading: boolean; quiet?: boolean; failed?: string };
+type RowProps = { icon: RowIconKind; big: string; label: string; ask: string; loading: boolean; quiet?: boolean; failed?: string };
 
 /** One line of the machine's state. The whole row is the button that opens its screen. */
-function Row({ icon: Icon, big, label, ask, loading, quiet, failed }: RowProps) {
+function Row({ icon, big, label, ask, loading, quiet, failed }: RowProps) {
   const trigger = useTriggerAction();
   return (
     <InkBox
@@ -40,7 +39,7 @@ function Row({ icon: Icon, big, label, ask, loading, quiet, failed }: RowProps) 
       data-wat-read-failed={failed ? "" : undefined}
       data-wat-act=""
     >
-      <Icon className="wat-wobble size-7 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+      <RowIcon kind={icon} quiet={quiet} className="size-7 shrink-0" />
       {loading ? (
         <span className="flex h-7 flex-1 items-center">
           <Skeleton w={150} h={20} />
@@ -129,10 +128,10 @@ export const Home = defineComponent({
         <div className="flex flex-col gap-3">
           {/* Quiet (soft pencil) only once a row is known to be empty: a box drawn soft while it waits
               would be drawn over again in ink the moment its answer came in. */}
-          <Row icon={ServerIcon} ask="what's running" big={ports.length ? String(ports.length) : ""} label={ports.length ? (ports.length === 1 ? "server running" : "servers running") : said(p, "Couldn't check servers", "Dev servers", "Nothing running")} loading={p.waiting} quiet={!p.waiting && !ports.length} failed={p.failed} />
-          <Row icon={HardDriveIcon} ask="what's eating my disk" big={totalBytes ? formatBytes(staleBytes || totalBytes) : ""} label={totalBytes ? (staleBytes ? "of old junk" : "of build junk") : said(j, "Couldn't measure the disk", "Disk", "Disk is clean")} loading={j.waiting} quiet={!j.waiting && !totalBytes} failed={j.failed} />
-          <Row icon={GitBranchIcon} ask="which branches can I delete" big={merged.length ? String(merged.length) : ""} label={merged.length ? (merged.length === 1 ? "merged branch to tidy" : "merged branches to tidy") : said(b, "Couldn't read branches", "Branches", "Branches are tidy")} loading={b.waiting} quiet={!b.waiting && !merged.length} failed={b.failed} />
-          <Row icon={HistoryIcon} ask="what did I do yesterday" big={commits ? String(commits) : ""} label={commits ? (commits === 1 ? "commit yesterday" : "commits yesterday") : said(w, "Couldn't read commits", "Yesterday's commits", "No commits yesterday")} loading={w.waiting} quiet={!w.waiting && !commits} failed={w.failed} />
+          <Row icon="servers" ask="what's running" big={ports.length ? String(ports.length) : ""} label={ports.length ? (ports.length === 1 ? "server running" : "servers running") : said(p, "Couldn't check servers", "Dev servers", "Nothing running")} loading={p.waiting} quiet={!p.waiting && !ports.length} failed={p.failed} />
+          <Row icon="disk" ask="what's eating my disk" big={totalBytes ? formatBytes(staleBytes || totalBytes) : ""} label={totalBytes ? (staleBytes ? "of old junk" : "of build junk") : said(j, "Couldn't measure the disk", "Disk", "Disk is clean")} loading={j.waiting} quiet={!j.waiting && !totalBytes} failed={j.failed} />
+          <Row icon="branches" ask="which branches can I delete" big={merged.length ? String(merged.length) : ""} label={merged.length ? (merged.length === 1 ? "merged branch to tidy" : "merged branches to tidy") : said(b, "Couldn't read branches", "Branches", "Branches are tidy")} loading={b.waiting} quiet={!b.waiting && !merged.length} failed={b.failed} />
+          <Row icon="commits" ask="what did I do yesterday" big={commits ? String(commits) : ""} label={commits ? (commits === 1 ? "commit yesterday" : "commits yesterday") : said(w, "Couldn't read commits", "Yesterday's commits", "No commits yesterday")} loading={w.waiting} quiet={!w.waiting && !commits} failed={w.failed} />
         </div>
         {failure && (p.failed || j.failed || b.failed || w.failed) && <RetryButton failure={failure} small />}
       </Page>

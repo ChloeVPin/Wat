@@ -547,6 +547,7 @@ export function RunButton(p: RunButtonProps) {
   return (
     <div ref={box} className={cn("flex flex-col gap-1.5", small && "items-end")} data-phase={failed ? "error" : phase} onMouseEnter={() => tell(true)} onMouseLeave={() => tell(false)} onFocus={onFocus} onBlur={() => tell(false)}>
       <div className="flex items-center gap-3" data-run-row="">
+        {/* A long label wraps, balanced, in the room the key leaves it; the key sits on its last line. */}
         <InkBox
           as="button"
           type="button"
@@ -556,7 +557,7 @@ export function RunButton(p: RunButtonProps) {
           weight={kind === "primary" || asking ? 2 : 1.5}
           radius={small ? 8 : 12}
           className={cn(
-            "flex items-center justify-between gap-2 text-left font-semibold transition-transform duration-100 active:translate-y-px disabled:opacity-45",
+            "flex flex-wrap content-center items-baseline-last justify-between gap-x-3 text-left font-semibold transition-transform duration-100 active:translate-y-px disabled:opacity-45",
             small ? "min-h-8 px-3 py-1 text-sm" : "min-h-12 flex-1 px-4 py-2.5 text-[17px]",
             done && "text-ok",
             danger && !filled && !done && "text-pen",
@@ -568,7 +569,7 @@ export function RunButton(p: RunButtonProps) {
           data-wat-primary={p.primaryKey && !done ? "" : undefined}
           data-wat-act=""
         >
-          <span className="flex items-center gap-2">
+          <span className="flex min-w-0 flex-1 items-center gap-2 text-balance">
             {phase === "running" && <Scribble color={filled ? INK : "currentColor"} />}
             {done && <Tick />}
             {asking && !again && p.confirmNote ? (

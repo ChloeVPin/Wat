@@ -1,4 +1,4 @@
-import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { defineComponent, useIsStreaming, useTriggerAction } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { bool, nodes, num, obj, str, strs, type Node } from "../util";
@@ -27,6 +27,48 @@ function Fold({ gone, children }: { gone: boolean; children: ReactNode }) {
       <div>{children}</div>
     </div>
   );
+}
+
+/**
+ * Fold the other way: a line that arrives once a fix has worked opens out in step with the
+ * problem folding away above it, so the scene below slides once instead of jumping. (Spacing goes
+ * inside the children, as with Fold, so nothing is reserved before it opens.)
+ */
+function Unfold({ children }: { children: ReactNode }) {
+  return (
+    <div className="wat-unfold">
+      <div>{children}</div>
+    </div>
+  );
+}
+
+/**
+ * A block whose contents change when `key` does eases from its old height to its new one, so
+ * what is under it slides instead of jumping. The height before the change is kept by a
+ * ResizeObserver; the new one is read once, when `key` changes. Clipped top and bottom while it
+ * eases, with room at the sides for ink.
+ */
+function useEasedHeight<T extends HTMLElement>(key: unknown) {
+  const ref = useRef<T>(null);
+  const last = useRef(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => void (last.current = e!.borderBoxSize[0]!.blockSize));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const first = useRef(true);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (first.current || !el) return void (first.current = false);
+    const was = last.current;
+    const now = el.getBoundingClientRect().height;
+    if (!was || Math.abs(was - now) < 1 || reducedMotion()) return;
+    const clip = "inset(0 -8px)";
+    el.animate([{ height: `${was}px`, clipPath: clip }, { height: `${now}px`, clipPath: clip }], { duration: 380, easing: "cubic-bezier(0.5, 0, 0.3, 1)" });
+  }, [key]);
+  return ref;
 }
 
 /**
@@ -240,8 +282,10 @@ function RunningOn({ port, held }: { port: number; held: Holder | null | undefin
     };
   }, [watching, seen, lookUp, port]);
   const url = `http://localhost:${port}`;
+  // The line rewritten and the Open button arriving, as one slide.
+  const box = useEasedHeight<HTMLDivElement>(!!up);
   return (
-    <div className="flex flex-col gap-3 pt-3 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_200ms_both]" data-wat-running={up ? port : undefined}>
+    <div ref={box} className="flex flex-col gap-3 pt-3 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_200ms_both]" data-wat-running={up ? port : undefined}>
       <p className="text-[15px] leading-snug text-pretty text-muted-foreground" role="status" aria-live="polite">
         {up ? (
           <>
@@ -381,8 +425,16 @@ export const FixCard = defineComponent({
                 <Check className="mt-1 size-6 shrink-0" />
                 {str(worked.props.doneLabel) || "Fixed"}
               </Title>
-              {outcome?.note && <Lede className="pt-1.5 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_120ms_both]">{outcome.note}</Lede>}
-              {reran && <RunningOn port={reran.port} held={heldNow} />}
+              {outcome?.note && (
+                <Unfold>
+                  <Lede className="pt-1.5 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_120ms_both]">{outcome.note}</Lede>
+                </Unfold>
+              )}
+              {reran && (
+                <Unfold>
+                  <RunningOn port={reran.port} held={heldNow} />
+                </Unfold>
+              )}
             </>
           ) : (
             <Title key="problem">{title || <Skeleton w="60%" h={22} />}</Title>

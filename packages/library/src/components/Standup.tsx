@@ -1,9 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { action, defineComponent, reactive, useIsStreaming, useStateField } from "@openuidev/react-lang";
 import { z } from "zod/v4";
-import { PencilIcon } from "lucide-react";
 import { arr, mutation, num, obj, plural, str } from "../util";
 import { draw, InkBox, InkPlaceholder, seedOf, Sketch, Underline } from "../ink/ink";
+import { PencilMark } from "../ink/art";
 import { Lede, Page, ProjectDot, ReadFailed, RunButton, Skeleton, Title, useReadFailure, useSettled } from "./shared";
 
 type Repo = { repo: string; name: string; commits: { short: string; subject: string; at: string; ins: number; del: number }[] };
@@ -169,7 +169,7 @@ export const Standup = defineComponent({
                 onChange={(e) => field.setValue(e.target.value)}
                 spellCheck
               />
-              <PencilIcon className="wat-wobble pointer-events-none absolute top-3 right-3 size-4 text-muted-foreground transition-opacity duration-200 group-focus-within:opacity-0" strokeWidth={1.7} aria-hidden="true" />
+              <PencilMark className="pointer-events-none absolute top-2.5 right-2.5 size-5 transition-opacity duration-200 group-focus-within:opacity-0" />
             </InkBox>
             <RunButton
               key={round}

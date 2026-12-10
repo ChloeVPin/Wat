@@ -139,12 +139,13 @@ function Btn({ primary, busy, children, className, keyHint = primary, ...rest }:
       fill={primary ? "hatch" : "none"}
       weight={primary ? 2 : 1.5}
       radius={12}
-      className={cn("flex min-h-12 items-center justify-between gap-3 px-5 text-left text-[17px] font-semibold transition-transform duration-100 active:translate-y-px disabled:opacity-45", className)}
+      // (a long label wraps, balanced, in the room the key leaves it; the key sits on its last line)
+      className={cn("flex min-h-12 flex-wrap content-center items-baseline-last justify-between gap-x-3 px-5 text-left text-[17px] font-semibold transition-transform duration-100 active:translate-y-px disabled:opacity-45", className)}
       data-wat-primary={primary ? "" : undefined}
       aria-busy={busy || undefined}
       {...rest}
     >
-      <span className="flex items-center gap-2">
+      <span className="flex min-w-0 flex-1 items-center gap-2 text-balance">
         {busy && <Scribble />}
         {children}
       </span>
