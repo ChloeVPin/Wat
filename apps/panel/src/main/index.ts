@@ -137,6 +137,7 @@ function show({ focus = true }: { focus?: boolean } = {}) {
   if (!win) createWindow();
   if (hiding) clearTimeout(hiding), (hiding = null);
   const at = dock();
+  let focusLater = false;
   if (win!.isVisible()) {
     win!.setBounds(at);
   } else {
@@ -149,9 +150,15 @@ function show({ focus = true }: { focus?: boolean } = {}) {
       win!.setBounds(at);
       win!.showInactive();
     }
-    if (roomWanted()) makeRoom(at.x, at.y, at.y + at.height);
+    // Focused only once the app in front (the terminal to narrow) has been read: focus first and
+    // wat itself would be in front (macOS).
+    if (roomWanted()) {
+      focusLater = focus;
+      // (not if it was put away meanwhile: on macOS focus() would bring it back)
+      makeRoom(at.x, at.y, at.y + at.height, () => focus && win?.isVisible() && !hiding && win.focus());
+    }
   }
-  if (focus) win!.focus();
+  if (focus && !focusLater) win!.focus();
 }
 function hide() {
   if (!win?.isVisible() || hiding) return;
