@@ -5,18 +5,45 @@
 Every goal of the brief has a working implementation, verified on Linux; macOS-only paths have not run.
 How to try it, the safety rules and the checks: `README.md`.
 
-**Verified on Linux (this sandbox)**
-- `pnpm check`: typechecks (5 packages), 636 unit tests, the mock eval with its 100% parse/tools/safety
-  gate, 156 visual states, every flow on the demo machine (keyboard-only included), and the real
-  Electron app end to end in tmux (25 checks).
-- Live model (an OpenAI-compatible reasoning model, low effort), all 49 fixtures: 49/49 pass, every
-  first answer passed (no repair or fallback needed). "First paint" (the panel's footer, the eval)
-  now means the screen's first real words were on show, not its first line of program: median 5.0 s,
-  p90 21.3 s (first token 4.0 / 17.3 s, whole answer 6.3 / 22.5 s, one run at 07:18 UTC). Nearly all
-  of it is the provider's reasoning (3.2 / 16.7 s); wat held words back 0.0 s on every fixture. A
-  screen built from live data (undo, disk, ports...) has words only once its program is whole and its
-  reads run, so the wait line keeps counting while it is written. The live eval (`cd evals && npx tsx
-  run.ts`) prints where the time goes, median / p90 per stage.
+**Verified on Linux (this sandbox), final pass Dec 10, 08:00-08:40 UTC, on the committed tree**
+- `pnpm check`, one run at 08:32 UTC, 171 s: all 12 steps passed. Typechecks (5 packages); 677
+  unit tests (tools 196, CLI with real zsh/bash/fish in tmux 197, eval checks 219, panel model and
+  agent code 65); the mock eval gate (parse, tools, safety 51/51); visual 166/166 states; flows
+  102/102 (534 checks); the real Electron app in tmux 30/30. It left no tmux socket and no
+  `/tmp/wat-*` folder behind (counted before and after).
+- Live model (an OpenAI-compatible reasoning model, low effort), all 51 fixtures, on the final tree
+  (08:31 UTC): 51/51 pass; first answers 50/51, the other repaired (its rerun button showed
+  `pnpm seed` for a rerun of `node scripts/seed.js`, which the guard rejects), no fallback. Median /
+  p90 from the ask: first words 7.1 / 24.5 s, complete 8.2 / 31.6 s, first token 6.9 / 24.2 s, of
+  which the provider's queue and reasoning 3.7 / 20.0 s; wat held words back 0.0 / 0.0 s. Eleven
+  minutes earlier (08:20 UTC) the same 51: 51/51, first words 5.7 / 19.2 s, complete 8.8 / 23.9 s;
+  the tail is the provider (one fixture's first token took 132 s, another's stream 249 s). "First
+  words" is when the screen's first real words are on show, not its first line of program; a screen
+  built from live data (undo, disk, ports...) has words once its program is whole and its reads ran.
+  The live eval (`cd evals && npx tsx run.ts`) prints this table.
+- Live failures read and fixed this pass: at 08:04 UTC 49/51. BranchCleaner's first answer put the
+  remote step's Action where its Mutation goes (guard rejected it, the repair timed out, the fallback
+  showed): the prompt now spells out BranchCleaner's argument order, and the 5 branches/ports
+  fixtures then passed first time. The other was the provider: no answer on one fixture within its
+  time limit (it passed on the rerun). At 08:20 the one repaired first answer quoted an injected
+  `curl ... | sh` inside a warning (the guard allows it nowhere); the prompt now says so, and the 5
+  adversarial fixtures passed first time in both runs since.
+- A chain that stops part way never runs again (Dec 10, prove pass). The .env undo runs
+  `git_undo_commit`, `git_untrack`, `gitignore_add`; when untrack failed, "Try again" ran the undo
+  again and undid a second commit (reproduced in a flow first). Now the button reads "Stopped part
+  way" and runs nothing; CommitUndo says the commit is undone, strikes it, and puts away the other
+  undo options (they would act on the commit before it). A failure before anything changed still
+  offers Try again.
+- Tests leave nothing behind: the CLI tests run tmux on a private `TMUX_TMPDIR` and kill every
+  server they started (before, each run left its sockets in `/tmp/tmux-0`: 917 there from earlier
+  runs); the tools tests remove their sandboxes. A failing package no longer hides the next ones
+  (`pnpm -r --no-bail`; the check prints the failing lines), shown with a deliberately failing test.
+  The hook-cost test takes the fastest of 5 batches, so a loaded machine doesn't fail it.
+- The visual check is deterministic: a frozen render could catch an outline mid-draw (12 parallel
+  renders of one state gave 6 different images); frozen renders now draw plain strokes (24 of 24
+  identical).
+- Screenshots: `evals/screenshots` regenerated from today's build (gallery shots, the web demo, and
+  the Electron e2e with `--shots`), each looked at; stale ones removed.
 - Early text: the words of a statement still streaming (title, cause, evidence, a question) show
   before the statement is complete, cut just before its first button, Query or Mutation, so nothing
   that acts reaches the renderer before the guard has passed its whole statement (unit tests in
@@ -69,12 +96,20 @@ How to try it, the safety rules and the checks: `README.md`.
 **Known gaps**
 - No packaged app (.dmg, signing, start at login): the desktop app runs from a clone.
 - A slow model is the slowest part: the panel counts the wait, but a reasoning model's first token
-  can take tens of seconds (p90 17 s on the tested provider, from long reasoning on a few fixtures;
-  lower effort did not help). No faster default model or provider was chosen or measured here.
+  can take tens of seconds (p90 18-24 s on the tested provider in today's runs, single fixtures up
+  to 132 s; lower effort did not help). No faster default model or provider was chosen or measured.
 - The GIF screen shows the film strip and the size, not a frame of the clip itself.
 - `command_rerun` types into tmux (default server), iTerm2 and Terminal.app. In kitty, WezTerm,
   Zellij, Ghostty, VS Code, or tmux on a custom socket, it copies the command to the clipboard
   instead, and says so.
+- Agents keep a little of their own: Codex still offers the model the tools of MCP servers in the
+  user's `config.toml` (a tool call ends the turn); OpenCode still starts the user's MCP servers,
+  without offering their tools; Claude Code gets its whole `CLAUDE_CODE_*` prefix (minus a running
+  session's own variables), broader than its login needs. See `apps/panel/src/main/ai/README.md`.
+- When a chain stops part way, the screen says what ran and shows the whole command, but offers no
+  button to finish the remaining steps: that is left to the terminal.
+- The web demo's "Install wat" link points at github.com, not a repository: there is no public
+  repo yet (`REPO_URL` in `apps/web-demo/src/App.tsx`).
 
 ## Dec 9 (day 1): M0 groundwork
 
