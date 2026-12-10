@@ -1,7 +1,8 @@
 # CI runs exactly what `pnpm check` runs locally: typechecks, unit tests, the mock eval with its
 # safety gate (parse, tools, safety at 100%), visual regression against the committed baselines,
 # every flow on the demo machine, and the real Electron app end to end under a virtual display.
-# A second job builds the hosted demo exactly as Vercel does (vercel.json), then serves it and asks it.
+# A macOS job runs the typechecks, unit tests and the real app end to end on a Mac.
+# Another job builds the hosted demo exactly as Vercel does (vercel.json), then serves it and asks it.
 # Actions are pinned to a commit (the tag is in the comment), Node to 22, pnpm by "packageManager".
 #
 # The live model eval is a separate, manual job (Actions > ci > Run workflow > live eval): it needs
@@ -74,6 +75,51 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: check-output
+          path: evals/out/
+          retention-days: 14
+
+  # macOS is where wat is meant to live: the same typechecks and unit tests (the CLI's hooks in the
+  # Mac's own zsh and /bin/bash 3.2, and fish), then the real Electron app end to end in a real
+  # terminal (tmux), on the runner's own desktop session. Visual and flows are left to Linux: their
+  # baselines are drawn by one pinned Linux Chromium.
+  mac:
+    name: macOS (typecheck, unit tests, real app)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # tmux for the e2e's terminal and the hook tests, fish for its hook. zsh, /bin/bash and lsof
+      # come with macOS.
+      - name: System tools
+        run: brew install tmux fish
+
+      - name: Electron download cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: pnpm check (typecheck, test, e2e)
+        run: pnpm check --only=typecheck,test,e2e
+
+      - name: Upload check output
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: check-output-mac
           path: evals/out/
           retention-days: 14
 
