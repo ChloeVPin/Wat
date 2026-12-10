@@ -168,8 +168,11 @@ describe("wat setup (the CLI)", () => {
 
   it.skipIf(!has("tmux"))("asks in the terminal: n leaves the file alone, y writes it", async () => {
     const { home: h, env } = home();
-    writeFileSync(join(h, ".bashrc"), "export EDITOR=vi\n");
-    chmodSync(join(h, ".bashrc"), 0o644);
+    // The file bash reads: ~/.bash_profile on macOS, where Terminal opens login shells.
+    const rc = process.platform === "darwin" ? ".bash_profile" : ".bashrc";
+    const rcRe = rc.replace(".", "\\.");
+    writeFileSync(join(h, rc), "export EDITOR=vi\n");
+    chmodSync(join(h, rc), 0o644);
     const sock = `wat-setup-${process.pid}`;
     const tmux = (...a: string[]) => spawnSync("tmux", ["-L", sock, "-f", "/dev/null", ...a], { encoding: "utf8", env });
     const screen = () => tmux("capture-pane", "-p", "-J", "-t", "s").stdout;
@@ -181,19 +184,19 @@ describe("wat setup (the CLI)", () => {
       tmux("new-session", "-d", "-s", "s", "-x", "120", "-y", "40", "-c", h, "sh");
       tmux("send-keys", "-t", "s", "-l", `'${process.execPath}' '${CLI}' setup bash; echo "exit=$?"`);
       tmux("send-keys", "-t", "s", "Enter");
-      await until(/Add 2 lines to ~\/\.bashrc \(a backup is kept\)\? \[y\/N\] $/m);
+      await until(new RegExp(`Add 2 lines to ~/${rcRe} \\(a backup is kept\\)\\? \\[y/N\\] $`, "m"));
       expect(screen()).toMatch(/\+eval "\$\(wat init bash\)"/);
       tmux("send-keys", "-t", "s", "n", "Enter");
       await until(/Nothing changed\.\nexit=1/);
-      expect(readFileSync(join(h, ".bashrc"), "utf8")).toBe("export EDITOR=vi\n");
+      expect(readFileSync(join(h, rc), "utf8")).toBe("export EDITOR=vi\n");
 
       tmux("send-keys", "-t", "s", "-l", `clear; '${process.execPath}' '${CLI}' setup bash; echo "exit=$?"`);
       tmux("send-keys", "-t", "s", "Enter");
       await until(/\[y\/N\] $/m);
       tmux("send-keys", "-t", "s", "y", "Enter");
       await until(/exit=0/);
-      expect(readFileSync(join(h, ".bashrc"), "utf8")).toBe(`export EDITOR=vi\n\n${COMMENT}\neval "$(wat init bash)"\n`);
-      expect(screen()).toMatch(/Added to ~\/\.bashrc\. Backup: ~\/\.bashrc\.wat-backup-/);
+      expect(readFileSync(join(h, rc), "utf8")).toBe(`export EDITOR=vi\n\n${COMMENT}\neval "$(wat init bash)"\n`);
+      expect(screen()).toMatch(new RegExp(`Added to ~/${rcRe}\\. Backup: ~/${rcRe}\\.wat-backup-`));
     } finally {
       tmux("kill-server");
     }
@@ -204,7 +207,8 @@ describe("wat setup (the CLI)", () => {
     const sock = `wat-init-${process.pid}`;
     const tmux = (...a: string[]) => spawnSync("tmux", ["-L", sock, "-f", "/dev/null", ...a], { encoding: "utf8", env: { ...env, SHELL: "/usr/bin/fish" } });
     try {
-      tmux("new-session", "-d", "-s", "s", "-x", "160", "-y", "20", "-c", h, "sh");
+      // Typed in a shell wat has no hook for, so $SHELL decides. Not `sh`: on macOS that is bash.
+      tmux("new-session", "-d", "-s", "s", "-x", "160", "-y", "20", "-c", h, existsSync("/bin/dash") ? "/bin/dash" : "sh");
       tmux("send-keys", "-t", "s", "-l", `NO_COLOR=1 '${process.execPath}' '${CLI}' init; echo "exit=$?"`);
       tmux("send-keys", "-t", "s", "Enter");
       let text = "";

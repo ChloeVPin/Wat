@@ -1,4 +1,4 @@
-import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ask, assertLoopback, ensureApp, health, pidAlive, probeApp, readRuntime, request, toggle, type AskBody } from "../src/client.ts";
@@ -138,7 +138,8 @@ describe("probeApp / ensureApp", () => {
     chmodSync(exe, 0o755);
     const r = await ensureApp({ WAT_HOME: home, WAT_APP: exe, HOME: home, PATH: process.env.PATH, ELECTRON_RUN_AS_NODE: "1", APPDIR: "/tmp/.mount_watX" }, "linux");
     expect(r).toMatchObject({ launched: true, runtime: { port: app.port } });
-    expect(readFileSync(seen, "utf8")).toBe(`--from-cli|unset|unset|${home}`);
+    // (its real path: on macOS the temp dir is under /var, a link to /private/var)
+    expect(readFileSync(seen, "utf8")).toBe(`--from-cli|unset|unset|${realpathSync(home)}`);
   });
 
   it("ignores a WAT_APP that isn't an absolute path", async () => {
