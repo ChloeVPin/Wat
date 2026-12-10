@@ -221,3 +221,17 @@
 @keyframes wat-wake { 0% { transform: none; } 28% { transform: translateY(-7px) rotate(-2.5deg); } 56% { transform: translateY(1.5px) rotate(1deg); } 78% { transform: translateY(-2px); } 100% { transform: none; } }
 @keyframes wat-float { 50% { transform: translateY(-2.5px) rotate(-2.5deg); } }
 @keyframes wat-tape { from { transform: scaleX(0); opacity: 0.4; } }
+
+/* ---- Still: html[data-still] (?gallery&still, used by evals/visual.cjs) ----
+   Every animation jumps to its last frame and nothing transitions, so a screen can be compared
+   pixel for pixel with its baseline. Loops stop at rest; the text caret is hidden. */
+html[data-still] *, html[data-still] *::before, html[data-still] *::after {
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+  caret-color: transparent !important;
+}
+/* A stroke being drawn on is one dash as long as its path (ink.tsx Sketch): frozen, it is just the stroke. */
+html[data-still] path[pathLength] { stroke-dasharray: none !important; }

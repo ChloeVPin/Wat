@@ -1,0 +1,6 @@
+{
+  // The whole panel: Electron main (with its tests), the preload bridge and the renderer.
+  // `pnpm typecheck` / `pnpm check` run it; build.mjs bundles with esbuild and checks nothing.
+  "extends": "../../tsconfig.base.json",
+  "include": ["src/main", "src/preload", "src/renderer"]
+}

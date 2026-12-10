@@ -1,0 +1,256 @@
+// Visual regression: every gallery state rendered with animation frozen (?gallery&still), compared
+// pixel by pixel (pixelmatch) with the baselines committed in evals/visual-baseline/.
+//
+//   pnpm visual                       compare; exits 1 on any change, new state or render error
+//   pnpm visual:update                take the current renders as the new baselines
+//   node evals/visual.cjs port dark   only states whose name contains one of the words
+//
+//   WAT_DEMO_URL=http://127.0.0.1:5199   render against a running demo instead of a fresh build
+//   WAT_VISUAL_JOBS=6                    pages rendered at once (default: 3 per core, at most 12)
+//   WAT_VISUAL_MAX_DIFF=0                differing pixels a state may have and still pass
+//
+// States, each in light and dark: every example id × (settled screen, half-streamed, cut off,
+// model failed, no key), the idle screen (it does not depend on the id), and the art sheet before
+// and fixed. Output: evals/out/visual/ (current/, diff/, index.html side by side).
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { chromium } = require("playwright");
+const { PNG } = require("pngjs");
+const { startDemo } = require("./demo-server.cjs");
+
+const BASE_DIR = path.join(__dirname, "visual-baseline");
+const OUT = path.join(__dirname, "out/visual");
+const args = process.argv.slice(2);
+const UPDATE = args.includes("--update");
+const words = args.filter((a) => !a.startsWith("--"));
+// Pages mostly wait on the demo machine's timers, so a few per core keep the CPU busy.
+const JOBS = Math.max(1, Number(process.env.WAT_VISUAL_JOBS) || Math.min(12, os.cpus().length * 3));
+const MAX_DIFF = Number(process.env.WAT_VISUAL_MAX_DIFF ?? 0);
+// The examples are recorded on 2026-12-09 (context.today); the page lives on that morning too,
+// so "since yesterday" and "3 days ago" never drift with the calendar.
+const NOW = new Date("2026-12-09T10:00:00Z");
+const VIEW = { width: 468, height: 880 };
+
+// The bundled fonts don't have every glyph a screen uses (the ↵ on a primary button, the ✓ of an
+// ok Notice), so the browser takes those from whatever the OS has, which differs between this
+// machine and CI. For the comparison they come from one pinned font instead (fonts-dejavu-core):
+// the same family names with a unicode-range of just the symbols, declared last, so they win only
+// for characters the bundled faces don't cover (the latin subset's ↑ ↓ stay Shantell's).
+const SYMBOLS = "U+2190, U+2192, U+2194-21FF, U+2300-23FF, U+25A0-25FF, U+2700-27BF";
+// (Same style and weight range as the bundled faces, or the browser would pick a face by weight
+// before it looks at unicode-range.)
+const PINNED_FALLBACK = [
+  ["Shantell Sans Variable", "300 800", "DejaVu Sans"],
+  ["Geist Mono Variable", "100 900", "DejaVu Sans Mono"],
+]
+  .map(([family, weight, local]) => `@font-face { font-family: "${family}"; font-style: normal; font-weight: ${weight}; src: local("${local}"); unicode-range: ${SYMBOLS}; }`)
+  .join("\n");
+
+const VARIANTS = [
+  ["screen", ""],
+  ["stream", "&cut=0.5"],
+  ["cut", "&error=cut"],
+  ["fail", "&error=fail"],
+  ["nokey", "&error=nokey"],
+];
+
+function statesFor(ids) {
+  const out = [];
+  for (const theme of ["light", "dark"]) {
+    for (const id of ids) for (const [v, q] of VARIANTS) out.push({ name: `${id}.${v}.${theme}`, query: `?gallery&still&log&id=${id}&theme=${theme}${q}` });
+    out.push({ name: `idle.${theme}`, query: `?gallery&still&idle&theme=${theme}` });
+    out.push({ name: `art.before.${theme}`, query: `?gallery&still&art&theme=${theme}`, full: true });
+    out.push({ name: `art.fixed.${theme}`, query: `?gallery&still&art&fixed&theme=${theme}`, full: true });
+  }
+  return out;
+}
+
+async function render(browser, url, s) {
+  const ctx = await browser.newContext({ viewport: VIEW, deviceScaleFactor: 1, colorScheme: s.name.endsWith(".dark") ? "dark" : "light", timezoneId: "UTC", locale: "en-US", reducedMotion: "no-preference" });
+  await ctx.clock.install({ time: NOW });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message.slice(0, 300)));
+  // Console errors are reported, not failed on: some states are broken on purpose (a cut-off
+  // program can run a Query with half-written arguments, and the screen has to cope).
+  const warnings = [];
+  page.on("console", (m) => m.type() === "error" && warnings.push(m.text().split("\n")[0].slice(0, 200)));
+  try {
+    await page.goto(url + s.query, { waitUntil: "load" });
+    await page.waitForFunction(() => document.documentElement.hasAttribute("data-still"), null, { timeout: 10_000 });
+    await page.addStyleTag({ content: PINNED_FALLBACK });
+    await page.evaluate(() => document.fonts.ready);
+    // Every tool call the screen made has answered (&log records them), and the screen isn't
+    // aria-busy any more. (A half-streamed screen stays busy: that is the state being drawn.)
+    await page.waitForFunction(() => (window.__watGallery?.calls ?? []).every((c) => c.ok !== null), null, { timeout: 8000 }).catch(() => {});
+    await page.waitForFunction(() => !document.querySelector('[data-current] [aria-busy="true"]'), null, { timeout: 4000 }).catch(() => {});
+    await page.waitForTimeout(400);
+    const target = s.full ? page : page.locator("aside.demo-panel");
+    // Settled means two shots in a row agree. A state that never settles is a bug in itself:
+    // something still moves with every animation frozen.
+    let prev = null;
+    for (let i = 0; i < 16; i++) {
+      const shot = await target.screenshot({ animations: "disabled", caret: "hide", fullPage: s.full || undefined });
+      if (prev && prev.equals(shot)) return { png: shot, errors, warnings };
+      prev = shot;
+      await page.waitForTimeout(250);
+    }
+    return { png: prev, errors, warnings, unstable: true };
+  } finally {
+    await ctx.close();
+  }
+}
+
+function compare(pixelmatch, basePath, png) {
+  const a = PNG.sync.read(fs.readFileSync(basePath));
+  const b = PNG.sync.read(png);
+  if (a.width !== b.width || a.height !== b.height) return { pixels: Infinity, why: `size ${a.width}x${a.height} -> ${b.width}x${b.height}` };
+  const diff = new PNG({ width: a.width, height: a.height });
+  const pixels = pixelmatch(a.data, b.data, diff.data, a.width, a.height, { threshold: 0.1, alpha: 0.2, diffColor: [217, 65, 44], aaColor: [255, 207, 51] });
+  return { pixels, diff: PNG.sync.write(diff) };
+}
+
+function report(rows) {
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const bad = rows.filter((r) => r.status !== "same");
+  const warned = rows.filter((r) => r.warning);
+  const img = (src, label) => `<figure><img src="${esc(src)}" loading="lazy"><figcaption>${label}</figcaption></figure>`;
+  const cards = bad
+    .map((r) => {
+      const base = path.relative(OUT, path.join(BASE_DIR, `${r.name}.png`));
+      const figs = [
+        r.hadBase ? img(base, "baseline") : "",
+        img(`current/${r.name}.png`, "now"),
+        r.diffFile ? img(`diff/${r.name}.png`, "diff") : "",
+      ].join("");
+      return `<section><h2>${esc(r.name)} <small>${esc(r.status)}${r.detail ? `: ${esc(r.detail)}` : ""}</small></h2><div class="row">${figs}</div></section>`;
+    })
+    .join("\n");
+  return `<!doctype html><meta charset="utf-8"><title>wat visual: ${bad.length} of ${rows.length} changed</title>
+<style>body{font:14px system-ui;margin:24px;background:#f4f3ee;color:#262a33}h1{font-size:20px}h2{font-size:15px;margin:28px 0 8px}small{font-weight:400;color:#b3261e}
+.row{display:flex;gap:12px;align-items:flex-start}figure{margin:0}img{width:300px;border:1px solid #d9d8d0;background:#fff}figcaption{font-size:12px;color:#717887}</style>
+<h1>${bad.length ? `${bad.length} of ${rows.length} states differ` : `All ${rows.length} states match their baselines`}</h1>
+${cards}
+${warned.length ? `<h2>Console errors (not failed on)</h2><ul>${warned.map((r) => `<li><b>${esc(r.name)}</b>: ${esc(r.warning)}</li>`).join("")}</ul>` : ""}`;
+}
+
+(async () => {
+  const t0 = Date.now();
+  const pixelmatch = (await import("pixelmatch")).default;
+  const demo = await startDemo();
+  const browser = await chromium.launch();
+  let failed = 0;
+  try {
+    // The gallery says which examples exist, so a new one is covered (and flagged as new) at once.
+    const probe = await browser.newPage();
+    await probe.goto(`${demo.url}/?gallery&idle`);
+    const ids = await probe.evaluate(() => window.__watGallery.ids);
+    await probe.close();
+    let states = statesFor(ids);
+    if (words.length) states = states.filter((s) => words.some((w) => s.name.includes(w)));
+    if (!states.length) throw new Error(`no state matches ${words.join(" ")}`);
+
+    fs.rmSync(OUT, { recursive: true, force: true });
+    for (const d of ["current", "diff"]) fs.mkdirSync(path.join(OUT, d), { recursive: true });
+    fs.mkdirSync(BASE_DIR, { recursive: true });
+    console.log(`${UPDATE ? "updating" : "checking"} ${states.length} states (${ids.length} examples × ${VARIANTS.length} variants × 2 themes, idle, art), ${JOBS} at a time`);
+
+    const rows = [];
+    let next = 0;
+    await Promise.all(
+      Array.from({ length: Math.min(JOBS, states.length) }, async () => {
+        while (next < states.length) {
+          const s = states[next++];
+          const basePath = path.join(BASE_DIR, `${s.name}.png`);
+          const row = { name: s.name, status: "same", hadBase: fs.existsSync(basePath) };
+          rows.push(row);
+          let r;
+          try {
+            r = await render(browser, demo.url, s);
+          } catch (e) {
+            row.status = "error";
+            row.detail = e.message.split("\n")[0];
+            continue;
+          }
+          fs.writeFileSync(path.join(OUT, "current", `${s.name}.png`), r.png);
+          if (r.warnings.length) row.warning = r.warnings[0];
+          if (r.errors.length) {
+            row.status = "error";
+            row.detail = r.errors[0];
+          } else if (r.unstable) {
+            row.status = "unstable";
+            row.detail = "never settled: something still moves with animation frozen";
+          }
+          if (row.status !== "same" && !UPDATE) continue;
+          let c = row.hadBase ? compare(pixelmatch, basePath, r.png) : null;
+          // A difference has to reproduce to count. Chromium can rasterize a corner it repainted
+          // (a tick drawn on, then frozen) a pixel differently from a fresh paint, so a state that
+          // differs is rendered once more from scratch, and that render decides.
+          if (c && c.pixels > MAX_DIFF && row.status === "same") {
+            const again = await render(browser, demo.url, s).catch(() => null);
+            if (again && !again.errors.length && !again.unstable) {
+              const c2 = compare(pixelmatch, basePath, again.png);
+              if (c2.pixels <= MAX_DIFF) row.flaky = `${c.pixels} px on a first render that did not reproduce`;
+              c = c2;
+              r = again;
+              fs.writeFileSync(path.join(OUT, "current", `${s.name}.png`), r.png);
+            }
+          }
+          if (c?.diff && c.pixels > 0) {
+            fs.writeFileSync(path.join(OUT, "diff", `${s.name}.png`), c.diff);
+            row.diffFile = true;
+          }
+          if (UPDATE) {
+            if (row.status !== "same") continue; // never bless a broken render
+            if (!c || c.pixels > 0) {
+              fs.writeFileSync(basePath, r.png);
+              row.status = c ? "updated" : "added";
+              row.detail = c ? (c.why ?? `${c.pixels} px`) : "";
+            }
+          } else if (!c) {
+            row.status = "new";
+            row.detail = "no baseline yet (pnpm visual:update)";
+          } else if (c.pixels > MAX_DIFF) {
+            row.status = "changed";
+            row.detail = c.why ?? `${c.pixels} px differ`;
+          }
+        }
+      }),
+    );
+    rows.sort((a, b) => a.name.localeCompare(b.name));
+
+    // Baselines no state renders any more (a removed example) are stale.
+    if (!words.length) {
+      const live = new Set(states.map((s) => `${s.name}.png`));
+      for (const f of fs.readdirSync(BASE_DIR).filter((f) => f.endsWith(".png") && !live.has(f))) {
+        if (UPDATE) {
+          fs.rmSync(path.join(BASE_DIR, f));
+          rows.push({ name: f.replace(/\.png$/, ""), status: "removed", detail: "stale baseline deleted" });
+        } else rows.push({ name: f.replace(/\.png$/, ""), status: "stale", detail: "baseline for a state that no longer exists (pnpm visual:update)" });
+      }
+    }
+
+    fs.writeFileSync(path.join(OUT, "index.html"), report(rows));
+    const by = (st) => rows.filter((r) => r.status === st);
+    for (const r of rows.filter((r) => r.status !== "same")) console.log(`  ${r.status.padEnd(8)} ${r.name}${r.detail ? `  (${r.detail})` : ""}`);
+    for (const r of rows.filter((r) => r.flaky)) console.log(`  retried  ${r.name}  (${r.flaky})`);
+    const warned = rows.filter((r) => r.warning);
+    if (warned.length) {
+      console.log(`  console errors (not failed on):`);
+      for (const r of warned) console.log(`    ${r.name}: ${r.warning}`);
+    }
+    const bad = UPDATE ? [...by("error"), ...by("unstable")] : rows.filter((r) => r.status !== "same");
+    failed = bad.length;
+    const secs = ((Date.now() - t0) / 1000).toFixed(1);
+    if (UPDATE) console.log(`\nvisual: ${by("added").length} added, ${by("updated").length} updated, ${by("removed").length} removed, ${rows.length - by("added").length - by("updated").length - by("removed").length - failed} unchanged${failed ? `, ${failed} not blessed (errors)` : ""} in ${secs}s`);
+    else console.log(`\nvisual: ${rows.length - failed}/${rows.length} states match${failed ? `; ${failed} differ, see ${path.relative(process.cwd(), path.join(OUT, "index.html"))}` : ""} in ${secs}s`);
+  } finally {
+    await browser.close();
+    await demo.stop();
+  }
+  process.exit(failed ? 1 : 0);
+})().catch((e) => {
+  console.error(`visual: ${e.stack || e.message}`);
+  process.exit(2);
+});

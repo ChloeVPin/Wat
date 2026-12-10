@@ -16,7 +16,7 @@ const net = require("node:net");
 const ROOT = path.resolve(__dirname, "..");
 const PANEL = path.join(ROOT, "apps/panel");
 const CLI = path.join(ROOT, "packages/cli/bin/wat.mjs");
-const SHOTS = path.join(__dirname, "screenshots");
+const SHOTS = process.env.WAT_SHOTS_DIR || path.join(__dirname, "screenshots");
 const KEEP = process.argv.includes("--keep");
 
 const freePort = () =>

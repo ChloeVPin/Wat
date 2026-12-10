@@ -1,13 +1,88 @@
 /**
  * ?gallery&id=<example>&theme=dark : one recorded screen rendered through the real Renderer
- * against the demo machine. Used by the visual check (evals/screenshots) and for design review.
+ * against the demo machine. Used by the visual check (evals/visual.cjs), the flow checks
+ * (evals/flows.cjs) and for design review.
  * The failure scenes have their own ids: missing-module, permission, push-rejected, docker, other.
+ *
+ * Test switches (any page):
+ *   &still                  every animation jumps to its last frame (html[data-still], styles.css)
+ *   &log                    tool calls, asks and the demo machine's state on window.__watGallery
+ *   &fail-tool=a,b          those tools fail on the demo machine without touching it
+ *   &fail-as=result         ...by answering {ok: false, message} instead of throwing
+ *   &fail-msg=<text>        ...with this message
  */
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { EXAMPLES, Duck, Mascot, NodeVersionScene, MissingModuleScene, PermissionScene, PushRejectedScene, DockerScene, OtherScene, type DuckMood, type DuckPose } from "@wat/library";
 import { PanelView, type Session } from "@wat/library/host";
-import { createSim } from "./sim";
+import { isDestructive, isMutation, TOOL_NAMES } from "@wat/tools/specs";
+import { createSim, type Sim } from "./sim";
 import { SCENARIOS, SCENE_EXAMPLES } from "./scenarios";
+
+type Tools = Record<string, (args: Record<string, unknown>) => Promise<unknown>>;
+type Call = { tool: string; args: Record<string, unknown>; ok: boolean | null; error?: string; result?: unknown; at: number };
+/** What a test can read from the page (window.__watGallery). */
+type GalleryProbe = {
+  ids: string[];
+  tools: { name: string; mutation: boolean; destructive: boolean }[];
+  calls?: Call[];
+  asks?: string[];
+  backs?: number;
+  machine?: Sim["state"];
+};
+const probe = (): GalleryProbe => {
+  const w = window as unknown as { __watGallery?: GalleryProbe };
+  return (w.__watGallery ??= {
+    ids: [...EXAMPLES, ...SCENE_EXAMPLES].map((e) => e.id),
+    tools: TOOL_NAMES.map((name) => ({ name, mutation: isMutation(name), destructive: isDestructive(name) })),
+  });
+};
+
+/**
+ * The demo machine's tools as a test asked for them: named ones fail before they touch the
+ * machine (so a screen has to own up to a failure the machine didn't have), and every call is
+ * recorded with its arguments and how it ended.
+ */
+function testTools(tools: Tools, q: URLSearchParams): Tools {
+  const failing = new Set((q.get("fail-tool") ?? "").split(",").map((s) => s.trim()).filter(Boolean));
+  const asResult = q.get("fail-as") === "result";
+  const message = (tool: string) => q.get("fail-msg") || `${tool} failed on the demo machine (simulated).`;
+  const log = q.has("log");
+  if (!failing.size && !log) return tools;
+  const calls = log ? (probe().calls ??= []) : null;
+  const copy = (v: unknown) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+  return Object.fromEntries(
+    Object.entries(tools).map(([tool, f]) => [
+      tool,
+      async (args: Record<string, unknown>) => {
+        const call: Call = { tool, args: copy(args) ?? {}, ok: null, at: Math.round(performance.now()) };
+        calls?.push(call);
+        if (log) console.log("TOOL", tool, JSON.stringify(args).slice(0, 200));
+        try {
+          if (failing.has(tool)) {
+            if (asResult) {
+              call.ok = false;
+              call.error = message(tool);
+              return { ok: false, message: message(tool) };
+            }
+            throw new Error(message(tool));
+          }
+          const r = await f(args);
+          const failed = !!r && typeof r === "object" && (r as { ok?: unknown }).ok === false;
+          call.ok = !failed;
+          if (failed) call.error = String((r as { message?: unknown }).message ?? "");
+          call.result = copy(r);
+          if (log) console.log("TOOL-OK", tool, JSON.stringify(r).slice(0, 120));
+          return r;
+        } catch (e) {
+          call.ok = false;
+          call.error = e instanceof Error ? e.message : String(e);
+          if (log) console.log("TOOL-ERR", tool, String(e));
+          throw e;
+        }
+      },
+    ]),
+  );
+}
 
 /**
  * ?gallery&art&theme=dark[&fixed] : every drawing on one sheet (duck moods and poses, the
@@ -55,6 +130,12 @@ function ArtSheet({ theme, fixed: start }: { theme: "light" | "dark"; fixed: boo
 
 export function Gallery() {
   const q = new URLSearchParams(location.search);
+  const still = q.has("still");
+  useLayoutEffect(() => {
+    probe();
+    if (still) document.documentElement.setAttribute("data-still", "");
+    else document.documentElement.removeAttribute("data-still");
+  }, [still]);
   return q.has("art") ? <ArtSheet theme={(q.get("theme") as "light" | "dark") ?? "light"} fixed={q.has("fixed")} /> : <Screen />;
 }
 
@@ -73,13 +154,19 @@ function Screen() {
     return s;
   }, [id, example]);
   const tools = useMemo(() => {
-    if (!q.has("log")) return sim.tools;
-    return Object.fromEntries(Object.entries(sim.tools).map(([k, f]) => [k, async (a: Record<string, unknown>) => {
-      console.log("TOOL", k, JSON.stringify(a).slice(0, 200));
-      try { const r = await f(a); console.log("TOOL-OK", k, JSON.stringify(r).slice(0, 120)); return r; } catch (e) { console.log("TOOL-ERR", k, String(e)); throw e; }
-    }]));
+    if (q.has("log")) probe().machine = sim.state;
+    return testTools(sim.tools, q);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sim]);
+  // A screen's way out (a Home row, a Choice, Try again) asks wat a new question.
+  const onAsk = (question: string) => {
+    if (!q.has("log")) return;
+    (probe().asks ??= []).push(question);
+    console.log("ASK", question);
+  };
+  const onBack = () => {
+    if (q.has("log")) probe().backs = (probe().backs ?? 0) + 1;
+  };
   // &error=nokey | fail | cut : the screens for a missing key, a failed request, a stream cut short.
   const error = q.get("error");
   const cutShort = error === "cut";
@@ -94,7 +181,7 @@ function Screen() {
   return (
     <div className="demo demo--gallery" data-theme={theme}>
       <aside className="demo-panel is-open">
-        <PanelView session={session} depth={1} toolProvider={tools} theme={theme} onAsk={() => {}} onBack={() => {}} />
+        <PanelView session={session} depth={1} toolProvider={tools} theme={theme} onAsk={onAsk} onBack={onBack} />
       </aside>
     </div>
   );

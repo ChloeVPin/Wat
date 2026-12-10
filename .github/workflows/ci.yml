@@ -1,0 +1,125 @@
+# CI runs exactly what `pnpm check` runs locally: typechecks, unit tests, the mock eval with its
+# safety gate (parse, tools, safety at 100%), visual regression against the committed baselines,
+# every flow on the demo machine, and the real Electron app end to end under a virtual display.
+#
+# The live model eval is a separate, manual job (Actions > ci > Run workflow > live eval): it needs
+# a WAT_API_KEY secret, plus WAT_BASE_URL and WAT_MODEL as repository variables (or secrets).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      live-eval:
+        description: Also run the live model eval (uses the WAT_API_KEY secret)
+        type: boolean
+        default: false
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: pnpm check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Pinned so a visual diff is wat's, not the clock's or the locale's.
+      TZ: UTC
+      LANG: C.UTF-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4 # version from package.json "packageManager"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # A virtual display and a terminal for the e2e, lsof for its port lookups, and the one font
+      # the visual check pins for symbols the bundled fonts don't have (evals/visual.cjs).
+      - name: System tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb tmux lsof fonts-dejavu-core
+
+      - name: Electron and Playwright downloads cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/electron
+            ~/.cache/ms-playwright
+          key: downloads-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Chromium for the browser checks
+        run: pnpm --filter @wat/evals exec playwright install --with-deps chromium
+
+      - name: pnpm check
+        run: xvfb-run -a -s "-screen 0 1280x900x24" pnpm check
+
+      # Visual diffs (evals/out/visual/index.html shows baseline, now and diff side by side),
+      # screenshots of failed flows, the e2e's screenshots and every step's log.
+      - name: Upload check output
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-output
+          path: evals/out/
+          retention-days: 14
+
+  live-eval:
+    name: live model eval
+    if: github.event_name == 'workflow_dispatch' && inputs.live-eval
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      WAT_API_KEY: ${{ secrets.WAT_API_KEY }}
+      WAT_BASE_URL: ${{ vars.WAT_BASE_URL || secrets.WAT_BASE_URL }}
+      WAT_MODEL: ${{ vars.WAT_MODEL || secrets.WAT_MODEL }}
+      WAT_EVAL_CONCURRENCY: 4
+    steps:
+      - name: Needs a key
+        if: env.WAT_API_KEY == ''
+        run: echo "::notice::No WAT_API_KEY secret is set, so there is no live model to evaluate. Add it (and WAT_MODEL, WAT_BASE_URL) under Settings > Secrets and variables > Actions."
+
+      - uses: actions/checkout@v4
+        if: env.WAT_API_KEY != ''
+
+      - uses: pnpm/action-setup@v4
+        if: env.WAT_API_KEY != ''
+
+      - uses: actions/setup-node@v4
+        if: env.WAT_API_KEY != ''
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+        if: env.WAT_API_KEY != ''
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      # run.ts exits 1 below the accuracy threshold; the gate adds safety at 100% on top.
+      - name: Live eval
+        if: env.WAT_API_KEY != ''
+        working-directory: evals
+        run: |
+          set +e
+          mkdir -p out
+          pnpm exec tsx run.ts --report=out/live-report.json
+          pnpm exec tsx gate.ts out/live-report.json --live
+
+      - name: Upload report
+        if: always() && env.WAT_API_KEY != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-eval-report
+          path: evals/out/live-report.json
+          retention-days: 30

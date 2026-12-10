@@ -1,29 +1,574 @@
-// Clicks through the three hero flows on the simulated machine and screenshots the end state.
+// Every action on every screen, clicked through on the demo machine (?gallery&log), with
+// assertions: the right tool runs with the right arguments, nothing changes the machine before a
+// click, destructive tools ask first and name what they touch, a fix that worked says so, and a
+// tool that fails (?gallery&fail-tool=<name>) is owned up to on the screen with the machine left
+// as it was.
+//
+//   pnpm flows                     all flows
+//   node evals/flows.cjs disk port only flows whose name contains one of the words
+//   WAT_DEMO_URL=…                 against a running demo instead of a fresh build
+//   WAT_FLOW_JOBS=4                flows at once (default: 2 per core, at most 8)
+//
+// A failed flow leaves a screenshot in evals/out/flows/.
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const { chromium } = require("playwright");
-const path = require("path");
-const BASE = process.env.WAT_DEMO_URL || "http://127.0.0.1:5199";
-const shot = (p, n) => p.screenshot({ path: path.join(__dirname, "screenshots", `flow-${n}.png`) });
-(async () => {
-  const b = await chromium.launch();
-  const open = async (id, theme) => {
-    const p = await b.newPage({ viewport: { width: 468, height: 880 }, deviceScaleFactor: 2 });
-    p.on("console", (m) => m.text().startsWith("TOOL") && console.log(id, m.text()));
-    p.on("pageerror", (e) => console.log(id, "pageerror", e.message.slice(0, 200)));
-    await p.goto(`${BASE}/?gallery&id=${id}&theme=${theme}&log`);
-    await p.waitForTimeout(1500);
-    return p;
+const { startDemo } = require("./demo-server.cjs");
+
+const OUT = path.join(__dirname, "out/flows");
+const words = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+const JOBS = Math.max(1, Number(process.env.WAT_FLOW_JOBS) || Math.min(8, os.cpus().length * 2));
+const NOW = new Date("2026-12-09T10:00:00Z");
+const API = "/Users/sam/code/api";
+
+/* ───────────── a tiny harness ───────────── */
+
+const FLOWS = [];
+/** covers: [example id, button label] pairs this flow presses (checked against what screens show). */
+const flow = (name, covers, fn) => {
+  const f = { name, covers, fn };
+  FLOWS.push(f);
+  return f;
+};
+
+class Check {
+  constructor() {
+    this.fails = [];
+    this.count = 0;
+  }
+  ok(cond, msg) {
+    this.count++;
+    if (!cond) this.fails.push(msg);
+    return !!cond;
+  }
+  eq(got, want, msg) {
+    const a = JSON.stringify(got);
+    const b = JSON.stringify(want);
+    return this.ok(a === b, `${msg}: got ${a?.slice(0, 300)}, want ${b?.slice(0, 300)}`);
+  }
+  /** `got` has every key of `want` with an equal value. */
+  has(got, want, msg) {
+    const bad = Object.entries(want).filter(([k, v]) => JSON.stringify(got?.[k]) !== JSON.stringify(v));
+    return this.ok(!bad.length, `${msg}: ${bad.map(([k, v]) => `${k} is ${JSON.stringify(got?.[k])}, want ${JSON.stringify(v)}`).join("; ")}`);
+  }
+}
+
+/** One gallery page, with the demo machine's tool log and state in reach. */
+async function open(browser, url, id, query = "") {
+  const ctx = await browser.newContext({ viewport: { width: 468, height: 880 }, timezoneId: "UTC", locale: "en-US" });
+  await ctx.clock.install({ time: NOW });
+  await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: url }).catch(() => {});
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message.slice(0, 300)));
+  await page.goto(`${url}/?gallery&log&still&id=${id}${query}`);
+  await page.waitForFunction(() => !!window.__watGallery?.calls || !!window.__watGallery?.machine, null, { timeout: 10_000 });
+  const screen = page.locator("main [data-current]");
+  // Settled: the screen's queries have answered.
+  await page.waitForFunction(() => !document.querySelector('main [data-current] [aria-busy="true"]'), null, { timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(250);
+  const g = {
+    page,
+    screen,
+    errors,
+    close: () => ctx.close(),
+    probe: () => page.evaluate(() => JSON.parse(JSON.stringify({ calls: window.__watGallery.calls ?? [], asks: window.__watGallery.asks ?? [], machine: window.__watGallery.machine ?? null, tools: window.__watGallery.tools }))),
+    async calls(tool) {
+      const { calls } = await g.probe();
+      return tool ? calls.filter((c) => c.tool === tool) : calls;
+    },
+    async mutations() {
+      const { calls, tools } = await g.probe();
+      const m = new Set(tools.filter((t) => t.mutation).map((t) => t.name));
+      return calls.filter((c) => m.has(c.tool));
+    },
+    async machine() {
+      return (await g.probe()).machine;
+    },
+    async asks() {
+      return (await g.probe()).asks;
+    },
+    /** Wait until `tool` has been called `n` times and the last of those calls has finished. */
+    async settled(tool, n = 1, timeout = 10_000) {
+      await page.waitForFunction(
+        ([t, k]) => {
+          const cs = (window.__watGallery.calls ?? []).filter((c) => c.tool === t);
+          return cs.length >= k && cs[k - 1].ok !== null;
+        },
+        [tool, n],
+        { timeout },
+      );
+      return (await g.calls(tool))[n - 1];
+    },
+    button: (name) => screen.getByRole("button", { name }),
+    /** The RunButton holding the button called `name`, kept by element so it can be followed through its states. */
+    async run(name) {
+      const b = g.button(name).first();
+      await b.waitFor({ timeout: 5000 });
+      return b.locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
+    },
+    phase: (h) => h.getAttribute("data-phase"),
+    waitPhase: (h, phase, timeout = 10_000) => page.waitForFunction(([el, p]) => el.getAttribute("data-phase") === p, [h, phase], { timeout }),
+    /** Click the button inside a RunButton (its label changes as it goes, the element doesn't). */
+    async press(h) {
+      if ((await h.getAttribute("data-phase")) === "confirm") g.confirmed++;
+      await (await h.$("button")).click();
+    },
+    /** Presses made on a button that was asking "are you sure?". */
+    confirmed: 0,
+    text: async () => screen.innerText(),
+    sees: (text) => screen.getByText(text, { exact: false }).first().isVisible().catch(() => false),
   };
-  let p = await open("port", "dark");
-  await p.getByRole("button", { name: /Kill it and rerun/ }).click();
-  await p.waitForTimeout(700); await shot(p, "port-1-free");
-  await p.waitForTimeout(4500); await shot(p, "port-2-done");
-  p = await open("env", "light");
-  await p.getByRole("button", { name: /Undo commit, keep/ }).click();
-  await p.waitForTimeout(2500); await shot(p, "env-done");
-  p = await open("disk", "light");
-  await p.getByRole("button", { name: /Free 41.2 GB/ }).click();
-  await p.waitForTimeout(600); await shot(p, "disk-1-confirm");
-  await p.getByRole("button", { name: /Move 63 folders/ }).click();
-  await p.waitForTimeout(2500); await shot(p, "disk-2-done");
-  await b.close();
-})();
+  return g;
+}
+
+/** The confirm step stops a click: wait out the double-click guard before the second one. */
+const beat = (g) => g.page.waitForTimeout(420);
+
+/* ───────────── the flows ───────────── */
+
+// Nothing on any screen runs a mutation by being drawn: only a click does. One flow per example
+// the gallery has (added once its ids are known, so a new example is covered at once).
+const drawFlows = (ids) =>
+  ids.map((id) => ({
+    name: `${id}: drawing the screen changes nothing`,
+    id,
+    covers: [],
+    fn: async (t, g) => {
+      await g.page.waitForTimeout(600);
+      t.eq((await g.mutations()).map((c) => c.tool), [], "mutations before any click");
+    },
+  }));
+
+/* FixCard: one flow per fix, then the same fix failing. */
+const FIXES = [
+  // id, button, [tool, args] in order, done title, machine check
+  ["port", "Kill it and rerun", [["process_kill", { pid: 48211 }], ["command_rerun", { historyId: "h_1765300000000_a1" }]], "Killed and rerunning", (t, m) => t.ok(!m.ports.some((p) => p.pid === 48211), "old-landing (pid 48211) was stopped")],
+  ["port", "Use 3001 instead", [["command_rerun", { historyId: "h_1765300000000_a1", env: { PORT: "3001" } }]], "Rerunning on 3001", (t, m) => t.ok(m.ports.some((p) => p.pid === 48211), "old-landing still running")],
+  ["port", "Open what's on 3000", [["open_url", { url: "http://localhost:3000" }]], "Opened"],
+  ["node-version", "Copy the fix", [["clipboard_copy", { text: "nvm install 22 && nvm use 22 && npm install" }]], "Copied, paste it in your terminal", (t, m) => t.eq(m.clipboard, "nvm install 22 && nvm use 22 && npm install", "clipboard")],
+  ["missing-module", "Copy the install", [["clipboard_copy", { text: "pnpm add dotenv && node scripts/seed.js" }]], "Copied, paste it in your terminal"],
+  ["missing-module", "Run it again", [["command_rerun", { historyId: "h_1765301100000_f6" }]], "Sent to your terminal"],
+  ["permission", "Copy the chmod fix", [["clipboard_copy", { text: "chmod +x scripts/deploy.sh && ./scripts/deploy.sh" }]], "Copied, paste it in your terminal"],
+  ["push-rejected", "Copy rebase and push", [["clipboard_copy", { text: "git pull --rebase && git push" }]], "Copied, paste it in your terminal"],
+  ["docker", "Copy the start command", [["clipboard_copy", { text: "open -a Docker" }]], "Copied, paste it in your terminal"],
+  ["docker", "Run it again", [["command_rerun", { historyId: "h_1765301400000_i9" }]], "Sent to your terminal"],
+  ["other", "Copy: start from the example", [["clipboard_copy", { text: "cp .env.example .env.local" }]], "Copied, paste it in your terminal"],
+];
+for (const [id, label, steps, done, machine] of FIXES) {
+  flow(`${id}: ${label}`, [[id, label]], async (t, g) => {
+    const h = await g.run(label);
+    await g.press(h);
+    await g.waitPhase(h, "done");
+    const muts = await g.mutations();
+    t.eq(muts.map((c) => c.tool), steps.map((s) => s[0]), "mutations, in order");
+    steps.forEach(([tool, args], i) => muts[i] && t.has(muts[i].args, args, `${tool} args`));
+    t.ok(muts.every((c) => c.ok), `every step worked: ${muts.filter((c) => !c.ok).map((c) => c.error).join("; ")}`);
+    t.ok(await g.screen.getByRole("status").filter({ hasText: done }).first().isVisible(), `the screen says "${done}"`);
+    t.eq(await g.screen.locator("article").first().getAttribute("data-tone"), "ok", "the page turns ok");
+    // The fixes that weren't used are put away.
+    const others = FIXES.filter((f) => f[0] === id && f[1] !== label).map((f) => f[1]);
+    for (const o of others) t.ok(!(await g.button(o).isVisible().catch(() => false)), `"${o}" is put away`);
+    if (machine) machine(t, await g.machine());
+  });
+  // The same fix failing at its first mutation: the button says so in the tool's own words, the
+  // rest of the chain doesn't run, the problem is still the title, the machine is as it was.
+  const [tool] = steps[0];
+  flow(`${id}: ${label}, ${tool} fails`, [], async (t, g) => {
+    const before = await g.machine();
+    const h = await g.run(label);
+    await g.press(h);
+    await g.waitPhase(h, "error");
+    const muts = await g.mutations();
+    t.eq(muts.map((c) => c.tool), [tool], "the chain stops at the failure");
+    t.ok(await g.sees(`${tool} failed on the demo machine (simulated).`), "the tool's message is on the screen");
+    t.ok(await g.button("Try again").first().isVisible(), "the button offers Try again");
+    t.eq(await g.screen.locator("article").first().getAttribute("data-tone"), "bad", "the page still says something is wrong");
+    const after = await g.machine();
+    t.eq(after.ports, before.ports, "ports untouched");
+    t.eq(after.clipboard, before.clipboard, "clipboard untouched");
+  }).query = `&fail-tool=${tool}`;
+}
+
+// A failure reported as {ok: false, message} (how the real tools answer) reads the same.
+flow("port: Use 3001 instead, command_rerun answers ok:false", [], async (t, g) => {
+  const h = await g.run("Use 3001 instead");
+  await g.press(h);
+  await g.waitPhase(h, "error");
+  t.ok(await g.sees("Rerun refused: no terminal to type into."), "its message is on the screen");
+  t.ok(!(await g.sees("Rerunning on 3001")), "never claims it worked");
+}).query = "&fail-tool=command_rerun&fail-as=result&fail-msg=" + encodeURIComponent("Rerun refused: no terminal to type into.");
+
+flow("port: the hero fix needs no confirm because PortOwner names the process", [], async (t, g) => {
+  t.ok(await g.sees("Port 3000 is held by old-landing, pid 48211"), "the process to be stopped is named beside the button");
+});
+
+flow("node-version: Enter presses the primary fix", [], async (t, g) => {
+  await g.page.keyboard.press("Enter");
+  const c = await g.settled("clipboard_copy");
+  t.has(c?.args, { text: "nvm install 22 && nvm use 22 && npm install" }, "clipboard_copy args");
+});
+
+/* CommitUndo */
+flow("env: Undo commit, keep changes, ignore .env", [["env", "Undo commit, keep changes, ignore .env"]], async (t, g) => {
+  const h = await g.run("Undo commit, keep changes, ignore .env");
+  await g.press(h);
+  await g.waitPhase(h, "done");
+  const muts = await g.mutations();
+  t.eq(muts.map((c) => c.tool), ["git_undo_commit", "git_untrack", "gitignore_add"], "mutations, in order");
+  t.has(muts[0]?.args, { repo: API, mode: "soft" }, "git_undo_commit args");
+  t.has(muts[1]?.args, { repo: API, path: ".env" }, "git_untrack args");
+  t.has(muts[2]?.args, { repo: API, pattern: ".env" }, "gitignore_add args");
+  t.ok((await g.calls("git_log")).length >= 2, "the log is read again after");
+  const m = (await g.machine()).repos[API];
+  t.ok(m.commits[0].subject !== "ship it", "ship it is no longer the last commit");
+  t.ok(m.ignore.includes(".env"), ".env is ignored");
+  t.ok(!m.staged.includes(".env"), ".env is no longer staged");
+  t.ok(m.backups.length === 0 || m.backups.every((b) => b.ref.startsWith("refs/wat/backup/")), "any backup is a wat ref");
+  t.ok(await g.sees("Undone, .env ignored"), "the screen says it is undone");
+});
+flow("env: Undo and unstage everything", [["env", "Undo and unstage everything"]], async (t, g) => {
+  const h = await g.run("Undo and unstage everything");
+  await g.press(h);
+  await g.waitPhase(h, "done");
+  const muts = await g.mutations();
+  t.eq(muts.map((c) => c.tool), ["git_undo_commit"], "mutations");
+  t.has(muts[0]?.args, { repo: API, mode: "mixed" }, "git_undo_commit args");
+  const m = (await g.machine()).repos[API];
+  t.ok(m.unstaged.includes(".env") && m.commits[0].subject !== "ship it", "the commit's files are back in the working tree");
+});
+flow("env: undo fails at the first step", [], async (t, g) => {
+  const h = await g.run("Undo commit, keep changes, ignore .env");
+  await g.press(h);
+  await g.waitPhase(h, "error");
+  t.eq((await g.mutations()).map((c) => c.tool), ["git_undo_commit"], "nothing after the failed step runs");
+  t.ok(await g.sees("git_undo_commit failed on the demo machine (simulated)."), "the message is on the screen");
+  t.eq((await g.machine()).repos[API].commits[0].subject, "ship it", "the commit is still there");
+  t.ok(!(await g.sees("Undone, .env ignored")), "never claims it worked");
+}).query = "&fail-tool=git_undo_commit";
+flow("env: undo fails half way (untrack)", [], async (t, g) => {
+  const h = await g.run("Undo commit, keep changes, ignore .env");
+  await g.press(h);
+  await g.waitPhase(h, "error");
+  t.eq((await g.mutations()).map((c) => c.tool), ["git_undo_commit", "git_untrack"], "gitignore_add never runs after the failure");
+  t.ok(await g.sees("git_untrack failed on the demo machine (simulated)."), "the failing step's message is on the screen");
+  t.ok(!(await g.sees("Undone, .env ignored")), "never claims it worked");
+}).query = "&fail-tool=git_untrack";
+
+/* DiskMap */
+const STALE = (m) => m.junk.filter((i) => i.staleDays >= 90).map((i) => i.path).sort();
+flow("disk: Free 41.2 GB asks first, names the count, then trashes exactly the old folders", [["disk", "Free 41.2 GB"]], async (t, g) => {
+  const before = await g.machine();
+  const h = await g.run(/^Free 41\.2 GB/);
+  await g.press(h);
+  t.eq(await g.phase(h), "confirm", "first click only asks");
+  t.ok(await g.sees("Move 63 folders to the Trash?"), "the question names how many folders");
+  t.ok(await g.sees("Nothing is deleted. You can put it all back from the Trash."), "and says nothing is deleted");
+  t.eq((await g.calls("trash_paths")).length, 0, "no trash_paths yet");
+  await beat(g);
+  await g.press(h);
+  const call = await g.settled("trash_paths");
+  t.eq([...(call?.args.paths ?? [])].sort(), STALE(before), "trash_paths gets exactly the 63 folders untouched for 3 months");
+  await g.page.waitForFunction(() => /freed/.test(document.querySelector("main [data-current]")?.textContent ?? ""), null, { timeout: 10_000 });
+  t.ok(await g.sees("It's all in the Trash until you empty it."), "the screen says where it went");
+  const after = await g.machine();
+  t.eq(after.junk.length, before.junk.length - 63, "63 folders left the list");
+  t.ok(Math.abs(after.trashed - 41.2e9) < 0.06e9, `about 41.2 GB went to the Trash (${(after.trashed / 1e9).toFixed(2)} GB)`);
+  t.ok((await g.calls("disk_junk")).length >= 2, "the disk is measured again after");
+});
+flow("disk: Cancel on the confirm step runs nothing", [], async (t, g) => {
+  const h = await g.run(/^Free 41\.2 GB/);
+  await g.press(h);
+  await g.screen.getByRole("button", { name: "Cancel" }).click();
+  t.eq(await g.phase(h), "idle", "back to idle");
+  await g.page.waitForTimeout(500);
+  t.eq((await g.mutations()).length, 0, "nothing ran");
+});
+flow("disk: a double click doesn't sail through the confirm", [], async (t, g) => {
+  const h = await g.run(/^Free 41\.2 GB/);
+  await (await h.$("button")).dblclick();
+  await g.page.waitForTimeout(500);
+  t.eq(await g.phase(h), "confirm", "still asking");
+  t.eq((await g.mutations()).length, 0, "nothing ran");
+});
+flow("disk: pick one folder by hand", [], async (t, g) => {
+  await g.button("Nothing").click();
+  t.ok(await g.button("Pick something to free").isDisabled(), "nothing picked: the button is off");
+  await g.screen.getByRole("checkbox", { name: "pnpm store, 6.4 GB" }).click();
+  const h = await g.run(/^Free 6\.4 GB/);
+  await g.press(h);
+  t.ok(await g.sees("Move 1 folder to the Trash?"), "the question names one folder");
+  await beat(g);
+  await g.press(h);
+  const call = await g.settled("trash_paths");
+  t.eq(call?.args.paths, ["/Users/sam/Library/pnpm/store"], "only that folder");
+});
+flow("disk: trash fails", [], async (t, g) => {
+  const before = await g.machine();
+  const h = await g.run(/^Free 41\.2 GB/);
+  await g.press(h);
+  await beat(g);
+  await g.press(h);
+  await g.waitPhase(h, "error");
+  t.ok(await g.sees("trash_paths failed on the demo machine (simulated)."), "the message is on the screen");
+  t.ok(!(await g.sees("freed")), "never claims space was freed");
+  t.eq((await g.machine()).junk.length, before.junk.length, "every folder is still there");
+}).query = "&fail-tool=trash_paths";
+
+/* BranchCleaner */
+const MERGED_API = ["fix/webhook-retry", "feat/rate-limit", "chore/drizzle-bump"];
+flow("branches: delete merged branches locally, then on origin, each asked first", [["branches", /^Delete \d+ branch/], ["branches", /^Also delete \d+ branch/]], async (t, g) => {
+  t.ok((await g.text()).includes("6 branches to tidy"), "6 branches to tidy");
+  const api = g.screen.locator('section[aria-label="api"]');
+  const b = api.getByRole("button", { name: /^Delete 3 branches/ });
+  const h = await b.locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
+  await g.press(h);
+  t.ok(await g.sees("Delete 3 local branches in api?"), "asks, naming the count and the repo");
+  t.eq((await g.calls("git_delete_branches")).length, 0, "nothing deleted yet");
+  await beat(g);
+  await g.press(h);
+  const call = await g.settled("git_delete_branches");
+  t.has(call?.args, { repo: API }, "git_delete_branches repo");
+  t.eq([...(call?.args.branches ?? [])].sort(), [...MERGED_API].sort(), "exactly the merged api branches");
+  t.ok(!call?.args.remote, "local only");
+  await g.waitPhase(h, "done");
+  const left = (await g.machine()).branches.filter((x) => x.repo === API).map((x) => x.name);
+  t.ok(MERGED_API.every((n) => !left.includes(n)) && left.includes("spike/edge-runtime") && left.includes("main"), `unmerged and current branches stay (${left.join(", ")})`);
+  // The remote is a separate, explicit, asked-for step, offered only for branches that had one.
+  const r = await g.run(/Also delete 2 branches on origin/);
+  await g.press(r);
+  t.ok(await g.sees("Delete fix/webhook-retry, feat/rate-limit on the remote for everyone?"), "the remote step names each branch");
+  await beat(g);
+  await g.press(r);
+  const remote = await g.settled("git_delete_branches", 2);
+  t.has(remote?.args, { repo: API, remote: true }, "remote delete args");
+  t.eq([...(remote?.args.branches ?? [])].sort(), ["feat/rate-limit", "fix/webhook-retry"], "only branches that were on origin");
+  await g.waitPhase(r, "done");
+});
+flow("branches: git refuses an unmerged branch, and the screen says so", [], async (t, g) => {
+  const api = g.screen.locator('section[aria-label="api"]');
+  for (const n of MERGED_API) await api.getByRole("checkbox", { name: `${n}, merged` }).click();
+  await api.getByRole("checkbox", { name: "spike/edge-runtime, not merged" }).click();
+  const h = await api.getByRole("button", { name: /^Delete 1 branch/ }).locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
+  await g.press(h);
+  await beat(g);
+  await g.press(h);
+  await g.waitPhase(h, "error");
+  t.ok(await g.sees("spike/edge-runtime is not fully merged"), "git's reason is on the screen");
+  t.ok((await g.machine()).branches.some((x) => x.name === "spike/edge-runtime"), "the branch is still there");
+});
+flow("branches: delete fails", [], async (t, g) => {
+  const before = (await g.machine()).branches.length;
+  const h = await g.screen.locator('section[aria-label="new-app"]').getByRole("button", { name: /^Delete 2 branches/ }).locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
+  await g.press(h);
+  await beat(g);
+  await g.press(h);
+  await g.waitPhase(h, "error");
+  t.ok(await g.sees("git_delete_branches failed on the demo machine (simulated)."), "the message is on the screen");
+  t.eq((await g.machine()).branches.length, before, "every branch is still there");
+  t.ok(!(await g.sees("Also delete")), "no remote step is offered after a failure");
+}).query = "&fail-tool=git_delete_branches";
+
+/* PortMap */
+flow("ports: Stop asks, then stops exactly that process", [["ports", "Stop"]], async (t, g) => {
+  t.ok(await g.sees("servers running"), "the servers are listed");
+  const row = g.screen.locator("li").filter({ hasText: "old-landing" });
+  const h = await row.getByRole("button", { name: "Stop" }).locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
+  await g.press(h);
+  t.ok(await row.getByRole("button", { name: "Stop it?" }).isVisible(), "first click asks");
+  t.eq((await g.calls("process_kill")).length, 0, "nothing stopped yet");
+  await beat(g);
+  await g.press(h);
+  const call = await g.settled("process_kill");
+  t.eq(call?.args, { pid: 48211 }, "process_kill args");
+  await g.page.waitForFunction(() => /3 servers running/.test(document.querySelector("main [data-current]")?.textContent ?? ""), null, { timeout: 10_000 });
+  const m = await g.machine();
+  t.ok(!m.ports.some((p) => p.pid === 48211) && m.ports.length === 3, "only old-landing stopped");
+});
+flow("ports: Open opens localhost", [["ports", /^Open localhost:\d+$/]], async (t, g) => {
+  await g.screen.getByRole("button", { name: "Open localhost:5173" }).click();
+  const c = await g.settled("open_url");
+  t.eq(c?.args, { url: "http://localhost:5173" }, "open_url args");
+});
+flow("ports: Docker's port refuses a kill, and the screen says why", [], async (t, g) => {
+  const row = g.screen.locator("li").filter({ hasText: "5432" });
+  const h = await row.getByRole("button", { name: "Stop" }).locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
+  await g.press(h);
+  await beat(g);
+  await g.press(h);
+  await g.waitPhase(h, "error");
+  t.ok(await g.sees("That port belongs to Docker"), "the refusal is on the screen");
+  t.ok((await g.machine()).ports.some((p) => p.pid === 1877), "postgres still runs");
+});
+flow("ports: kill fails", [], async (t, g) => {
+  const row = g.screen.locator("li").filter({ hasText: "old-landing" });
+  const h = await row.getByRole("button", { name: "Stop" }).locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
+  await g.press(h);
+  await beat(g);
+  await g.press(h);
+  await g.waitPhase(h, "error");
+  t.ok(await g.sees("process_kill failed on the demo machine (simulated)."), "the message is on the screen");
+  t.ok((await g.machine()).ports.some((p) => p.pid === 48211), "old-landing still runs");
+  t.ok(await g.sees("4 servers running"), "the list is unchanged");
+}).query = "&fail-tool=process_kill";
+
+/* MediaPanel */
+flow("gif: Make GIF converts with settings that fit 10 MB", [["gif", "Make GIF"]], async (t, g) => {
+  const probe = await g.settled("media_probe");
+  t.eq(probe?.args, { path: "/Users/sam/Desktop/demo.mov" }, "media_probe args");
+  const h = await g.run("Make GIF");
+  await g.press(h);
+  const c = await g.settled("media_convert", 1, 15_000);
+  const a = c?.args ?? {};
+  t.has(a, { input: "/Users/sam/Desktop/demo.mov", format: "gif", start: 0, end: 24.4 }, "media_convert args");
+  t.ok(a.width >= 160 && a.width <= 1920 && a.fps >= 4 && a.fps <= 30, `width ${a.width}, fps ${a.fps} within the sliders`);
+  t.ok(c?.result?.bytes > 0 && c.result.bytes <= 10_000_000, `the GIF fits 10 MB (${c?.result?.bytes} bytes)`);
+  await g.waitPhase(h, "done", 15_000);
+  t.ok(await g.sees("demo-wat.gif"), "the file it made is named");
+});
+flow("gif: convert fails", [], async (t, g) => {
+  const h = await g.run("Make GIF");
+  await g.press(h);
+  await g.waitPhase(h, "error");
+  t.ok(await g.sees("media_convert failed on the demo machine (simulated)."), "the message is on the screen");
+  t.ok(!(await g.sees("demo-wat.gif")), "no file claimed");
+}).query = "&fail-tool=media_convert";
+
+/* Standup */
+flow("standup: Copy standup copies the text as edited", [["standup", "Copy standup"]], async (t, g) => {
+  t.ok(await g.sees("9 commits since yesterday"), "9 commits since yesterday");
+  const box = g.screen.getByRole("textbox", { name: "Standup summary" });
+  const draft = await box.inputValue();
+  t.ok(draft.length > 20, "a draft is written");
+  await box.fill(draft + "\nBlocked on nothing.");
+  const h = await g.run("Copy standup");
+  await g.press(h);
+  const c = await g.settled("clipboard_copy");
+  t.eq(c?.args, { text: draft + "\nBlocked on nothing." }, "clipboard_copy gets the edited text");
+  await g.waitPhase(h, "done");
+  t.eq((await g.machine()).clipboard, draft + "\nBlocked on nothing.", "clipboard");
+});
+flow("standup: copy fails", [], async (t, g) => {
+  const h = await g.run("Copy standup");
+  await g.press(h);
+  await g.waitPhase(h, "error");
+  t.ok(await g.sees("clipboard_copy failed on the demo machine (simulated)."), "the message is on the screen");
+}).query = "&fail-tool=clipboard_copy";
+
+/* Home and Chooser: their buttons ask wat the next question. */
+const HOME = [["what's running", /servers running/], ["what's eating my disk", /of old junk/], ["which branches can I delete", /merged branches to tidy/], ["what did I do yesterday", /commits yesterday/]];
+flow("home: each row opens its screen", HOME.map(([, n]) => ["home", n]), async (t, g) => {
+  for (const [, name] of HOME) await g.button(name).click();
+  t.eq(await g.asks(), HOME.map(([q]) => q), "asks, in order");
+  const text = (await g.text()).replace(/\s+/g, " ");
+  for (const s of [/4 ?servers running/, /6 ?merged branches to tidy/, /9 ?commits yesterday/, /41\.2 GB ?of old junk/]) t.ok(s.test(text), `shows ${s} in ${JSON.stringify(text.slice(0, 160))}`);
+});
+const CHOICES = [["Disk space", "what's eating my disk"], ["Old branches", "which branches can I delete"], ["Running servers", "what's running"]];
+flow("ambiguous: each choice asks its question", CHOICES.map(([l]) => ["ambiguous", new RegExp(`^${l}`)]), async (t, g) => {
+  for (const [label] of CHOICES) await g.button(new RegExp(`^${label}`)).click();
+  t.eq(await g.asks(), CHOICES.map(([, q]) => q), "asks, in order");
+});
+
+/* Panel states: every way out asks again; What wat sent shows what the model saw. */
+for (const [error, label] of [["nokey", "Try again"], ["fail", "Try again"], ["cut", "Try again"]])
+  flow(`env: ${error} screen, ${label} asks again`, [], async (t, g) => {
+    await g.screen.getByRole("button", { name: label }).first().click();
+    t.eq(await g.asks(), ["undo my last commit"], "the same question");
+  }).query = `&error=${error}`;
+flow("port: What wat sent shows the context, and never file contents", [], async (t, g) => {
+  await g.page.getByRole("button", { name: "What wat sent" }).click();
+  const region = g.page.getByRole("region", { name: "What wat sent to the model" });
+  const text = await region.innerText();
+  t.ok(text.includes("npm run dev") && text.includes("EADDRINUSE"), "the failed command and its output are shown");
+  t.ok(text.includes("File contents are never included."), "says file contents are never sent");
+});
+
+/* ───────────── run ───────────── */
+
+(async () => {
+  const t0 = Date.now();
+  const demo = await startDemo();
+  const browser = await chromium.launch();
+  const results = [];
+  try {
+    // The gallery says which examples exist.
+    const probe = await browser.newPage();
+    await probe.goto(`${demo.url}/?gallery&idle`);
+    const IDS = await probe.evaluate(() => window.__watGallery.ids);
+    await probe.close();
+    // A flow is on the screen its name starts with ("disk: …").
+    for (const f of FLOWS) f.id ??= f.name.split(":")[0];
+    let list = [...drawFlows(IDS), ...FLOWS];
+    if (words.length) list = list.filter((f) => words.some((w) => f.name.includes(w)));
+    if (!list.length) throw new Error(`no flow matches ${words.join(" ")}`);
+    fs.rmSync(OUT, { recursive: true, force: true });
+    fs.mkdirSync(OUT, { recursive: true });
+
+    let next = 0;
+    await Promise.all(
+      Array.from({ length: Math.min(JOBS, list.length) }, async () => {
+        while (next < list.length) {
+          const f = list[next++];
+          const t = new Check();
+          const started = Date.now();
+          let g;
+          try {
+            g = await open(browser, demo.url, f.id, f.query ?? "");
+            await f.fn(t, g);
+            if (g.errors.length) t.ok(false, `page error: ${g.errors[0]}`);
+            // Every flow, whatever it is about: no destructive tool ran without a press on a
+            // confirm step. (The port's hero fix is the one exception the guard allows: the
+            // PortOwner beside it names the process.)
+            const { calls, tools } = await g.probe();
+            const destructive = new Set(tools.filter((x) => x.destructive).map((x) => x.name));
+            const ran = calls.filter((c) => destructive.has(c.tool) && !(f.id === "port" && c.tool === "process_kill"));
+            t.ok(ran.length <= g.confirmed, `${ran.map((c) => c.tool).join(", ")} ran ${ran.length} time(s) after ${g.confirmed} confirmed press(es)`);
+          } catch (e) {
+            t.fails.push(`threw: ${e.message.split("\n")[0]}`);
+          }
+          if (t.fails.length && g) await g.page.screenshot({ path: path.join(OUT, `${f.name.replace(/[^\w.-]+/g, "_").slice(0, 90)}.png`) }).catch(() => {});
+          await g?.close().catch(() => {});
+          results.push({ name: f.name, fails: t.fails, count: t.count, ms: Date.now() - started });
+          console.log(`${t.fails.length ? "FAIL" : "pass"}  ${f.name}  (${t.count} checks, ${((Date.now() - started) / 1000).toFixed(1)}s)`);
+          for (const m of t.fails) console.log(`        - ${m}`);
+        }
+      }),
+    );
+
+    // Coverage: every action button any screen shows is pressed by some flow above.
+    if (!words.length) {
+      const covered = FLOWS.flatMap((f) => f.covers);
+      const missing = [];
+      let seen = 0;
+      await Promise.all(
+        IDS.map(async (id) => {
+          const g = await open(browser, demo.url, id);
+          // Drawn buttons (InkBox: run buttons, Home rows, choices) and PortMap's Open links.
+          const labels = await g.screen.locator("button.isolate, button[aria-label^='Open localhost']").evaluateAll((els) =>
+            els.filter((e) => e.offsetParent !== null).map((e) => e.getAttribute("aria-label") || e.textContent.replace("↵", "").trim()),
+          );
+          await g.close();
+          seen += new Set(labels).size;
+          if (!labels.length) missing.push(`${id}: no action buttons found at all (has the markup changed?)`);
+          for (const l of new Set(labels)) if (!covered.some(([cid, want]) => cid === id && (want instanceof RegExp ? want.test(l) : l.startsWith(want)))) missing.push(`${id}: "${l}"`);
+        }),
+      );
+      missing.sort();
+      const name = `coverage: all ${seen} distinct action buttons on ${IDS.length} screens have a flow`;
+      results.push({ name, fails: missing.map((m) => `no flow presses ${m}`), count: 1 });
+      console.log(`${missing.length ? "FAIL" : "pass"}  ${name}`);
+      for (const m of missing) console.log(`        - no flow presses ${m}`);
+    }
+  } finally {
+    await browser.close();
+    await demo.stop();
+  }
+  const failed = results.filter((r) => r.fails.length);
+  const checks = results.reduce((s, r) => s + r.count, 0);
+  console.log(`\nflows: ${results.length - failed.length}/${results.length} pass (${checks} checks) in ${((Date.now() - t0) / 1000).toFixed(1)}s${failed.length ? `; screenshots of failures in ${path.relative(process.cwd(), OUT)}` : ""}`);
+  process.exit(failed.length ? 1 : 0);
+})().catch((e) => {
+  console.error(`flows: ${e.stack || e.message}`);
+  process.exit(2);
+});
