@@ -85,7 +85,14 @@ type SketchProps = { shapes: Drawable[]; className?: string; style?: CSSProperti
 const sameSketch = (a: SketchProps, b: SketchProps) =>
   a.className === b.className && a.style === b.style && a.animate === b.animate && a.delay === b.delay && a.stagger === b.stagger && a.duration === b.duration &&
   (a.shapes === b.shapes || (a.shapes.length === b.shapes.length && a.shapes.every((s, i) => s === b.shapes[i])));
-export const Sketch = memo(function Sketch({ shapes, className, style, animate, delay = 0, stagger = 50, duration = 260 }: SketchProps) {
+/**
+ * The gallery's frozen renders (html[data-still], evals/visual.cjs) show every stroke drawn, never
+ * drawing: the last frame of a draw-on is the plain path, and a render must not depend on whether a
+ * box's draw-on timer happened to fire before the screenshot (under load it sometimes hadn't).
+ */
+const still = () => typeof document !== "undefined" && document.documentElement.hasAttribute("data-still");
+export const Sketch = memo(function Sketch({ shapes, className, style, animate: wanted, delay = 0, stagger = 50, duration = 260 }: SketchProps) {
+  const animate = wanted && !still();
   return (
     <g className={className} style={style}>
       {shapes.flatMap((s, i) =>
