@@ -243,3 +243,14 @@ html[data-still] path[pathLength] { stroke-dasharray: none !important; }
 @keyframes wat-title-in { from { opacity: 0; transform: translateY(4px); } }
 /* The Renderer now sits one wrapper deeper (the "redrawing" dim layer), so the still-page rule above needs its path. */
 .wat-screen > div > [aria-busy] > div { opacity: 1 !important; transition: none !important; }
+
+/* ---- DiskMap ---- */
+/* A picked tile's wash and hatching come and go; its outline darkens with it. */
+.wat-tile-fill { transition: opacity 160ms ease-out; }
+.wat-tile-edge path { transition: stroke 160ms ease-out, stroke-width 160ms ease-out; }
+/* The last folders are on their way to the Trash: the empty list and its button fade out under them. */
+.wat-disk-away { animation: wat-fade-out 260ms ease-in 380ms forwards; }
+/* Paper behind the Free button only while the list is scrolling under it. A scroll timeline is
+   inactive when nothing scrolls, so then (and at the very end) the graph paper shows through. */
+.wat-disk-dock { animation: wat-dock linear both; animation-timeline: scroll(nearest block); }
+@keyframes wat-dock { 0%, 97% { background-color: var(--paper); } 100% { background-color: transparent; } }

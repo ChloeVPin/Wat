@@ -324,8 +324,11 @@ export function Tick({ size = 18, color = OK, className }: { size?: number; colo
 export function InkCheck({ checked, onChange, label, disabled }: { checked: boolean; onChange: () => void; label: string; disabled?: boolean }) {
   const s = useSeed();
   const ticking = useDrawOn(checked, 600);
-  const first = useRef(true);
-  useEffect(() => void (first.current = false), []);
+  // Toggled since it mounted. A box that mounts ticked (a row revealed or redrawn) and then
+  // re-renders within useDrawOn's window must not draw its tick on again.
+  const mounted = useRef(checked);
+  const toggled = useRef(false);
+  if (checked !== mounted.current) toggled.current = true;
   const box = useMemo(() => [roughPath(roundRect(2, 2, 16, 16, 4), { seed: s, roughness: 0.8, stroke: INK, strokeWidth: 1.5, fill: checked ? HL : undefined, fillStyle: "solid" })], [s, checked]);
   const mark = useMemo(() => (checked ? [draw.linear([[5, 10], [9, 14], [18, 2]], { seed: s, roughness: 0.6, stroke: INK, strokeWidth: 2.2 })] : []), [s, checked]);
   return (
@@ -333,7 +336,7 @@ export function InkCheck({ checked, onChange, label, disabled }: { checked: bool
       <svg viewBox="0 0 20 20" className="size-5 overflow-visible" aria-hidden="true">
         <Sketch shapes={box} />
         {/* only a tick the user just made is drawn on; ticks that were already there just show */}
-        <Sketch shapes={mark} animate={ticking && !first.current} duration={180} />
+        <Sketch shapes={mark} animate={ticking && toggled.current} duration={180} />
       </svg>
       {/* Its focus is the panel's drawn loop (FocusLoop), around the whole row. */}
       <input type="checkbox" className="absolute inset-0 size-full cursor-default opacity-0" checked={checked} onChange={onChange} aria-label={label} disabled={disabled} />
