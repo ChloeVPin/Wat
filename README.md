@@ -30,8 +30,9 @@ Download from [Releases](https://github.com/ChloeVPin/wat/releases) (built by
 `.github/workflows/release.yml` for each `v*` tag):
 
 - **macOS** (`arm64` for Apple silicon, `x64` for Intel): open the `.dmg` and drag wat to
-  Applications. It isn't signed by Apple, so the first launch is blocked: open System Settings →
-  Privacy & Security and click **Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/wat.app`).
+  Applications. It is signed ad hoc, not with an Apple Developer ID, and not notarized, so the first
+  launch says macOS can't verify it: click Done, then in System Settings → Privacy & Security click
+  **Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/wat.app` once).
 - **Linux** (x64): the `.deb` (`sudo apt install ./wat-*.deb`), the `.AppImage` (`chmod +x`, then run it;
   Ubuntu 24.04 needs `sudo apt install libfuse2t64` for any AppImage), or the `.tar.gz` (run `wat-app`
   inside). Ubuntu 24.04 and later keep apps without an AppArmor rule from Chromium's sandbox: the `.deb`
@@ -40,7 +41,7 @@ Download from [Releases](https://github.com/ChloeVPin/wat/releases) (built by
 
 The first time you open it, Settings offers **wat in your terminal**. It shows exactly what it would
 do (`~/.local/bin/wat`, a link to the app's own `wat` command, and the lines it adds to `~/.zshrc`,
-`~/.bashrc` or fish's config, with a backup), and changes nothing until you click. No Node needed: the
+`~/.bashrc` (`~/.bash_profile` on macOS) or fish's config, with a backup), and changes nothing until you click. No Node needed: the
 command runs on the app's own runtime (`ELECTRON_RUN_AS_NODE`), so the app keeps Electron's `RunAsNode`
 fuse on, as VS Code does for `code`. That lets any program already running as you start the wat binary
 as plain Node; such a program can already read your files, and gains only the app's identity (on macOS,

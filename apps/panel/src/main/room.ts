@@ -67,12 +67,21 @@ end tell`;
   return osa(script);
 }
 
-/** Call as the panel appears; `panelLeft` is the panel's left edge in screen points. */
-export function makeRoom(panelLeft: number, panelTop: number, panelBottom: number): void {
-  if (process.platform !== "darwin") return;
+/**
+ * Call as the panel appears; `panelLeft` is the panel's left edge in screen points. The terminal is
+ * found by being the app in front, so a panel that takes the keys must wait for that to be read:
+ * `then` runs once it has been (at most 300 ms on), and is where the panel takes focus.
+ */
+export function makeRoom(panelLeft: number, panelTop: number, panelBottom: number, then: () => void = () => {}): void {
+  let done = false;
+  const go = () => {
+    if (!done) (done = true), then();
+  };
+  if (process.platform !== "darwin") return go();
+  const cap = setTimeout(go, 300);
   busy = busy.then(async () => {
     try {
-      const app = await frontApp();
+      const app = await frontApp().finally(() => (clearTimeout(cap), go()));
       if (!TERMINALS.has(app)) return;
       const b = await readBounds(app);
       if (!b) return;
