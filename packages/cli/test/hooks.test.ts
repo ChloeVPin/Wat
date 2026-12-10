@@ -160,16 +160,22 @@ function sharedHookTests(shell: Shell): void {
   });
 
   it("adds well under 5 ms per prompt", () => {
-    // 300 full record cycles (preexec bookkeeping + JSON line + append) inside one shell.
+    // 300 full record cycles (preexec bookkeeping + JSON line + append) inside one shell, in 5
+    // batches; the fastest batch is the hook's own cost (the others also time whatever else the
+    // machine was doing, e.g. a parallel typecheck, which once made the average 10x the usual).
     const begin = shell === "bash" ? '__wat_begin "$c"' : '__wat_preexec "$c"';
     const end = shell === "bash" ? "__wat_write 1" : "one; __wat_precmd"; // no subshell: `(exit 1)` would time a fork
     const now = shell === "bash" ? '${EPOCHREALTIME/[.,]/}' : '${${EPOCHREALTIME/[.,]/}[1,16]}';
     const prog = `. "$HOOK"; ${shell === "zsh" ? "zmodload zsh/datetime; one() { return 1 };" : ""} __wat_writes=0
 c='npm run dev -- --port "3000" && echo \\done'
-t0=${now}
-i=0; while (( i++ < 300 )); do ${begin}; ${end}; done
-t1=${now}
-echo $(( (t1 - t0) / 300 ))`;
+best=0; b=0
+while (( b++ < 5 )); do
+  t0=${now}
+  i=0; while (( i++ < 60 )); do ${begin}; ${end}; done
+  t1=${now}
+  d=$(( (t1 - t0) / 60 )); (( best == 0 || d < best )) && best=$d
+done
+echo $best`;
     const home = tmpDir();
     const r = spawnSync(shell, ["-c", prog], { encoding: "utf8", env: cleanEnv({ HOOK: join(HOOK_DIR, `wat.${shell}`), WAT_HOME: home }) });
     expect(r.stderr).toBe("");

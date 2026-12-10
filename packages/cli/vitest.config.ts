@@ -14,6 +14,7 @@ export default defineConfig({
   test: {
     include: ["test/**/*.test.ts"],
     globalSetup: ["test/global-setup.ts"],
+    setupFiles: ["test/tmux-dir.ts"],
     testTimeout: 20000,
     hookTimeout: 30000,
   },

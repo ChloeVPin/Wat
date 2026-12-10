@@ -6,7 +6,7 @@
   "scripts": {
     "demo": "pnpm --filter @wat/web-demo dev",
     "check": "node scripts/check.mjs",
-    "test": "pnpm -r --if-present test",
+    "test": "pnpm -r --no-bail --if-present test",
     "typecheck": "node scripts/check.mjs --only=typecheck",
     "visual": "node evals/visual.cjs",
     "visual:update": "node evals/visual.cjs --update",

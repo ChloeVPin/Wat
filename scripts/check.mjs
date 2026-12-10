@@ -70,6 +70,18 @@ function summarize(name, text) {
   return name.startsWith("typecheck") && !last ? "no errors" : last.slice(0, 110);
 }
 
+/** The lines of a failed `pnpm -r test` that say what failed, at most 40. */
+function failingTestLines(text) {
+  const lines = text.trimEnd().split("\n");
+  const failed = new Set(lines.map((l) => /^(\S+) test: .*(Tests? +\d+ failed|Test Files +\d+ failed|ERR|Error:|Failed$)/.exec(l)?.[1]).filter(Boolean));
+  const keep = lines.filter((l) => {
+    const pkg = /^(\S+) test: /.exec(l)?.[1];
+    if (!pkg) return /ERR_PNPM|failed|Exit status/.test(l);
+    return failed.has(pkg) && /FAIL|×|✗|failed|Error|expected|❯ .*:\d+|not ok/.test(l);
+  });
+  return keep.slice(0, 40);
+}
+
 const results = [];
 function report(r, note = "") {
   results.push(r);
@@ -78,7 +90,10 @@ function report(r, note = "") {
   const summary = r.ok && r.log ? summarize(r.name, fs.readFileSync(r.log, "utf8")) : "";
   console.log(`${r.ok ? paint(32, "pass") : paint(31, "FAIL")}  ${r.name.padEnd(20)} ${secs(r.ms).padStart(6)}  ${paint(2, note || summary)}`);
   if (!r.ok && r.log && !verbose) {
-    for (const l of tail(r.log, 25)) console.log(paint(2, `      ${l}`));
+    // Packages test side by side, so the log's last lines may be another package passing: show
+    // each failing package's failures (and pnpm's summary) instead.
+    const fails = r.name === "test" ? failingTestLines(fs.readFileSync(r.log, "utf8")) : [];
+    for (const l of fails.length ? fails : tail(r.log, 25)) console.log(paint(2, `      ${l}`));
     console.log(paint(2, `      (full log: ${path.relative(ROOT, r.log)})`));
   }
 }
@@ -108,7 +123,8 @@ if (want("typecheck")) {
     ),
   );
 }
-parallel.push(step("test", "pnpm", ["-r", "--if-present", "test"]));
+// --no-bail: a failing package doesn't stop the others, so one failure can't hide another.
+parallel.push(step("test", "pnpm", ["-r", "--no-bail", "--if-present", "test"]));
 if (want("eval")) {
   const reportFile = path.join(LOGS, "eval-mock-report.json");
   parallel.push(

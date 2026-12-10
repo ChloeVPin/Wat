@@ -5,12 +5,16 @@ import path from "node:path";
 
 export type Sandbox = { base: string; home: string; watHome: string; root: string };
 
+/** Every sandbox made in this test file; test/setup.ts removes them when the file is done. */
+export const sandboxes: string[] = [];
+
 /**
  * A throwaway machine: temp HOME, WAT_HOME and one code root. Nothing a test does can
  * reach the real home directory, Trash or git config.
  */
 export function sandbox(): Sandbox {
   const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), "wat-test-")));
+  sandboxes.push(base);
   const home = path.join(base, "home");
   const watHome = path.join(home, ".wat");
   const root = path.join(home, "code");
