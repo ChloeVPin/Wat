@@ -160,7 +160,7 @@ export function App() {
     if (m) {
       setActive(null);
       runWat(m[1]?.trim() || null);
-    } else print([{ kind: "cmd", text }, { kind: "dim", text: "This is a demo machine: only `wat` runs here. Try: wat what's eating my disk" }]);
+    } else print([{ kind: "cmd", text }, { kind: "dim", text: "This is a demo machine: only `wat` runs here. Try: wat why is my disk full" }]);
   };
 
   const next = theme === "dark" ? "light" : "dark";

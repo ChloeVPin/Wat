@@ -251,7 +251,8 @@ const HOTKEY = MOD === "⌘" ? "⌥Space" : "Alt+Space";
 export function Ready({ onPickModel }: { onPickModel?: () => void } = {}) {
   const rows: [string, string][] = [
     ["wat", "after something breaks"],
-    ["wat what's eating my disk", "or just ask"],
+    // No apostrophe: typed into zsh or bash as shown, "what's" would leave an open quote.
+    ["wat why is my disk full", "or just ask"],
     [HOTKEY, "or press, anywhere"],
   ];
   return (
