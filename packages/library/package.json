@@ -19,7 +19,6 @@
     "@openuidev/react-lang": "1.3.0",
     "@tailwindcss/vite": "^4.3.5",
     "@wat/tools": "workspace:*",
-    "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "lucide-react": "^1.89.0",
     "radix-ui": "^1.8.4",

@@ -18,7 +18,7 @@ const DAY_DUCK = { "--ink": "#262a33", "--hl": "#ffcf33", "--beak": "#f08a24" } 
 
 /** A few agents as the demo machine would find them: what the real settings show, nothing more. */
 const DEMO_AGENTS: DetectedAgent[] = [
-  { id: "claude", name: "Claude Code", installed: true, path: null, login: "signed-in", signIn: "Run `claude` in a terminal and sign in, then try again.", install: "npm i -g @agentclientprotocol/claude-agent-acp" },
+  { id: "claude", name: "Claude Code", installed: true, path: null, login: "signed-in", signIn: "Run `claude auth login` in a terminal, then try again.", install: "npm i -g @agentclientprotocol/claude-agent-acp" },
   { id: "codex", name: "Codex", installed: true, path: null, login: "unknown", signIn: "Run `codex login` in a terminal, then try again.", install: "npm i -g @agentclientprotocol/codex-acp" },
   { id: "gemini", name: "Gemini CLI", installed: false, path: null, login: "unknown", signIn: "Run `gemini` in a terminal and sign in, then try again.", install: "npm i -g @google/gemini-cli" },
   { id: "opencode", name: "OpenCode", installed: false, path: null, login: "unknown", signIn: "Run `opencode auth login` in a terminal, then try again.", install: "npm i -g opencode-ai" },
