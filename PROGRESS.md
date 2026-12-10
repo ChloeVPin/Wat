@@ -26,8 +26,11 @@ How to try it, the safety rules and the checks: `README.md`.
 **Not verified here**
 - Anything macOS-only: vibrancy, the terminal making room, iTerm2/Terminal.app capture and rerun
   (AppleScript), the macOS Trash, pbcopy, the menu-bar icon. The code paths exist; none has run.
-- Real ACP agents: the client is tested against a scripted fake agent and in the e2e; no signed-in
-  Claude Code / Codex / Gemini session was available.
+- Real ACP agents, signed in: the released Claude Code, Codex, Gemini, OpenCode, Qwen, Copilot,
+  Auggie and Kilo adapters were run through wat's client without a login (detected, `initialize`,
+  sign-in message, tools offered, environment), OpenCode's free model drew a real screen, and each
+  agent's tools were checked against a local model server. No signed-in Claude Code / Codex / Gemini /
+  Copilot session was used. See `apps/panel/src/main/ai/README.md`.
 - CI on GitHub: the workflow mirrors `pnpm check`, but the repo has no remote yet.
 
 **Known gaps**

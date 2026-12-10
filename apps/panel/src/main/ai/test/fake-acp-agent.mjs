@@ -18,12 +18,21 @@
 //   crash          write to stderr and exit 1 on session/new
 //   noise          print non-JSON lines on stdout
 //   drip           answer one chunk every 150 ms, 40 chunks
+//   prompt-auth    session/new works, session/prompt fails "Internal error" with a no-key detail (Auggie)
+//   prompt-internal session/prompt fails "Internal error" with a detail that isn't about login
+//   ansi-crash     like crash, with terminal colour codes on stderr (OpenCode's config errors)
+//   env            log the environment it was started with: names, and the values of PATH and of the
+//                  names listed in $FAKE_ACP_SHOW (a real secret that leaked would not be copied into the log)
 import fs from "node:fs";
 
 const mode = new Set((process.env.FAKE_ACP_MODE || "ok").split(","));
 const LOG = process.env.FAKE_ACP_LOG;
 const log = (o) => LOG && fs.appendFileSync(LOG, JSON.stringify(o) + "\n");
-log({ started: { pid: process.pid, argv: process.argv.slice(2), cwd: process.cwd(), cwdEntries: fs.readdirSync(process.cwd()) } });
+const envSeen = () => {
+  const show = new Set(["PATH", ...(process.env.FAKE_ACP_SHOW || "").split(",")]);
+  return Object.fromEntries(Object.keys(process.env).map((k) => [k, show.has(k) ? process.env[k] : "(set)"]));
+};
+log({ started: { pid: process.pid, argv: process.argv.slice(2), cwd: process.cwd(), cwdEntries: fs.readdirSync(process.cwd()), ...(mode.has("env") ? { env: envSeen() } : {}) } });
 
 if (mode.has("badflag") && process.argv.includes("--acp")) {
   process.stderr.write("error: unknown option '--acp'\n");
@@ -70,6 +79,10 @@ async function onRequest(msg) {
   }
   if (method === "auth/status") return send({ id, result: { state: mode.has("authstatus-out") ? "unauthenticated" : "authenticated" } });
   if (method === "session/new") {
+    if (mode.has("ansi-crash")) {
+      process.stderr.write("\u001b[91m\u001b[1mError: \u001b[0mConfiguration is invalid at FAKE_CONFIG\n");
+      process.exit(1);
+    }
     if (mode.has("crash")) {
       process.stderr.write("boom: could not reach the API with key sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n");
       process.exit(1);
@@ -88,6 +101,8 @@ async function onRequest(msg) {
 
 async function prompt(id, params) {
   const sid = params.sessionId;
+  if (mode.has("prompt-auth")) return send({ id, error: { code: -32603, message: "Internal error", data: { details: "No API key found for unknown.\n\nUse /login or set an API key environment variable." } } });
+  if (mode.has("prompt-internal")) return send({ id, error: { code: -32603, message: "Internal error", data: { details: "model overloaded, retry later\nstack: at foo" } } });
   if (mode.has("noise")) process.stdout.write("this is not json\n");
   if (mode.has("permission")) {
     const answer = await ask("session/request_permission", {

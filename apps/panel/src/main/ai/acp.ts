@@ -6,9 +6,11 @@
  * - it advertises no client capabilities: no fs, no terminal, so fs/* and terminal/* requests
  *   get "method not found" and nothing else;
  * - every session/request_permission is refused (reject_once, else cancelled);
- * - the session starts in an empty private temp dir with no MCP servers;
- * - the agent's own tools are switched off where it allows that (Claude Code), and any tool call
- *   it reports anyway ends the turn: wat only wants the screen text;
+ * - the session starts in an empty private dir (no shared, world-writable parent: agents look for
+ *   config files in the folders above their cwd) with no MCP servers;
+ * - it starts with a short allowlisted environment, never wat's (agents.ts);
+ * - the agent's own tools are switched off where it allows that (Claude Code, OpenCode, Kilo), and
+ *   any tool call it reports anyway ends the turn: wat only wants the screen text;
  * - it gets the same redacted context an API model gets, plus the system prompt as text;
  * - startup, first token, silence and total time are bounded; on timeout or abort the turn is
  *   cancelled (session/cancel) and the process group is killed.
@@ -39,6 +41,26 @@ export function killAllAgents() {
 
 const PROTOCOL = 1;
 const AUTH_REQUIRED = -32000;
+
+/** Terminal colours and cursor codes out: agents colour their errors for a terminal, wat shows them as text. */
+export const plain = (s: string) => s.replace(/\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-Z\\-_]/g, "");
+
+/** Says the agent has no login (or no key) behind it, whatever words it uses. */
+const AUTH_WORDS = /\b(not (logged|signed) in|log ?in|sign ?in|unauthori[sz]ed|unauthenticated|authenticat\w*|api key|credentials?|401)\b/i;
+
+/**
+ * A JSON-RPC error as wat shows it. "Internal error" alone says nothing, so the agent's own detail
+ * (data.details / data.message) is added, first line only, redacted. Auth is the auth_required code,
+ * or an error whose words say there is no login.
+ */
+export function rpcError(err: Json): AcpError {
+  const message = plain(String(err?.message ?? "error")).trim();
+  const raw = err?.data && typeof err.data === "object" ? (err.data.details ?? err.data.message ?? err.data.error) : typeof err?.data === "string" ? err.data : null;
+  const detail = typeof raw === "string" ? redact(plain(raw)).text.split("\n").map((l) => l.trim()).find(Boolean)?.slice(0, 200) ?? "" : "";
+  const text = detail && !message.includes(detail) ? `${message}: ${detail}` : message;
+  const auth = Number(err?.code) === AUTH_REQUIRED || AUTH_WORDS.test(`${message} ${detail}`);
+  return new AcpError(text, Number(err?.code), auth ? "auth" : "agent");
+}
 
 /** One agent process and its JSON-RPC stream (newline-delimited JSON on stdin/stdout). */
 class Conn {
@@ -78,7 +100,7 @@ class Conn {
 
   /** The last few lines the agent wrote to stderr, secrets removed: what to show when it fails. */
   stderr(): string {
-    const lines = redact(this.stderrTail).text.split("\n").map((l) => l.trim()).filter(Boolean);
+    const lines = redact(plain(this.stderrTail)).text.split("\n").map((l) => l.trim()).filter(Boolean);
     return lines.slice(-3).join(" ").slice(0, 300);
   }
 
@@ -119,7 +141,7 @@ class Conn {
       if (!p) return;
       this.pending.delete(msg.id);
       clearTimeout(p.timer);
-      if (msg.error) p.reject(new AcpError(String(msg.error.message ?? "error"), Number(msg.error.code), msg.error.code === AUTH_REQUIRED ? "auth" : "agent"));
+      if (msg.error) p.reject(rpcError(msg.error));
       else p.resolve(msg.result ?? {});
       return;
     }
@@ -190,13 +212,32 @@ class Conn {
   }
 }
 
+/**
+ * Where the agent's cwd goes. Agents read config and instruction files from their cwd and every folder
+ * above it (opencode.json, CLAUDE.md, AGENTS.md, …), so the parent must not be a folder other users can
+ * write: on Linux /tmp is shared, so the per-user runtime dir (/run/user/<uid>, mode 0700) when there is
+ * one. macOS's os.tmpdir() is already per user.
+ */
+export function scratchBase(env: NodeJS.ProcessEnv = process.env): string {
+  const run = env.XDG_RUNTIME_DIR;
+  if (process.platform === "linux" && run && path.isAbsolute(run)) {
+    try {
+      const st = fs.statSync(run);
+      if (st.isDirectory() && st.uid === process.getuid?.() && (st.mode & 0o077) === 0) return path.resolve(run);
+    } catch {
+      /* no runtime dir */
+    }
+  }
+  return path.resolve(os.tmpdir());
+}
+
 /** An empty directory only this user can enter; the agent's cwd, removed afterwards. */
 function privateDir(): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "wat-acp-"));
+  return fs.mkdtempSync(path.join(scratchBase(), "wat-acp-"));
 }
 function removeDir(dir: string) {
   // Only ever our own temp dir.
-  if (path.dirname(dir) !== path.resolve(os.tmpdir()) || !path.basename(dir).startsWith("wat-acp-")) return;
+  if (path.dirname(dir) !== scratchBase() || !path.basename(dir).startsWith("wat-acp-")) return;
   try {
     fs.rmSync(dir, { recursive: true, force: true });
   } catch {
@@ -298,7 +339,7 @@ async function openSession(conn: Conn, init: Json, launch: Launch, cwd: string, 
     if (typeof ns.sessionId !== "string") throw new AcpError(`${launch.name} sent no session id.`, undefined, "protocol");
     return { ns, override };
   } catch (e) {
-    if (e instanceof AcpError && (e.code === AUTH_REQUIRED || /auth|log ?in|sign ?in/i.test(e.message)) && e.kind !== "timeout") throw notSignedIn(launch);
+    if (e instanceof AcpError && e.kind === "auth") throw notSignedIn(launch);
     throw e;
   }
 }
@@ -397,7 +438,7 @@ export async function* streamAcp(
         ended = true;
         poke();
       },
-      (e) => fail(e instanceof AcpError && e.code === AUTH_REQUIRED ? notSignedIn(launch) : e),
+      (e) => fail(e instanceof AcpError && e.kind === "auth" ? notSignedIn(launch) : e instanceof AcpError && e.kind === "agent" ? new AcpError(`${launch.name} failed: ${e.message}`, e.code, "agent") : e),
     );
 
     for (;;) {
@@ -438,10 +479,11 @@ export async function probeAcp(launch: Launch, opts: { startMs?: number; clientV
     conn = s.conn;
     const info = s.init.agentInfo ?? {};
     const agent = { name: String(info.title ?? info.name ?? launch.name), ...(info.version ? { version: String(info.version) } : {}) };
-    let login = await signedIn(conn, s.init);
+    const login = await signedIn(conn, s.init);
     if (login === "signed-out") return { ok: false, ms: Date.now() - t0, agent, login, models: [], message: notSignedIn(launch).message };
     const { ns } = await openSession(conn, s.init, launch, cwd, null, startMs);
-    if (login === "unknown") login = "signed-in";
+    // A session opened, but only auth/status says signed in: some agents open one without a login and
+    // fail at the first question (Auggie), others run free models with none (OpenCode). "unknown" it stays.
     const m = sessionModels(ns);
     return { ok: true, ms: Date.now() - t0, agent, login, models: m.models, ...(m.current ? { currentModel: m.current } : {}) };
   } catch (e) {

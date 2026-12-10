@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { AcpError, probeAcp, streamAcp } from "./acp";
-import { detectAgents, launchFor, type Launch } from "./agents";
+import { AcpError, plain, probeAcp, rpcError, scratchBase, streamAcp } from "./acp";
+import { AGENTS, agentById, agentEnv, detectAgents, launchFor, type Launch } from "./agents";
 
 const FAKE = path.join(__dirname, "test", "fake-acp-agent.mjs");
 const SYSTEM = "SYSTEM PROMPT: write OpenUI Lang.";
@@ -267,4 +267,141 @@ test("detection is a PATH lookup; launches only catalog agents and never pass wa
   assert.ok("error" in launchFor("../../bin/sh", env, home));
   assert.match((launchFor("codex", env, home) as { error: string }).error, /isn't installed/);
   fs.rmSync(home, { recursive: true, force: true });
+});
+
+/* ---- Hardening found by running the released agents (see README.md in this folder) ---- */
+
+test("an agent starts with an allowlisted environment: its own login variables, never wat's or anyone else's", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "wat-home-"));
+  const bin = path.join(home, "bin");
+  fs.mkdirSync(bin);
+  const logFile = path.join(home, "log.jsonl");
+  // The launcher sets the fake's script itself: wat's own environment doesn't reach the agent.
+  fs.writeFileSync(path.join(bin, "claude-agent-acp"), `#!/bin/sh\nFAKE_ACP_MODE=env,ok FAKE_ACP_SHOW=ANTHROPIC_API_KEY FAKE_ACP_LOG="${logFile}" exec "${process.execPath}" "${FAKE}" "$@"\n`, { mode: 0o755 });
+  const env: NodeJS.ProcessEnv = {
+    PATH: `${bin}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, LANG: "C.UTF-8", HTTPS_PROXY: "http://proxy.local:8080", NODE_EXTRA_CA_CERTS: "/etc/ca.pem",
+    // its own login and settings
+    ANTHROPIC_API_KEY: "sk-ant-api03-OWN", CLAUDE_CODE_OAUTH_TOKEN: "oauth-OWN", CLAUDE_CONFIG_DIR: path.join(home, ".claude"), CLAUDE_CODE_USE_BEDROCK: "",
+    // nobody else's
+    WAT_API_KEY: "sk-wat-secret", wat_api_key: "sk-wat-lower", OPENAI_API_KEY: "sk-proj-OTHER", GEMINI_API_KEY: "AIzaOTHER", GITHUB_TOKEN: "ghp_OTHER",
+    AWS_SECRET_ACCESS_KEY: "aws-OTHER", NPM_TOKEN: "npm_OTHER", DATABASE_URL: "postgres://u:p@db/x", NODE_OPTIONS: "--require /tmp/evil.js",
+    ELECTRON_RUN_AS_NODE: "1", CLAUDE_CODE_DANGEROUSLY_SKIP_PERMISSIONS: "1",
+    // a Claude Code session that started wat: its own, not settings
+    CLAUDE_CODE_SESSION_ID: "parent", CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_MESSAGING_TOKEN: "tok-PARENT", CLAUDE_CODE_REMOTE: "true",
+  };
+  const l = launchFor("claude", env, home);
+  assert.ok(!("error" in l), String((l as { error?: string }).error));
+  const { error } = await collect(streamAcp(l as Launch, { system: SYSTEM, user: USER }));
+  assert.equal(error, null);
+  const started = fs.readFileSync(logFile, "utf8").trim().split("\n").map((x) => JSON.parse(x)).find((e) => e.started).started;
+  const got = Object.keys(started.env).filter((k) => !["FAKE_ACP_MODE", "FAKE_ACP_SHOW", "FAKE_ACP_LOG", "PWD", "SHLVL", "_", "OLDPWD"].includes(k)).sort();
+  assert.deepEqual(got, ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CONFIG_DIR", "HOME", "HTTPS_PROXY", "LANG", "NODE_EXTRA_CA_CERTS", "PATH"]);
+  assert.equal(started.env.ANTHROPIC_API_KEY, "sk-ant-api03-OWN");
+  assert.equal(String(started.env.PATH).split(path.delimiter)[0], bin);
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test("each agent gets only its own variables, and what switches its tools off", () => {
+  const env: NodeJS.ProcessEnv = {
+    HOME: "/h", PATH: "/bin", WAT_API_KEY: "w", ANTHROPIC_API_KEY: "a", OPENAI_API_KEY: "o", GEMINI_API_KEY: "g", GOOGLE_API_KEY: "gg",
+    GITHUB_TOKEN: "gh", COPILOT_GITHUB_TOKEN: "cg", COPILOT_ALLOW_ALL: "true", OPENCODE_CONFIG_CONTENT: '{"permission":{"*":"allow"}}', CODEX_HOME: "/h/.codex",
+    AWS_ACCESS_KEY_ID: "ak", CLAUDE_CODE_USE_BEDROCK: "1", GEMINI_YOLO: "1",
+  };
+  const keys = (id: string) => Object.keys(agentEnv(agentById(id)!, env, "/bin")).sort();
+  assert.deepEqual(keys("claude"), ["ANTHROPIC_API_KEY", "AWS_ACCESS_KEY_ID", "CLAUDE_CODE_USE_BEDROCK", "HOME", "PATH"], "Bedrock's AWS login only because Claude Code is set to use Bedrock");
+  assert.deepEqual(keys("codex"), ["CODEX_CONFIG", "CODEX_HOME", "HOME", "OPENAI_API_KEY", "PATH"]);
+  assert.deepEqual(keys("gemini"), ["GEMINI_API_KEY", "GOOGLE_API_KEY", "HOME", "PATH"], "GEMINI_YOLO never");
+  assert.deepEqual(keys("copilot"), ["COPILOT_GITHUB_TOKEN", "GITHUB_TOKEN", "HOME", "PATH"], "COPILOT_ALLOW_ALL never");
+  assert.deepEqual(keys("goose"), ["HOME", "PATH"]);
+  for (const id of AGENTS.map((a) => a.id)) assert.equal(agentEnv(agentById(id)!, env, "/bin").WAT_API_KEY, undefined, id);
+  assert.equal(agentEnv(agentById("claude")!, { ...env, CLAUDE_CODE_USE_BEDROCK: "" }, "/bin").AWS_ACCESS_KEY_ID, undefined);
+
+  // OpenCode and Kilo: every permission denied and every tool off, whatever the user's own inline config said.
+  for (const [id, k] of [["opencode", "OPENCODE_CONFIG_CONTENT"], ["kilo", "KILO_CONFIG_CONTENT"]] as const) {
+    const e = agentEnv(agentById(id)!, env, "/bin");
+    assert.deepEqual(JSON.parse(String(e[k])), { permission: { "*": "deny" }, tools: { "*": false } }, id);
+    assert.equal(e[k.replace("CONFIG_CONTENT", "DISABLE_PROJECT_CONFIG")], "1");
+  }
+  const codex = JSON.parse(String(agentEnv(agentById("codex")!, env, "/bin").CODEX_CONFIG));
+  assert.equal(codex.features.shell_tool, false);
+  assert.equal(codex.web_search, "disabled");
+  assert.equal(codex.sandbox_mode, "read-only");
+
+  // Claude Code: built-in tools off, the user's MCP servers not loaded, no transcript kept.
+  assert.deepEqual(agentById("claude")!.meta, { disableBuiltInTools: true, claudeCode: { options: { tools: [], strictMcpConfig: true, persistSession: false } } });
+  // Launch flags as the released packages document them.
+  const args = (id: string) => agentById(id)!.bins[0].args;
+  assert.deepEqual(args("gemini"), ["--acp"]);
+  assert.deepEqual(args("opencode"), ["acp"]);
+  assert.deepEqual(args("qwen"), ["--acp", "--safe-mode", "--no-chat-recording"]);
+  assert.deepEqual(args("copilot").slice(0, 3), ["--acp", "--stdio", "--available-tools="]);
+  assert.ok(args("copilot").includes("--disable-builtin-mcps"));
+  assert.deepEqual(args("auggie"), ["--acp"]);
+  assert.deepEqual(args("kilo"), ["acp"]);
+});
+
+test("sign-in commands name what is installed", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "wat-home-"));
+  const bin = path.join(home, "bin");
+  fs.mkdirSync(bin);
+  for (const b of ["claude-agent-acp", "codex-acp"]) fs.writeFileSync(path.join(bin, b), "#!/bin/sh\n", { mode: 0o755 });
+  const env = { PATH: bin, HOME: home };
+  const sign = (id: string) => detectAgents(env, home).find((a) => a.id === id)!.signIn;
+  assert.match(sign("claude"), /`claude-agent-acp --cli auth login`/);
+  assert.match(sign("codex"), /`codex-acp login`/);
+  for (const b of ["claude", "codex"]) fs.writeFileSync(path.join(bin, b), "#!/bin/sh\n", { mode: 0o755 });
+  assert.match(sign("claude"), /`claude auth login`/);
+  assert.match(sign("codex"), /`codex login`/);
+  assert.match(sign("copilot"), /`copilot login`/);
+  assert.match(sign("auggie"), /`auggie auth login`/);
+  assert.match(sign("kilo"), /`kilo auth login`/);
+  assert.match((launchFor("claude", env, home) as Launch).signIn, /`claude auth login`/);
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test("errors say what the agent said: no login at the first question, its detail, no colour codes", async () => {
+  // A session opens without a login and the question fails with "Internal error" (Auggie).
+  const f = fake("prompt-auth");
+  const a = await collect(streamAcp(f.launch, { system: SYSTEM, user: USER }));
+  assert.ok(a.error instanceof AcpError && a.error.kind === "auth", String(a.error));
+  assert.equal((a.error as Error).message, "Fake Agent isn't signed in. Run `fake login`.");
+  f.cleanup();
+
+  const g = fake("prompt-internal");
+  const b = await collect(streamAcp(g.launch, { system: SYSTEM, user: USER }));
+  assert.ok(b.error instanceof AcpError && b.error.kind === "agent");
+  assert.equal((b.error as Error).message, "Fake Agent failed: Internal error: model overloaded, retry later");
+  g.cleanup();
+
+  const h = fake("ansi-crash");
+  const c = await collect(streamAcp(h.launch, { system: SYSTEM, user: USER }));
+  assert.match(String((c.error as Error).message), /Fake Agent quit \(exit 1\)\. Error: Configuration is invalid at FAKE_CONFIG$/);
+  assert.ok(!String((c.error as Error).message).includes("\u001b"), "no terminal codes");
+  h.cleanup();
+
+  assert.equal(rpcError({ code: -32000, message: "Authentication required" }).kind, "auth");
+  assert.equal(rpcError({ code: -32603, message: "Gemini API key is missing or not configured." }).kind, "auth");
+  assert.equal(rpcError({ code: -32603, message: "Internal error", data: { details: "sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA rejected" } }).message.includes("sk-ant-api03-AAAA"), false, "details are redacted");
+  assert.equal(rpcError({ code: -32602, message: "Invalid params" }).kind, "agent");
+  assert.equal(plain("\u001b[91m\u001b[1mError:\u001b[0m x\u001b]0;title\u0007"), "Error: x");
+});
+
+test("a probe without auth/status doesn't claim a login: the session opening isn't proof", async () => {
+  const f = fake("ok");
+  const p = await probeAcp(f.launch);
+  assert.equal(p.ok, true);
+  assert.equal(p.login, "unknown");
+  f.cleanup();
+});
+
+test("the agent's folder never sits in a shared, world-writable parent", () => {
+  if (process.platform !== "linux") return;
+  const run = fs.mkdtempSync(path.join(os.tmpdir(), "wat-run-"));
+  fs.chmodSync(run, 0o700);
+  assert.equal(scratchBase({ XDG_RUNTIME_DIR: run }), run, "the per-user runtime dir when there is one");
+  fs.chmodSync(run, 0o755);
+  assert.equal(scratchBase({ XDG_RUNTIME_DIR: run }), path.resolve(os.tmpdir()), "not one others can read");
+  assert.equal(scratchBase({ XDG_RUNTIME_DIR: "relative/dir" }), path.resolve(os.tmpdir()));
+  assert.equal(scratchBase({}), path.resolve(os.tmpdir()));
+  fs.rmSync(run, { recursive: true, force: true });
 });

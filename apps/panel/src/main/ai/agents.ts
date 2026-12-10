@@ -3,6 +3,11 @@
  * folders (a Finder-launched app gets a bare PATH): nothing is downloaded and nothing runs.
  * Login state here is only a hint from files existing; the agent's own auth/status (see
  * acp.ts probe) is the real answer when it offers one.
+ *
+ * An agent never inherits wat's environment. It gets a short allowlist (where home is, locale,
+ * proxy and certificates, how to find its runtime) plus the variables it reads for its own login
+ * and settings: no WAT_* keys, no other provider's keys, no tokens it has no use for. Flags and
+ * settings below were checked against the released packages (see README.md in this folder).
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -17,33 +22,83 @@ export type AgentSpec = {
   bins: { bin: string; args: string[] }[];
   /** a second spelling of the ACP flag, tried once when the first makes the agent quit (older releases) */
   altArgs?: string[];
-  /** what to do when it is not signed in */
-  signIn: string;
+  /** what to do when it is not signed in; `has` says whether a command is installed */
+  signIn: string | ((has: (bin: string) => boolean) => string);
   /** files whose presence means a login or key exists; contents are never read */
   loginFiles?: (home: string, env: NodeJS.ProcessEnv) => string[];
   loginEnv?: string[];
+  /** the variables it reads for its own login and settings: exact names, or a prefix ending in * */
+  env?: string[] | ((env: NodeJS.ProcessEnv) => string[]);
+  /** names its prefix matches that are not settings: a running session's own, when wat was started from inside one */
+  notEnv?: RegExp;
+  /** set on every start: how wat switches the agent's own tools off where it takes that from the environment */
+  setEnv?: Record<string, string>;
   /** session/new _meta the agent understands: used only to switch its own tools off */
   meta?: Record<string, unknown>;
   install: string;
 };
 
+/** Every agent gets these from wat's environment, and nothing else but its own (AgentSpec.env). */
+export const BASE_ENV: readonly string[] = [
+  // who and where: an agent finds its login and settings under HOME / XDG / APPDATA
+  "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LANGUAGE", "LC_*", "TZ",
+  "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
+  // the OS keyring (Linux), where some agents keep their login
+  "DBUS_SESSION_BUS_ADDRESS",
+  // the network the user's terminal has
+  "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy",
+  "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+  // version managers, so a `#!/usr/bin/env node` agent finds its runtime
+  "NVM_DIR", "VOLTA_HOME", "BUN_INSTALL", "PNPM_HOME", "ASDF_DATA_DIR", "MISE_DATA_DIR",
+  // Windows
+  "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+  "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "TEMP", "TMP", "USERNAME", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "OS",
+];
+
+/** OpenCode and its fork Kilo read an inline config from the environment: every tool off, every permission denied. */
+const NO_TOOLS_CONFIG = JSON.stringify({ permission: { "*": "deny" }, tools: { "*": false } });
+
+const CODEX_LOCKED = JSON.stringify({
+  features: { shell_tool: false, multi_agent: false, goals: false, apps: false, plugins: false, image_generation: false, browser_use: false, computer_use: false, in_app_browser: false },
+  web_search: "disabled",
+  sandbox_mode: "read-only",
+});
+
+/** Never handed over, even when an agent's own prefix matches: switches that make it run tools without asking. */
+const NEVER_ENV = /ALLOW_ALL|YOLO|SKIP_PERMISSION|DANGEROUS|BYPASS|AUTO_?APPROV/i;
+
 export const AGENTS: readonly AgentSpec[] = [
   {
     id: "claude", name: "Claude Code",
     bins: [{ bin: "claude-agent-acp", args: [] }, { bin: "claude-code-acp", args: [] }],
-    signIn: "Run `claude` in a terminal and sign in, then try again.",
+    // The adapter bundles Claude Code; `--cli` runs it when `claude` itself isn't installed.
+    signIn: (has) => (has("claude") ? "Run `claude auth login` in a terminal, then try again." : "Run `claude-agent-acp --cli auth login` in a terminal, then try again."),
     loginFiles: (h, env) => [path.join(env.CLAUDE_CONFIG_DIR || path.join(h, ".claude"), ".credentials.json")],
     loginEnv: ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"],
-    // Claude Code's built-in tools (Read, Bash, …) off: here it only writes the screen.
-    meta: { disableBuiltInTools: true, claudeCode: { options: { tools: [] } } },
+    env: (e) => [
+      "ANTHROPIC_*", "CLAUDE_CODE_*", "CLAUDE_CONFIG_DIR",
+      // Bedrock / Vertex logins, only when Claude Code is set to use them
+      ...(e.CLAUDE_CODE_USE_BEDROCK ? ["AWS_*"] : []),
+      ...(e.CLAUDE_CODE_USE_VERTEX ? ["GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT", "CLOUD_ML_REGION", "VERTEX_REGION_*"] : []),
+    ],
+    // A Claude Code session that started wat (from its terminal) has its own ids and tokens here; the
+    // agent is a new session, not its child.
+    notEnv: /^CLAUDE_CODE_(ENTRYPOINT|SESSION|REMOTE|CHILD|MESSAGING|CONTAINER|WORKER|CCR|SSE_PORT|EXECPATH)/i,
+    // Built-in tools (Read, Bash, …) off, the user's own MCP servers (settings, plugins, .mcp.json) not
+    // loaded, and no transcript left in ~/.claude/projects: here it only writes the screen.
+    meta: { disableBuiltInTools: true, claudeCode: { options: { tools: [], strictMcpConfig: true, persistSession: false } } },
     install: "npm i -g @agentclientprotocol/claude-agent-acp",
   },
   {
     id: "codex", name: "Codex",
     bins: [{ bin: "codex-acp", args: [] }],
-    signIn: "Run `codex login` in a terminal, then try again.",
+    signIn: (has) => (has("codex") ? "Run `codex login` in a terminal, then try again." : "Run `codex-acp login` in a terminal, then try again."),
     loginFiles: (h, env) => [path.join(env.CODEX_HOME || path.join(h, ".codex"), "auth.json")],
     loginEnv: ["CODEX_API_KEY", "OPENAI_API_KEY"],
+    env: ["CODEX_*", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID"],
+    // codex-acp reads config overrides from CODEX_CONFIG: no shell tool (it runs read-only commands
+    // without asking), no web search, no sub-agents, goals, apps, plugins or browser; read-only sandbox.
+    setEnv: { CODEX_CONFIG: CODEX_LOCKED },
     install: "npm i -g @agentclientprotocol/codex-acp",
   },
   {
@@ -52,6 +107,7 @@ export const AGENTS: readonly AgentSpec[] = [
     signIn: "Run `gemini` in a terminal and sign in, then try again.",
     loginFiles: (h) => [path.join(h, ".gemini", "oauth_creds.json")],
     loginEnv: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+    env: ["GEMINI_*", "GOOGLE_API_KEY", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_GCA", "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_GEMINI_BASE_URL", "GOOGLE_VERTEX_BASE_URL", "CLOUDSDK_CONFIG"],
     install: "npm i -g @google/gemini-cli",
   },
   {
@@ -59,6 +115,10 @@ export const AGENTS: readonly AgentSpec[] = [
     bins: [{ bin: "opencode", args: ["acp"] }],
     signIn: "Run `opencode auth login` in a terminal, then try again.",
     loginFiles: (h, env) => [path.join(env.XDG_DATA_HOME || path.join(h, ".local", "share"), "opencode", "auth.json")],
+    env: ["OPENCODE_*"],
+    // Its tools (bash, read, webfetch, the user's MCP servers) are allowed by default: all off here.
+    // Config files above the session's folder are ignored, and it doesn't update itself mid-answer.
+    setEnv: { OPENCODE_CONFIG_CONTENT: NO_TOOLS_CONFIG, OPENCODE_DISABLE_PROJECT_CONFIG: "1", OPENCODE_DISABLE_AUTOUPDATE: "1" },
     install: "npm i -g opencode-ai",
   },
   {
@@ -66,24 +126,45 @@ export const AGENTS: readonly AgentSpec[] = [
     bins: [{ bin: "goose", args: ["acp"] }],
     signIn: "Run `goose configure` in a terminal, then try again.",
     loginFiles: (h, env) => [path.join(env.XDG_CONFIG_HOME || path.join(h, ".config"), "goose", "config.yaml")],
+    env: ["GOOSE_*"],
     install: "brew install block-goose-cli",
   },
   {
     id: "qwen", name: "Qwen Code",
-    bins: [{ bin: "qwen", args: ["--acp"] }], altArgs: ["--experimental-acp"],
+    // --safe-mode: none of the user's MCP servers, hooks, extensions or skills; no transcript on disk.
+    bins: [{ bin: "qwen", args: ["--acp", "--safe-mode", "--no-chat-recording"] }], altArgs: ["--experimental-acp"],
     signIn: "Run `qwen` in a terminal and sign in, then try again.",
     loginFiles: (h) => [path.join(h, ".qwen", "oauth_creds.json")],
+    // Its API-key login is the OpenAI-compatible variables (what it reports in initialize).
+    env: ["QWEN_*", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "DASHSCOPE_API_KEY"],
     install: "npm i -g @qwen-code/qwen-code",
   },
-  { id: "copilot", name: "GitHub Copilot", bins: [{ bin: "copilot", args: ["--acp"] }], signIn: "Run `copilot` in a terminal and sign in with /login, then try again.", install: "npm i -g @github/copilot" },
-  { id: "cursor", name: "Cursor", bins: [{ bin: "cursor-agent", args: ["acp"] }], signIn: "Run `cursor-agent login` in a terminal, then try again.", install: "curl https://cursor.com/install -fsS | bash" },
-  { id: "kimi", name: "Kimi", bins: [{ bin: "kimi", args: ["acp"] }], signIn: "Run `kimi` in a terminal and sign in, then try again.", install: "uv tool install kimi-cli" },
-  { id: "kiro", name: "Kiro", bins: [{ bin: "kiro-cli", args: ["acp"] }], signIn: "Run `kiro-cli login` in a terminal, then try again.", install: "see kiro.dev" },
-  { id: "amp", name: "Amp", bins: [{ bin: "amp-acp", args: [] }], signIn: "Run `amp login` in a terminal, then try again.", install: "see github.com/tao12345666333/amp-acp" },
-  { id: "vibe", name: "Mistral Vibe", bins: [{ bin: "vibe-acp", args: [] }], signIn: "Run `vibe` in a terminal and set it up, then try again.", install: "uv tool install mistral-vibe" },
-  { id: "auggie", name: "Auggie", bins: [{ bin: "auggie", args: ["--acp"] }], signIn: "Run `auggie login` in a terminal, then try again.", install: "npm i -g @augmentcode/auggie" },
-  { id: "grok", name: "Grok", bins: [{ bin: "grok", args: ["agent", "stdio"] }], signIn: "Run `grok` in a terminal and sign in, then try again.", install: "npm i -g @xai-official/grok" },
-  { id: "kilo", name: "Kilo", bins: [{ bin: "kilo", args: ["acp"] }], signIn: "Run `kilo` in a terminal and sign in, then try again.", install: "npm i -g @kilocode/cli" },
+  {
+    id: "copilot", name: "GitHub Copilot",
+    // No tools for the model (an empty --available-tools), no built-in GitHub MCP server, no AGENTS.md
+    // from the folders above, no self-update mid-answer. An older release that doesn't know these gets --acp alone.
+    bins: [{ bin: "copilot", args: ["--acp", "--stdio", "--available-tools=", "--disable-builtin-mcps", "--no-auto-update", "--no-custom-instructions"] }], altArgs: ["--acp"],
+    signIn: "Run `copilot login` in a terminal, then try again.",
+    // Copilot's documented token variables, in its own order of precedence.
+    env: ["COPILOT_*", "GH_TOKEN", "GITHUB_TOKEN", "GH_HOST"],
+    install: "npm i -g @github/copilot",
+  },
+  { id: "cursor", name: "Cursor", bins: [{ bin: "cursor-agent", args: ["acp"] }], signIn: "Run `cursor-agent login` in a terminal, then try again.", env: ["CURSOR_*"], install: "curl https://cursor.com/install -fsS | bash" },
+  { id: "kimi", name: "Kimi", bins: [{ bin: "kimi", args: ["acp"] }], signIn: "Run `kimi` in a terminal and sign in, then try again.", env: ["KIMI_*", "MOONSHOT_*"], install: "uv tool install kimi-cli" },
+  { id: "kiro", name: "Kiro", bins: [{ bin: "kiro-cli", args: ["acp"] }], signIn: "Run `kiro-cli login` in a terminal, then try again.", env: ["KIRO_*"], install: "see kiro.dev" },
+  { id: "amp", name: "Amp", bins: [{ bin: "amp-acp", args: [] }], signIn: "Run `amp login` in a terminal, then try again.", env: ["AMP_*"], install: "see github.com/tao12345666333/amp-acp" },
+  { id: "vibe", name: "Mistral Vibe", bins: [{ bin: "vibe-acp", args: [] }], signIn: "Run `vibe` in a terminal and set it up, then try again.", env: ["MISTRAL_API_KEY", "VIBE_*"], install: "uv tool install mistral-vibe" },
+  { id: "auggie", name: "Auggie", bins: [{ bin: "auggie", args: ["--acp"] }], signIn: "Run `auggie auth login` in a terminal, then try again.", env: ["AUGMENT_*"], install: "npm i -g @augmentcode/auggie" },
+  { id: "grok", name: "Grok", bins: [{ bin: "grok", args: ["agent", "stdio"] }], signIn: "Run `grok` in a terminal and sign in, then try again.", env: ["XAI_API_KEY", "GROK_*"], install: "npm i -g @xai-official/grok" },
+  {
+    id: "kilo", name: "Kilo",
+    bins: [{ bin: "kilo", args: ["acp"] }],
+    signIn: "Run `kilo auth login` in a terminal, then try again.",
+    env: ["KILO_*", "KILOCODE_*"],
+    // An OpenCode fork: the same inline config, under its own name.
+    setEnv: { KILO_CONFIG_CONTENT: NO_TOOLS_CONFIG, KILO_DISABLE_PROJECT_CONFIG: "1", KILO_DISABLE_AUTOUPDATE: "1" },
+    install: "npm i -g @kilocode/cli",
+  },
 ];
 
 export const agentById = (id: string): AgentSpec | undefined => AGENTS.find((a) => a.id === id);
@@ -136,8 +217,27 @@ export function detectAgents(env: NodeJS.ProcessEnv = process.env, home = os.hom
   const dirs = searchDirs(env, home);
   return AGENTS.map((a) => {
     const found = a.bins.map((b) => which(b.bin, dirs)).find(Boolean) ?? null;
-    return { id: a.id, name: a.name, installed: !!found, path: found, login: guessLogin(a, env, home), signIn: a.signIn, install: a.install };
+    return { id: a.id, name: a.name, installed: !!found, path: found, login: guessLogin(a, env, home), signIn: signInFor(a, dirs), install: a.install };
   });
+}
+
+const signInFor = (a: AgentSpec, dirs: string[]) => (typeof a.signIn === "function" ? a.signIn((bin) => !!which(bin, dirs)) : a.signIn);
+
+const matches = (key: string, patterns: readonly string[]) => {
+  const k = process.platform === "win32" ? key.toUpperCase() : key;
+  return patterns.some((p) => {
+    const q = process.platform === "win32" ? p.toUpperCase() : p;
+    return q.endsWith("*") ? k.startsWith(q.slice(0, -1)) : k === q;
+  });
+};
+
+/** The environment an agent starts with: the base allowlist, its own variables, PATH, and what wat sets. Never WAT_*. */
+export function agentEnv(a: AgentSpec, env: NodeJS.ProcessEnv, PATH: string): NodeJS.ProcessEnv {
+  const allowed = [...BASE_ENV, ...(typeof a.env === "function" ? a.env(env) : (a.env ?? []))];
+  const out: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(env)) if (typeof v === "string" && !/^WAT_/i.test(k) && !NEVER_ENV.test(k) && !a.notEnv?.test(k) && matches(k, allowed)) out[k] = v;
+  out.PATH = PATH;
+  return { ...out, ...a.setEnv };
 }
 
 function guessLogin(a: AgentSpec, env: NodeJS.ProcessEnv, home: string): Login {
@@ -156,10 +256,9 @@ export function launchFor(id: string, env: NodeJS.ProcessEnv = process.env, home
   for (const b of a.bins) {
     const command = which(b.bin, dirs);
     if (!command) continue;
-    // The agent's own login is what it uses; wat's keys are never handed over.
-    const childEnv: NodeJS.ProcessEnv = { ...env, PATH: [path.dirname(command), ...dirs].join(path.delimiter) };
-    for (const k of Object.keys(childEnv)) if (/^WAT_/.test(k)) delete childEnv[k];
-    return { id: a.id, name: a.name, command, args: b.args, altArgs: a.altArgs, env: childEnv, meta: a.meta, signIn: a.signIn };
+    // The agent's own login is what it uses; wat's keys and anything else it has no use for stay here.
+    const childEnv = agentEnv(a, env, [path.dirname(command), ...dirs].join(path.delimiter));
+    return { id: a.id, name: a.name, command, args: b.args, altArgs: a.altArgs, env: childEnv, meta: a.meta, signIn: signInFor(a, dirs) };
   }
   return { error: `${a.name} isn't installed. Install it with \`${a.install}\`, sign in, then try again.` };
 }

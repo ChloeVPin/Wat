@@ -64,11 +64,55 @@ file mode is what protects it. Say so next to the key field.
 ## ACP safety
 
 No `fs` or `terminal` client capabilities (those requests get "method not found"); every
-`session/request_permission` is refused; the session's cwd is an empty private temp dir with no MCP
+`session/request_permission` is refused; the session's cwd is an empty private dir with no MCP
 servers; the agent's own tools are switched off where it allows that, and any tool call it reports
 ends the turn; startup, first token, silence and total time are bounded, and on timeout or cancel wat
 sends `session/cancel` and kills the process group. wat never calls `authenticate`; if the agent is
-not signed in, the error says how to sign in. The agent still runs with the user's own login and
-settings, so its provider sees the same redacted context an API model would.
+not signed in, the error names the agent's own sign-in command. The agent still runs with the user's
+own login and settings, so its provider sees the same redacted context an API model would.
 
-Tests: `pnpm --filter @wat/panel test` (fake agent: `test/fake-acp-agent.mjs`).
+**Environment.** An agent gets an allowlist, not wat's environment (`agentEnv` in `agents.ts`):
+`HOME`, user and locale, `XDG_*` dirs, proxy and CA variables, version-manager dirs, Windows system
+variables, plus its own login variables (Claude Code: `ANTHROPIC_*`, `CLAUDE_CODE_*`, and AWS or
+Google credentials only when Bedrock or Vertex is switched on; Codex: `CODEX_*`, `OPENAI_*`; Gemini:
+`GEMINI_*`, `GOOGLE_*` auth; Copilot: `COPILOT_*`, `GH_TOKEN`/`GITHUB_TOKEN`; and so on). Never
+`WAT_*`, never another vendor's key, never `NODE_OPTIONS`, `ELECTRON_RUN_AS_NODE`, database URLs or
+npm tokens, and never a variable that turns approvals off (`*ALLOW_ALL*`, `*YOLO*`,
+`*SKIP_PERMISSION*`, `*DANGEROUS*`, `*BYPASS*`, `*AUTO_APPROV*`). When wat was started from inside a
+Claude Code session, that session's own variables (`CLAUDE_CODE_SESSION_*`, `_ENTRYPOINT`, `_REMOTE*`,
+`_MESSAGING_*`, …) stay behind too: the agent is a new session, not its child.
+
+**Private dir.** On Linux the session dir sits in `$XDG_RUNTIME_DIR` when that is ours and 0700, else
+in the temp dir. Agents read project files (`AGENTS.md`, `CLAUDE.md`, `opencode.json`) from their cwd
+*and its parents*, and `/tmp` is shared with every other user of the machine.
+
+**Tools off, per agent** (checked against a local model server that logs the tools each agent offers):
+
+| agent | how | tools offered to the model |
+| --- | --- | --- |
+| Claude Code (`claude-agent-acp`) | `_meta.claudeCode.options`: `tools: []`, `strictMcpConfig`, `persistSession: false` | none; the user's MCP servers are not started; no transcript is saved |
+| Codex (`codex-acp`) | `CODEX_CONFIG`: shell, web search, sub-agents, apps, plugins off; read-only sandbox | `request_user_input`, `view_image`, and the tools of MCP servers in the user's `config.toml` |
+| Gemini CLI (`gemini --acp`) | nothing more (the session folder is untrusted, so the user's MCP servers stay off) | built-ins; shell and edits ask, and wat refuses; reads are bound to the empty cwd |
+| OpenCode (`opencode acp`) | `OPENCODE_CONFIG_CONTENT`: `permission: {"*": "deny"}`, `tools: {"*": false}`; project config off | none (the user's MCP servers still start, but their tools are not offered) |
+| Kilo (`kilo acp`) | the same, as `KILO_CONFIG_CONTENT` | none |
+| Copilot (`copilot --acp --stdio`) | `--available-tools=` `--disable-builtin-mcps` `--no-custom-instructions` `--no-auto-update` | none |
+| Qwen Code (`qwen --acp`) | `--safe-mode` `--no-chat-recording` | built-ins; the user's MCP servers are not started; shell asks, and wat refuses |
+
+Where tools remain, wat's own rules still hold: a tool call ends the turn and every permission
+request is refused. Codex runs its remaining tools without asking, so wat sees them only as they run.
+
+Checked by hand against these releases, not signed in (each in an isolated npm prefix with a scratch
+HOME): `@agentclientprotocol/claude-agent-acp` 0.116.0, `@agentclientprotocol/codex-acp` 2.13.0,
+`@google/gemini-cli` 0.73.0, `opencode-ai` 1.19.6, `@qwen-code/qwen-code` 0.29.8,
+`@github/copilot` 1.0.124, `@augmentcode/auggie` 1.2.3, `@kilocode/cli` 7.8.40. Each was detected
+and answered `initialize`. Codex, Gemini, Qwen, Copilot, Auggie and Kilo, not signed in, give a
+message naming their own sign-in command (Auggie and Kilo only when a prompt fails; wat reads the
+error's details for that). OpenCode opens a session and answers with no login: its free default model
+drew a real screen through wat (before the tool settings above; a later try hit the free usage limit,
+which OpenCode logs but never reports over ACP, so wat could only wait out its first-word limit).
+Claude Code's signed-out state was not seen: the machine it was checked on had a login of its own,
+so it was run only against the local model server.
+
+Tests: `pnpm --filter @wat/panel test` (fake agent: `test/fake-acp-agent.mjs`). The real-app e2e
+drives the fake agent too; with `WAT_E2E_ACP_AGENT=<id>` (and optionally `WAT_E2E_ACP_HOME`) it also
+starts a real agent you are signed into, through the app, and checks it draws a screen.

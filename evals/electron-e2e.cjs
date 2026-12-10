@@ -336,7 +336,6 @@ const portOpen = (port) =>
     await app.close().catch(() => {});
     const agentBin = path.join(tmp, "agent-bin");
     fs.mkdirSync(agentBin, { recursive: true });
-    fs.writeFileSync(path.join(agentBin, "claude-agent-acp"), `#!/bin/sh\nexec "${process.execPath}" "${path.join(PANEL, "src/main/ai/test/fake-acp-agent.mjs")}" "$@"\n`, { mode: 0o755 });
     const agentLog = path.join(tmp, "agent.jsonl");
     const chooser = [
       "root = Screen([pick])",
@@ -344,7 +343,17 @@ const portOpen = (port) =>
       'a = Choice("Disk space", "Find stale build output to move to the Trash.", "what\'s eating my disk")',
       'b = Choice("Old branches", "List branches already merged into main.", "which branches can I delete")',
     ].join("\n");
-    const acpEnv = { ...appEnv, PATH: `${agentBin}${path.delimiter}${appEnv.PATH}`, FAKE_ACP_MODE: "fs", FAKE_ACP_LOG: agentLog, FAKE_ACP_PROGRAM: chooser };
+    // wat hands an agent only an allowlisted environment, so the scripted agent's own settings live
+    // in its launcher (the program in a file next to it), and FAKE_ACP_SECRET checks that the rest
+    // of the app's environment does not reach the agent.
+    const programFile = path.join(agentBin, "program.txt");
+    fs.writeFileSync(programFile, chooser);
+    fs.writeFileSync(
+      path.join(agentBin, "claude-agent-acp"),
+      `#!/bin/sh\nFAKE_ACP_PROGRAM="$(cat '${programFile}')"\nexport FAKE_ACP_PROGRAM\nFAKE_ACP_MODE=fs,env FAKE_ACP_LOG='${agentLog}' exec "${process.execPath}" "${path.join(PANEL, "src/main/ai/test/fake-acp-agent.mjs")}" "$@"\n`,
+      { mode: 0o755 },
+    );
+    const acpEnv = { ...appEnv, PATH: `${agentBin}${path.delimiter}${appEnv.PATH}`, FAKE_ACP_SECRET: "must-not-reach-the-agent" };
     for (const k of ["WAT_BASE_URL", "WAT_API_KEY", "WAT_MODEL"]) delete acpEnv[k];
     app = await _electron.launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox"], env: acpEnv });
     const win2 = await app.firstWindow();
@@ -365,6 +374,38 @@ const portOpen = (port) =>
         answers.every((a) => a && a.error && a.result === undefined) && newSession?.mcpServers.length === 0 && /wat-acp-/.test(newSession?.cwd ?? ""),
       `${agentMsgs.length} messages logged`,
     );
+    const agentEnvKeys = Object.keys(agentMsgs.find((m) => m.started)?.started.env ?? {});
+    check(
+      "the agent's environment is an allowlist: no WAT_* settings or other secrets",
+      agentEnvKeys.includes("PATH") && agentEnvKeys.includes("HOME") && !agentEnvKeys.some((k) => /^WAT_/.test(k) || k === "FAKE_ACP_SECRET"),
+      `${agentEnvKeys.length} variables, ${agentEnvKeys.filter((k) => /^WAT_|SECRET/.test(k)).length} of them WAT_* or the planted secret`,
+    );
+
+    // 6b. Opt-in, never in the default run: a real ACP agent you are signed into, through the real app
+    //     with wat's safety settings: WAT_E2E_ACP_AGENT=claude (or codex, gemini, opencode, …). The app
+    //     gets your PATH and HOME (or WAT_E2E_ACP_HOME) so the agent finds its own login; wat's own
+    //     settings stay in the temp dir. It asks the connection check, then draws "clean up".
+    const realAgent = process.env.WAT_E2E_ACP_AGENT;
+    if (realAgent) {
+      await app.close().catch(() => {});
+      const rEnv = { ...appEnv, PATH: process.env.PATH, HOME: process.env.WAT_E2E_ACP_HOME || os.homedir() };
+      for (const k of ["WAT_BASE_URL", "WAT_API_KEY", "WAT_MODEL", "XDG_DATA_HOME"]) delete rEnv[k];
+      if (process.env.XDG_DATA_HOME) rEnv.XDG_DATA_HOME = process.env.XDG_DATA_HOME;
+      app = await _electron.launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox"], env: rEnv });
+      const w = await app.firstWindow();
+      for (let i = 0; i < 40 && !fs.existsSync(runtime); i++) await sleep(250);
+      const set = await w.evaluate((agent) => window.wat.setProvider({ kind: "acp", agent }), realAgent);
+      const tried = set.ok ? await w.evaluate(() => window.wat.testProvider()) : { ok: false, message: set.message };
+      let drawn = "";
+      if (tried.ok) {
+        wat(["clean up"], HOME, { WAT_BASE_URL: "", WAT_API_KEY: "", WAT_MODEL: "" });
+        const screen = w.locator('[data-current][data-screen]:not([data-screen="ready"]):not([data-screen="settings"]):not([data-screen="keys"])');
+        for (let i = 0; i < 360 && (drawn = ((await screen.innerText().catch(() => "")) || "").trim()).length < 20; i++) await sleep(500);
+        await sleep(3000);
+        await w.screenshot({ path: path.join(SHOTS, "electron-9b-acp-real.png") });
+      }
+      check(`opt-in: the real ${realAgent} agent answers and draws a screen in the app`, tried.ok && drawn.length >= 20, `${tried.message}${drawn ? `; screen: ${drawn.replace(/\s+/g, " ").slice(0, 80)}` : ""}`);
+    }
 
     // 7. Control over the model: a scripted model answers with an unsafe screen (a Query that would
     //    kill a live process on render, an rm -rf button). The gate never lets those statements reach

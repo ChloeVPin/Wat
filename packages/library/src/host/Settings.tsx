@@ -202,6 +202,11 @@ function CommandLine({ text, copy }: { text: string; copy?: (t: string) => Promi
 
 /** "Run `claude` in a terminal and sign in" → its command, for a copy button. */
 const quoted = (s: string) => /`([^`]+)`/.exec(s)?.[1] ?? null;
+/** The agent's own sign-in command, when a failed try says it isn't signed in (and names that command). */
+const signInCmd = (message: string, agent: DetectedAgent | null) => {
+  const cmd = agent && quoted(agent.signIn);
+  return cmd && message.includes(`\`${cmd}\``) ? cmd : null;
+};
 
 /* ---- Picking a model ---- */
 
@@ -814,7 +819,11 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
             <div role="group" aria-label="Agents on this machine" className="grid grid-cols-2 gap-2.5" onKeyDown={onRoving}>
               {installed.map((a, i) => {
                 const on = a.id === agent;
-                const ready = a.login === "signed-in" || (models[`acp:${a.id}`]?.status === "ok" && (models[`acp:${a.id}`] as { login?: Login }).login === "signed-in");
+                // What the agent itself said about its login, and only that: "installed" when it didn't say.
+                const said = (models[`acp:${a.id}`] as { login?: Login } | undefined)?.login;
+                const ready = a.login === "signed-in" || (models[`acp:${a.id}`]?.status === "ok" && said === "signed-in");
+                const triedOut = current?.phase === "failed" && candidate?.kind === "acp" && candidate.agent === a.id && !!signInCmd(current.message, a);
+                const out = !ready && (said === "signed-out" || triedOut);
                 return (
                   <InkBox
                     key={a.id}
@@ -831,7 +840,7 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
                   >
                     <span className="flex min-w-0 flex-col">
                       <span className="truncate text-[16px] leading-tight font-semibold">{a.name}</span>
-                      <span className={cn("text-[13px]", on ? "text-foreground/75" : "text-muted-foreground")}>{ready ? "signed in" : "installed"}</span>
+                      <span className={cn("text-[13px]", on ? "text-foreground/75" : "text-muted-foreground")}>{ready ? "signed in" : out ? "not signed in" : "installed"}</span>
                     </span>
                     {ready && <Tick size={18} />}
                   </InkBox>
@@ -1023,6 +1032,9 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
       {loaded && (
         <div className="flex scroll-mb-4 flex-col gap-3 pt-1" ref={actionsRef}>
           {current && <TrialNote trial={current} />}
+          {current?.phase === "failed" && candidate?.kind === "acp" && signInCmd(current.message, agentInfo) && (
+            <CommandLine text={signInCmd(current.message, agentInfo)!} copy={copy} />
+          )}
           {readOnly ? null : current?.phase === "ok" ? (
             <div className="flex items-center gap-4">
               <Btn primary onClick={() => void use()} busy={saving} disabled={saving} className="flex-1">
