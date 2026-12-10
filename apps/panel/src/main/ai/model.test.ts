@@ -182,6 +182,17 @@ test("a 404 after the switch to /responses names that endpoint", async () => {
   assert.match(r.error?.message ?? "", /doesn't know the model "only-responses", or has no \/v1\/responses \(404\)/);
 });
 
+test("a request the model turns down names the endpoint and the format it was sent in, and really used it", async () => {
+  const m = mock(() => new Response(JSON.stringify({ error: { message: "Model 'house-large' does not support completions requests." } }), { status: 400 }));
+  const r = await run(cfg({ fetch: m.fetch, model: "house-large", api: "responses" }));
+  assert.ok(m.calls.length >= 1 && m.calls.every((c) => c.url.endsWith("/v1/responses")), m.calls.map((c) => c.url).join(" "));
+  assert.ok("input" in m.calls[0]!.body, "a Responses body, not a chat one");
+  assert.match(r.error?.message ?? "", /^POST \/v1\/responses: 400 from [^,]+, asked in the Responses format\. Model 'house-large' does not support completions requests\.$/);
+  const c = mock(() => new Response(JSON.stringify({ error: { message: "nope" } }), { status: 400 }));
+  const rc = await run(cfg({ fetch: c.fetch, model: "m" }));
+  assert.match(rc.error?.message ?? "", /^POST \/v1\/chat\/completions: 400 from .*, asked in the Chat Completions format\. nope$/);
+});
+
 test("quirks: temperature and max_tokens 400s are adapted to once", async () => {
   const m = mock((c) => {
     if ("temperature" in c.body) return new Response(JSON.stringify({ error: { message: "Unsupported value: 'temperature' does not support 0.2 with this model." } }), { status: 400 });

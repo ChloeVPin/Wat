@@ -121,6 +121,23 @@ test("env: WAT_BASE_URL wins over the file; legacy fields still work; provider e
   h.done();
 });
 
+test("env: WAT_API_KEY counts for the preset or Custom server at WAT_BASE_URL, and for no other", () => {
+  const h = home();
+  const env = { WAT_BASE_URL: "https://api.subq.ai/v1/", WAT_API_KEY: "sk-env-0000000000000000", WAT_MODEL: "m" };
+  const p = new Providers({ configFile: h.configFile, secrets: h.secrets, env });
+  const byId = Object.fromEntries(p.presets().map((x) => [x.id, x]));
+  assert.equal(byId.subq!.keySet, true, "the preset at that URL has a key");
+  assert.equal(byId.subq!.keySource, "env");
+  assert.equal(byId.subq!.keyVar, "WAT_API_KEY", "and says which variable");
+  assert.equal(byId.openai!.keySet, false, "another preset doesn't");
+  assert.equal(byId.custom!.envKeyUrl, "https://api.subq.ai/v1", "Custom learns the server, never the key");
+  assert.ok(!JSON.stringify(p.presets()).includes("sk-env"), "the key itself never leaves");
+  // a saved key still wins, and a preset's own variable comes before WAT_API_KEY
+  p.setKey({ preset: "subq" }, "sk-saved-000000000000000");
+  assert.equal(p.presets().find((x) => x.id === "subq")!.keySource, "stored");
+  h.done();
+});
+
 test("acp provider: state names the agent; a missing agent is a clear problem", () => {
   const h = home();
   const bin = path.join(h.dir, "bin");

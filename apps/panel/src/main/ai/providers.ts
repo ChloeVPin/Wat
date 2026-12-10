@@ -41,6 +41,10 @@ export type ProviderState = {
 export type PresetInfo = {
   id: PresetId; label: string; baseUrl: string; api: ApiKind; needsKey: boolean; editableUrl: boolean;
   keyUrl: string | null; keyEnv: string[]; keySet: boolean; keySource: "stored" | "env" | null;
+  /** The environment variable the key comes from, when it does (`keySource: "env"`). */
+  keyVar?: string | null;
+  /** When WAT_API_KEY and WAT_BASE_URL are set: that server (normalized), whose key is WAT_API_KEY. Never the key. */
+  envKeyUrl?: string | null;
 };
 
 export type ModelsResult = { ok: true; models: ModelInfo[]; current?: string; login?: Login } | { ok: false; message: string; login?: Login };
@@ -79,12 +83,37 @@ export class Providers {
     return !!(this.env.WAT_PROVIDER || this.env.WAT_BASE_URL);
   }
 
-  private keyFor(preset: Preset, baseUrl?: string): { key: string; source: "stored" | "env" } | null {
+  /** WAT_BASE_URL's server, normalized, when WAT_API_KEY goes with it. */
+  private envKeyUrl(): string | null {
+    const { WAT_API_KEY: key, WAT_BASE_URL: url } = this.env;
+    if (!key || !url) return null;
+    try {
+      return normalizeBaseUrl(url);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The key for a preset at a URL: a saved one, else the preset's own variable, else WAT_API_KEY when
+   * the URL is WAT_BASE_URL's (the server it is set for; any other server never gets it).
+   */
+  private keyFor(preset: Preset, baseUrl?: string): { key: string; source: "stored" | "env"; name?: string } | null {
     const ref = secretRef(preset, baseUrl);
     const stored = ref ? this.o.secrets.get(ref) : null;
     if (stored) return { key: stored, source: "stored" };
-    const env = preset.keyEnv.map((k) => this.env[k]).find(Boolean);
-    return env ? { key: env, source: "env" } : null;
+    const name = preset.keyEnv.find((k) => this.env[k]);
+    if (name) return { key: this.env[name]!, source: "env", name };
+    // Same server: the same origin, as saved keys are filed (secretRef).
+    const origin = (u: string | null | undefined) => {
+      try {
+        return u ? new URL(normalizeBaseUrl(u)).origin : null;
+      } catch {
+        return null;
+      }
+    };
+    const envOrigin = origin(this.envKeyUrl());
+    return envOrigin && origin(baseUrl ?? preset.baseUrl) === envOrigin ? { key: this.env.WAT_API_KEY!, source: "env", name: "WAT_API_KEY" } : null;
   }
 
   resolve(): Resolved {
@@ -141,13 +170,17 @@ export class Providers {
   }
 
   presets(): PresetInfo[] {
+    const envKeyUrl = this.envKeyUrl();
     return PRESETS.map((p) => {
+      // A saved key is only checked for, not read; the environment's are where keyFor finds them.
       const ref = secretRef(p);
-      const stored = !!ref && this.o.secrets.has(ref);
-      const env = p.keyEnv.some((k) => this.env[k]);
+      const k = ref && this.o.secrets.has(ref) ? { source: "stored" as const, name: undefined } : this.keyFor(p);
       return {
         id: p.id, label: p.label, baseUrl: p.baseUrl, api: p.api, needsKey: p.needsKey, editableUrl: p.editableUrl,
-        keyUrl: p.keyUrl ?? null, keyEnv: [...p.keyEnv], keySet: stored || env, keySource: stored ? "stored" : env ? "env" : null,
+        keyUrl: p.keyUrl ?? null, keyEnv: [...p.keyEnv], keySet: !!k, keySource: k?.source ?? null,
+        keyVar: k?.source === "env" ? (k.name ?? null) : null,
+        // (not when a key is saved for that server: that one wins)
+        ...(p.editableUrl ? { envKeyUrl: envKeyUrl && !this.o.secrets.has(secretRef(p, envKeyUrl) ?? "") ? envKeyUrl : null } : {}),
       };
     });
   }
