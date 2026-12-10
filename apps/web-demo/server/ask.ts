@@ -16,6 +16,7 @@ import { configFromEnv, streamChat } from "../../../packages/library/src/model";
 import { createGuard, fallbackProgram, repairMessage } from "../../../packages/library/src/guard";
 import { redactDeep } from "../../../packages/tools/src/redact";
 import { answerScreen, forScreens } from "../../panel/src/main/ai/harness";
+import { modelEnv } from "./env";
 import { contextFrom, limiterFromEnv, readCapped, type Limiter } from "./limits";
 import prompt from "./prompt.generated.json";
 
@@ -27,7 +28,9 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 
 export async function handleAsk(req: Request, env: Record<string, string | undefined>): Promise<Response> {
   if (req.method !== "POST") return json(405, { error: "method" });
-  const cfg = configFromEnv(env);
+  // (WAT_* and the key name of the preset WAT_PROVIDER names, nothing else: env.ts)
+  const model = modelEnv(env);
+  const cfg = configFromEnv(model);
   // No model on this deployment: not a failure, the page replays recorded screens (and says so).
   // A plain answer, so a visitor's console shows no error for it.
   if (!cfg || !cfg.model) return json(200, { recorded: true });
@@ -54,7 +57,7 @@ export async function handleAsk(req: Request, env: Record<string, string | undef
       const send = (o: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(o)}\n\n`));
       try {
         await answerScreen({
-          stream: (system, u, signal) => streamChat(forScreens(cfg, env), system, u, signal),
+          stream: (system, u, signal) => streamChat(forScreens(cfg, model), system, u, signal),
           system: (prompt as { system: string }).system, user, context: redacted, guard, signal: req.signal,
           emit: (e) => {
             if (e.type === "text") send({ delta: e.delta });

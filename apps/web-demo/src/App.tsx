@@ -27,7 +27,7 @@ const DEMO_AGENTS: DetectedAgent[] = [
 ];
 const DEMO_ONLY = "The demo machine can't change who draws its screens.";
 // The public repo. Every "Install wat" link reads it.
-const REPO_URL = "https://github.com/ChloeVPin/wat";
+const REPO_URL = "https://github.com/ChloeVPin/Wat";
 
 /** Settings on the demo machine: everything can be looked at, nothing can be saved. */
 function demoSettings(model: () => string | null, recorded: () => boolean): SettingsBridge {
@@ -292,6 +292,8 @@ export function App() {
             <form className="demo-prompt" onSubmit={submit}>
               <label htmlFor="demo-input" className="demo-ps1">%</label>
               <input id="demo-input" ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} placeholder={hello && !asked ? "wat" : "wat why is my disk full"} autoComplete="off" autoCapitalize="off" spellCheck={false} aria-label="Type a wat command" />
+              {/* where the keys go: a highlighter ring drawn round the prompt while it has them */}
+              <InkBox as="span" aria-hidden="true" animate={false} radius={7} weight={1.4} stroke="rgba(255, 207, 51, 0.7)" className="demo-prompt-ring" />
             </form>
             <div ref={termEnd} />
           </div>

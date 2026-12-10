@@ -83,7 +83,9 @@ body { background: #ececec; }
 .demo-line.is-ok { color: #6fd6a2; }
 .demo-line.is-dim { color: #8f8b7f; }
 .demo-ps1 { color: #e5e5e5; }
-.demo-prompt { display: flex; gap: 8px; margin-top: 10px; align-items: baseline; }
+.demo-prompt { position: relative; display: flex; gap: 8px; margin-top: 10px; align-items: baseline; }
+.demo-prompt-ring { position: absolute; inset: -5px -8px; pointer-events: none; opacity: 0; transition: opacity 120ms; }
+.demo-prompt:focus-within .demo-prompt-ring { opacity: 1; }
 .demo-prompt input { flex: 1; min-width: 0; font: inherit; color: #fff; background: none; border: 0; outline: none; padding: 0; caret-color: #e5e5e5; }
 .demo-prompt input::placeholder { color: #5e5b53; }
 .demo-hello { padding: 2px 0 4px; color: #8f8b7f; }

@@ -26,7 +26,8 @@ if (!fs.existsSync(path.join(STATIC, "index.html")) || !fs.existsSync(ROUTE)) {
   console.error("Nothing built yet. Run `pnpm demo:build` first (it makes apps/web-demo/dist and server/dist).");
   process.exit(1);
 }
-const route = (await import(pathToFileURL(ROUTE).href)).default;
+const routeModule = await import(pathToFileURL(ROUTE).href);
+const route = routeModule.default;
 
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -146,13 +147,14 @@ server.on("error", (e) => {
 });
 server.listen(PORT, HOST, () => {
   const env = process.env;
-  const live = env.WAT_MODEL && (env.WAT_API_KEY || env.WAT_BASE_URL);
+  // (the route's own reading of the environment: WAT_* or the key name of WAT_PROVIDER's preset)
+  const live = routeModule.configuredModel?.() ?? null;
   let where = "";
   try {
-    where = env.WAT_BASE_URL ? ` at ${new URL(env.WAT_BASE_URL).host}` : "";
+    where = env.WAT_BASE_URL ? ` at ${new URL(env.WAT_BASE_URL).host}` : env.WAT_PROVIDER ? ` (${env.WAT_PROVIDER})` : "";
   } catch {}
   console.log(`wat demo: http://${HOST.includes(":") ? `[${HOST}]` : HOST}:${PORT}`);
-  console.log(live ? `model: ${env.WAT_MODEL}${where}` : "no WAT_API_KEY / WAT_MODEL: the page replays recorded screens, and says so");
+  console.log(live ? `model: ${live}${where}` : "no model set (WAT_MODEL and a key, docs/deploy.md): the page replays recorded screens, and says so");
 });
 
 const bye = () => {

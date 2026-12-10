@@ -19,6 +19,12 @@ says so in its footer ("Recorded response").
 
    Optional: `WAT_PROVIDER` (a preset: `anthropic`, `openrouter`, `gemini`, ...), `WAT_API`
    (`chat`, `responses` or `anthropic`), `WAT_REASONING_EFFORT` (`minimal` to `high`).
+
+   With a preset you can keep the provider's own key name instead of `WAT_API_KEY`:
+   `WAT_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`, or `WAT_PROVIDER=openrouter` and
+   `OPENROUTER_API_KEY`. The route reads only the key named by the preset you set: an
+   `OPENAI_API_KEY` left in the project is not used unless `WAT_PROVIDER=openai`. `WAT_API_KEY`, when
+   set, wins.
 3. Deploy. Changing a variable later needs a redeploy.
 
 The link preview image uses the production address Vercel gives the build. With a custom domain, set
