@@ -11,10 +11,15 @@ export type Inverse =
    *  soft  → `git reset --soft <ref>`
    *  mixed → same, then the index is re-synced only if nothing else was staged meanwhile
    *  ff    → `git merge --ff-only <ref>` on a clean tree (restores a discarded commit)
+   *  keep  → `git reset --keep <ref>` on a clean tree (puts a branch back where it was before a pull --rebase)
    */
-  | { kind: "git-ref"; repo: string; ref: string; mode: "soft" | "mixed" | "ff"; expectHead?: string }
+  | { kind: "git-ref"; repo: string; ref: string; mode: "soft" | "mixed" | "ff" | "keep"; expectHead?: string }
   /** recreate deleted local branches */
   | { kind: "git-branches"; repo: string; branches: Array<{ name: string; sha: string }> }
+  /** remove packages package_add put in (only names that weren't in package.json before), with the same manager */
+  | { kind: "package-remove"; dir: string; manager: string; names: string[]; dev?: boolean }
+  /** put a file's mode back (chmod_exec), only while it is still the mode wat set */
+  | { kind: "file-mode"; path: string; from: number; to: number }
   /** cannot be undone automatically; tell the user what to do */
   | { kind: "guidance"; message: string; /** nothing on disk changed (clipboard, open a URL): undoLast passes over it */ skip?: boolean };
 

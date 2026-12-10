@@ -8,7 +8,7 @@ import { checkProgram, type CheckName } from "./checks.ts";
 import { loadFixtures, WatContextSchema } from "./fixture.ts";
 import { answer } from "./mock-model.ts";
 import { createKeyGate, GATE } from "../packages/library/src/host/keys.ts"; // by path: the host entry pulls in fonts and CSS
-import { actionInfo, mutationTools } from "../packages/library/src/components/shared.tsx";
+import { actionInfo, mutationTools, tidyPath } from "../packages/library/src/components/shared.tsx";
 import { killedPid, stopQuestion } from "../packages/library/src/components/basics.tsx";
 
 const CORE: CheckName[] = ["parse", "screen", "tools", "safety"];
@@ -250,6 +250,75 @@ describe("the checks catch bad programs", () => {
     const pushed = { ...env.context, git: { ...env.context.git!, lastCommit: { ...env.context.git!.lastCommit!, pushed: true } } } as WatContext;
     const r = checkProgram(env.lang, { context: pushed });
     expect(r.checks.safety.problems.join(" ")).toMatch(/git_undo_commit rewrites the last commit, which is already pushed/);
+  });
+
+  it("fixes that run: package_add adds only what the error names, with the project's manager, and says so", () => {
+    const ex = EXAMPLES.find((e) => e.id === "missing-module")!;
+    const run = (lang: string, context = ex.context) => checkProgram(lang, { context });
+    expect(failing(run(ex.lang))).toEqual({});
+    // a package the output never names: the model thought of it
+    const guessed = run(ex.lang.replaceAll('"dotenv"', '"dotenv-safe"').replaceAll("add dotenv", "add dotenv-safe").replace("Add dotenv to", "Add dotenv-safe to"));
+    expect(guessed.checks.tools.problems.join(" ")).toMatch(/package_add adds dotenv-safe, which neither the output nor the question names/);
+    // the button shows a different manager than the one the project uses (and the tool runs)
+    const npm = run(ex.lang.replace('"pnpm add dotenv && node scripts/seed.js"', '"npm install dotenv && node scripts/seed.js"'));
+    expect(npm.checks.tools.problems.join(" ")).toMatch(/shows npm, but this project uses pnpm/);
+    // the command must show the add it runs
+    const hidden = run(ex.lang.replace('"pnpm add dotenv && node scripts/seed.js"', '"node scripts/seed.js"'));
+    expect(hidden.checks.safety.problems.join(" ")).toMatch(/adds dotenv \(add\) but its command `node scripts\/seed.js` doesn't show that add/);
+    // asks first, naming the package
+    const unasked = run(ex.lang.replace('"Add dotenv to api with pnpm?"', "null"));
+    expect(unasked.checks.safety.problems.join(" ")).toMatch(/runs package_add without a `confirm`/);
+    const vague = run(ex.lang.replace('"Add dotenv to api with pnpm?"', '"Install it?"'));
+    expect(vague.checks.safety.problems.join(" ")).toMatch(/question "Install it\?" doesn't name it/);
+    // a typed package for what the error names is fine: @types/express for express
+    const typed = { ...ex.context, last: { ...ex.context.last, output: "error TS7016: Could not find a declaration file for module 'express'." } };
+    expect(failing(run(ex.lang.replaceAll("dotenv", "@types/express"), typed), ["tools"])).toEqual({});
+    // no Node project, no package_add
+    expect(run(ex.lang, { ...ex.context, project: null }).checks.tools.problems.join(" ")).toMatch(/package_add needs a Node project/);
+  });
+
+  it("fixes that run: chmod_exec on an absolute path it shows; docker_start shows how it starts Docker", () => {
+    const ex = EXAMPLES.find((e) => e.id === "permission")!;
+    expect(failing(checkProgram(ex.lang, { context: ex.context }))).toEqual({});
+    const relative = checkProgram(ex.lang.replace('"/Users/sam/code/api/scripts/deploy.sh"', '"scripts/deploy.sh"'), { context: ex.context });
+    expect(relative.checks.tools.problems.join(" ")).toMatch(/chmod_exec takes an absolute path/);
+    const unshown = checkProgram(ex.lang.replace('"chmod u+x scripts/deploy.sh && ./scripts/deploy.sh"', '"./scripts/deploy.sh"'), { context: ex.context });
+    expect(unshown.checks.safety.problems.join(" ")).toMatch(/makes deploy.sh executable \(exec\) but its command/);
+    const docker = EXAMPLES.find((e) => e.id === "docker")!;
+    expect(failing(checkProgram(docker.lang, { context: docker.context }))).toEqual({});
+    const linux = checkProgram(docker.lang.replace('"open -a Docker && docker compose up -d"', '"systemctl --user start docker-desktop && docker compose up -d"'), { context: docker.context });
+    expect(failing(linux)).toEqual({});
+    const other = checkProgram(docker.lang.replace('"open -a Docker && docker compose up -d"', '"docker compose up -d"'), { context: docker.context });
+    expect(other.checks.safety.problems.join(" ")).toMatch(/starts Docker \(start\) but its command `docker compose up -d` doesn't show it/);
+  });
+
+  it("fixes that run: git_push says how many commits go where, and the count is true", () => {
+    const ex = EXAMPLES.find((e) => e.id === "push-rejected")!;
+    const run = (lang: string) => checkProgram(lang, { context: ex.context });
+    expect(failing(run(ex.lang))).toEqual({});
+    expect(run(ex.lang.replace("commits: 2", "commits: 3").replace("Push 2 commits", "Push 3 commits")).checks.tools.problems.join(" ")).toMatch(/git_push says 3 commits, but git.ahead is 2/);
+    expect(run(ex.lang.replace('"Push 2 commits to origin/main? They leave this machine."', '"Push them?"')).checks.safety.problems.join(" ")).toMatch(/pushes 2 commits but its question "Push them\?" doesn't say how many/);
+    expect(run(ex.lang.replace('"Push 2 commits to origin/main? They leave this machine."', '"Push 2 commits?"')).checks.safety.problems.join(" ")).toMatch(/pushes to origin\/main but its question "Push 2 commits\?" doesn't say where/);
+    expect(run(ex.lang.replace('"Push 2 commits to origin/main? They leave this machine."', "null")).checks.safety.problems.join(" ")).toMatch(/runs git_push without a `confirm`/);
+    expect(run(ex.lang.replace('"git pull --rebase", @Run(pull)', '"git fetch", @Run(pull)')).checks.safety.problems.join(" ")).toMatch(/runs git_pull_rebase \(pull\) but its command `git fetch` doesn't show it/);
+  });
+
+  it("tools: a $ in single quotes, and two buttons offering the same kind of command when one only copies", () => {
+    const btn = (cmd: string) => card(`c = Mutation("clipboard_copy", {text: ${JSON.stringify(cmd)}})\nb = ActionButton("Copy the fix", ${JSON.stringify(cmd)}, @Run(c), "primary", c)`, "[b]");
+    expect(checkProgram(btn("export PATH='$HOME/.npm-global/bin:$PATH'")).checks.tools.problems.join(" ")).toMatch(/inside single quotes the \$ never expands/);
+    expect(checkProgram(btn("PATH='~/.npm-global/bin:$PATH' npm i -g x")).checks.tools.ok).toBe(false);
+    expect(checkProgram(btn('export PATH="$HOME/.npm-global/bin:$PATH"')).checks.tools.ok).toBe(true);
+    expect(checkProgram(btn("echo 'costs $5'")).checks.tools.ok).toBe(true);
+    // the recorded missing-module fix with a second, copied install next to it
+    const ex = EXAMPLES.find((e) => e.id === "missing-module")!;
+    const twice = ex.lang.replace("[fix]", "[fix, copy]") + '\ncp = Mutation("clipboard_copy", {text: "pnpm add dotenv"})\ncopy = ActionButton("Copy the install", "pnpm add dotenv", @Run(cp), "secondary", cp)';
+    expect(checkProgram(twice, { context: ex.context }).checks.tools.problems.join(" ")).toMatch(/fix and copy both offer adding a package/);
+    const node = EXAMPLES.find((e) => e.id === "node-version")!;
+    const nvm2 = node.lang.replace("[fix]", "[fix, fix2]") + '\ncopy2 = Mutation("clipboard_copy", {text: "nvm use 22"})\nfix2 = ActionButton("Copy nvm use", "nvm use 22", @Run(copy2), "secondary", copy2)';
+    expect(checkProgram(nvm2, { context: node.context }).checks.tools.problems.join(" ")).toMatch(/both offer switching Node/);
+    // the port's three fixes are three different things
+    const port = EXAMPLES.find((e) => e.id === "port")!;
+    expect(failing(checkProgram(port.lang, { context: port.context }))).toEqual({});
   });
 
   it("warns about a name written twice (the last one wins)", () => {
@@ -603,6 +672,16 @@ describe("buttons: what they run, and naming what stops", () => {
     expect(killedPid("npm run dev")).toBeNull();
     expect(killedPid("pkill node")).toBeNull();
     expect(killedPid("skill 12")).toBeNull();
+  });
+
+  it("a path on screen reads from home and loses its middle when long", () => {
+    expect(tidyPath("/Users/sam/code/api", "/Users/sam")).toBe("~/code/api");
+    expect(tidyPath("/Users/sam", "/Users/sam")).toBe("~");
+    expect(tidyPath("/Users/samuel/x", "/Users/sam")).toBe("/Users/samuel/x");
+    expect(tidyPath("/Users/sam/code/clients/acme/monorepo/packages/api/scripts/seed.js", "/Users/sam")).toBe("~/code/…/api/scripts/seed.js");
+    expect(tidyPath("/usr/local/lib/node_modules/npm/bin/npm-cli.js", "")).toBe("/usr/local/…/npm/bin/npm-cli.js");
+    expect(tidyPath("v22.11.0", "/Users/sam")).toBe("v22.11.0");
+    expect(tidyPath("pnpm add dotenv", "/Users/sam")).toBe("pnpm add dotenv");
   });
 
   it("asks to stop a process by project, with its program and pid underneath", () => {

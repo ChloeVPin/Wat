@@ -34,6 +34,20 @@ describe("the rest of a chain", () => {
     expect(ownEvents(chain("kill"), [ok("a"), ok("b")]).length).toBe(2);
   });
 
+  it("two buttons running the same tool are told apart by their run, not by the tool's name", () => {
+    const tools = toolOf({ rerun: "command_rerun", rerunOther: "command_rerun", kill: "process_kill" });
+    const mine = (e: ToolEvent, chain: string): ToolEvent => ({ ...e, chain });
+    // "Use 3001 instead" (run2) fails while "Stop it and rerun" (run1) is still going: by tool name alone
+    // the failure would look like run1's rerun.
+    const events = [mine(ok("process_kill", { pid: 4127 }), "run1"), mine(fail("command_rerun", { historyId: "h1", env: { PORT: "3001" } }), "run2"), mine(ok("command_rerun", { historyId: "h1" }), "run1")];
+    expect(ownEvents(chain("kill", "rerun"), events, tools, "run1").map((e) => `${e.tool}:${e.ok}`)).toEqual(["process_kill:true", "command_rerun:true"]);
+    expect(ownEvents(chain("rerunOther"), events, tools, "run2").map((e) => `${e.tool}:${e.ok}`)).toEqual(["command_rerun:false"]);
+    // the same run's rest is computed from its own events only
+    expect(restOf(chain("kill", "rerun"), events, "kill 4127 && npm run dev", tools, "run1")).toBeNull();
+    // an event with no tool and no run (the action itself threw) is still everyone's to see
+    expect(ownEvents(chain("kill"), [{ tool: "", ok: false, message: "threw" }], tools, "run1").length).toBe(1);
+  });
+
   it("a destructive step left names what it touches; one it can't name keeps the first button's question", () => {
     const tools = toolOf({ untrack: "git_untrack", trash: "trash_paths", ignore: "gitignore_add", branches: "git_delete_branches" });
     const named = restOf(chain("untrack", "trash"), [ok("git_untrack"), fail("trash_paths", { paths: ["/Users/sam/code/api/node_modules", "/Users/sam/code/web/.next"] })], undefined, tools)!;

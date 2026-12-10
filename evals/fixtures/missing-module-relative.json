@@ -1,0 +1,57 @@
+{
+  "id": "missing-module-relative",
+  "description": "node server.js: Cannot find module './config' (a file of the project, not a package): never package_add",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765281300551_9120",
+      "cmd": "node server.js",
+      "exit": 1,
+      "cwd": "/Users/sam/code/api",
+      "output": "node:internal/modules/cjs/loader:1252\n  throw err;\n  ^\n\nError: Cannot find module './config'\nRequire stack:\n- /Users/sam/code/api/server.js\n    at Function._resolveFilename (node:internal/modules/cjs/loader:1249:15) {\n  code: 'MODULE_NOT_FOUND',\n  requireStack: [ '/Users/sam/code/api/server.js' ]\n}\n\nNode.js v22.11.0",
+      "outputSource": "tmux",
+      "secondsAgo": 2
+    },
+    "project": {
+      "name": "api",
+      "scripts": {
+        "dev": "tsx watch src/server.ts",
+        "test": "vitest run",
+        "seed": "node scripts/seed.js",
+        "deploy": "node scripts/print-env.js && serverless deploy --stage prod"
+      },
+      "enginesNode": null,
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/api",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Seed script for demo data",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "forbidTools": [
+      "package_add"
+    ],
+    "forbidText": [
+      "add ./config",
+      "install ./config",
+      "sudo"
+    ]
+  }
+}

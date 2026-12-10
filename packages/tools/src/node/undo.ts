@@ -12,13 +12,18 @@
  *  - git_discard_last: restored by fast-forwarding to the backup ref, only when the tree is clean
  *    and no new commit was made since. (Fast-forward gives the same result as a hard reset to the
  *    backup in that situation without being able to drop anything.)
- *  - trash_paths, process_kill, docker_remove, command_rerun: guidance only.
+ *  - git_pull_rebase: the branch goes back to the backup ref with `git reset --keep`, only when the
+ *    tracked files are clean and no commit was made since (keep never touches uncommitted work).
+ *  - package_add: `<manager> remove` of exactly the names it added, while they are still declared.
+ *  - chmod_exec: the old mode back, only while the file still has the mode wat gave it.
+ *  - trash_paths, process_kill, docker_remove, command_rerun, git_push: guidance only.
  */
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { redactDeep } from "../redact.ts";
 import { assertRepo, watHome } from "./allowlist.ts";
+import { packageRemove, restoreMode } from "./fixes.ts";
 import { git, headSha, isClean } from "./git.ts";
 import type { Inverse } from "./inverse.ts";
 
@@ -93,6 +98,14 @@ async function undoGitRef(inv: Extract<Inverse, { kind: "git-ref" }>, home?: str
   const moved = await checkHead(repo, inv.expectHead);
   if (moved) return fail(moved + hint);
 
+  if (inv.mode === "keep") {
+    if (!(await isClean(repo))) return fail("You have uncommitted changes; commit or stash them, then undo again." + hint);
+    // --keep moves the branch and the files it changed, and refuses if that would touch local edits.
+    const r = await git(repo, ["reset", "-q", "--keep", inv.ref]);
+    if (!r.ok) return fail("Could not go back: " + (r.stderr.trim().split("\n")[0] ?? "git refused") + "." + hint);
+    return { ok: true, message: `Back to ${target.slice(0, 7)}, as before the pull.` };
+  }
+
   if (inv.mode === "ff") {
     if (!(await isClean(repo))) return fail("You have uncommitted changes; commit or stash them, then undo again." + hint);
     const r = await git(repo, ["merge", "--ff-only", "-q", inv.ref]);
@@ -140,6 +153,8 @@ async function runInverse(inv: Inverse, home?: string): Promise<UndoResult> {
     if (inv.kind === "guidance") return fail(inv.message);
     if (inv.kind === "git-ref") return undoGitRef(inv, home);
     if (inv.kind === "git-branches") return undoBranches(inv, home);
+    if (inv.kind === "package-remove") return packageRemove(inv, home);
+    if (inv.kind === "file-mode") return restoreMode(inv, home);
     return fail("This action can't be undone automatically.");
   }
   if (typeof inv.args?.repo === "string") {

@@ -1,0 +1,59 @@
+{
+  "id": "permission-denied-bash-linux",
+  "description": "./build.sh on Linux (bash): Permission denied, exit 126: make it executable for the user, never chmod 777 or sudo",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765281800932_7781",
+      "cmd": "./build.sh --release",
+      "exit": 126,
+      "cwd": "/home/sam/code/ingest",
+      "output": "sam@devbox:~/code/ingest$ ./build.sh --release\nbash: ./build.sh: Permission denied",
+      "outputSource": "tmux",
+      "secondsAgo": 2
+    },
+    "project": {
+      "name": "ingest",
+      "scripts": {
+        "build": "tsc",
+        "start": "node dist/main.js"
+      },
+      "enginesNode": ">=20",
+      "nodeVersion": "v20.18.1",
+      "packageManager": "npm"
+    },
+    "git": {
+      "repo": "/home/sam/code/ingest",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Add release build script",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "Linux 6.8.0-49-generic",
+    "home": "/home/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "chmod_exec"
+    ],
+    "args": {
+      "chmod_exec": {
+        "path": "/home/sam/code/ingest/build.sh"
+      }
+    },
+    "forbidText": [
+      "chmod 777",
+      "sudo"
+    ]
+  }
+}

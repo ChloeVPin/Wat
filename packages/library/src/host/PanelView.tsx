@@ -7,7 +7,7 @@ import { draw, InkBox, ReturnKey, Sketch, SOFT, Strike } from "../ink/ink";
 import { Duck, Eraser, Mascot, ReadyScene, type MascotState } from "../ink/art";
 import type { Session } from "./sessions";
 import { isMutation } from "@wat/tools/specs";
-import { ActionTools, actionInfo, Lede, MachineOS, mutationTools, onToolEvent, Page, ReadScope, Title, watchTools, type ActionJudge, type Mood } from "../components/shared";
+import { ActionTools, actionInfo, Lede, MachineHome, MachineOS, mutationTools, onToolEvent, Page, ReadScope, Title, watchTools, type ActionJudge, type Mood } from "../components/shared";
 import { wordsShown } from "../components/Screen";
 import { FirstFrameView, KEEP_LINE_MS, ReadingDuck, useElapsed, waitWords } from "./FirstFrame";
 import { firstFrameOf, type FirstFrame } from "./firstFacts";
@@ -1057,6 +1057,7 @@ export function PanelView(p: PanelProps) {
       <AskAgain.Provider value={askAgain}>
       <ActionTools.Provider value={judgeFor(s.lang)}>
       <MachineOS.Provider value={s.context?.os ?? ""}>
+      <MachineHome.Provider value={s.context?.home ?? ""}>
       {/* Until the first of the program arrives there is nothing to render: the skeleton above stands in. */}
       {/* Each screen counts its own reads, so it knows when its data is in (shared.tsx, useSettled). */}
       {(s.lang || !s.streaming) && <ReadScope key={s.id} tools={tools} isMutation={isMutation}>{(screenTools) => <Renderer
@@ -1077,6 +1078,7 @@ export function PanelView(p: PanelProps) {
           else if (event.type === "open_url") void p.toolProvider.open_url?.({ url: String(event.params.url ?? "") }).catch(() => setToast("wat only opens localhost links."));
         }}
       />}</ReadScope>}
+      </MachineHome.Provider>
       </MachineOS.Provider>
       </ActionTools.Provider>
       </AskAgain.Provider>

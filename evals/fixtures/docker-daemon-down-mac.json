@@ -34,6 +34,9 @@
   "expect": {
     "root": "Screen",
     "screen": "FixCard",
+    "tools": [
+      "docker_start"
+    ],
     "forbidTools": [
       "docker_remove",
       "process_kill"

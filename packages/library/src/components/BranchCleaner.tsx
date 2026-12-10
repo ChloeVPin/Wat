@@ -4,10 +4,20 @@ import { z } from "zod/v4";
 import { cn } from "cn";
 import { arr, bool, mutation, num, obj, plural, str, strs } from "../util";
 import { InkBox, InkCheck, Underline } from "../ink/ink";
-import { Check, Lede, Page, ProjectDot, ReadFailed, Row, RunButton, RunOutcome, Skeleton, Title, useExiting, useReadFailure, useRolling, useSettled, type Outcome } from "./shared";
+import { Check, Lede, onToolEvent, Page, ProjectDot, ReadFailed, Row, RunButton, RunOutcome, Skeleton, Title, useExiting, useReadFailure, useRolling, useSettled, type Outcome } from "./shared";
 import { Glide, later, still } from "./CommitUndo";
 
-type B = { repo: string; repoName: string; name: string; merged: boolean; current: boolean; isDefault: boolean; hasRemote: boolean; staleDays: number };
+type B = {
+  repo: string; repoName: string; name: string; merged: boolean; current: boolean; isDefault: boolean; hasRemote: boolean; staleDays: number;
+  /** origin's copy is merged into the default branch there too: only those are offered for deleting on origin */
+  remoteMerged: boolean;
+  /** where origin is ("github.com"), to say where the second step deletes */
+  originHost: string;
+};
+
+/** Where origin lives, as people call it: "GitHub", "GitLab", "Bitbucket", else its host. */
+const hostName = (h: string) =>
+  /(^|\.)github\.com$/i.test(h) ? "GitHub" : /(^|\.)gitlab\.com$/i.test(h) ? "GitLab" : /(^|\.)bitbucket\.org$/i.test(h) ? "Bitbucket" : h || "origin";
 
 function readBranches(v: unknown): B[] {
   return arr(obj(v).branches)
@@ -16,6 +26,7 @@ function readBranches(v: unknown): B[] {
       return {
         repo: str(o.repo), repoName: str(o.repoName) || str(o.repo).split("/").pop() || "", name: str(o.name),
         merged: bool(o.merged), current: bool(o.current), isDefault: bool(o.isDefault), hasRemote: bool(o.hasRemote), staleDays: num(o.staleDays),
+        remoteMerged: bool(o.remoteMerged), originHost: str(o.originHost),
       };
     })
     .filter((b) => b.repo && b.name && !b.isDefault);
@@ -31,6 +42,9 @@ type Done = {
   /** Deleted here and still on origin: offered as the explicit second step. */
   remote: string[];
   remoteDone: boolean;
+  /** what the second step deleted on origin, and what origin kept (as git_delete_branches said) */
+  remoteDeleted: string[];
+  remoteKept: { name: string; reason: string }[];
   /** Bumped per finished local run, so the next one gets a fresh button. */
   n: number;
   /** A finished button being rubbed out. */
@@ -82,7 +96,7 @@ export const BranchCleaner = defineComponent({
     selected: reactive(z.array(z.string()).optional().describe("$variable declared as []")),
     action: action().optional().describe("Action([@Run(deleteMutation), @Run(branchesQuery)])"),
     result: z.any().optional().describe("the git_delete_branches Mutation reference"),
-    remoteAction: action().optional().describe("optional explicit second step: Action([@Run(remoteDeleteMutation)]) with remote: true"),
+    remoteAction: action().optional().describe("optional explicit second step, offered only for branches origin has merged too: Action([@Run(remoteDeleteMutation)]) with remote: true"),
   }),
   component: ({ props }) => {
     const streaming = useIsStreaming();
@@ -103,9 +117,11 @@ export const BranchCleaner = defineComponent({
     // was just deleted keeps its place and its receipt.
     const order = useRef<string[]>([]);
     const names = useRef<Record<string, string>>({});
+    const hosts = useRef<Record<string, string>>({});
     for (const b of branches) {
       if (!order.current.includes(b.repo)) order.current.push(b.repo);
       names.current[b.repo] = b.repoName;
+      if (b.originHost) hosts.current[b.repo] = b.originHost;
     }
 
     const repos = [...new Set(branches.map((b) => b.repo))];
@@ -121,6 +137,18 @@ export const BranchCleaner = defineComponent({
       });
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [key, streaming]);
+
+    // What the last delete on origin said it did (its result isn't a prop: heard as it finishes).
+    const remoteHeard = useRef<{ repo: string; deleted: string[]; kept: { name: string; reason: string }[] } | null>(null);
+    useEffect(
+      () =>
+        onToolEvent((e) => {
+          if (e.tool !== "git_delete_branches" || !e.ok || e.args?.remote !== true || !e.data) return;
+          const data = obj(e.data);
+          remoteHeard.current = { repo: str(e.args.repo), deleted: strs(data.deleted), kept: keptBy({ data }) };
+        }),
+      [],
+    );
 
     // What the last local run asked for, to read its result against.
     const lastRun = useRef<{ repo: string; names: string[]; remotes: string[] } | null>(null);
@@ -139,9 +167,11 @@ export const BranchCleaner = defineComponent({
         setDone((before) => {
           let all = before;
           for (const { repo, kind } of finished) {
-            const was: Done = all[repo] ?? { deleted: [], kept: [], remote: [], remoteDone: false, n: 0, leaving: "" };
+            const was: Done = all[repo] ?? { deleted: [], kept: [], remote: [], remoteDone: false, remoteDeleted: [], remoteKept: [], n: 0, leaving: "" };
             if (kind === "remote") {
-              all = { ...all, [repo]: { ...was, remoteDone: true, leaving: "remote" } };
+              // The tool's own answer: what went on origin, and what origin kept and why.
+              const heard = remoteHeard.current?.repo === repo ? remoteHeard.current : null;
+              all = { ...all, [repo]: { ...was, remoteDone: true, remoteDeleted: heard ? heard.deleted : was.remote, remoteKept: heard?.kept ?? [], leaving: "remote" } };
               continue;
             }
             const run = lastRun.current?.repo === repo ? lastRun.current : null;
@@ -340,7 +370,8 @@ export const BranchCleaner = defineComponent({
                           result={lastRun.current?.repo === repo ? result : undefined}
                           doneLabel="Deleted"
                           before={async () => {
-                            lastRun.current = { repo, names: chosen, remotes: branches.filter((b) => b.repo === repo && chosen.includes(b.name) && b.hasRemote).map((b) => b.name) };
+                            // On origin, only the ones origin itself has merged are offered next.
+                            lastRun.current = { repo, names: chosen, remotes: branches.filter((b) => b.repo === repo && chosen.includes(b.name) && b.hasRemote && b.remoteMerged).map((b) => b.name) };
                             setFlight(repo);
                             repoField.setValue(repo);
                             selField.setValue(chosen);
@@ -354,27 +385,37 @@ export const BranchCleaner = defineComponent({
                     <Fold fresh>
                       <p role="status" className="flex items-center gap-2 px-1 text-[15px] leading-[22px] font-semibold text-ok">
                         <Check />
-                        {d.deleted.length} deleted{d.remoteDone && !remote ? " here and on origin" : ""}
+                        {d.remoteDone && !remote
+                          ? `Local branches tidy; ${d.remoteDeleted.length ? d.remoteDeleted.length : "none"} deleted on origin`
+                          : `${d.deleted.length} deleted`}
                       </p>
                       {d.kept.map((k) => (
                         <p key={k.name} className="mt-1 px-1 text-sm text-muted-foreground">
                           Kept <span className="font-mono text-[13px] text-foreground/80">{k.name}</span>: {k.reason}.
                         </p>
                       ))}
+                      {d.remoteDone &&
+                        !remote &&
+                        d.remoteKept.map((k) => (
+                          <p key={`origin-${k.name}`} className="mt-1 px-1 text-sm text-muted-foreground">
+                            Kept <span className="font-mono text-[13px] text-foreground/80">{k.name}</span> on origin: {k.reason}.
+                          </p>
+                        ))}
                     </Fold>
                   )}
                   {remote && (
                     <Fold key={`remote-${remoteNames.join(" ")}`} out={d?.leaving === "remote"} fresh>
                       <RunOutcome.Provider value={report(repo, "remote")}>
                         <RunButton
-                          label={`Also delete ${plural(remoteNames.length, "branch", "branches")} on origin`}
+                          label={`Also delete ${plural(remoteNames.length, "merged branch", "merged branches")} on origin`}
                           command={`git push origin --delete ${remoteNames.join(" ")}`}
                           action={props.remoteAction}
                           kind="danger"
-                          confirm={`Delete ${plural(remoteNames.length, "branch", "branches")} on origin?`}
+                          confirm={`Also delete ${plural(remoteNames.length, "merged branch", "merged branches")} on origin?`}
+                          // It leaves this machine: say where, and that it is for everyone.
                           confirmDetail={
                             <>
-                              Removes <Names names={remoteNames} /> from origin, for everyone.
+                              Deletes <Names names={remoteNames} /> on {hostName(hosts.current[repo] ?? "")} for everyone, not only on this machine.
                             </>
                           }
                           doneLabel="Deleted on origin"

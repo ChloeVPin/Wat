@@ -4,7 +4,7 @@ import { z } from "zod/v4";
 import { formatDuration } from "@wat/tools/format";
 import { cn } from "cn";
 import { bool, mutation, num, obj, oneOf, str } from "../util";
-import { ActionTools, actionInfo, Cmd, RetryButton, RunButton, useReadFailure } from "./shared";
+import { ActionTools, actionInfo, Cmd, MachineHome, RetryButton, RunButton, tidyPath, useReadFailure } from "./shared";
 import { PortScene } from "../ink/art";
 import { Asterisk, Tick } from "../ink/ink";
 
@@ -141,10 +141,13 @@ export const Fact = defineComponent({
   }),
   component: ({ props }) => {
     const tone = oneOf(props.tone, ["plain", "bad", "good"] as const, "plain");
+    // A path reads from home (~) and, when long, loses its middle; hovering shows it whole.
+    const value = str(props.value);
+    const shown = tidyPath(value, useContext(MachineHome));
     return (
       <div className="flex items-baseline justify-between gap-4 border-b border-dashed border-ink-soft/40 py-1.5 text-[15px] last:border-b-0">
         <span className="shrink-0 text-muted-foreground">{str(props.label)}</span>
-        <span className={cn("min-w-0 text-right font-medium [overflow-wrap:anywhere]", bool(props.code) && "font-mono text-[13px]", tone === "bad" && "text-destructive", tone === "good" && "text-ok")}>{str(props.value)}</span>
+        <span className={cn("min-w-0 text-right font-medium [overflow-wrap:anywhere]", bool(props.code) && "font-mono text-[13px]", tone === "bad" && "text-destructive", tone === "good" && "text-ok")} title={shown !== value ? value : undefined}>{shown}</span>
       </div>
     );
   },

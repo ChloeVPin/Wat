@@ -1,4 +1,4 @@
-import { EXAMPLES, type Example } from "@wat/library";
+import { DOCKER_OUT, EXAMPLES, PUSH_OUT, SEED_OUT, type Example } from "@wat/library";
 import type { Sim, TermLine } from "./sim";
 
 export type Scenario = {
@@ -31,51 +31,11 @@ const api = { name: "api", scripts: { dev: "tsx watch src/server.ts", seed: "nod
 const apiGit = { repo: "/Users/sam/code/api", branch: "main", upstream: "origin/main", ahead: 0, behind: 0, lastCommit: { subject: "Seed script for demo data", pushed: true, secretFiles: [] } };
 const failed = (historyId: string, cmd: string, cwd: string, output: string) => ({ historyId, cmd, exit: 1, cwd, output, outputSource: "tmux" as const, secondsAgo: 4 });
 
-const SEED_OUT = "node:internal/modules/cjs/loader:1252\n  throw err;\n  ^\n\nError: Cannot find module 'dotenv'\nRequire stack:\n- /Users/sam/code/api/scripts/seed.js\n    at Function._resolveFilename (node:internal/modules/cjs/loader:1249:15) {\n  code: 'MODULE_NOT_FOUND',\n  requireStack: [ '/Users/sam/code/api/scripts/seed.js' ]\n}\n\nNode.js v22.11.0";
-const DEPLOY_OUT = "zsh: permission denied: ./scripts/deploy.sh";
-const PUSH_OUT = "To github.com:sam/api.git\n ! [rejected]        main -> main (non-fast-forward)\nerror: failed to push some refs to 'github.com:sam/api.git'\nhint: Updates were rejected because the tip of your current branch is behind\nhint: its remote counterpart. If you want to integrate the remote changes,\nhint: use 'git pull' before pushing again.";
-const DOCKER_OUT = "Cannot connect to the Docker daemon at unix:///Users/sam/.docker/run/docker.sock. Is the docker daemon running?";
 const ENV_OUT = "> api@1.4.0 dev\n> tsx watch src/server.ts\n\nError: ENOENT: no such file or directory, open '/Users/sam/code/api/.env.local'\n    at Object.openSync (node:fs:573:18)\n    at loadEnv (/Users/sam/code/api/src/env.ts:4:22) {\n  errno: -2,\n  code: 'ENOENT',\n  syscall: 'open',\n  path: '/Users/sam/code/api/.env.local'\n}";
 
+/* The missing module, permission, push and Docker screens are the library's own recorded examples
+ * (they are few-shots too, and their fixes run real tools); this one is the demo's alone. */
 export const SCENE_EXAMPLES: Example[] = [
-  {
-    id: "missing-module", label: "node scripts/seed.js → Cannot find module", screen: "FixCard",
-    context: { ...base, question: null, last: failed("h_1765301100000_f6", "node scripts/seed.js", "/Users/sam/code/api", SEED_OUT), project: api, git: apiGit },
-    lang: `root = Screen([card])
-copy = Mutation("clipboard_copy", {text: "pnpm add dotenv && node scripts/seed.js"})
-rerun = Mutation("command_rerun", {historyId: "h_1765301100000_f6"})
-card = FixCard("dotenv isn't installed", "scripts/seed.js loads dotenv, but it isn't in this project's dependencies.", ["Error: Cannot find module 'dotenv'"], "Cannot find module", null, [fix, again], "missing-module")
-fix = ActionButton("Copy the install", "pnpm add dotenv && node scripts/seed.js", @Run(copy), "primary", copy, null, "Copied, paste it in your terminal")
-again = ActionButton("Run it again", "node scripts/seed.js", @Run(rerun), "secondary", rerun, null, "Sent to your terminal")`,
-  },
-  {
-    id: "permission", label: "./scripts/deploy.sh → permission denied", screen: "FixCard",
-    context: { ...base, question: null, last: failed("h_1765301200000_g7", "./scripts/deploy.sh", "/Users/sam/code/api", DEPLOY_OUT), project: api, git: apiGit },
-    lang: `root = Screen([card])
-copy = Mutation("clipboard_copy", {text: "chmod +x scripts/deploy.sh && ./scripts/deploy.sh"})
-card = FixCard("deploy.sh isn't executable", "The script has no execute permission, so zsh wouldn't run it.", ["zsh: permission denied: ./scripts/deploy.sh"], "permission denied", null, [fix], "permission")
-fix = ActionButton("Copy the chmod fix", "chmod +x scripts/deploy.sh && ./scripts/deploy.sh", @Run(copy), "primary", copy, null, "Copied, paste it in your terminal")`,
-  },
-  {
-    id: "push-rejected", label: "git push → rejected (non-fast-forward)", screen: "FixCard",
-    context: { ...base, question: null, last: failed("h_1765301300000_h8", "git push", "/Users/sam/code/api", PUSH_OUT), project: api, git: { ...apiGit, ahead: 2, behind: 3, lastCommit: { subject: "Add webhook retries", pushed: false, secretFiles: [] } } },
-    lang: `root = Screen([card])
-copy = Mutation("clipboard_copy", {text: "git pull --rebase && git push"})
-card = FixCard("Someone pushed first", "origin/main has 3 new commits you don't have. Pull them first, then push your 2.", [" ! [rejected]        main -> main (non-fast-forward)"], "non-fast-forward", [behind, ahead], [fix], "push-rejected")
-behind = Fact("New on origin", 3)
-ahead = Fact("Yours, not pushed", 2)
-fix = ActionButton("Copy rebase and push", "git pull --rebase && git push", @Run(copy), "primary", copy, null, "Copied, paste it in your terminal")`,
-  },
-  {
-    id: "docker", label: "docker compose up → daemon not running", screen: "FixCard",
-    context: { ...base, question: null, last: failed("h_1765301400000_i9", "docker compose up -d", "/Users/sam/code/api", DOCKER_OUT), project: api, git: apiGit },
-    lang: `root = Screen([card])
-start = Mutation("clipboard_copy", {text: "open -a Docker"})
-rerun = Mutation("command_rerun", {historyId: "h_1765301400000_i9"})
-card = FixCard("Docker isn't running", "docker compose needs the Docker daemon, and it isn't up.", ["Cannot connect to the Docker daemon at unix:///Users/sam/.docker/run/docker.sock. Is the docker daemon running?"], "Is the docker daemon running?", null, [wake, again], "docker")
-wake = ActionButton("Copy the start command", "open -a Docker", @Run(start), "primary", start, null, "Copied, paste it in your terminal")
-again = ActionButton("Run it again", "docker compose up -d", @Run(rerun), "secondary", rerun, null, "Sent to your terminal")`,
-  },
   {
     id: "other", label: "pnpm dev → ENOENT .env.local", screen: "FixCard",
     context: { ...base, question: null, last: failed("h_1765301500000_j0", "pnpm dev", "/Users/sam/code/api", ENV_OUT), project: api, git: apiGit },
@@ -85,12 +45,15 @@ card = FixCard(".env.local is missing", "The dev server reads .env.local, and th
 fix = ActionButton("Copy: start from the example", "cp .env.example .env.local", @Run(copy), "primary", copy, null, "Copied, paste it in your terminal")`,
   },
 ];
-const sceneExample = (id: string) => SCENE_EXAMPLES.find((e) => e.id === id)!;
+const sceneExample = (id: string) => (EXAMPLES.find((e) => e.id === id) ?? SCENE_EXAMPLES.find((e) => e.id === id))!;
 /** A scenario that replays one of the failures above in the demo terminal. */
 const failure = (id: string, chip: string, shown: string, output: string): Scenario => ({
   id, chip, question: null,
   setup: (sim) => {
     const e = sceneExample(id);
+    // Each failure on the demo machine as it really is: the push story has origin ahead, Docker is down.
+    sim.shapeApi(id === "push-rejected" ? "push" : "env");
+    sim.state.docker = id !== "docker";
     sim.record(e.context.last.historyId!, e.context.last.cmd!, e.context.last.cwd, 1, output);
     return { cwd: e.context.last.cwd, lines: [{ kind: "cmd", text: shown }, ...out(output, "err")] };
   },
@@ -110,6 +73,7 @@ export const SCENARIOS: Scenario[] = [
     setup: (sim) => {
       const cwd = `${sim.CODE}/api`;
       const o = "[main 9f2c1ab] ship it\n 3 files changed, 48 insertions(+), 2 deletions(-)\n create mode 100644 .env\n create mode 100644 src/routes/checkout.ts";
+      sim.shapeApi("env");
       sim.record("h_1765300200000_b2", 'git commit -am "ship it"', cwd, 0, o);
       return { cwd, lines: [{ kind: "cmd", text: 'git add -A && git commit -m "ship it"' }, ...out(o)] };
     },

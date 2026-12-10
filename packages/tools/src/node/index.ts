@@ -9,8 +9,9 @@ import os from "node:os";
 import { guard, isMutation, TOOL_NAMES, type ToolImpls, type ToolName } from "../specs.ts";
 import { diskJunk, trashPaths } from "./disk.ts";
 import { dockerRemove, dockerSummary } from "./docker.ts";
+import { chmodExec, dockerStart, packageAdd } from "./fixes.ts";
 import {
-  commitsSince, gitBranches, gitDeleteBranches, gitDiscardLast, gitignoreAdd, gitLog, gitRevert, gitStatus, gitUndoCommit, gitUntrack, reposScan,
+  commitsSince, gitBranches, gitDeleteBranches, gitDiscardLast, gitignoreAdd, gitLog, gitPullRebase, gitPush, gitRevert, gitStatus, gitUndoCommit, gitUntrack, reposScan,
 } from "./git.ts";
 import { lastContext } from "./history.ts";
 import type { Copy } from "./terminal.ts";
@@ -68,6 +69,11 @@ export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
     git_untrack: (a) => gitUntrack(a, home()),
     git_delete_branches: (a) => gitDeleteBranches(a, home()),
     trash_paths: (a) => trashPaths(a, home()),
+    package_add: (a) => packageAdd(a, home()),
+    docker_start: () => dockerStart({ home: home() }),
+    chmod_exec: (a) => chmodExec(a, home()),
+    git_pull_rebase: (a) => gitPullRebase(a, home()),
+    git_push: (a) => gitPush(a, home()),
     docker_remove: (a) => dockerRemove(a),
     media_convert: (a, onProgress) => mediaConvert(a, onProgress, home()),
     clipboard_copy: (a) => clipboardCopy(a, opts.clipboard),
@@ -106,6 +112,7 @@ export function createGuardedNodeTools(opts: NodeToolsOptions = {}) {
 
 export { assertRepo, assertTrashable, getRoots, knownCacheDirs, knownCaches, loadConfig, watHome } from "./allowlist.ts";
 export { invalidateDiskCache } from "./disk.ts";
+export { addCommand, detectManager, findBinary, findProject } from "./fixes.ts";
 export { findHistory, readHistory, type HistoryEntry } from "./history.ts";
 export { parseLsof, parsePs } from "./ports.ts";
 export { captureTerminal, copyToClipboard, sendToTerminal } from "./terminal.ts";

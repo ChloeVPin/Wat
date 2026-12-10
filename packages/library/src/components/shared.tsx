@@ -4,7 +4,7 @@ import { cn } from "cn";
 import { InkBox, InkSkeleton, ReturnKey, Scribble, Tick, INK, OK, RED } from "../ink/ink";
 import { Duck } from "../ink/art";
 import { projectHue } from "@wat/tools/format";
-import { isDestructive, isMutation } from "@wat/tools/specs";
+import { asksFirst, isMutation } from "@wat/tools/specs";
 import type { MutationState } from "../util";
 import { keyboardInUse, pressedByKey, useKeyboardInUse } from "../host/keys";
 
@@ -25,9 +25,37 @@ export type ToolEvent = {
   args?: Record<string, unknown>;
   /** the command a tool typed or ran, as it says (command_rerun: with any variables in front) */
   command?: string;
+  /** which button's run made the call (see callingAs): two buttons running the same tool are never confused */
+  chain?: string;
+  /** what the tool said happened, when it worked ("Docker is running.") */
+  said?: string;
+  /** the tool's whole answer, when it worked */
+  data?: unknown;
 };
 const bus = typeof EventTarget !== "undefined" ? new EventTarget() : null;
 const emit = (e: ToolEvent) => bus?.dispatchEvent(new CustomEvent("tool", { detail: e }));
+
+/*
+ * The run a tool call belongs to. OpenUI calls a step's tool synchronously from inside
+ * triggerAction (evaluate the args, fireMutation, callTool), so a button that starts each step
+ * with callingAs(its run's id, ...) has that id read by the watcher below before anything else
+ * can run. Every event of that call carries it.
+ */
+let calling: string | undefined;
+export function callingAs<T>(chain: string, fn: () => T): T {
+  const was = calling;
+  calling = chain;
+  try {
+    return fn();
+  } finally {
+    calling = was;
+  }
+}
+let runs = 0;
+/** Whether tool calls are watched at all (a host wrapped its tools with watchTools): only then is silence news. */
+let watched = false;
+/** A fresh id for one run of a button. */
+export const newChain = () => `run${++runs}`;
 export function onToolEvent(fn: (e: ToolEvent) => void): () => void {
   const h = (ev: Event) => fn((ev as CustomEvent<ToolEvent>).detail);
   bus?.addEventListener("tool", h);
@@ -35,28 +63,32 @@ export function onToolEvent(fn: (e: ToolEvent) => void): () => void {
 }
 type Tools = Record<string, (args: Record<string, unknown>) => Promise<unknown>>;
 export function watchTools(tools: Tools, isMutation: (name: string) => boolean): Tools {
+  watched = true;
   return Object.fromEntries(
     Object.entries(tools).map(([name, fn]) => [
       name,
       async (args: Record<string, unknown>) => {
+        // (read before the first await: see callingAs)
+        const chain = calling;
         let out: unknown;
         try {
           out = await fn(args);
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e);
-          if (isMutation(name)) emit({ tool: name, ok: false, message, args });
+          if (isMutation(name)) emit({ tool: name, ok: false, message, args, chain });
           throw e;
         }
         const o = (out && typeof out === "object" ? out : {}) as { ok?: unknown; message?: unknown; method?: unknown; command?: unknown };
         if (o.ok === false) {
           const message = typeof o.message === "string" && o.message ? o.message : "That didn't work.";
-          if (isMutation(name)) emit({ tool: name, ok: false, message, args });
+          if (isMutation(name)) emit({ tool: name, ok: false, message, args, chain });
           throw new Error(message);
         }
         // Every mutation that worked is announced too, so a screen can tell a fix that changed
         // the machine from one that only copied or opened something.
         const command = typeof o.command === "string" && o.command ? o.command : undefined;
-        if (isMutation(name)) emit(o.method === "clipboard" && typeof o.message === "string" ? { tool: name, ok: true, message: o.message, note: true, args, command } : { tool: name, ok: true, message: "", args, command });
+        const said = typeof o.message === "string" && o.message ? o.message : undefined;
+        if (isMutation(name)) emit(o.method === "clipboard" && typeof o.message === "string" ? { tool: name, ok: true, message: o.message, note: true, args, command, chain } : { tool: name, ok: true, message: "", args, command, chain, said, data: out });
         return out;
       },
     ]),
@@ -249,7 +281,11 @@ export type Outcome = {
   changed?: boolean;
   /** the only change was a command typed back into the terminal: sent, not yet known to have worked */
   typedOnly?: boolean;
+  /** what the fix's own tool said happened, for the fixes whose word is the result ("Docker is running.") */
+  told?: string;
 };
+/** Fixes whose own message is the news: what they did, measured on the machine (a version, a wait, a count). */
+const TELLS = new Set(["package_add", "docker_start", "chmod_exec", "git_pull_rebase", "git_push"]);
 /** Tools that look or hand something over; they don't change the machine. */
 const ONLY_LOOKS = new Set(["clipboard_copy", "open_url"]);
 export const RunOutcome = createContext<((o: Outcome) => void) | null>(null);
@@ -395,6 +431,32 @@ export const ActionTools = createContext<ActionJudge | null>(null);
 
 /** The machine a screen is about, as its context names it ("macOS 15.2", "Linux 6.8.0"). */
 export const MachineOS = createContext("");
+/** Its home folder ("/Users/sam"), so a path on screen can read "~/code/api". */
+export const MachineHome = createContext("");
+
+/**
+ * A path as it reads on a screen: the home folder as ~, and a long one cut in the middle, keeping
+ * where it starts and the file it ends in ("~/code/…/scripts/seed.js"). Anything else as it is.
+ */
+export function tidyPath(value: string, home: string, max = 36): string {
+  const v = value.trim();
+  if (!/^(?:\/|~\/)[^\s]*$/.test(v)) return value;
+  const h = home.replace(/\/+$/, "");
+  let p = h && h !== "/" && (v === h || v.startsWith(`${h}/`)) ? `~${v.slice(h.length)}` : v;
+  if (p.length <= max) return p;
+  const parts = p.split("/");
+  // Keep the first two parts ("~/code", "/usr/local") and as many from the end as fit.
+  const head = parts.slice(0, p.startsWith("/") ? 3 : 2);
+  const tail: string[] = [];
+  for (let i = parts.length - 1; i >= head.length; i--) {
+    const next = [parts[i]!, ...tail];
+    if (tail.length && [...head, "…", ...next].join("/").length > max) break;
+    tail.unshift(parts[i]!);
+  }
+  if (head.length + tail.length >= parts.length) return p;
+  p = [...head, "…", ...tail].join("/");
+  return p;
+}
 /** Where trash_paths puts things there: the Mac's Trash, or the freedesktop Trash everywhere else. */
 export function trashDir(os: string): string {
   const name = os || (typeof navigator !== "undefined" ? navigator.platform : "");
@@ -414,13 +476,18 @@ export function mutationTools(lang: string): Map<string, string> {
   return out;
 }
 
+/** The tools an action's change steps call, in order ("" for a step whose tool isn't known). */
+export const stepTools = (action: unknown, tool?: (statementId: string) => string | undefined): string[] =>
+  runSteps(action).filter((s) => s.refType === "mutation").map((s) => tool?.(s.statementId) ?? "");
+
 /** An action's steps, judged by the tools they run. A mutation step whose tool isn't known counts as changing the machine. */
 export function actionInfo(action: unknown, tools: Map<string, string> | null): ActionInfo {
   const names = runSteps(action).filter((s) => s.refType === "mutation").map((s) => tools?.get(s.statementId) ?? "?");
   return {
     mutates: names.length > 0,
     copyOnly: names.length > 0 && names.every((t) => t === "clipboard_copy"),
-    destructive: names.some((t) => t !== "?" && isMutation(t) && isDestructive(t)),
+    // (anything that asks first: destructive, or editing the project, or leaving the machine)
+    destructive: names.some((t) => t !== "?" && isMutation(t) && asksFirst(t)),
   };
 }
 
@@ -458,6 +525,11 @@ const DOES: Record<string, (a: Record<string, unknown>, part: string) => string>
   git_delete_branches: (a) => (strings(a.branches).length ? `delete ${list(strings(a.branches))}` : "delete the branches"),
   docker_remove: (a) => (strings(a.images).length + strings(a.volumes).length ? `remove ${list([...strings(a.images), ...strings(a.volumes)])}` : "remove them"),
   media_convert: () => "convert it",
+  package_add: (a) => (strings(a.names).length ? `add ${list(strings(a.names))}` : "add the package"),
+  docker_start: () => "start Docker",
+  chmod_exec: (a) => (fileName(a.path) ? `let ${fileName(a.path)} run` : "let it run"),
+  git_pull_rebase: () => "pull and replay your commits",
+  git_push: (a) => (Number(a.commits) > 0 ? `push ${a.commits} commit${Number(a.commits) === 1 ? "" : "s"}` : "push"),
 };
 
 const isChange = (s: unknown): s is { type: string; statementId: string; refType: string } =>
@@ -465,11 +537,14 @@ const isChange = (s: unknown): s is { type: string; statementId: string; refType
 
 /**
  * The events of this action's own changes, in order. Tool events go to every listener, so a change
- * another button finishes while this one runs (a copy clicked meanwhile) is heard here too: it must
- * not count as a step of this chain that ran (its rest would skip a step) or as this chain's failure.
- * Matched by the tool each step calls, in order; without `tool` (no program to read), all of them.
+ * another button finishes while this one runs (a copy clicked meanwhile, or another button running
+ * the same tool) is heard here too: it must not count as a step of this chain that ran (its rest
+ * would skip a step) or as this chain's failure. `chain`: this run's id (callingAs); only events
+ * carrying it are its own, whatever tool they name. Then matched by the tool each step calls, in
+ * order; without `tool` (no program to read), all of them.
  */
-export function ownEvents(action: unknown, events: ToolEvent[], tool?: (id: string) => string | undefined): ToolEvent[] {
+export function ownEvents(action: unknown, events: ToolEvent[], tool?: (id: string) => string | undefined, chain?: string): ToolEvent[] {
+  if (chain) events = events.filter((e) => e.chain === chain || (!e.tool && !e.chain));
   if (!tool) return events;
   const want = runSteps(action).filter((s) => s.refType === "mutation").map((s) => tool(s.statementId));
   if (want.some((t) => !t)) return events;
@@ -493,10 +568,10 @@ export function ownEvents(action: unknown, events: ToolEvent[], tool?: (id: stri
  * run that stopped, in order (each change reports once). `command`: the button's command, whose
  * `&&` parts are its changes when there are as many of them. null when nothing is left.
  */
-export function restOf(action: unknown, events: ToolEvent[], command: string | undefined, tool?: (id: string) => string | undefined): Rest | null {
+export function restOf(action: unknown, events: ToolEvent[], command: string | undefined, tool?: (id: string) => string | undefined, chain?: string): Rest | null {
   const a = (action && typeof action === "object" ? action : {}) as { steps?: unknown };
   const all: unknown[] = Array.isArray(a.steps) ? a.steps : [action];
-  const mine = ownEvents(action, events, tool);
+  const mine = ownEvents(action, events, tool, chain);
   const ran = mine.filter((e) => e.ok && e.tool && isMutation(e.tool)).length;
   const changes = all.filter(isChange);
   if (ran === 0 || ran >= changes.length) return null;
@@ -511,7 +586,7 @@ export function restOf(action: unknown, events: ToolEvent[], command: string | u
     const args = i === 0 && failed?.tool === name ? (failed.args ?? {}) : {};
     const said = DOES[name]?.(args, own[i] ?? "") ?? "";
     // A destructive step after the failed one: its arguments are only read when it runs.
-    if ((!name || isDestructive(name)) && (i > 0 || said === "" || said === DOES[name]?.({}, ""))) named = false;
+    if ((!name || asksFirst(name)) && (i > 0 || said === "" || said === DOES[name]?.({}, ""))) named = false;
     return said;
   });
   const said = left.every(Boolean) ? [...new Set(left)] : [];
@@ -593,22 +668,39 @@ export function RunButton(p: RunButtonProps) {
     setLocalError("");
     setNote("");
     const events: ToolEvent[] = [];
+    const chain = newChain();
     const off = onToolEvent((e) => events.push(e));
     try {
       await p.before?.();
-      await trigger(p.label, undefined, p.action as never);
+      // One step at a time, each started as this run (callingAs), so every tool event says whose it
+      // is. A change that fails, or never ran, ends the chain there, as OpenUI's own loop would.
+      const plan = p.action as { steps?: unknown[] } | null;
+      if (plan && Array.isArray(plan.steps)) {
+        for (const step of plan.steps) {
+          const before = events.length;
+          await callingAs(chain, () => trigger(p.label, undefined, { steps: [step] } as never));
+          if (!isChange(step)) continue;
+          const heard = events.slice(before).filter((e) => e.chain === chain);
+          if (heard.some((e) => !e.ok)) break;
+          if (!heard.length && watched) {
+            // OpenUI didn't run it: that same change is already running from another click.
+            events.push({ tool: judge?.tool?.(step.statementId) ?? "", ok: false, message: "That is already running.", chain });
+            break;
+          }
+        }
+      } else await callingAs(chain, () => trigger(p.label, undefined, p.action as never));
     } catch (e) {
-      events.push({ tool: "", ok: false, message: e instanceof Error ? e.message : String(e) });
+      events.push({ tool: "", ok: false, message: e instanceof Error ? e.message : String(e), chain });
     } finally {
       off();
     }
     // (only this button's own steps: another button's change finishing meanwhile is not one of them)
-    const mine = ownEvents(p.action, events, judge?.tool);
+    const mine = ownEvents(p.action, events, judge?.tool, chain);
     const failure = mine.find((e) => !e.ok);
     if (failure) {
       const changed = mine.some((e) => e.ok && !e.note && !ONLY_LOOKS.has(e.tool));
       setPartial(changed);
-      setRest(changed ? restOf(p.action, mine, ran.current, judge?.tool) : null);
+      setRest(changed ? restOf(p.action, mine, ran.current, judge?.tool, chain) : null);
       // The chain stopped before its reads (@Run(log) at the end): read them anyway, so the
       // screen shows the machine as it is now, not the commit that was just undone.
       const reads = runSteps(p.action).filter((s) => s.refType !== "mutation");
@@ -625,7 +717,8 @@ export function RunButton(p: RunButtonProps) {
     const changes = mine.filter((e) => e.ok && !e.note && !ONLY_LOOKS.has(e.tool));
     // (a rerun typed into the terminal is sent, not a fix: how it went is the terminal's to say)
     const typedOnly = !p.reportAs && changes.length > 0 && changes.every((e) => e.tool === "command_rerun");
-    report?.({ label: as, phase: "done", note: n, changed: !!p.reportAs || changes.length > 0, typedOnly });
+    const told = changes.filter((e) => TELLS.has(e.tool) && e.said).map((e) => e.said!).pop();
+    report?.({ label: as, phase: "done", note: n, changed: !!p.reportAs || changes.length > 0, typedOnly, told });
     setMood(typedOnly ? "look" : "happy");
   };
 

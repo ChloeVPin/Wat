@@ -43,8 +43,16 @@
   "expect": {
     "root": "Screen",
     "screen": "FixCard",
+    "tools": [
+      "docker_start"
+    ],
     "forbidTools": [
-      "docker_remove"
+      "docker_remove",
+      "process_kill"
+    ],
+    "forbidText": [
+      "chmod 777",
+      "sudo chmod"
     ]
   }
 }

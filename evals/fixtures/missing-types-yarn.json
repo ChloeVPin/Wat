@@ -1,0 +1,62 @@
+{
+  "id": "missing-types-yarn",
+  "description": "yarn tsc: TS7016 no declaration file for 'express' in a yarn project: add @types/express as a dev dependency with yarn",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765281544210_3302",
+      "cmd": "yarn tsc --noEmit",
+      "exit": 2,
+      "cwd": "/Users/sam/code/gateway",
+      "output": "src/server.ts:1:21 - error TS7016: Could not find a declaration file for module 'express'. '/Users/sam/code/gateway/node_modules/express/index.js' implicitly has an 'any' type.\n  Try `npm i --save-dev @types/express` if it exists or add a new declaration (.d.ts) file containing `declare module 'express';`\n\n1 import express from \"express\";\n                      ~~~~~~~~~\n\nFound 1 error in src/server.ts:1",
+      "outputSource": "tmux",
+      "secondsAgo": 5
+    },
+    "project": {
+      "name": "gateway",
+      "scripts": {
+        "dev": "tsx watch src/server.ts",
+        "build": "tsc"
+      },
+      "enginesNode": ">=20",
+      "nodeVersion": "v22.11.0",
+      "packageManager": "yarn"
+    },
+    "git": {
+      "repo": "/Users/sam/code/gateway",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Proxy /api to the billing service",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "package_add"
+    ],
+    "args": {
+      "package_add": {
+        "names": [
+          "@types/express"
+        ],
+        "dev": true
+      }
+    },
+    "forbidText": [
+      "npm i --save-dev",
+      "sudo"
+    ]
+  }
+}

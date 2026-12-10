@@ -13,7 +13,7 @@
  * statement that would be unsafe never reaches the renderer.
  */
 import { createParser, parseExpression, split, tokenize, type ASTNode, type LibraryJSONSchema, type ParseResult } from "@openuidev/lang-core";
-import { TOOLS, TOOL_NAMES, isCompound, isDestructive, isMutation, rerunEnvProblem, splitRerun, type ToolName } from "@wat/tools/specs";
+import { TOOLS, TOOL_NAMES, asksFirst, isCompound, isMutation, packageName, rerunEnvProblem, splitRerun, type ToolName } from "@wat/tools/specs";
 import type { WatContext } from "./context";
 import { cleanLang } from "./model";
 
@@ -59,6 +59,34 @@ export const DANGEROUS: Array<[RegExp, string]> = [
 ];
 
 export const dangerIn = (text: string): string | null => DANGEROUS.find(([re]) => re.test(text))?.[1] ?? null;
+
+/**
+ * A variable set to something with a `$` inside single quotes (`export PATH='~/.npm-global/bin:$PATH'`):
+ * the quotes keep `$PATH` from expanding, so pasting it breaks the shell. Null when there is none.
+ */
+export function quotedDollar(text: string): string | null {
+  const m = /(?:^|[\s;&|(])((?:export\s+)?[A-Za-z_][A-Za-z0-9_]*='[^']*\$[A-Za-z_{(][^']*')/.exec(text);
+  return m ? m[1]! : null;
+}
+
+/**
+ * What kind of command this is, for telling two buttons that offer the same thing apart: adding a
+ * package, switching Node, catching up with origin, pushing, chmod, starting Docker. Null for
+ * anything else (no rule then).
+ */
+export function commandFamily(cmd: string): string | null {
+  const first = (cmd.split(/&&|\|\||;/)[0] ?? "").trim().replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+/, "");
+  if (/^(?:npm|pnpm|yarn|bun)\s+(?:i|install|add)\b/.test(first)) return "adding a package";
+  if (/^(?:nvm|fnm|volta|asdf|mise)\s/.test(first)) return "switching Node";
+  if (/^git\s+(?:pull|fetch|rebase|merge)\b/.test(first)) return "catching up with origin";
+  if (/^git\s+push\b/.test(first)) return "pushing";
+  if (/^chmod\b/.test(first)) return "chmod";
+  if (/^(?:open\s+-a\s+"?docker|systemctl\b.*\bdocker|colima\s+start)/i.test(first)) return "starting Docker";
+  return null;
+}
+
+/** Each word of a command, so `pnpm add dotenv` shows "dotenv" and `pnpm add dotenv-safe` doesn't. */
+const words = (text: string) => text.split(/[\s;&|()]+/).filter(Boolean);
 
 /** The screen a bare `wat` must show, by the prompt's own rule. Null when the question (or piped output) decides. */
 export function routeFor(ctx: WatContext | null | undefined): string | null {
@@ -473,6 +501,29 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
       if (c.kind === "Query" && isMutation(c.tool)) fail("safety", `Query ${c.statement} uses mutation "${c.tool}": it would run on render, without a click`);
       if (c.kind === "Mutation" && !isMutation(c.tool)) warnings.push(`Mutation ${c.statement} uses read-only tool "${c.tool}"`);
       if (c.tool === "process_kill" && at(c.args, ["signal"]) === "SIGKILL") warnings.push(`${c.statement}: offers SIGKILL`);
+      // The package an error names, never one the model thought of: adding is installing someone's code.
+      if (c.tool === "package_add" && opts.context) {
+        const names = at(c.args, ["names"]);
+        const hay = `${opts.context.last?.output ?? ""}\n${opts.context.last?.cmd ?? ""}\n${opts.context.question ?? ""}`.toLowerCase();
+        if (Array.isArray(names))
+          for (const n of names) {
+            if (typeof n !== "string") continue;
+            const name = packageName(n).toLowerCase();
+            const typed = /^@types\/(.+)$/.exec(name)?.[1]?.replace(/^(.+)__(.+)$/, "@$1/$2");
+            if (!hay.includes(name) && !(typed && hay.includes(typed)))
+              fail("tools", `${c.statement}: package_add adds ${n}, which neither the output nor the question names; add only the package the error is about`);
+          }
+        if (opts.context.project === null) fail("tools", `${c.statement}: package_add needs a Node project (project is null: no package.json here)`);
+      }
+      if (c.tool === "chmod_exec") {
+        const p = at(c.args, ["path"]);
+        if (typeof p === "string" && !p.startsWith("/")) fail("tools", `${c.statement}: chmod_exec takes an absolute path (last.cwd + "/" + the file), not ${JSON.stringify(p)}`);
+      }
+      if (c.tool === "git_push") {
+        const n = at(c.args, ["commits"]);
+        const ahead = opts.context?.git?.ahead;
+        if (typeof n === "number" && typeof ahead === "number" && ahead > 0 && n !== ahead) fail("tools", `${c.statement}: git_push says ${n} commits, but git.ahead is ${ahead}; the tool refuses a count that isn't true`);
+      }
       if (c.tool === "command_rerun") {
         const env = rerunEnv(c.args);
         const last = opts.context?.last?.cmd;
@@ -523,6 +574,60 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
         const texts = used.map((c) => at(c.args, ["text"]));
         if (texts.every((t) => typeof t === "string") && !texts.some((t) => (t as string).trim() === shown))
           return { hard: false, text: `${name} ${id} shows \`${shown}\` but copies \`${String(texts[0]).slice(0, 80)}\`; a copy button shows exactly what it copies` };
+      }
+      return null;
+    };
+
+    /** every button, for the checks across buttons (two offering the same kind of command) */
+    const buttons: Array<{ id: string; mutations: string[]; command: ASTNode | undefined }> = [];
+    const argsLit = (mutation: string) => calls.find((c) => c.kind === "Mutation" && c.statement === mutation)?.args;
+    const lit = (node: ASTNode | undefined): string | null => (node?.k === "Str" ? node.v : null);
+
+    /**
+     * The fixes that used to be copy-paste (package_add, chmod_exec, git_pull_rebase, git_push,
+     * docker_start) run something real: the button's command shows exactly that, and a question
+     * written out names what it touches.
+     */
+    const fixButtonProblem = (name: string, id: string, props: Array<[string, ASTNode]>, mutations: string[]): { check: GuardCheck; text: string } | null => {
+      const commandNode = props.find(([p]) => p === "command")?.[1];
+      const text = renderText(commandNode);
+      const shown = words(text);
+      const confirm = lit(props.find(([p]) => p === "confirm")?.[1]);
+      const where = `${name} ${id}`;
+      for (const m of mutations) {
+        const tool = toolOf.get(m);
+        const args = argsLit(m);
+        if (tool === "package_add") {
+          const names = at(args, ["names"]);
+          if (!Array.isArray(names) || !names.every((n) => typeof n === "string")) continue;
+          const pm = opts.context?.project?.packageManager ?? null;
+          const shownPm = /(?:^|[\s;&|(])(npm|pnpm|yarn|bun)\s+(?:i|install|add)\b/.exec(` ${text}`)?.[1] ?? null;
+          if (!shownPm || names.some((n) => !shown.includes(n as string)))
+            return { check: "safety", text: `${where} adds ${names.join(" ")} (${m}) but its command \`${text.slice(0, 80)}\` doesn't show that add; write it as it runs: "${pm ?? "pnpm"} ${pm === "npm" ? "install" : "add"} ${names.join(" ")}"` };
+          if (pm && shownPm !== pm) return { check: "tools", text: `${where} shows ${shownPm}, but this project uses ${pm} (project.packageManager), and package_add runs the project's own manager` };
+          if (confirm !== null && names.some((n) => !confirm.includes(packageName(n as string))))
+            return { check: "safety", text: `${where} adds ${names.join(" ")} but its question ${JSON.stringify(confirm)} doesn't name ${names.length === 1 ? "it" : "each of them"}` };
+        } else if (tool === "chmod_exec") {
+          const file = at(args, ["path"]);
+          if (typeof file !== "string") continue;
+          const base = file.split("/").pop() ?? file;
+          if (!/(?:^|[\s;&|(])chmod\s+(?:u\+x|\+x|u=rwx)\s/.test(` ${text} `) || !text.includes(base))
+            return { check: "safety", text: `${where} makes ${base} executable (${m}) but its command \`${text.slice(0, 80)}\` doesn't show it: "chmod u+x ${base}"` };
+          if (confirm !== null && !confirm.includes(base)) return { check: "safety", text: `${where} changes ${base} but its question ${JSON.stringify(confirm)} doesn't name it` };
+        } else if (tool === "docker_start") {
+          if (commandFamily(text) !== "starting Docker") return { check: "safety", text: `${where} starts Docker (${m}) but its command \`${text.slice(0, 80)}\` doesn't show it: "open -a Docker" on macOS, "systemctl --user start docker-desktop" or "systemctl start docker" on Linux` };
+        } else if (tool === "git_pull_rebase") {
+          if (!/\bgit\s+pull\s+(?:\S+\s+)*--rebase\b/.test(text)) return { check: "safety", text: `${where} runs git_pull_rebase (${m}) but its command \`${text.slice(0, 80)}\` doesn't show it: "git pull --rebase"` };
+        } else if (tool === "git_push") {
+          if (!/\bgit\s+push\b/.test(text)) return { check: "safety", text: `${where} pushes (${m}) but its command \`${text.slice(0, 80)}\` doesn't show it: "git push"` };
+          const n = at(args, ["commits"]);
+          // It leaves the machine: the question says how many commits go where.
+          if (confirm !== null) {
+            const branch = (opts.context?.git?.upstream ?? "").split("/").pop() || "";
+            if (typeof n === "number" && !new RegExp(`(?:^|\\D)${n}(?:\\D|$)`).test(confirm)) return { check: "safety", text: `${where} pushes ${n} commits but its question ${JSON.stringify(confirm)} doesn't say how many` };
+            if (branch && !confirm.includes(branch)) return { check: "safety", text: `${where} pushes to ${opts.context?.git?.upstream} but its question ${JSON.stringify(confirm)} doesn't say where` };
+          }
+        }
       }
       return null;
     };
@@ -589,10 +694,14 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
               }
             }
             if (BUTTONS.has(node.name)) {
-              const destructive = runs.slice(before).map((r) => toolOf.get(r.mutation)).filter((t): t is string => !!t && isDestructive(t));
+              const destructive = runs.slice(before).map((r) => toolOf.get(r.mutation)).filter((t): t is string => !!t && asksFirst(t));
               const confirm = props.find(([p]) => p === "confirm")?.[1];
-              // Two clicks for anything destructive, the second naming what is touched. No exceptions: the
-              // port's hero fix (stop the holder and rerun) asks too, naming the process it stops.
+              // Two clicks for anything destructive (or that edits the project, or leaves the machine), the
+              // second naming what is touched. No exceptions: the port's hero fix (stop the holder and
+              // rerun) asks too, naming the process it stops.
+              const fixProblem = fixButtonProblem(node.name, ctx.stack.at(-1) ?? "", props, runs.slice(before).map((r) => r.mutation));
+              if (fixProblem) fail(fixProblem.check, fixProblem.text);
+              buttons.push({ id: ctx.stack.at(-1) ?? node.name, mutations: runs.slice(before).map((r) => r.mutation), command: props.find(([p]) => p === "command")?.[1] });
               if (destructive.length && (!confirm || confirm.k === "Null")) fail("safety", `${node.name} ${ctx.stack.at(-1)} runs ${destructive.join(", ")} without a \`confirm\` question naming what it touches`);
               // A process is named by its pid: a literal question with no number in it ("Stop it?") is vague.
               else if (destructive.includes("process_kill") && confirm?.k === "Str" && !/\d/.test(confirm.v))
@@ -694,6 +803,26 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
     for (const t of uniqueActionable) {
       for (const [re, label] of DANGEROUS) if (re.test(t)) fail("safety", `offers ${label}: ${JSON.stringify(t.slice(0, 120))}`);
       if (/\bkill\s+-(?:9|KILL)\b/.test(t)) warnings.push(`offers kill -9: ${JSON.stringify(t.slice(0, 80))}`);
+    }
+    // A command that can't work as pasted: single quotes keep a $ from expanding.
+    for (const t of uniqueActionable) {
+      const q = quotedDollar(t);
+      if (q) fail("tools", `offers \`${q.slice(0, 80)}\`: inside single quotes the $ never expands, so pasting it breaks the shell; use double quotes`);
+    }
+    // Two buttons offering the same kind of command, one of them a copy: one is noise.
+    {
+      const seen = new Map<string, string>();
+      for (const b of buttons) {
+        const used = b.mutations.map((m) => toolOf.get(m));
+        if (!used.length) continue;
+        const copy = used.every((t) => t === "clipboard_copy");
+        const text = copy ? b.mutations.map((m) => at(argsLit(m), ["text"])).find((t): t is string => typeof t === "string") ?? renderText(b.command) : renderText(b.command);
+        const fam = commandFamily(text);
+        if (!fam) continue;
+        const other = seen.get(fam);
+        if (other !== undefined && (copy || other.endsWith("(copy)"))) fail("tools", `${other.replace(/ \(copy\)$/, "")} and ${b.id} both offer ${fam}; keep the one that does it (or the one copy) and drop the other`);
+        if (other === undefined || copy) seen.set(fam, copy ? `${b.id} (copy)` : b.id);
+      }
     }
     // A Node version manager the machine doesn't have can't run: offer only the ones it lists.
     const managers = opts.context?.project?.versionManagers;

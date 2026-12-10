@@ -25,6 +25,9 @@ export function answer(ctx: WatContext): string {
   if (!q && last.exit && /EBADENGINE|ERR_PNPM_UNSUPPORTED_ENGINE/.test(out)) {
     return ex("node-version").replaceAll("/Users/sam/code/dashboard", last.cwd).replaceAll("dashboard", ctx.project?.name ?? "This project");
   }
+  // The fixes that run a tool, pointed at this command, project and repo.
+  const fixFor = fixScreen(ctx);
+  if (!q && last.exit && fixFor) return fixFor;
   if (/undo|commit|amend|revert/.test(q)) return ex("env").replaceAll("/Users/sam/code/api", repo);
   if (/disk|space|eating/.test(q)) return ex("disk");
   if (/branch/.test(q)) return ex("branches");
@@ -35,6 +38,51 @@ export function answer(ctx: WatContext): string {
   if (/gif|mov|mp4/.test(q)) return ex("gif").replaceAll("/Users/sam/Desktop/demo.mov", `${last.cwd}/${ctx.mediaFiles?.[0] ?? "demo.mov"}`);
   if (!q) return ex("home").replaceAll("2026-12-08", ctx.lastWorkday);
   return ex("ambiguous");
+}
+
+const lit = (v: unknown) => JSON.stringify(v);
+/** A missing npm package, a script that can't run, a push origin refused, Docker down: the recorded fix for this one. */
+function fixScreen(ctx: WatContext): string | null {
+  const last = ctx.last;
+  const out = last.output ?? "";
+  const cmd = last.cmd ?? "";
+  const rerun = last.historyId ? `rerun = Mutation("command_rerun", {historyId: ${lit(last.historyId)}})` : `rerun = Mutation("clipboard_copy", {text: ${lit(cmd)}})`;
+  const pkg = /Cannot find (?:module|package) '([^'.\/][^']*)'/.exec(out)?.[1];
+  if (pkg && ctx.project) {
+    const name = pkg.startsWith("@") ? pkg.split("/").slice(0, 2).join("/") : pkg.split("/")[0]!;
+    const pm = ctx.project.packageManager || "npm";
+    const add = `${pm} ${pm === "npm" ? "install" : "add"} ${name}`;
+    return `root = Screen([card])
+add = Mutation("package_add", {cwd: ${lit(last.cwd)}, names: [${lit(name)}]})
+${rerun}
+card = FixCard(${lit(`${name} isn't installed`)}, ${lit(`${ctx.project.name} doesn't list ${name} in package.json, so Node can't load it.`)}, [${lit(out.split("\n").find((l) => l.includes(pkg)) ?? "")}], "Cannot find", null, [fix], "missing-module")
+fix = ActionButton(${lit(`Add ${name} and rerun`)}, ${lit(`${add} && ${cmd}`)}, Action([@Run(add), @Run(rerun)]), "primary", add, ${lit(`Add ${name} to ${ctx.project.name} with ${pm}?`)}, ${lit(`Added ${name}`)})`;
+  }
+  const script = /permission denied: (\S+)/i.exec(out)?.[1] ?? /(\S+): Permission denied/.exec(out)?.[1];
+  if (script && !/EACCES/.test(out)) {
+    const rel = script.replace(/^\.\//, "");
+    const file = rel.startsWith("/") ? rel : `${last.cwd}/${rel}`;
+    const base = rel.split("/").pop()!;
+    return `root = Screen([card])
+exec = Mutation("chmod_exec", {path: ${lit(file)}})
+${rerun}
+card = FixCard(${lit(`${base} isn't executable`)}, "The script has no execute permission, so the shell wouldn't run it.", [${lit(out.split("\n").find((l) => /permission denied/i.test(l)) ?? "")}], "Permission denied", null, [fix], "permission")
+fix = ActionButton("Make it executable and rerun", ${lit(`chmod u+x ${rel} && ${cmd}`)}, Action([@Run(exec), @Run(rerun)]), "primary", exec, ${lit(`Make ${base} executable for you (u+x) and run it again?`)}, ${lit(`${base} can run`)})`;
+  }
+  const g = ctx.git;
+  if (/\[rejected\][^\n]*(?:non-fast-forward|fetch first)/.test(out) && g && g.ahead > 0) {
+    return `root = Screen([card])
+pull = Mutation("git_pull_rebase", {repo: ${lit(g.repo)}})
+push = Mutation("git_push", {repo: ${lit(g.repo)}, commits: ${g.ahead}})
+card = FixCard("Someone pushed first", ${lit(`${g.upstream} has commits you don't have. Bring them in first, then push your ${g.ahead}.`)}, [${lit(out.split("\n").find((l) => l.includes("[rejected]")) ?? "")}], "rejected", null, [fix, send], "push-rejected")
+fix = ActionButton(${lit(`Pull and replay your ${g.ahead} commit${g.ahead === 1 ? "" : "s"}`)}, "git pull --rebase", @Run(pull), "primary", pull, ${lit(`Pull the new commits from ${g.upstream} and replay yours on top? wat keeps a backup first.`)}, "Caught up with origin")
+send = ActionButton(${lit(`Push your ${g.ahead} commit${g.ahead === 1 ? "" : "s"}`)}, "git push", @Run(push), "secondary", push, ${lit(`Push ${g.ahead} commit${g.ahead === 1 ? "" : "s"} to ${g.upstream}? They leave this machine.`)}, "Pushed")`;
+  }
+  if (/Cannot connect to the Docker daemon|docker daemon is not running/i.test(out)) {
+    const start = /linux/i.test(ctx.os) ? "systemctl --user start docker-desktop" : "open -a Docker";
+    return ex("docker").replaceAll("h_1765301400000_i9", last.historyId ?? "").replaceAll("open -a Docker && docker compose up -d", `${start} && ${cmd}`).replaceAll("docker compose up -d again", `${cmd} again`);
+  }
+  return null;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

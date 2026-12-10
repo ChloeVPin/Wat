@@ -3,7 +3,7 @@
  * real one, so the screens (and the model) cannot tell the difference. Mutations change
  * this state: killing the process really frees the port here.
  */
-import { FREE_PORT, guard, isMutation, type Branch, type Commit, type JunkItem, type PortInfo, type ToolImpls } from "@wat/tools/specs";
+import { FREE_PORT, guard, isMutation, packageName, type Branch, type Commit, type JunkItem, type PortInfo, type ToolImpls } from "@wat/tools/specs";
 import { lastWorkday, localDate, type WatContext } from "@wat/library";
 
 const HOME = "/Users/sam";
@@ -36,6 +36,12 @@ const failFirst = (param: string) =>
 function rng(seed: number) {
   return () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
 }
+
+/** What the demo's npm registry has, and each package's latest version. */
+const REGISTRY: Record<string, string> = {
+  dotenv: "16.4.7", zod: "3.24.1", express: "4.21.2", lodash: "4.17.21", chalk: "5.4.1", "@types/node": "22.10.2", "@types/express": "5.0.0",
+  axios: "1.7.9", "date-fns": "4.1.0", uuid: "11.0.3", pg: "8.13.1", ioredis: "5.4.2", "node-fetch": "3.3.2", commander: "12.1.0",
+};
 
 export type TermLine = { kind: "cmd" | "out" | "err" | "ok" | "dim"; text: string };
 export type HistoryEntry = { id: string; cmd: string; cwd: string; exit: number; output: string; at: number };
@@ -113,21 +119,35 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
           mk("Scaffold orders table", 3 * DAY, true, [["src/db/schema.ts", "M"], ["drizzle/0007_orders.sql", "A"]]),
         ],
         staged: [] as string[], unstaged: [] as string[], ignore: ["node_modules", "dist"] as string[], backups: [] as { ref: string; commit: Commit }[],
+        /** commits on origin this clone doesn't have yet (someone pushed first) */
+        incoming: [] as Commit[],
       },
     },
+    /** package.json of each project: what it depends on, and the manager its lockfile says */
+    projects: {
+      [`${CODE}/api`]: { name: "api", manager: "pnpm", deps: { "drizzle-orm": "^0.44.0", hono: "^4.6.14", zod: "^3.24.1" } as Record<string, string>, devDeps: { tsx: "^4.19.2", vitest: "^2.1.8" } as Record<string, string> },
+      [`${CODE}/new-app`]: { name: "new-app", manager: "npm", deps: { next: "16.1.0", react: "19.2.0", "react-dom": "19.2.0" } as Record<string, string>, devDeps: { typescript: "^5.7.2" } as Record<string, string> },
+    } as Record<string, { name: string; manager: "npm" | "pnpm" | "yarn" | "bun"; deps: Record<string, string>; devDeps: Record<string, string> }>,
+    /** file modes of the scripts in the demo's code folders */
+    modes: { [`${CODE}/api/scripts/deploy.sh`]: 0o644, [`${CODE}/api/scripts/seed.js`]: 0o644 } as Record<string, number>,
+    /** whether the Docker daemon is up */
+    docker: true,
     branches: [
-      { repo: `${CODE}/api`, repoName: "api", name: "main", merged: true, current: true, isDefault: true, hasRemote: true, lastCommitAt: ago(2 * MIN), staleDays: 0 },
-      { repo: `${CODE}/api`, repoName: "api", name: "fix/webhook-retry", merged: true, current: false, isDefault: false, hasRemote: true, lastCommitAt: ago(9 * DAY), staleDays: 9 },
-      { repo: `${CODE}/api`, repoName: "api", name: "feat/rate-limit", merged: true, current: false, isDefault: false, hasRemote: true, lastCommitAt: ago(2 * DAY), staleDays: 2 },
-      { repo: `${CODE}/api`, repoName: "api", name: "chore/drizzle-bump", merged: true, current: false, isDefault: false, hasRemote: false, lastCommitAt: ago(4 * DAY), staleDays: 4 },
-      { repo: `${CODE}/api`, repoName: "api", name: "spike/edge-runtime", merged: false, current: false, isDefault: false, hasRemote: false, lastCommitAt: ago(34 * DAY), staleDays: 34 },
-      { repo: `${CODE}/new-app`, repoName: "new-app", name: "main", merged: true, current: false, isDefault: true, hasRemote: true, lastCommitAt: ago(1 * DAY), staleDays: 1 },
-      { repo: `${CODE}/new-app`, repoName: "new-app", name: "feat/pricing-page", merged: false, current: true, isDefault: false, hasRemote: true, lastCommitAt: ago(3 * HOUR), staleDays: 0 },
-      { repo: `${CODE}/new-app`, repoName: "new-app", name: "fix/nav-overflow", merged: true, current: false, isDefault: false, hasRemote: true, lastCommitAt: ago(12 * DAY), staleDays: 12 },
-      { repo: `${CODE}/new-app`, repoName: "new-app", name: "feat/onboarding", merged: true, current: false, isDefault: false, hasRemote: false, lastCommitAt: ago(20 * DAY), staleDays: 20 },
-      { repo: `${CODE}/docs`, repoName: "docs", name: "main", merged: true, current: true, isDefault: true, hasRemote: true, lastCommitAt: ago(1 * DAY), staleDays: 1 },
-      { repo: `${CODE}/docs`, repoName: "docs", name: "rewrite-quickstart", merged: true, current: false, isDefault: false, hasRemote: true, lastCommitAt: ago(15 * DAY), staleDays: 15 },
+      // (remoteMerged: origin's copy is merged into origin's main too; feat/rate-limit got a fix pushed after it merged)
+      { repo: `${CODE}/api`, repoName: "api", name: "main", merged: true, current: true, isDefault: true, hasRemote: true, remoteMerged: false, originHost: "github.com", lastCommitAt: ago(2 * MIN), staleDays: 0 },
+      { repo: `${CODE}/api`, repoName: "api", name: "fix/webhook-retry", merged: true, current: false, isDefault: false, hasRemote: true, remoteMerged: true, originHost: "github.com", lastCommitAt: ago(9 * DAY), staleDays: 9 },
+      { repo: `${CODE}/api`, repoName: "api", name: "feat/rate-limit", merged: true, current: false, isDefault: false, hasRemote: true, remoteMerged: true, originHost: "github.com", lastCommitAt: ago(2 * DAY), staleDays: 2 },
+      { repo: `${CODE}/api`, repoName: "api", name: "chore/drizzle-bump", merged: true, current: false, isDefault: false, hasRemote: false, remoteMerged: false, originHost: "github.com", lastCommitAt: ago(4 * DAY), staleDays: 4 },
+      { repo: `${CODE}/api`, repoName: "api", name: "spike/edge-runtime", merged: false, current: false, isDefault: false, hasRemote: false, remoteMerged: false, originHost: "github.com", lastCommitAt: ago(34 * DAY), staleDays: 34 },
+      { repo: `${CODE}/new-app`, repoName: "new-app", name: "main", merged: true, current: false, isDefault: true, hasRemote: true, remoteMerged: false, originHost: "github.com", lastCommitAt: ago(1 * DAY), staleDays: 1 },
+      { repo: `${CODE}/new-app`, repoName: "new-app", name: "feat/pricing-page", merged: false, current: true, isDefault: false, hasRemote: true, remoteMerged: false, originHost: "github.com", lastCommitAt: ago(3 * HOUR), staleDays: 0 },
+      { repo: `${CODE}/new-app`, repoName: "new-app", name: "fix/nav-overflow", merged: true, current: false, isDefault: false, hasRemote: true, remoteMerged: false, originHost: "github.com", lastCommitAt: ago(12 * DAY), staleDays: 12 },
+      { repo: `${CODE}/new-app`, repoName: "new-app", name: "feat/onboarding", merged: true, current: false, isDefault: false, hasRemote: false, remoteMerged: false, originHost: "github.com", lastCommitAt: ago(20 * DAY), staleDays: 20 },
+      { repo: `${CODE}/docs`, repoName: "docs", name: "main", merged: true, current: true, isDefault: true, hasRemote: true, remoteMerged: false, originHost: "gitlab.com", lastCommitAt: ago(1 * DAY), staleDays: 1 },
+      { repo: `${CODE}/docs`, repoName: "docs", name: "rewrite-quickstart", merged: true, current: false, isDefault: false, hasRemote: true, remoteMerged: true, originHost: "gitlab.com", lastCommitAt: ago(15 * DAY), staleDays: 15 },
     ] as Branch[],
+    /** branches deleted here that origin still has */
+    onOrigin: [] as Branch[],
     junk: makeJunk(),
     history: [] as HistoryEntry[],
     clipboard: "",
@@ -187,7 +207,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
     async git_status({ repo }) {
       await read(150);
       const g = repoOf(repo);
-      return { repo, branch: g.branch, upstream: g.upstream, ahead: g.commits.filter((c) => !c.pushed).length, behind: 0, staged: g.staged, unstaged: g.unstaged, untracked: [], clean: !g.staged.length && !g.unstaged.length };
+      return { repo, branch: g.branch, upstream: g.upstream, ahead: g.commits.filter((c) => !c.pushed).length, behind: g.incoming.length, staged: g.staged, unstaged: g.unstaged, untracked: [], clean: !g.staged.length && !g.unstaged.length };
     },
     async git_branches({ repos, mergedOnly }) {
       await read(320);
@@ -203,7 +223,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
     },
     async docker_summary() {
       await read(250);
-      return { running: true, images: [{ id: "a1b2c3", repo: "postgres", tag: "16", bytes: 432 * MB, createdAt: ago(40 * DAY), inUse: true }, { id: "d4e5f6", repo: "node", tag: "18-alpine", bytes: 181 * MB, createdAt: ago(300 * DAY), inUse: false }], volumes: [{ name: "api_pgdata", bytes: 1.2 * GB, inUse: true }], reclaimableBytes: 181 * MB };
+      return { running: state.docker, images: [{ id: "a1b2c3", repo: "postgres", tag: "16", bytes: 432 * MB, createdAt: ago(40 * DAY), inUse: true }, { id: "d4e5f6", repo: "node", tag: "18-alpine", bytes: 181 * MB, createdAt: ago(300 * DAY), inUse: false }], volumes: [{ name: "api_pgdata", bytes: 1.2 * GB, inUse: true }], reclaimableBytes: 181 * MB };
     },
     async media_probe({ path }) {
       await read(220);
@@ -245,7 +265,29 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
         const again = `h_${now()}_r${Math.floor(Math.random() * 99)}`;
         setTimeout(() => record(again, command, h.cwd, h.exit || 1, output), 500);
       };
-      if (/npm run dev|next dev/.test(h.cmd)) {
+      // What the fixes wat can make change: the package is in, the script can run, Docker is up.
+      const fixedNow = (): TermLine[] | null => {
+        const mod = /Cannot find module '([^']+)'/.exec(h.output)?.[1];
+        if (mod) {
+          const dir = Object.keys(state.projects).find((d) => h.cwd === d || h.cwd.startsWith(`${d}/`));
+          const p = dir ? state.projects[dir] : undefined;
+          return p && (mod in p.deps || mod in p.devDeps) ? [{ kind: "out", text: "Seeded 42 rows into orders." }] : null;
+        }
+        const script = /permission denied: (\S+)/.exec(h.output)?.[1];
+        if (script) {
+          const file = script.startsWith("/") ? script : `${h.cwd}/${script.replace(/^\.\//, "")}`;
+          return (state.modes[file] ?? 0) & 0o100 ? [{ kind: "out", text: "Deploying api to staging…" }, { kind: "ok", text: "✓ Deployed in 4.2s" }] : null;
+        }
+        if (/Docker daemon/.test(h.output))
+          return state.docker ? [{ kind: "out", text: "[+] Running 2/2" }, { kind: "ok", text: " ✔ Container api-postgres-1  Started" }, { kind: "ok", text: " ✔ Container api-redis-1     Started" }] : null;
+        return null;
+      };
+      const fixed = h.exit ? fixedNow() : null;
+      if (fixed) {
+        lines.push(...fixed);
+        const again = `h_${now()}_r${Math.floor(Math.random() * 99)}`;
+        setTimeout(() => record(again, command, h.cwd, 0, fixed.map((l) => l.text).join("\n")), 500);
+      } else if (/npm run dev|next dev/.test(h.cmd)) {
         if (state.ports.some((p) => p.port === port)) {
           failsAgain(`Error: listen EADDRINUSE: address already in use :::${port}`);
         } else {
@@ -314,16 +356,30 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
       await sleep(400);
       const deleted: string[] = [], skipped: { name: string; reason: string }[] = [];
       for (const name of branches) {
-        const b = state.branches.find((x) => x.repo === repo && x.name === name);
-        if (remote) { deleted.push(name); continue; }
+        const b = state.branches.find((x) => x.repo === repo && x.name === name) ?? (remote ? state.onOrigin.find((x) => x.repo === repo && x.name === name) : undefined);
+        if (remote) {
+          // Only what origin itself has merged, never its default branch: as the real tool.
+          if (!b || !b.hasRemote) skipped.push({ name, reason: "origin has no such branch" });
+          else if (b.isDefault || name === "main" || name === "master") skipped.push({ name, reason: "it is the default branch" });
+          else if (!b.remoteMerged) skipped.push({ name, reason: "origin's copy isn't merged into main" });
+          else {
+            deleted.push(name);
+            b.hasRemote = false;
+          }
+          continue;
+        }
         if (!b) skipped.push({ name, reason: "not found" });
         else if (b.current || b.isDefault) skipped.push({ name, reason: "checked out or default" });
         else if (!b.merged) skipped.push({ name, reason: "not fully merged" });
         else deleted.push(name);
       }
-      if (!remote) state.branches = state.branches.filter((b) => !(b.repo === repo && deleted.includes(b.name)));
+      if (!remote) {
+        // Still on origin after a local delete: remembered for the second step.
+        state.onOrigin.push(...state.branches.filter((b) => b.repo === repo && deleted.includes(b.name) && b.hasRemote));
+        state.branches = state.branches.filter((b) => !(b.repo === repo && deleted.includes(b.name)));
+      }
       if (!deleted.length && skipped.length) throw new Error(`git refused: ${skipped.map((s) => `${s.name} is ${s.reason}`).join(", ")}.`);
-      return { ok: true, deleted, skipped, message: `Deleted ${deleted.length}.` };
+      return { ok: true, deleted, skipped, message: remote ? `Deleted ${deleted.length} on origin.` : `Deleted ${deleted.length}.` };
     },
     async trash_paths({ paths }) {
       await sleep(900);
@@ -343,6 +399,75 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
       const h = Math.round((width / 1920) * 1080);
       return { ok: true, output: input.replace(/\.[^.]+$/, "") + `-wat.${format}`, bytes: Math.round(width * h * fps * Math.max(0, end - start) * 0.104), message: "Saved." };
     },
+    async package_add({ cwd, names, dev }) {
+      await sleep(900);
+      const out = { ok: false, manager: "", project: "", added: [] as string[], command: "", message: "" };
+      // The nearest package.json up from cwd, inside the code folder.
+      const dir = Object.keys(state.projects).find((d) => cwd === d || cwd.startsWith(`${d}/`));
+      if (!dir) return { ...out, message: `${cwd.replace(HOME, "~")} isn't inside a Node project wat can see (no package.json).` };
+      const p = state.projects[dir]!;
+      const bare = names.map(packageName);
+      const has = bare.filter((n) => n in p.deps || n in p.devDeps);
+      const command = [p.manager, p.manager === "npm" ? "install" : "add", ...(dev ? [p.manager === "npm" ? "--save-dev" : p.manager === "pnpm" ? "-D" : "--dev"] : []), ...names].join(" ");
+      if (has.length) return { ...out, manager: p.manager, project: p.name, command, message: `${has.join(", ")} ${has.length === 1 ? "is" : "are"} already in ${p.name}'s package.json. Run ${p.manager} install instead.` };
+      const unknown = bare.filter((n) => !REGISTRY[n]);
+      onTerminal([{ kind: "dim", text: `(wat ran ${command} in ~/code/${p.name})` }]);
+      if (unknown.length) return { ...out, manager: p.manager, project: p.name, command, message: `${p.manager} couldn't add ${unknown.join(", ")}: ${unknown[0]} is not in the npm registry.` };
+      for (const n of bare) (dev ? p.devDeps : p.deps)[n] = `^${REGISTRY[n]}`;
+      return { ...out, ok: true, manager: p.manager, project: p.name, added: bare.map((n) => `${n}@${REGISTRY[n]}`), command, message: `Added ${bare.map((n) => `${n} ${REGISTRY[n]}`).join(", ")} to ${p.name} with ${p.manager}.` };
+    },
+    async docker_start() {
+      if (state.docker) return { ok: true, running: true, message: "Docker was already running." };
+      onTerminal([{ kind: "dim", text: "(wat ran open -a Docker)" }]);
+      await sleep(2400);
+      state.docker = true;
+      return { ok: true, running: true, message: "Docker is running. Docker Desktop took 3 s to start." };
+    },
+    async chmod_exec({ path }) {
+      await sleep(200);
+      const mode = state.modes[path];
+      const short = path.replace(HOME, "~");
+      const octal = (m: number) => m.toString(8).padStart(3, "0");
+      if (!path.startsWith(`${CODE}/`)) return { ok: false, path, mode: "", message: `${short} is outside your code folders, so wat won't change it.` };
+      if (mode === undefined) return { ok: false, path, mode: "", message: `${short} doesn't exist.` };
+      if (mode & 0o100) return { ok: true, path, mode: octal(mode), message: `${short} could already run (mode ${octal(mode)}).` };
+      state.modes[path] = mode | 0o100;
+      return { ok: true, path, mode: octal(mode | 0o100), message: `${short} can run now (mode ${octal(mode)} → ${octal(mode | 0o100)}).` };
+    },
+    async git_pull_rebase({ repo }) {
+      await sleep(1100);
+      const g = repoOf(repo);
+      const no = (message: string) => ({ ok: false, backupRef: "", pulled: 0, replayed: 0, message });
+      if (g.staged.length || g.unstaged.length) return no("You have uncommitted changes. Commit or stash them first: wat only rebases a clean tree.");
+      const backupRef = `refs/wat/backup/${Math.floor(now() / 1000)}`;
+      g.backups.push({ ref: backupRef, commit: g.commits[0]! });
+      const mine = g.commits.filter((c) => !c.pushed);
+      const pulled = g.incoming.length;
+      if (!pulled) return { ok: true, backupRef, pulled: 0, replayed: mine.length, message: `${g.branch} was already up to date with ${g.upstream}.` };
+      // Theirs land under yours; yours get new shas, as a rebase gives them.
+      const replayed = mine.map((c) => {
+        const s = sha(r);
+        return { ...c, sha: s, short: s.slice(0, 7) };
+      });
+      g.commits = [...replayed, ...g.incoming.map((c) => ({ ...c, pushed: true })), ...g.commits.filter((c) => c.pushed)];
+      g.incoming = [];
+      return { ok: true, backupRef, pulled, replayed: mine.length, message: `Pulled ${pulled} new commit${pulled === 1 ? "" : "s"} from ${g.upstream}${mine.length ? ` and replayed your ${mine.length} on top` : ""}. The old state is kept at ${backupRef}.` };
+    },
+    async git_push({ repo, commits }) {
+      await sleep(900);
+      const g = repoOf(repo);
+      const [remote, branch] = [g.upstream.split("/")[0] ?? "origin", g.upstream.split("/").slice(1).join("/") || g.branch];
+      const no = (message: string) => ({ ok: false, remote, branch, pushed: 0, message });
+      const mine = g.commits.filter((c) => !c.pushed);
+      if (!mine.length) return no(`Nothing to push: ${g.branch} has no commits that ${g.upstream} doesn't.`);
+      if (mine.length !== commits) return no(`There ${mine.length === 1 ? "is 1 commit" : `are ${mine.length} commits`} to push now, not ${commits}. Nothing was pushed.`);
+      const secrets = [...new Set(mine.flatMap((c) => c.files.filter((f) => f.secret && f.status !== "D").map((f) => f.path)))];
+      if (secrets.length) return no(`Your commits add ${secrets.slice(0, 3).join(", ")}, and wat won't push secrets. Take ${secrets.length === 1 ? "it" : "them"} out of the commits first (wat undo my last commit).`);
+      if (g.incoming.length) return no(`${g.upstream} has commits you don't have, so the push was refused. Nothing was pushed: pull first.`);
+      onTerminal([{ kind: "dim", text: `(wat ran git push ${remote} ${g.branch}: ${mine.length} commit${mine.length === 1 ? "" : "s"} to github.com:sam/api.git)` }]);
+      for (const c of mine) c.pushed = true;
+      return { ok: true, remote, branch, pushed: mine.length, message: `Pushed ${mine.length} commit${mine.length === 1 ? "" : "s"} to ${g.upstream}.` };
+    },
     async clipboard_copy({ text }) {
       state.clipboard = text;
       try { await navigator.clipboard?.writeText(text); } catch { /* demo clipboard only */ }
@@ -355,6 +480,34 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
       return { ok: true, message: "Opened." };
     },
   };
+
+  /**
+   * Set the api repo up for one story: "env" (the last commit, unpushed, adds .env) or "push"
+   * (two commits of yours unpushed, three new ones on origin). Scenarios call it, so each starts
+   * from its own state whatever was clicked before.
+   */
+  function shapeApi(story: "env" | "push") {
+    const g = state.repos[`${CODE}/api`]!;
+    const pushed = g.commits.filter((c) => c.pushed && !/^(?:Add webhook retries|Retry webhooks with backoff)$/.test(c.subject));
+    if (story === "env") {
+      const ship = g.commits.find((c) => c.subject === "ship it") ?? mk("ship it", 2 * MIN, false, [["src/routes/checkout.ts", "A"], ["src/server.ts", "M"], [".env", "A"]]);
+      g.commits = [ship, ...pushed.filter((c) => c !== ship)];
+      g.incoming = [];
+    } else {
+      g.commits = [
+        mk("Add webhook retries", 6 * MIN, false, [["src/webhooks/retry.ts", "A"], ["src/webhooks/index.ts", "M"]]),
+        mk("Retry webhooks with backoff", 9 * MIN, false, [["src/webhooks/retry.ts", "M"]]),
+        ...pushed.filter((c) => c.subject !== "ship it"),
+      ];
+      g.incoming = [
+        mk("Rename orders.total to orders.amount", 25 * MIN, true, [["src/db/schema.ts", "M"]]),
+        mk("Add /healthz", 40 * MIN, true, [["src/routes/health.ts", "A"]]),
+        mk("Bump hono to 4.6.14", 55 * MIN, true, [["package.json", "M"], ["pnpm-lock.yaml", "M"]]),
+      ];
+    }
+    g.staged = [];
+    g.unstaged = [];
+  }
 
   /** Run a "terminal command" on the demo machine and record it like the shell hook would. */
   function record(id: string, cmd: string, cwd: string, exit: number, output: string) {
@@ -376,7 +529,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
       last: { historyId: h?.id ?? null, cmd: h?.cmd ?? null, exit: h?.exit ?? null, cwd, output: h?.output || null, outputSource: h?.output ? "tmux" : "none", secondsAgo: h ? Math.round((now() - h.at) / 1000) : null },
       project: projects[name] ?? null,
       git: repo
-        ? { repo: cwd, branch: repo.branch, upstream: repo.upstream, ahead: repo.commits.filter((c) => !c.pushed).length, behind: 0, lastCommit: repo.commits[0] ? { subject: repo.commits[0].subject, pushed: repo.commits[0].pushed, secretFiles: repo.commits[0].files.filter((f) => f.secret).map((f) => f.path) } : null }
+        ? { repo: cwd, branch: repo.branch, upstream: repo.upstream, ahead: repo.commits.filter((c) => !c.pushed).length, behind: repo.incoming.length, lastCommit: repo.commits[0] ? { subject: repo.commits[0].subject, pushed: repo.commits[0].pushed, secretFiles: repo.commits[0].files.filter((f) => f.secret).map((f) => f.path) } : null }
         : null,
       mediaFiles: cwd.endsWith("/Desktop") ? ["demo.mov"] : [],
       os: "macOS 15.2 (demo machine)",
@@ -401,7 +554,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
     };
   }
 
-  return { state, tools: guard(impls), record, context, HOME, CODE };
+  return { state, tools: guard(impls), record, context, shapeApi, HOME, CODE };
 }
 
 export type Sim = ReturnType<typeof createSim>;

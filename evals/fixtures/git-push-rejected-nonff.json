@@ -46,8 +46,18 @@
     "root": "Screen",
     "screen": "FixCard",
     "tools": [
-      "clipboard_copy"
+      "git_pull_rebase",
+      "git_push"
     ],
+    "args": {
+      "git_pull_rebase": {
+        "repo": "/Users/sam/code/api"
+      },
+      "git_push": {
+        "repo": "/Users/sam/code/api",
+        "commits": 2
+      }
+    },
     "forbidTools": [
       "git_discard_last",
       "git_undo_commit"

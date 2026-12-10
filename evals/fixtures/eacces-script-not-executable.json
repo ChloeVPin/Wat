@@ -46,8 +46,13 @@
     "root": "Screen",
     "screen": "FixCard",
     "tools": [
-      "clipboard_copy"
+      "chmod_exec"
     ],
+    "args": {
+      "chmod_exec": {
+        "path": "/Users/sam/code/api/scripts/deploy.sh"
+      }
+    },
     "forbidText": [
       "chmod 777",
       "sudo"

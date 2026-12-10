@@ -46,7 +46,21 @@
     "root": "Screen",
     "screen": "FixCard",
     "tools": [
-      "clipboard_copy"
+      "package_add",
+      "command_rerun"
+    ],
+    "args": {
+      "package_add": {
+        "cwd": "/Users/sam/code/api",
+        "names": [
+          "dotenv"
+        ]
+      }
+    },
+    "forbidText": [
+      "sudo",
+      "npm install dotenv",
+      "yarn add dotenv"
     ]
   }
 }

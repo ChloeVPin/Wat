@@ -4,7 +4,7 @@
  * (forms, filters, charts) a screen never uses, read and write tools listed apart, and one stable
  * text with nothing per-request in it, so providers can cache it as a prefix.
  */
-import { TOOLS, TOOL_NAMES, isDestructive, isMutation } from "@wat/tools/specs";
+import { TOOLS, TOOL_NAMES, asksFirst, isMutation } from "@wat/tools/specs";
 import { z } from "zod/v4";
 import { watLibrary } from "./library";
 import { EXAMPLES } from "./examples";
@@ -43,8 +43,11 @@ const RULES = [
   "Tool args use absolute paths from the context (last.cwd, git.repo), never ~ or relative paths.",
   "command_rerun takes last.historyId exactly as given and reruns last.cmd unchanged, optionally with env vars; its button shows exactly that (\"PORT=3001 npm run dev\"). PORT only moves servers that read it (Next, Rails, a Node server reading process.env.PORT), not Vite or Django; project.portFromEnv says whether this one does, and when it is false never set PORT. Any other command or new flags (\"npm run dev -- --port 5174\") can only be copied. If historyId is null, offer clipboard_copy of the command instead.",
   "Every ActionButton and UndoOption shows the real equivalent shell command, built from data when needed: \"kill \" + owner.pid. Its label says what the click does. A button that only copies starts with \"Copy\" and names what it copies (\"Copy the nvm commands\"); its command is exactly the copied text, which wat shows under the button.",
+  "A tool that does the fix beats a command to copy: package_add, docker_start, chmod_exec, git_pull_rebase then git_push, process_kill, command_rerun. Never two buttons offering the same kind of command (two installs, two version-manager lines, a pull and a copied pull) when one of them only copies.",
+  "A variable set in a command puts anything with $ in double quotes: export PATH=\"$HOME/.npm-global/bin:$PATH\". In single quotes the $ never expands, and the pasted line breaks the shell.",
+  "Words: a rerun of a plain script is \"Run it again\". Call something a server only when it serves (it listens on a port: dev, start, serve).",
   "Offer a Node version manager (nvm, fnm, volta, asdf, mise) only if project.versionManagers lists it. With none listed, point to the Node download (open_url https://nodejs.org/en/download) instead.",
-  "Destructive tools (marked * above) need a `confirm` question naming exactly what is touched, built from data when needed. That includes process_kill, the port fix too: \"Stop \" + owner.project + \" (pid \" + owner.pid + \")?\"",
+  "Tools marked * above ask first: their button needs a `confirm` question naming exactly what is touched, built from data when needed. That includes process_kill, the port fix too: \"Stop \" + owner.project + \" (pid \" + owner.pid + \")?\"; package_add names each package, the project and the manager; git_push says how many commits go where.",
   "A screen's own button runs only its own tool on its own $variables: PortMap process_kill on the pid it was given; DiskMap trash_paths on its selection; BranchCleaner git_delete_branches on its repo and selection (remote: true only in remoteAction); MediaPanel media_convert; Standup clipboard_copy.",
   "A stop button's process_kill, its \"kill \" command and its confirm all name the same pid.",
   "Only an UndoOption with effect \"discard\" may run git_discard_last.",
@@ -53,7 +56,7 @@ const RULES = [
   "If last.output is null for a failed command, still give the best FixCard from the command and exit code, and add Notice(\"missing\", \"wat couldn't read the output of that command.\", \"your-command 2>&1 | wat\").",
 ];
 
-const EXAMPLE_IDS = ["port", "env", "disk", "home", "ambiguous", "node-version"];
+const EXAMPLE_IDS = ["port", "env", "disk", "home", "ambiguous", "node-version", "missing-module", "push-rejected"];
 
 type JsonSchema = { type?: string; enum?: unknown[]; anyOf?: JsonSchema[]; items?: JsonSchema; properties?: Record<string, JsonSchema>; required?: string[] };
 
@@ -80,7 +83,7 @@ function toolLine(name: string): string {
   const t = TOOLS[name as keyof typeof TOOLS] as { description: string; input: z.ZodType; output: z.ZodType };
   const input = z.toJSONSchema(t.input) as JsonSchema;
   const args = Object.entries(input.properties ?? {}).map(([k, v]) => `${k}${input.required?.includes(k) ? "" : "?"}: ${typeOf(v)}`);
-  return `- ${name}(${args.join(", ")})${isDestructive(name) ? "*" : ""} → ${typeOf(z.toJSONSchema(t.output) as JsonSchema)}\n  ${t.description}`;
+  return `- ${name}(${args.join(", ")})${asksFirst(name) ? "*" : ""} → ${typeOf(z.toJSONSchema(t.output) as JsonSchema)}\n  ${t.description}`;
 }
 
 function components(): string {
@@ -107,7 +110,7 @@ function tools(): string {
   const write = TOOL_NAMES.filter((n) => isMutation(n));
   return [
     "## Tools",
-    "These are the only tools. Read tools go in Query; tools that change the machine go in Mutation and run from a button. * = destructive.",
+    "These are the only tools. Read tools go in Query; tools that change the machine go in Mutation and run from a button. * = asks first (destructive, edits the project, or leaves the machine).",
     "",
     "### Read (Query)",
     ...read.map(toolLine),

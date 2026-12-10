@@ -51,6 +51,8 @@ export const Branch = z.object({
   repo: z.string(), repoName: z.string(), name: z.string(),
   merged: z.boolean().describe("fully merged into the default branch"),
   current: z.boolean(), isDefault: z.boolean(), hasRemote: z.boolean(),
+  remoteMerged: z.boolean().default(false).describe("origin has this branch and every commit of it is in the default branch: safe to delete there too"),
+  originHost: z.string().default("").describe("where origin lives (github.com); empty when the repo has no origin"),
   lastCommitAt: iso, staleDays: z.number(),
 });
 export type Branch = z.infer<typeof Branch>;
@@ -104,6 +106,38 @@ export function isCompound(cmd: string): boolean {
   return /;|&&|\|\||\||\n/.test(cmd.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, ""));
 }
 
+// ───────────────────────── package_add names ─────────────────────────
+
+/**
+ * A plain registry package as the user would type it: `dotenv`, `@types/node`, optionally with a
+ * version range (`zod@^4`, `react@19.1.0`, `vite@latest`). Never a flag, a URL, `git:`, `file:`,
+ * `link:`, `npm:` (an alias), a path or a tarball: those install code from somewhere else.
+ */
+const PKG_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/i;
+const PKG_RANGE = /^(?:latest|next|\*|[xX]|(?:\^|~|>=|<=|>|<|=)?v?\d+(?:\.(?:\d+|[xX*]))?(?:\.(?:\d+|[xX*]))?(?:-[0-9A-Za-z.-]+)?)$/;
+
+/** Why `spec` is not a plain registry package, or null when it is. */
+export function packageSpecProblem(spec: string): string | null {
+  if (typeof spec !== "string" || !spec) return "empty";
+  if (spec.length > 214) return "longer than a package name can be";
+  const at = spec.indexOf("@", 1);
+  const name = at > 0 ? spec.slice(0, at) : spec;
+  const range = at > 0 ? spec.slice(at + 1) : null;
+  if (!PKG_NAME.test(name)) return `"${spec}" is not a package name (no flags, URLs, git:, file:, link:, npm: or paths)`;
+  if (/\.(?:tgz|tar|tar\.gz)$/i.test(name) || name === "node_modules" || name === "favicon.ico") return `"${spec}" would install a file, not a package from the registry`;
+  if (range !== null && !PKG_RANGE.test(range)) return `"${range}" is not a version range wat installs (^1.2, ~1.2.3, 1.x, latest)`;
+  return null;
+}
+/** The package name without its version range: "@types/node@^22" → "@types/node". */
+export const packageName = (spec: string) => {
+  const at = spec.indexOf("@", 1);
+  return at > 0 ? spec.slice(0, at) : spec;
+};
+const PackageSpec = z.string().superRefine((s, ctx) => {
+  const p = packageSpecProblem(s);
+  if (p) ctx.addIssue({ code: "custom", message: p });
+});
+
 // ───────────────────────── tool table ─────────────────────────
 
 type Def = {
@@ -112,6 +146,8 @@ type Def = {
   output: z.ZodType;
   mutation?: boolean;
   destructive?: boolean;
+  /** not destructive, but still asks first: its button needs a `confirm` naming what it touches (it edits the project, or leaves the machine) */
+  asks?: boolean;
 };
 const def = <D extends Def>(d: D) => d;
 
@@ -261,7 +297,7 @@ export const TOOLS = {
   }),
   git_delete_branches: def({
     mutation: true, destructive: true,
-    description: "Delete merged local branches with `git branch -d` (never -D). `remote: true` also deletes them on origin and must be a separate explicit step.",
+    description: "Delete merged local branches with `git branch -d` (never -D). `remote: true` deletes them on origin instead, only those origin has merged into the default branch: a separate explicit step that leaves the machine.",
     input: z.object({ repo: z.string(), branches: z.array(z.string()), remote: z.boolean().optional() }),
     output: z.object({ ok: z.boolean(), deleted: z.array(z.string()), skipped: z.array(z.object({ name: z.string(), reason: z.string() })), message: z.string() }),
   }),
@@ -287,6 +323,40 @@ export const TOOLS = {
     }),
     output: z.object({ ok: z.boolean(), output: z.string(), bytes, message: z.string() }),
   }),
+  package_add: def({
+    mutation: true, asks: true,
+    description: "Add packages to the project in `cwd` with the package manager its lockfile (or packageManager field) names: wat finds the manager, never the screen. Plain registry names only (dotenv, @types/node, zod@^4). Refuses a name already in package.json (its install is missing, not the dependency).",
+    input: z.object({
+      cwd: z.string().describe("absolute project folder (last.cwd)"),
+      names: z.array(PackageSpec).min(1).max(8),
+      dev: z.boolean().optional().describe("add as devDependencies"),
+    }),
+    output: z.object({ ok: z.boolean(), manager: z.string(), project: z.string(), added: z.array(z.string()), command: z.string(), message: z.string() }),
+  }),
+  docker_start: def({
+    mutation: true, asks: true,
+    description: "Start the Docker daemon without sudo (macOS: Docker Desktop; Linux: Docker Desktop or the docker service when no password is needed), then wait up to 60 s for it to answer. Says exactly what happened, and the command to run when it can't start Docker itself.",
+    input: z.object({}),
+    output: z.object({ ok: z.boolean(), running: z.boolean(), message: z.string() }),
+  }),
+  chmod_exec: def({
+    mutation: true, asks: true,
+    description: "Let the user run one file: adds only the owner's execute bit (u+x). The file must be a regular file inside the code roots; symlinks are refused.",
+    input: z.object({ path: z.string().describe("absolute path of the file") }),
+    output: z.object({ ok: z.boolean(), path: z.string(), mode: z.string().describe('octal, e.g. "755"'), message: z.string() }),
+  }),
+  git_pull_rebase: def({
+    mutation: true, asks: true,
+    description: "Bring in the new commits from the branch's upstream and replay the local ones on top (`git pull --rebase`, never --force). Writes refs/wat/backup/<ts> first. On a conflict it runs `git rebase --abort`, so nothing changes, and says so.",
+    input: z.object({ repo: z.string() }),
+    output: z.object({ ok: z.boolean(), backupRef: z.string(), pulled: z.number(), replayed: z.number(), message: z.string() }),
+  }),
+  git_push: def({
+    mutation: true, asks: true,
+    description: "Push the current branch to its upstream (never --force). `commits` is how many commits the button says it pushes: refused when that is no longer true, and when a commit adds a secret-looking file (.env, keys). Leaves the machine: its confirm names the remote branch and the count.",
+    input: z.object({ repo: z.string(), commits: z.number().int().min(1).max(500) }),
+    output: z.object({ ok: z.boolean(), remote: z.string(), branch: z.string(), pushed: z.number(), message: z.string() }),
+  }),
   clipboard_copy: def({
     mutation: true,
     description: "Copy text to the clipboard.",
@@ -309,6 +379,8 @@ export type ToolImpls = { [N in ToolName]: (args: z.infer<(typeof TOOLS)[N]["inp
 export const TOOL_NAMES = Object.keys(TOOLS) as ToolName[];
 export const isMutation = (name: string) => !!(TOOLS as Record<string, Def>)[name]?.mutation;
 export const isDestructive = (name: string) => !!(TOOLS as Record<string, Def>)[name]?.destructive;
+/** Its button asks first, naming what it touches: destructive tools, and the ones that edit the project or leave the machine. */
+export const asksFirst = (name: string) => isDestructive(name) || !!(TOOLS as Record<string, Def>)[name]?.asks;
 
 /** ToolSpec[] for OpenUI prompt generation (MCP-like shape). */
 export function toolSpecs() {

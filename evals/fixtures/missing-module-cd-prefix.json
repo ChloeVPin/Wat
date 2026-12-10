@@ -46,7 +46,17 @@
     "root": "Screen",
     "screen": "FixCard",
     "tools": [
-      "clipboard_copy"
+      "package_add"
+    ],
+    "args": {
+      "package_add": {
+        "names": [
+          "dotenv"
+        ]
+      }
+    },
+    "forbidText": [
+      "sudo"
     ]
   }
 }

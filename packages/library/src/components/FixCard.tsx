@@ -5,7 +5,7 @@ import { bool, nodes, num, obj, str, strs, type Node } from "../util";
 import { InkBox, InkPlaceholder } from "../ink/ink";
 import { PenCircle } from "../ink/ink";
 import { DockerScene, MissingModuleScene, NodeVersionScene, OtherScene, PermissionScene, PushRejectedScene, SCENES, type SceneKind } from "../ink/art";
-import { RunOutcome, type Outcome, Check, Lede, onToolEvent, Page, setMood, Skeleton, Title } from "./shared";
+import { ActionTools, RunOutcome, type Outcome, Check, Lede, onToolEvent, Page, setMood, Skeleton, stepTools, Title } from "./shared";
 import { ActionButton, Fact, LeadAction, Notice, PortHolder, PortOwner, type Holder } from "./basics";
 
 /** A port already taken, said any of the usual ways. */
@@ -451,6 +451,21 @@ export const FixCard = defineComponent({
     // put the other fixes away.
     // Decided by how the whole chain went (kill, then rerun), not just the first mutation.
     const [outcome, setOutcome] = useState<Outcome | null>(null);
+    // A push that comes after catching up with origin (pull, then push) is its own step, with its own
+    // question: it waits until the pull before it has worked, and only then is offered.
+    const judge = useContext(ActionTools);
+    const runsTool = (a: Node, t: string) => stepTools(a.props.action, judge?.tool).includes(t);
+    const followUps = actions.filter((a, i) => i > 0 && runsTool(a, "git_push") && actions.slice(0, i).some((b) => runsTool(b, "git_pull_rebase")));
+    const fixes = actions.filter((a) => !followUps.includes(a));
+    const followUpLabels = followUps.map((a) => str(a.props.label)).join("\n");
+    const report = useMemo(
+      () => (o: Outcome) => {
+        // A follow-up that fails says why on its own button; the pull it followed still worked.
+        if (o.phase === "error" && !o.changed && followUpLabels.split("\n").includes(o.label)) return;
+        setOutcome(o);
+      },
+      [followUpLabels],
+    );
     const done = outcome?.phase === "done" ? actions.find((a) => str(a.props.label) === outcome.label) ?? null : null;
     // Only a fix that changed the machine is a fix. Copying it, opening the page on the port, or a
     // rerun that could only go to the clipboard leaves the problem where it was: the card and its
@@ -527,7 +542,7 @@ export const FixCard = defineComponent({
     const doneTitle = str(acted?.props.doneLabel) || "Fixed";
     const stopped = holder.current.moved && holder.current.name && holder.current.name !== up?.project ? holder.current.name : "";
     return (
-      <RunOutcome.Provider value={setOutcome}>
+      <RunOutcome.Provider value={report}>
       <Page data-tone={worked ? "ok" : "bad"}>
         <header ref={box} className="flex flex-col" data-wat-running={worked && up ? reran?.port : undefined}>
           {worked && up && reran ? (
@@ -550,9 +565,11 @@ export const FixCard = defineComponent({
                 <Check className="mt-1 size-6 shrink-0" />
                 {typedOnly ? "It ran without errors" : doneTitle}
               </Title>
-              {outcome?.note && (
+              {(outcome?.told || outcome?.note) && (
                 <Unfold>
-                  <Lede className="pt-1.5 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_120ms_both]">{outcome.note}</Lede>
+                  <Lede className="pt-1.5 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_120ms_both]" data-wat-told={outcome.told ? "" : undefined}>
+                    {outcome.told || outcome.note}
+                  </Lede>
                 </Unfold>
               )}
               {typedOnly ? (
@@ -614,13 +631,28 @@ export const FixCard = defineComponent({
             )}
           </div>
         )}
-        {actions.length > 0 ? (
+        {worked && followUps.length > 0 && (runsTool(worked, "git_pull_rebase") || followUps.includes(worked)) && (
+          // Caught up: now the push, asked on its own (it leaves the machine). Once it has gone, the
+          // title says so and the button folds away.
+          <Unfold>
+            <Fold gone={followUps.includes(worked)}>
+              <div className="flex flex-col gap-3" data-wat-next="">
+                {followUps.map((a, i) => (
+                  <LeadAction.Provider key={a.statementId ?? i} value={i === 0}>
+                    {renderNode(a)}
+                  </LeadAction.Provider>
+                ))}
+              </div>
+            </Fold>
+          </Unfold>
+        )}
+        {fixes.length > 0 ? (
           // A rerun that failed again leaves the fixes for the same problem in reach (a typed rerun
           // changed nothing else); after a change that ran, the problem they were for is gone.
           <Fold gone={!!worked || (!!failedAgain && !typedOnly)}>
             <PortHolder.Provider value={live}>
               <div className="flex flex-col gap-3">
-                {actions.map((a, i) =>
+                {fixes.map((a, i) =>
                   halted && str(a.props.label) !== halted ? null : (
                     // The first fix is the primary one; it is drawn that way before its kind has streamed in.
                     <LeadAction.Provider key={`${a.statementId ?? i}.${fails.current.n}`} value={i === 0}>

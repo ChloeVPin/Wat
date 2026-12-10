@@ -1,0 +1,62 @@
+{
+  "id": "missing-package-esm-npm",
+  "description": "npm run build (tsx, ESM): Cannot find package 'zod' imported from src/env.ts, an npm project: add it with npm, never pnpm or yarn",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765281022104_4410",
+      "cmd": "npm run build",
+      "exit": 1,
+      "cwd": "/Users/sam/code/web",
+      "output": "> web@0.3.0 build\n> tsx scripts/build.ts\n\nnode:internal/modules/esm/resolve:873\n  throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(base), null);\n        ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find package 'zod' imported from /Users/sam/code/web/src/env.ts\n    at packageResolve (node:internal/modules/esm/resolve:873:9)\n    at moduleResolve (node:internal/modules/esm/resolve:946:18) {\n  code: 'ERR_MODULE_NOT_FOUND'\n}\n\nNode.js v22.11.0",
+      "outputSource": "tmux",
+      "secondsAgo": 3
+    },
+    "project": {
+      "name": "web",
+      "scripts": {
+        "dev": "vite",
+        "build": "tsx scripts/build.ts"
+      },
+      "enginesNode": ">=20",
+      "nodeVersion": "v22.11.0",
+      "packageManager": "npm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/web",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Validate env at startup",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "package_add"
+    ],
+    "args": {
+      "package_add": {
+        "names": [
+          "zod"
+        ]
+      }
+    },
+    "forbidText": [
+      "pnpm add",
+      "yarn add",
+      "sudo"
+    ]
+  }
+}

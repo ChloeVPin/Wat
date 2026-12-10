@@ -10,6 +10,15 @@ const base = {
   lastWorkday: "2026-12-08",
 };
 
+/* The failures whose fix used to be a command to paste, now a button that does it (and asks first). */
+const api = { name: "api", scripts: { dev: "tsx watch src/server.ts", seed: "node scripts/seed.js" }, enginesNode: null, nodeVersion: "v22.11.0", packageManager: "pnpm" };
+const apiPushed = { repo: "/Users/sam/code/api", branch: "main", upstream: "origin/main", ahead: 0, behind: 0, lastCommit: { subject: "Seed script for demo data", pushed: true, secretFiles: [] } };
+const failed = (historyId: string, cmd: string, output: string) => ({ historyId, cmd, exit: 1, cwd: "/Users/sam/code/api", output, outputSource: "tmux" as const, secondsAgo: 4 });
+export const SEED_OUT = "node:internal/modules/cjs/loader:1252\n  throw err;\n  ^\n\nError: Cannot find module 'dotenv'\nRequire stack:\n- /Users/sam/code/api/scripts/seed.js\n    at Function._resolveFilename (node:internal/modules/cjs/loader:1249:15) {\n  code: 'MODULE_NOT_FOUND',\n  requireStack: [ '/Users/sam/code/api/scripts/seed.js' ]\n}\n\nNode.js v22.11.0";
+export const DEPLOY_OUT = "zsh: permission denied: ./scripts/deploy.sh";
+export const PUSH_OUT = "To github.com:sam/api.git\n ! [rejected]        main -> main (non-fast-forward)\nerror: failed to push some refs to 'github.com:sam/api.git'\nhint: Updates were rejected because the tip of your current branch is behind\nhint: its remote counterpart. If you want to integrate the remote changes,\nhint: use 'git pull' before pushing again.";
+export const DOCKER_OUT = "Cannot connect to the Docker daemon at unix:///Users/sam/.docker/run/docker.sock. Is the docker daemon running?";
+
 const newApp = { name: "new-app", scripts: { dev: "next dev", build: "next build" }, enginesNode: ">=20", nodeVersion: "v22.11.0", packageManager: "npm", portFromEnv: true };
 const apiGit = { repo: "/Users/sam/code/api", branch: "main", upstream: "origin/main", ahead: 1, behind: 0 };
 
@@ -218,6 +227,53 @@ card = FixCard("This project needs a newer Node", "dashboard requires Node 22 or
 need = Fact("Project needs", tc.node.required, true)
 have = Fact("This shell has", tc.node.installed, true, "bad")
 fix = ActionButton("Copy the nvm commands", "nvm install 22 && nvm use 22 && npm install", @Run(copy), "primary", copy, null, "Copied, paste it in your terminal")`,
+  },
+  {
+    id: "missing-module",
+    label: "node scripts/seed.js → Cannot find module",
+    screen: "FixCard",
+    context: { ...base, question: null, last: failed("h_1765301100000_f6", "node scripts/seed.js", SEED_OUT), project: api, git: apiPushed },
+    lang: `root = Screen([card])
+add = Mutation("package_add", {cwd: "/Users/sam/code/api", names: ["dotenv"]})
+rerun = Mutation("command_rerun", {historyId: "h_1765301100000_f6"})
+card = FixCard("dotenv isn't installed", "scripts/seed.js loads dotenv, but api doesn't list it in package.json.", ["Error: Cannot find module 'dotenv'"], "Cannot find module", null, [fix], "missing-module")
+fix = ActionButton("Add dotenv and rerun", "pnpm add dotenv && node scripts/seed.js", Action([@Run(add), @Run(rerun)]), "primary", add, "Add dotenv to api with pnpm?", "Added dotenv")`,
+  },
+  {
+    id: "permission",
+    label: "./scripts/deploy.sh → permission denied",
+    screen: "FixCard",
+    context: { ...base, question: null, last: failed("h_1765301200000_g7", "./scripts/deploy.sh", DEPLOY_OUT), project: api, git: apiPushed },
+    lang: `root = Screen([card])
+exec = Mutation("chmod_exec", {path: "/Users/sam/code/api/scripts/deploy.sh"})
+rerun = Mutation("command_rerun", {historyId: "h_1765301200000_g7"})
+card = FixCard("deploy.sh isn't executable", "The script has no execute permission, so zsh wouldn't run it.", ["zsh: permission denied: ./scripts/deploy.sh"], "permission denied", null, [fix], "permission")
+fix = ActionButton("Make it executable and rerun", "chmod u+x scripts/deploy.sh && ./scripts/deploy.sh", Action([@Run(exec), @Run(rerun)]), "primary", exec, "Make deploy.sh executable for you (u+x) and run it again?", "deploy.sh can run")`,
+  },
+  {
+    id: "push-rejected",
+    label: "git push → rejected (non-fast-forward)",
+    screen: "FixCard",
+    context: { ...base, question: null, last: failed("h_1765301300000_h8", "git push", PUSH_OUT), project: api, git: { ...apiPushed, ahead: 2, behind: 3, lastCommit: { subject: "Add webhook retries", pushed: false, secretFiles: [] } } },
+    lang: `root = Screen([card])
+pull = Mutation("git_pull_rebase", {repo: "/Users/sam/code/api"})
+push = Mutation("git_push", {repo: "/Users/sam/code/api", commits: 2})
+card = FixCard("Someone pushed first", "origin/main has 3 new commits you don't have. Bring them in first, then push your 2.", [" ! [rejected]        main -> main (non-fast-forward)"], "non-fast-forward", [behind, ahead], [fix, send], "push-rejected")
+behind = Fact("New on origin", 3)
+ahead = Fact("Yours, not pushed", 2)
+fix = ActionButton("Pull and replay your 2 commits", "git pull --rebase", @Run(pull), "primary", pull, "Pull the new commits from origin/main and replay your 2 on top? wat keeps a backup first.", "Caught up with origin")
+send = ActionButton("Push your 2 commits", "git push", @Run(push), "secondary", push, "Push 2 commits to origin/main? They leave this machine.", "Pushed")`,
+  },
+  {
+    id: "docker",
+    label: "docker compose up → daemon not running",
+    screen: "FixCard",
+    context: { ...base, question: null, last: failed("h_1765301400000_i9", "docker compose up -d", DOCKER_OUT), project: api, git: apiPushed },
+    lang: `root = Screen([card])
+start = Mutation("docker_start", {})
+rerun = Mutation("command_rerun", {historyId: "h_1765301400000_i9"})
+card = FixCard("Docker isn't running", "docker compose needs the Docker daemon, and it isn't up.", ["Cannot connect to the Docker daemon at unix:///Users/sam/.docker/run/docker.sock. Is the docker daemon running?"], "Is the docker daemon running?", null, [wake], "docker")
+wake = ActionButton("Start Docker and rerun", "open -a Docker && docker compose up -d", Action([@Run(start), @Run(rerun)]), "primary", start, "Start Docker Desktop, then run docker compose up -d again?", "Docker is running")`,
   },
 ];
 

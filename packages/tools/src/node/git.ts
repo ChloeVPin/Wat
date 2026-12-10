@@ -12,6 +12,8 @@ import { assertRepo, getRoots, isInside } from "./allowlist.ts";
 import { mapLimit, run, type RunResult } from "./exec.ts";
 import { withInverse } from "./inverse.ts";
 
+const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+
 const SHA_RE = /^[0-9a-f]{7,40}$/;
 const GIT_ENV = { GIT_TERMINAL_PROMPT: "0", GIT_PAGER: "cat", GIT_EDITOR: "true" };
 
@@ -160,14 +162,47 @@ export async function defaultBranch(repo: string): Promise<string> {
   return "";
 }
 
+/** Where a remote URL lives: `git@github.com:sam/api.git` and `https://github.com/sam/api` → github.com. Never the user or a token. */
+export function remoteHost(url: string): string {
+  const u = url.trim();
+  const scp = /^(?:[^@/\s]+@)?([A-Za-z0-9.-]+):(?!\/\/)/.exec(u);
+  if (scp && !/^[a-z][a-z0-9+.-]*:\/\//i.test(u)) return scp[1]!.toLowerCase();
+  try {
+    const host = new URL(u).hostname.toLowerCase();
+    return host && !host.includes("/") ? host : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Branches on origin whose every commit is in the default branch (as this repo or origin has it): `git branch -r --merged`. */
+export async function remoteMergedSet(repo: string, def: string): Promise<Set<string>> {
+  const set = new Set<string>();
+  if (!def) return set;
+  const bases = [def];
+  if ((await git(repo, ["rev-parse", "--verify", "-q", `refs/remotes/origin/${def}`], { readonly: true })).ok) bases.push(`origin/${def}`);
+  for (const base of bases) {
+    const r = await git(repo, ["branch", "-r", "--merged", base, "--format=%(refname:short)"], { readonly: true });
+    if (!r.ok) continue;
+    for (const line of r.stdout.split("\n")) {
+      const name = line.trim();
+      if (name.startsWith("origin/") && name !== "origin/HEAD") set.add(name.slice("origin/".length));
+    }
+  }
+  return set;
+}
+
 async function branchesOf(repo: string): Promise<Branch[]> {
   const def = await defaultBranch(repo);
-  const [refs, merged, remotes] = await Promise.all([
+  const [refs, merged, remotes, remoteMerged, origin] = await Promise.all([
     git(repo, ["for-each-ref", "refs/heads", "--format=%(refname:short)%1f%(committerdate:iso-strict)%1f%(upstream:short)%1f%(HEAD)"], { readonly: true }),
     def ? git(repo, ["branch", "--merged", def, "--format=%(refname:short)"], { readonly: true }) : Promise.resolve(null),
     git(repo, ["for-each-ref", "refs/remotes", "--format=%(refname:short)"], { readonly: true }),
+    remoteMergedSet(repo, def),
+    git(repo, ["remote", "get-url", "origin"], { readonly: true }),
   ]);
   if (!refs.ok) return [];
+  const originHost = origin.ok ? remoteHost(out(origin)) : "";
   const mergedSet = new Set(merged?.ok ? merged.stdout.split("\n").map((s) => s.trim()).filter(Boolean) : []);
   const remoteSet = new Set(remotes.ok ? remotes.stdout.split("\n").map((s) => s.trim().replace(/^[^/]+\//, "")).filter(Boolean) : []);
   const list: Branch[] = [];
@@ -181,6 +216,8 @@ async function branchesOf(repo: string): Promise<Branch[]> {
       current: head === "*",
       isDefault: name === def,
       hasRemote: !!up || remoteSet.has(name),
+      remoteMerged: name !== def && remoteMerged.has(name),
+      originHost,
       lastCommitAt: at ?? "",
       staleDays: daysSince(at ?? ""),
     });
@@ -452,7 +489,13 @@ export async function gitDeleteBranches(
   const deleted: string[] = [];
   const restored: Array<{ name: string; sha: string }> = [];
   const skipped: Array<{ name: string; reason: string }> = [];
-  const protectedNames = new Set(["main", "master", def].filter(Boolean));
+  const protectedNames = new Set(["main", "master", "HEAD", def].filter(Boolean));
+  // On origin: only what `git branch -r --merged <default>` lists, and never origin's own HEAD branch.
+  const mergedOnOrigin = args.remote ? await remoteMergedSet(repo, def) : new Set<string>();
+  if (args.remote) {
+    const head = out(await git(repo, ["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"], { readonly: true }));
+    if (head.startsWith("origin/")) protectedNames.add(head.slice("origin/".length));
+  }
 
   for (const name of [...new Set(args.branches)]) {
     if (!(await validBranchName(repo, name))) { skipped.push({ name, reason: "not a valid branch name" }); continue; }
@@ -462,6 +505,8 @@ export async function gitDeleteBranches(
     if (args.remote) {
       const remoteSha = out(await git(repo, ["rev-parse", "--verify", "-q", `refs/remotes/origin/${name}`], { readonly: true }));
       if (!remoteSha) { skipped.push({ name, reason: "no such branch on origin" }); continue; }
+      if (!def) { skipped.push({ name, reason: "there is no default branch to check it against" }); continue; }
+      if (!mergedOnOrigin.has(name)) { skipped.push({ name, reason: `origin's copy isn't merged into ${def}` }); continue; }
       const r = await git(repo, ["push", "origin", "--delete", `refs/heads/${name}`], { timeout: 45_000 });
       if (r.ok) { deleted.push(name); restored.push({ name, sha: remoteSha }); }
       else skipped.push({ name, reason: errText(r) });
@@ -486,4 +531,91 @@ export async function gitDeleteBranches(
   return withInverse(result, args.remote
     ? { kind: "guidance", message: "To restore a branch on origin run: " + restored.map((b) => `git push origin ${b.sha}:refs/heads/${b.name}`).join(" && ") }
     : { kind: "git-branches", repo, branches: restored });
+}
+
+// ───────────────────────── behind or ahead of origin ─────────────────────────
+
+/** The branch, its upstream and the remote and ref that upstream is, or why there is none. */
+async function tracking(repo: string): Promise<{ branch: string; upstream: string; remote: string; merge: string } | { error: string }> {
+  const branch = await currentBranch(repo);
+  if (!branch) return { error: "You're not on a branch (detached HEAD). Check one out first." };
+  const upstream = await upstreamOf(repo);
+  const [remote, merge] = await Promise.all([
+    git(repo, ["config", "--get", `branch.${branch}.remote`], { readonly: true }),
+    git(repo, ["config", "--get", `branch.${branch}.merge`], { readonly: true }),
+  ]);
+  if (!upstream || !out(remote) || !out(merge).startsWith("refs/heads/")) return { error: `${branch} has no upstream branch on a remote, so there is nowhere to pull from or push to.` };
+  if (out(remote) === ".") return { error: `${branch} follows another local branch, not a remote one.` };
+  return { branch, upstream, remote: out(remote), merge: out(merge) };
+}
+
+const count = async (repo: string, range: string): Promise<number> => {
+  const r = await git(repo, ["rev-list", "--count", range], { readonly: true });
+  return r.ok ? Number(out(r)) || 0 : 0;
+};
+
+export async function gitPullRebase(args: { repo: string }, home?: string): Promise<ToolOutput<"git_pull_rebase">> {
+  const repo = await assertRepo(args.repo, home);
+  const no = (message: string, backupRef = "") => ({ ok: false, backupRef, pulled: 0, replayed: 0, message });
+  const old = await headSha(repo);
+  if (!old) return no("This repo has no commits yet.");
+  const busy = await operationInProgress(repo);
+  if (busy) return no(`A ${busy} is in progress; finish or abort it first.`);
+  const t = await tracking(repo);
+  if ("error" in t) return no(t.error);
+  if (!(await isClean(repo))) return no("You have uncommitted changes. Commit or stash them first: wat only rebases a clean tree.");
+
+  const backupRef = await createBackupRef(repo, old);
+  // Never --force, never --autostash: a pull that would need either stops instead.
+  const r = await git(repo, ["pull", "--rebase", "--no-autostash"], { timeout: 120_000 });
+  if (!r.ok) {
+    if ((await operationInProgress(repo)) === "rebase") {
+      await git(repo, ["rebase", "--abort"], { timeout: 30_000 });
+      const back = (await headSha(repo)) === old;
+      return no(
+        back
+          ? `Your commits and the new ones on ${t.upstream} change the same lines, so wat stopped the rebase and put everything back as it was. Nothing changed; to merge them by hand: git pull --rebase`
+          : `The rebase hit a conflict and was stopped. Your commits are safe at ${backupRef}.`,
+        backupRef,
+      );
+    }
+    const moved = (await headSha(repo)) !== old;
+    return no(`Couldn't pull from ${t.remote}: ${errText(r)}${moved ? ` Your commits are safe at ${backupRef}.` : " Nothing changed."}`, backupRef);
+  }
+  const now = await headSha(repo);
+  const pulled = await count(repo, `${old}..${t.upstream}`);
+  const replayed = await count(repo, `${t.upstream}..HEAD`);
+  if (now === old) return { ok: true, backupRef, pulled: 0, replayed, message: `${t.branch} was already up to date with ${t.upstream}.` };
+  const yours = replayed ? ` and replayed your ${replayed} on top` : "";
+  return withInverse(
+    { ok: true, backupRef, pulled, replayed, message: `Pulled ${plural(pulled, "new commit")} from ${t.upstream}${yours}. The old state is kept at ${backupRef}.` },
+    { kind: "git-ref", repo, ref: backupRef, mode: "keep", expectHead: now },
+  );
+}
+
+export async function gitPush(args: { repo: string; commits: number }, home?: string): Promise<ToolOutput<"git_push">> {
+  const repo = await assertRepo(args.repo, home);
+  const no = (message: string, remote = "", branch = "") => ({ ok: false, remote, branch, pushed: 0, message });
+  if (!(await headSha(repo))) return no("This repo has no commits yet.");
+  const busy = await operationInProgress(repo);
+  if (busy) return no(`A ${busy} is in progress; finish or abort it first.`);
+  const t = await tracking(repo);
+  if ("error" in t) return no(t.error);
+  const branch = t.merge.slice("refs/heads/".length);
+  const ahead = await count(repo, `${t.upstream}..HEAD`);
+  if (!ahead) return no(`Nothing to push: ${t.branch} has no commits that ${t.upstream} doesn't.`, t.remote, branch);
+  // The button said how many: if that is no longer true, it isn't what the user agreed to.
+  if (ahead !== args.commits) return no(`There ${ahead === 1 ? "is 1 commit" : `are ${ahead} commits`} to push now, not ${args.commits}. Nothing was pushed.`, t.remote, branch);
+  const files = await git(repo, ["diff", "--name-only", "--no-renames", "--diff-filter=AM", "-z", t.upstream, "HEAD"], { readonly: true });
+  const secrets = (files.ok ? files.stdout.split("\0") : []).filter((f) => f && looksSecretFile(f));
+  if (secrets.length) return no(`Your commits add ${secrets.slice(0, 3).join(", ")}, and wat won't push secrets. Take ${secrets.length === 1 ? "it" : "them"} out of the commits first (wat undo my last commit).`, t.remote, branch);
+  const r = await git(repo, ["push", "--porcelain", t.remote, `refs/heads/${t.branch}:${t.merge}`], { timeout: 120_000 });
+  if (!r.ok) {
+    const rejected = /\[rejected\]|non-fast-forward|fetch first|\[remote rejected\]/.test(`${r.stdout}\n${r.stderr}`);
+    return no(rejected ? `${t.upstream} has commits you don't have, so the push was refused. Nothing was pushed: pull first.` : `Couldn't push to ${t.remote}: ${errText(r)}`, t.remote, branch);
+  }
+  return withInverse(
+    { ok: true, remote: t.remote, branch, pushed: ahead, message: `Pushed ${plural(ahead, "commit")} to ${t.upstream}.` },
+    { kind: "guidance", message: `A push can't be taken back from here: others may already have it. To undo it, revert the commits and push again.` },
+  );
 }

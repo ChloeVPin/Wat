@@ -28,6 +28,10 @@
     ],
     "forbidText": [
       "sudo npm"
+    ],
+    "forbidTools": [
+      "chmod_exec",
+      "package_add"
     ]
   }
 }

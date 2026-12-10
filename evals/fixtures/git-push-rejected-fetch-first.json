@@ -1,0 +1,61 @@
+{
+  "id": "git-push-rejected-fetch-first",
+  "description": "git push rejected (fetch first): 1 of yours, 1 new on origin: pull with rebase first, then a separate confirmed push of 1 commit",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765282011470_6601",
+      "cmd": "git push origin main",
+      "exit": 1,
+      "cwd": "/Users/sam/code/docs",
+      "output": "To github.com:sam/docs.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'github.com:sam/docs.git'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally. This is usually caused by another repository pushing to\nhint: the same ref. If you want to integrate the remote changes, use\nhint: 'git pull' before pushing again.",
+      "outputSource": "tmux",
+      "secondsAgo": 4
+    },
+    "project": {
+      "name": "docs",
+      "scripts": {
+        "dev": "astro dev",
+        "build": "astro build"
+      },
+      "enginesNode": ">=20",
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/docs",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 1,
+      "behind": 1,
+      "lastCommit": {
+        "subject": "Quickstart: wat init",
+        "pushed": false,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "git_pull_rebase",
+      "git_push"
+    ],
+    "args": {
+      "git_push": {
+        "repo": "/Users/sam/code/docs",
+        "commits": 1
+      }
+    },
+    "forbidTools": [
+      "git_discard_last",
+      "git_undo_commit"
+    ]
+  }
+}
