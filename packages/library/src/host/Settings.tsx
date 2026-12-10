@@ -37,6 +37,10 @@ export type ProviderState = {
 export type PresetInfo = {
   id: string; label: string; baseUrl: string; api: ApiKind; needsKey: boolean; editableUrl: boolean;
   keyUrl: string | null; keyEnv: string[]; keySet: boolean; keySource: "stored" | "env" | null;
+  /** The environment variable the key comes from, when it does. */
+  keyVar?: string | null;
+  /** A URL-editable preset: the server WAT_API_KEY is set for (WAT_BASE_URL), never the key. */
+  envKeyUrl?: string | null;
 };
 export type Login = "signed-in" | "signed-out" | "unknown";
 export type ModelsResult = { ok: true; models: ModelInfo[]; current?: string; login?: Login } | { ok: false; message: string; login?: Login };
@@ -49,6 +53,10 @@ export type CommandPlan = {
   shell: CommandShell;
   link: { path: string; shown: string; to: string; state: "missing" | "ours" | "stale" | "theirs"; was: string | null; script: boolean };
   hook: { file: string; shown: string; exists: boolean; already: number | null; lines: string[] };
+  /** Every rc file that has the hook, $SHELL's first. */
+  hooks?: { shell: CommandShell; shown: string; line: number }[];
+  /** The shells to offer, $SHELL's first. */
+  shells?: CommandShell[];
   shadowed: string | null;
   done: boolean;
   token: string;
@@ -224,6 +232,53 @@ const signInCmd = (message: string, agent: DetectedAgent | null) => {
   return cmd && message.includes(`\`${cmd}\``) ? cmd : null;
 };
 
+/** A message with `code` spans, drawn as code rather than with its backticks. */
+function Rich({ text }: { text: string }) {
+  const parts = text.split(/`([^`]+)`/);
+  return <>{parts.map((p, i) => (i % 2 ? <code key={i} className="font-mono text-[0.9em]">{p}</code> : p))}</>;
+}
+
+/**
+ * Not signed in: the agent's own sign-in command is the thing to do next, so it is the big button
+ * (it copies the command; wat never runs it), and trying again is the small one.
+ */
+function SignInStep({ cmd, copy, retry, trying }: { cmd: string; copy?: (t: string) => Promise<unknown>; retry: () => void; trying: boolean }) {
+  const [state, setState] = useState<"idle" | "done" | "error">("idle");
+  const doCopy = () =>
+    void (copy ?? ((t: string) => navigator.clipboard.writeText(t)))(cmd).then(
+      (r) => setState((r as { ok?: unknown } | undefined)?.ok === false ? "error" : "done"),
+      () => setState("error"),
+    );
+  return (
+    <div className="flex flex-col gap-2" data-sign-in={cmd}>
+      <div className="flex items-center gap-4">
+        <Btn primary onClick={doCopy} className="min-w-0 flex-1" aria-label={`Copy ${cmd}`}>
+          {state === "done" ? (
+            <span className="flex items-center gap-1.5">
+              <Tick size={15} /> Copied
+            </span>
+          ) : (
+            <span className="min-w-0 truncate">
+              Copy <code className="font-mono text-[0.9em]">{cmd}</code>
+            </span>
+          )}
+        </Btn>
+        <Link onClick={retry} disabled={trying}>
+          {trying ? "Trying…" : "Try again"}
+        </Link>
+      </div>
+      {/* What to do is already said, once, above; only a copy that failed needs more words. */}
+      <p className="text-[13px] text-pen empty:hidden" aria-live="polite">
+        {state === "error" && (
+          <>
+            Couldn't copy. Run <code className="font-mono text-[12px]">{cmd}</code> in a terminal yourself.
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
 /* ---- Picking a model ---- */
 
 type Models = { status: "loading" } | { status: "ok"; models: ModelInfo[]; current?: string; login?: Login } | { status: "error"; message: string; login?: Login };
@@ -266,10 +321,20 @@ function ModelPicker({ state, value, onPick, defaultRow, loadingText, disabled }
     setActive(n);
     listRef.current?.querySelectorAll("[role=option]")[n]?.scrollIntoView({ block: "nearest" });
   };
+  // After a pick the search is cleared (no "Use …" left over for what was typed), and the
+  // whole list shows with the picked model in view.
+  const picked = useRef<string | null | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (picked.current === undefined) return;
+    const i = rows.findIndex((r) => r.id === picked.current);
+    picked.current = undefined;
+    if (i >= 0) listRef.current?.querySelectorAll("[role=option]")[i]?.scrollIntoView({ block: "nearest" });
+  }, [rows]);
   const pick = (r: Row | undefined) => {
     if (!r) return;
     onPick(r.id);
-    if (r.free) setQ("");
+    picked.current = r.id;
+    setQ("");
   };
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown") (e.preventDefault(), move(active + 1));
@@ -371,8 +436,8 @@ const STORAGE: Record<KeyStorage, string> = {
   unavailable: "This machine can't store keys.",
 };
 
-function KeyField({ preset, keySet, keySource, storage, readOnly, copy, onSave }: {
-  preset: PresetInfo; keySet: boolean; keySource: "stored" | "env" | null; storage: KeyStorage; readOnly: boolean;
+function KeyField({ preset, keySet, keySource, keyVar, storage, readOnly, copy, onSave }: {
+  preset: PresetInfo; keySet: boolean; keySource: "stored" | "env" | null; keyVar?: string | null; storage: KeyStorage; readOnly: boolean;
   copy?: (t: string) => Promise<unknown>;
   /** null forgets; resolves to an error message, or "" when it worked */
   onSave: (key: string | null) => Promise<string>;
@@ -421,7 +486,8 @@ function KeyField({ preset, keySet, keySource, storage, readOnly, copy, onSave }
     if (e) setError(e);
   };
 
-  const env = preset.keyEnv[0];
+  // the variable the key comes from now, else the one to set
+  const env = (keySource === "env" && keyVar) || preset.keyEnv[0];
   const optional = !preset.needsKey;
   const editing = !keySet || replacing;
   // A local server usually needs no key: the field waits behind a link.
@@ -523,7 +589,9 @@ function TrialNote({ trial }: { trial: Trial }) {
         <Mascot state={state} size={56} />
       </div>
       {trial.phase === "failed" ? (
-        <p className="min-w-0 flex-1 text-[14px] leading-snug text-pen [overflow-wrap:anywhere]">{trial.message}</p>
+        <p className="min-w-0 flex-1 text-[14px] leading-snug text-pen [overflow-wrap:anywhere]">
+          <Rich text={trial.message} />
+        </p>
       ) : (
         <div className="flex min-w-0 flex-col">
           <span className="text-[28px] leading-none font-extrabold tabular-nums">
@@ -565,7 +633,7 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
   const [urlDraft, setUrlDraft] = useState("");
   const [api, setApi] = useState<ApiKind>("chat");
   const [chosen, setChosen] = useState<Record<string, string>>({});
-  const [keys, setKeys] = useState<Record<string, { set: boolean; source: "stored" | "env" | null }>>({});
+  const [keys, setKeys] = useState<Record<string, { set: boolean; source: "stored" | "env" | null; keyVar?: string | null }>>({});
 
   const [models, setModels] = useState<Record<string, Models>>({});
   const [trial, setTrial] = useState<Trial | null>(null);
@@ -583,7 +651,13 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
         setPs(s);
         setPresets(p);
         setAgents(a);
-        setKeys(Object.fromEntries(p.map((x) => [keyRef(x.id, x.editableUrl ? x.baseUrl : ""), { set: x.keySet, source: x.keySource }])));
+        setKeys(
+          Object.fromEntries([
+            ...p.map((x) => [keyRef(x.id, x.editableUrl ? x.baseUrl : ""), { set: x.keySet, source: x.keySource, keyVar: x.keyVar ?? null }] as const),
+            // WAT_API_KEY, for the server WAT_BASE_URL names (a Custom URL, say)
+            ...p.filter((x) => x.editableUrl && x.envKeyUrl).map((x) => [keyRef(x.id, x.envKeyUrl!), { set: true, source: "env" as const, keyVar: "WAT_API_KEY" }] as const),
+          ]),
+        );
         if (browsing) return;
         const prov = s.provider;
         if (prov?.kind === "acp") {
@@ -634,8 +708,9 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
 
   const preset = presets?.find((p) => p.id === presetId) ?? null;
   const url = preset?.editableUrl ? normalizeBaseUrl(urls[preset.id] ?? preset.baseUrl) : (preset?.baseUrl ?? "");
-  const urlProblem = preset?.editableUrl ? (url ? checkBaseUrl(url) : "Add the server's address, like https://host/v1.") : null;
-  const keyInfo = preset ? (keys[keyRef(preset.id, preset.editableUrl ? url : "")] ?? { set: false, source: null }) : { set: false, source: null };
+  const urlProblem = preset?.editableUrl ? (url ? checkBaseUrl(url) : "Add the server's URL, like https://host/v1.") : null;
+  type KeyInfo = { set: boolean; source: "stored" | "env" | null; keyVar?: string | null };
+  const keyInfo: KeyInfo = preset ? (keys[keyRef(preset.id, preset.editableUrl ? url : "")] ?? { set: false, source: null }) : { set: false, source: null };
   const apiTarget: ModelTarget | null = preset ? { preset: preset.id, ...(preset.editableUrl ? { baseUrl: url } : {}), ...(preset.id === "custom" ? { api } : {}) } : null;
   const apiRef = apiTarget ? `api:${JSON.stringify(apiTarget)}` : "";
   const canList = !!preset && !urlProblem && (!preset.needsKey || keyInfo.set);
@@ -670,6 +745,8 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
   const nameOf = (p: ProviderConfig) =>
     p.kind === "acp" ? (agents?.find((a) => a.id === p.agent)?.name ?? p.agent) : p.preset === "custom" ? hostOf(p.baseUrl ?? url) : (presets?.find((x) => x.id === p.preset)?.label ?? p.preset);
   const current = trial && trial.key === candidateKey ? trial : null;
+  // A failed try that says the agent isn't signed in, naming its own sign-in command.
+  const signIn = current?.phase === "failed" && candidate?.kind === "acp" ? signInCmd(current.message, agentInfo) : null;
   useEffect(() => setSaveError(""), [candidateKey]);
   // The trial's answer (and the button that keeps it) comes into view, however far down it is.
   const actionsRef = useRef<HTMLDivElement>(null);
@@ -720,12 +797,22 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
     const target = { preset: preset.id, ...(preset.editableUrl ? { baseUrl: url } : {}) };
     const r = await bridge.setKey(target, key).catch((e) => ({ ok: false as const, message: msg(e) }));
     if (!r.ok) return r.message;
-    const fallback = presets?.find((p) => p.id === preset.id)?.keySource === "env" && !preset.editableUrl;
-    setKeys((k) => ({ ...k, [keyRef(preset.id, preset.editableUrl ? url : "")]: r.keySet ? { set: true, source: "stored" } : fallback ? { set: true, source: "env" } : { set: false, source: null } }));
+    // With no saved key, the environment's is used again, if there is one for this server.
+    const info = presets?.find((p) => p.id === preset.id);
+    let envUrl = false;
+    try {
+      envUrl = !!preset.editableUrl && !!info?.envKeyUrl && normalizeBaseUrl(url) === info.envKeyUrl;
+    } catch {
+      envUrl = false;
+    }
+    const fallback = envUrl ? "WAT_API_KEY" : info?.keySource === "env" && !preset.editableUrl ? (info.keyVar ?? null) : undefined;
+    setKeys((k) => ({ ...k, [keyRef(preset.id, preset.editableUrl ? url : "")]: r.keySet ? { set: true, source: "stored" } : fallback !== undefined ? { set: true, source: "env", keyVar: fallback } : { set: false, source: null } }));
     // A new key may see a different list (or any list at all).
     // (The first list for a provider that needed the key loads by itself once the key is set.)
     if (apiTarget && models[apiRef] && (r.keySet || !preset.needsKey)) void loadModels(apiRef, apiTarget);
     if (ps) setPs({ ...ps, keyStorage: r.keyStorage });
+    // What wat uses now may have changed with the key (the provider in use, or a problem it had).
+    void bridge.getProviderState().then(setPs, () => {});
     return "";
   };
 
@@ -783,7 +870,7 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
     <Page className="pt-2 pb-2" data-settings={tab ?? "none"}>
       <div className="flex flex-col gap-1.5">
         <Title>Who draws your screens?</Title>
-        <Now ps={ps} />
+        <Now ps={ps} pending={candidate && !readOnly ? nameOf(candidate) : null} />
       </div>
 
       {readOnly && (
@@ -885,6 +972,7 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
               value={agentModel}
               onPick={setAgentModel}
               copy={copy}
+              tried={current?.phase === "failed" && candidate?.kind === "acp"}
               retry={() => void loadModels(agentRef, { agent: agentInfo.id })}
               fetch={() => void loadModels(agentRef, { agent: agentInfo.id })}
             />
@@ -1036,7 +1124,7 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
                   </div>
                 </div>
               )}
-              <KeyField preset={preset} keySet={keyInfo.set} keySource={keyInfo.source} storage={ps?.keyStorage ?? "unavailable"} readOnly={!!readOnly} copy={copy} onSave={saveKey} />
+              <KeyField preset={preset} keySet={keyInfo.set} keySource={keyInfo.source} keyVar={keyInfo.keyVar} storage={ps?.keyStorage ?? "unavailable"} readOnly={!!readOnly} copy={copy} onSave={saveKey} />
               {canList || apiModel ? (
                 <ModelPicker
                   state={canList ? models[apiRef] : undefined}
@@ -1054,10 +1142,9 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
       {loaded && (
         <div className="flex scroll-mb-4 flex-col gap-3 pt-1" ref={actionsRef}>
           {current && <TrialNote trial={current} />}
-          {current?.phase === "failed" && candidate?.kind === "acp" && signInCmd(current.message, agentInfo) && (
-            <CommandLine text={signInCmd(current.message, agentInfo)!} copy={copy} />
-          )}
-          {readOnly ? null : current?.phase === "ok" ? (
+          {readOnly ? null : signIn ? (
+            <SignInStep cmd={signIn} copy={copy} retry={() => void tryIt()} trying={trying} />
+          ) : current?.phase === "ok" ? (
             <div className="flex items-center gap-4">
               <Btn primary onClick={() => void use()} busy={saving} disabled={saving} className="flex-1">
                 Use {candidate ? nameOf(candidate) : ""}
@@ -1169,6 +1256,20 @@ function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNull
 
   const heading = <h2 className="text-[17px] font-semibold">wat in your terminal</h2>;
   const done = result?.ok ? result : null;
+  // Where the hook is now, file by file: only files that have it, so none is ever said to lack it unasked.
+  const hooksNow = plan.hooks ?? (hook.already ? [{ shell, shown: hook.shown, line: hook.already }] : []);
+  const hookList = hooksNow.length > 0 && (
+    <ul className="flex flex-col gap-0.5 text-[13px] text-muted-foreground" aria-label="Where the hook is">
+      {hooksNow.map((h) => (
+        <li key={h.shown} className="flex items-center gap-1.5">
+          <Tick size={13} />
+          <span>
+            Hook in <code className="font-mono text-[12px]">{h.shown}</code>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <section
       ref={(el) => {
@@ -1191,6 +1292,7 @@ function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNull
               Type <code className="font-mono text-[13px]">wat</code> in a new {shell} terminal.
             </span>
           </p>
+          {hookList}
           {done && (
             <p className="text-[13px] text-muted-foreground">
               {done.did.length ? `Done: ${done.did.join(", ")}.` : "Nothing needed changing."}
@@ -1200,7 +1302,10 @@ function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNull
         </div>
       ) : !open ? (
         <div className="flex items-center justify-between gap-3">
-          <p className="text-[15px] leading-snug">{missing}</p>
+          <div className="flex min-w-0 flex-col gap-1">
+            <p className="text-[15px] leading-snug">{missing}</p>
+            {hookList}
+          </div>
           <Btn
             onClick={() => {
               setOpen(true);
@@ -1267,7 +1372,7 @@ function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNull
                   </InkBox>
                 )}
                 <span className="flex items-center gap-2 text-[13px] text-muted-foreground" role="group" aria-label="Your shell">
-                  {(["zsh", "bash", "fish"] as const).map((sh) => (
+                  {(plan.shells ?? (["zsh", "bash", "fish"] as const)).map((sh) => (
                     <button
                       key={sh}
                       type="button"
@@ -1317,16 +1422,25 @@ const keyRef = (preset: string, url: string) => {
   return `${preset}|${origin}`;
 };
 
-/** What wat uses right now, in one line. */
-function Now({ ps }: { ps: ProviderState | null }) {
+/** What wat uses right now, in one line; with nobody yet, the one picked below (not used until Try it, then Use). */
+function Now({ ps, pending }: { ps: ProviderState | null; pending?: string | null }) {
   if (!ps) return <InkSkeleton w="55%" h={14} />;
   const a = ps.active;
-  if (!ps.ready || !a)
+  if (!ps.ready || !a) {
+    const nobody = !ps.provider && (!ps.problem || /no api key yet/i.test(ps.problem));
+    if (!nobody) return <p className="text-[15px] leading-snug text-pen">{ps.problem}</p>;
     return (
-      <p className="text-[15px] leading-snug text-pen">
-        {!ps.provider && (!ps.problem || /no api key yet/i.test(ps.problem)) ? "Nobody yet." : ps.problem}
+      <p className="text-[15px] leading-snug text-muted-foreground" data-now="nobody">
+        {pending ? (
+          <>
+            Nobody yet. <span className="text-foreground">{pending}</span> is picked: try it, then use it.
+          </>
+        ) : (
+          "Nobody yet."
+        )}
       </p>
     );
+  }
   const name = a.kind === "acp" ? a.name : a.label;
   return (
     <p className="flex min-w-0 items-center gap-2 text-[15px]">
@@ -1364,12 +1478,16 @@ function UrlField({ value, onChange, onCommit, problem, placeholder, disabled }:
 }
 
 /** A picked agent: its models (it starts for a moment to list them), or how to sign in. */
-function AgentDetail({ agent, state, value, onPick, copy, retry, fetch }: { agent: DetectedAgent; state: Models | undefined; value: string | null; onPick: (id: string | null) => void; copy?: (t: string) => Promise<unknown>; retry: () => void; fetch: () => void }) {
+function AgentDetail({ agent, state, value, onPick, copy, retry, fetch, tried }: { agent: DetectedAgent; state: Models | undefined; value: string | null; onPick: (id: string | null) => void; copy?: (t: string) => Promise<unknown>; retry: () => void; fetch: () => void; tried?: boolean }) {
   if (state?.status === "error") {
+    // After a failed try, what went wrong is said once, below, with what to do.
+    if (tried) return null;
     const cmd = state.login === "signed-out" ? quoted(agent.signIn) : null;
     return (
       <div className="flex flex-col gap-2" role="alert">
-        <p className="text-[14px] leading-snug text-pen">{state.message}</p>
+        <p className="text-[14px] leading-snug text-pen">
+          <Rich text={state.message} />
+        </p>
         {cmd && <CommandLine text={cmd} copy={copy} />}
         <div>
           <Link onClick={retry}>Check again</Link>

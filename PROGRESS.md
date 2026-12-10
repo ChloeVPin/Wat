@@ -223,11 +223,10 @@ yesterday"), and `og.png`.
 
 Not fixed this round:
 - New typed fixes: done since, see "Real fixes instead of copy-paste" above.
-- Hook status per rc file in Settings, the ACP sign-in state and Codex hint, and facts already read
-  shown on the waiting screen.
-- Focus after Alt+Space, the duck's pose gap, Settings' rough edges ("Nobody yet." after a save, a
-  stale model search, scrollbars, a clipped focus ring), a ticking "asleep" label, Standup order,
-  the client-dashboard kind label, the Claude probe's process, demo prefetch, moving the README's
+- Facts already read shown on the waiting screen. (Hook status per rc file, the ACP sign-in step,
+  Settings' rough edges and the probe's process group: done since, see "Settings and agents" below.)
+- Focus after Alt+Space, the duck's pose gap, a ticking "asleep" label, Standup order,
+  the client-dashboard kind label, demo prefetch, moving the README's
   Install note into `docs/safety.md`, and the README GIF.
 - The disk confirm shows full paths on purpose: it must name exactly what it moves.
 
@@ -346,9 +345,26 @@ Not fixed this round:
 - The GIF screen shows the film strip and the size, not a frame of the clip.
 - `command_rerun` types into tmux (default server), iTerm2 and Terminal.app; elsewhere (kitty,
   WezTerm, Zellij, Ghostty, VS Code, tmux on a custom socket) it copies the command and says so.
-- Agents keep a little of their own: Codex's app-server sometimes starts an MCP server from the
-  user's `config.toml` (its tools are never offered); OpenCode starts the user's MCP servers without
-  offering their tools.
+- Agents' MCP servers: Codex, OpenCode and Kilo start none of the user's local ones any more (10 runs
+  each with logging servers in a scratch config, 0 starts). Still not covered: servers from a config
+  the agent fetches itself (an organisation's), or an admin-managed file that turns one back on.
+
+## Settings and agents
+
+- Codex's MCP servers: the cause was codex-acp's automatic session title, written through a second
+  thread with none of wat's settings; wat now sets a title itself (`session/set_title`) and asks
+  nothing if it can't. OpenCode and Kilo get each of the user's MCP servers named off, and no user
+  plugins. Checked with the released adapters, 10 runs each: 0 starts (before: 3 of 6, 3 of 3, 1 of 1).
+- An agent's whole process group is killed after a probe or an answer, even a child that ignores
+  SIGTERM after the agent quit (unit test; the real Claude Code probe left nothing running, 3 runs).
+- Settings: the hook is reported file by file ("Hook in ~/.zshrc"), on the shell set up (saved as
+  `shell` in config.json), never a file wat didn't use; a failed Try it for an agent that isn't
+  signed in makes its sign-in command the big Copy button (commands checked against each installed
+  CLI's help), says it once, with code drawn as code, and offers no Save. The header no longer says
+  "Nobody yet." in red after a save; a pick clears the model search; scrollbars and the header's
+  focus ring are drawn; a preset on WAT_BASE_URL's server shows "From $WAT_API_KEY"; a turned-down
+  request names its endpoint and format ("POST /v1/responses: 400 from api.subq.ai, asked in the
+  Responses format. …", checked live).
 
 ## Owner's remaining steps
 

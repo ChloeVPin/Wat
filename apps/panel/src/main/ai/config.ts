@@ -71,6 +71,11 @@ export function readProvider(file: string): ProviderConfig | null {
 
 /** Write the provider choice, keeping every other setting; atomic, 0600. */
 export function writeProvider(file: string, provider: ProviderConfig | null) {
+  writeSetting(file, "provider", provider ?? undefined);
+}
+
+/** Set (or, with undefined, remove) one top-level setting, keeping every other; atomic, 0600. */
+export function writeSetting(file: string, key: string, value: unknown) {
   let current: ConfigFile = {};
   const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
   if (text.trim()) {
@@ -86,7 +91,7 @@ export function writeProvider(file: string, provider: ProviderConfig | null) {
     current = parsed as ConfigFile;
   }
   const next: ConfigFile = { ...current };
-  if (provider) next.provider = provider;
-  else delete next.provider;
+  if (value !== undefined) next[key] = value;
+  else delete next[key];
   writePrivate(file, JSON.stringify(next, null, 2) + "\n");
 }

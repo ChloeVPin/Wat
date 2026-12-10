@@ -204,3 +204,34 @@ test("the shell to set up is $SHELL first (the one this session runs), then the 
   assert.equal(defaultShell({}, "darwin", () => null), "zsh");
   assert.equal(defaultShell({}, "linux", () => { throw new Error("no passwd entry"); }), "bash");
 });
+
+test("Settings reports the hook file by file, opens on the shell set up, and never on a file wat didn't use", (t) => {
+  const s = sandbox(t);
+  const config = path.join(s.root, "wat", "config.json");
+  const w = s.where({ config });
+  // set up for bash by `wat setup` (not through Settings), while $SHELL is zsh
+  fs.writeFileSync(path.join(s.home, ".bashrc"), 'alias ll="ls -l"\neval "$(wat init bash)"\n');
+  let p = plan(w);
+  assert.equal(p.shell, "bash", "the shell whose file has the hook, not a zsh file wat never touched");
+  assert.deepEqual(p.hooks, [{ shell: "bash", shown: "~/.bashrc", line: 2 }]);
+  assert.deepEqual(p.shells, ["zsh", "bash", "fish"], "$SHELL's first");
+
+  // both have it: $SHELL's file first
+  fs.writeFileSync(s.rc, 'eval "$(wat init zsh)"\n');
+  p = plan(w);
+  assert.equal(p.shell, "zsh");
+  assert.deepEqual(p.hooks.map((h) => h.shown), ["~/.zshrc", "~/.bashrc"]);
+
+  // the shell chosen in Settings is saved, other settings kept, and is where Settings opens next time
+  fs.rmSync(s.rc);
+  fs.mkdirSync(path.dirname(config), { recursive: true });
+  fs.writeFileSync(config, JSON.stringify({ provider: { kind: "agent", agent: "codex" } }));
+  const fishPlan = plan(w, "fish");
+  const r = install(w, "fish", fishPlan.token, { hook: true });
+  assert.equal(r.ok, true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(config, "utf8")), { provider: { kind: "agent", agent: "codex" }, shell: "fish" });
+  p = plan(w);
+  assert.equal(p.shell, "fish");
+  assert.deepEqual(p.hooks.map((h) => h.shown), ["~/.bashrc", "~/.config/fish/config.fish"]);
+  assert.equal(plan(w, "zsh").shell, "zsh", "asking for one still shows that one");
+});

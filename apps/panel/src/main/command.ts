@@ -14,6 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { applySetup, COMMENT, hookLine, isShell, planSetup, rcFile, tilde, type Plan, type Shell } from "../../../../packages/cli/src/setup";
+import { readConfigFile, writeSetting } from "./ai/config";
 
 export type LinkState = "missing" | "ours" | "stale" | "theirs";
 export type CommandPlan = {
@@ -22,6 +23,10 @@ export type CommandPlan = {
   shell: Shell;
   link: { path: string; shown: string; to: string; state: LinkState; was: string | null; script: boolean };
   hook: { file: string; shown: string; exists: boolean; already: number | null; lines: string[] };
+  /** Every rc file that has the hook now, $SHELL's first: what Settings reports, file by file. */
+  hooks: { shell: Shell; shown: string; line: number }[];
+  /** The shells to offer, $SHELL's first. */
+  shells: Shell[];
   /** Another `wat` earlier on PATH than ours, which a new terminal would run instead. */
   shadowed: string | null;
   done: boolean;
@@ -31,7 +36,7 @@ export type CommandResult =
   | { ok: true; plan: CommandPlan; backup: string | null; did: string[] }
   | { ok: false; message: string; plan: CommandPlan; did: string[] };
 
-type Where = { packaged: boolean; resources: string; appImage: string | null; appDir: string | null; home: string; env: NodeJS.ProcessEnv; platform: NodeJS.Platform };
+type Where = { packaged: boolean; resources: string; appImage: string | null; appDir: string | null; home: string; env: NodeJS.ProcessEnv; platform: NodeJS.Platform; config?: string };
 
 /** The script that stands in for the link when the app is an AppImage (its files move each run). */
 const MARK = "# The wat command, written by the wat app.";
@@ -137,11 +142,38 @@ function shadow(w: Where, mine: string): string | null {
 
 function where(): Where {
   const appImage = process.env.APPIMAGE && process.env.APPDIR && process.resourcesPath.startsWith(process.env.APPDIR + "/") ? process.env.APPIMAGE : null;
-  return { packaged: app.isPackaged, resources: process.resourcesPath, appImage, appDir: process.env.APPDIR ?? null, home: os.homedir(), env: process.env, platform: process.platform };
+  const config = path.join(process.env.WAT_HOME || path.join(os.homedir(), ".wat"), "config.json");
+  return { packaged: app.isPackaged, resources: process.resourcesPath, appImage, appDir: process.env.APPDIR ?? null, home: os.homedir(), env: process.env, platform: process.platform, config };
 }
 
+const SHELLS: readonly Shell[] = ["zsh", "bash", "fish"];
+
+/** The shell set up last time, from config.json (`shell`), if it is one wat knows. */
+const savedShell = (w: Where): Shell | null => {
+  const s = w.config ? readConfigFile(w.config).shell : null;
+  return typeof s === "string" && isShell(s) ? s : null;
+};
+
+/** The rc files that have the hook, $SHELL's (then the default's) first. */
+function hooksNow(w: Where, first: Shell): CommandPlan["hooks"] {
+  const out: CommandPlan["hooks"] = [];
+  for (const shell of [first, ...SHELLS.filter((s) => s !== first)]) {
+    const p = safe(() => planSetup(shell, rcFile(shell, w.env, w.platform, w.home)));
+    if (p?.already) out.push({ shell, shown: tilde(p.file, w.home), line: p.already });
+  }
+  return out;
+}
+
+/**
+ * Which shell's rc file Settings talks about: the one asked for; else the one set up last time; else
+ * $SHELL's when its file has the hook; else whichever file has it (set up by `wat setup`, say); else $SHELL.
+ * So it never says the hook is missing from a file wat didn't use.
+ */
 export function plan(w: Where, wanted?: unknown): CommandPlan & { rc: Plan } {
-  const shell = isShell(wanted as string) ? (wanted as Shell) : defaultShell(w.env, w.platform);
+  const first = defaultShell(w.env, w.platform);
+  const hooks = hooksNow(w, first);
+  const shell = isShell(wanted as string) ? (wanted as Shell) : (savedShell(w) ?? hooks[0]?.shell ?? first);
+  const shells = [first, ...SHELLS.filter((s) => s !== first)];
   const link = linkOf(w);
   const bin = path.dirname(link.path);
   const { plan: rc, lines } = hookOf(w, shell, bin);
@@ -149,7 +181,7 @@ export function plan(w: Where, wanted?: unknown): CommandPlan & { rc: Plan } {
   const shadowed = link.state === "theirs" ? null : shadow(w, link.path);
   const done = (link.state === "ours" || link.state === "theirs") && !!rc.already;
   const token = crypto.createHash("sha256").update(JSON.stringify([shell, link, hook, rc.before, rc.addition])).digest("hex").slice(0, 24);
-  return { available: w.packaged, shell, link, hook, shadowed, done, token, rc };
+  return { available: w.packaged, shell, link, hook, hooks, shells, shadowed, done, token, rc };
 }
 
 /** Does what `plan` showed, if it is still exactly that. `parts` says which of the two to do. */
@@ -197,6 +229,8 @@ export function install(w: Where, shell: unknown, token: unknown, parts: { link?
   } catch (e) {
     return { ok: false, message: `Couldn't add to ${now.hook.shown}: ${(e as Error).message}`, plan: strip(plan(w, shell)), did };
   }
+  // The shell set up is remembered (config.json `shell`), so Settings opens on it next time.
+  if (w.config) safe(() => writeSetting(w.config!, "shell", now.shell));
   return { ok: true, plan: strip(plan(w, shell)), backup: backup ? tilde(backup, w.home) : null, did };
 }
 const strip = ({ rc: _rc, ...p }: CommandPlan & { rc: Plan }): CommandPlan => p;
