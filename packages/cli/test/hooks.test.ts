@@ -19,15 +19,18 @@ type Shell = "bash" | "zsh";
  * The limits come from GitHub's ubuntu runner, where these run beside the typechecks: the worst
  * readings over its runs so far (µs per command) were bash 1363, zsh 605, fish 1649 recorded, and
  * 521 / 493 / 1974 for a failed command with the app listening (fish forks curl for the nudge).
- * Each limit is about three times the worst reading, capped at the 5 ms these tests are named for.
+ * Each limit is about three times the worst reading, and at most 5 ms.
  * Under load each reading is the best of several runs: the others also time whatever else the
  * machine was doing (a parallel typecheck once made one run 10x the usual).
  *
- * On GitHub's macOS runner a nudge costs more: connecting to the app (and fish's fork of curl)
- * read 3436 µs for zsh and 4262 for fish, so there the nudge limit is 12 ms, three times that.
+ * GitHub's macOS runner is slower at all of it (process start, appending a file, connecting to
+ * the app): its worst readings so far were bash 2747, zsh 1583, fish 2018 recorded, and 1118 /
+ * 4871 / 8519 for a failed command with the app listening (the same nudge read 4262 µs for fish
+ * in another run). Its limits are about three times those.
  */
-const RECORD_LIMIT_US = { bash: 4000, zsh: 2000, fish: 5000 } as const;
-const NUDGE_LIMIT_US = process.platform === "darwin" ? 12_000 : 5000;
+const MAC = process.platform === "darwin";
+const RECORD_LIMIT_US = MAC ? ({ bash: 8000, zsh: 5000, fish: 6000 } as const) : ({ bash: 4000, zsh: 2000, fish: 5000 } as const);
+const NUDGE_LIMIT_US = MAC ? 25_000 : 5000;
 function shellArgs(shell: "bash" | "zsh" | "fish", prog: string): string[] {
   return shell === "fish" ? ["--no-config", "-c", prog] : ["-c", prog];
 }
@@ -203,7 +206,7 @@ function sharedHookTests(shell: Shell): void {
     expect(session(shell, ["echo newest"], { watHome: small }).entries).toHaveLength(400); // under the limit: untouched
   });
 
-  it("adds well under 5 ms per prompt", () => {
+  it(`adds under ${RECORD_LIMIT_US[shell] / 1000} ms per prompt`, () => {
     // Full record cycles (preexec bookkeeping + JSON line + append) inside one shell.
     const begin = shell === "bash" ? '__wat_begin "$c"' : '__wat_preexec "$c"';
     const end = shell === "bash" ? "__wat_write 1" : "one; __wat_precmd"; // no subshell: `(exit 1)` would time a fork
@@ -521,7 +524,7 @@ describe.skipIf(!has("fish") || !has("tmux"))("fish hook (executed in a real int
     expect(existsSync(join(home, "w"))).toBe(false);
   });
 
-  it("adds well under 5 ms per prompt", () => {
+  it(`adds under ${RECORD_LIMIT_US.fish / 1000} ms per prompt`, () => {
     const home = tmpDir();
     const setup = `source "$HOOK"; set -g __wat_writes; set -g __wat_tty /dev/pts/0; set -g __wat_clock 1
 set -g CMD_DURATION 12
