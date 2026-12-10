@@ -51,9 +51,14 @@ const check = (name, ok, detail = "") => {
 // folder it got, and the script waits for those to go before it exits.
 const artifacts = new Set();
 const artifactDirs = () => fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith("playwright-artifacts-"));
+// On macOS Electron keeps an app's data (its single-instance lock, localStorage) under the real
+// ~/Library/Application Support whatever HOME says, so a run would share them with a wat the user
+// has open, and with this script's other apps. Each app gets the folder its HOME would give it.
+const userDataArgs = (env) =>
+  process.platform === "darwin" && env?.HOME ? [`--user-data-dir=${path.join(env.HOME, "Library/Application Support/wat")}`] : [];
 async function launch(opts) {
   const before = new Set(artifactDirs());
-  const a = await _electron.launch(opts);
+  const a = await _electron.launch({ ...opts, args: [...opts.args, ...userDataArgs(opts.env)] });
   for (const d of artifactDirs()) if (!before.has(d)) artifacts.add(path.join(os.tmpdir(), d));
   return a;
 }
