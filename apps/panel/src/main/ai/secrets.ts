@@ -7,7 +7,7 @@
  * permission is the real protection there; `storage` reports "file" so the UI can say so.
  */
 import fs from "node:fs";
-import path from "node:path";
+import { writePrivate } from "../private-file";
 
 export type Storage = "keychain" | "file";
 
@@ -56,38 +56,42 @@ export class Secrets {
   }
 
   private read(): File {
+    const keys: Record<string, string> = Object.create(null);
     try {
-      const st = fs.statSync(this.file);
-      // Someone loosened it: put it back before reading.
-      if (process.platform !== "win32" && (st.mode & 0o077) !== 0) fs.chmodSync(this.file, 0o600);
-      const j = JSON.parse(fs.readFileSync(this.file, "utf8"));
-      if (j && j.v === 1 && j.keys && typeof j.keys === "object") {
-        const keys: Record<string, string> = {};
-        for (const [k, v] of Object.entries(j.keys)) if (typeof v === "string") keys[k] = v;
-        return { v: 1, keys };
+      // Only the file itself: a symlink in its place is not followed, read or chmodded (it could
+      // point anywhere, and tightening its target would change a file that isn't ours).
+      const st = fs.lstatSync(this.file);
+      if (!st.isFile()) return { v: 1, keys };
+      const fd = fs.openSync(this.file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+      try {
+        // Someone loosened it: put it back before reading (on the open file, never a path).
+        if (process.platform !== "win32" && (fs.fstatSync(fd).mode & 0o077) !== 0) fs.fchmodSync(fd, 0o600);
+        const j = JSON.parse(fs.readFileSync(fd, "utf8"));
+        if (j && j.v === 1 && j.keys && typeof j.keys === "object") {
+          for (const [k, v] of Object.entries(j.keys)) if (typeof v === "string") keys[k] = v;
+        }
+      } finally {
+        fs.closeSync(fd);
       }
     } catch {
       /* missing or unreadable: no keys */
     }
-    return { v: 1, keys: {} };
+    return { v: 1, keys };
   }
 
   private write(f: File) {
-    const dir = path.dirname(this.file);
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const tmp = `${this.file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(f, null, 2) + "\n", { mode: 0o600 });
-    fs.chmodSync(tmp, 0o600);
-    fs.renameSync(tmp, this.file);
+    // a fresh 0600 file renamed into place: never written through a symlink (private-file.ts)
+    writePrivate(this.file, JSON.stringify(f, null, 2) + "\n");
   }
 
   has(ref: string): boolean {
-    return ref in this.read().keys;
+    return Object.hasOwn(this.read().keys, ref);
   }
 
   /** The key, decrypted, for use in this process only. */
   get(ref: string): string | null {
-    const enc = this.read().keys[ref];
+    const keys = this.read().keys;
+    const enc = Object.hasOwn(keys, ref) ? keys[ref] : undefined;
     if (!enc || !this.cipher) return null;
     try {
       return this.cipher.decrypt(Buffer.from(enc, "base64"));
@@ -100,7 +104,7 @@ export class Secrets {
   set(ref: string, value: string | null) {
     const f = this.read();
     if (value === null) {
-      if (!(ref in f.keys)) return;
+      if (!Object.hasOwn(f.keys, ref)) return;
       delete f.keys[ref];
       return this.write(f);
     }

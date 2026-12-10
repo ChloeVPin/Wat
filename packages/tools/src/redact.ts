@@ -72,7 +72,22 @@ function clearlyNonSecret(raw: string): boolean {
 
 const ENV_LINE_RE = /^(\s*(?:-\s+)?(?:export\s+|declare\s+-x\s+|setenv\s+|set\s+|ENV\s+)?)([A-Za-z_][A-Za-z0-9_.]*)=(.*)$/;
 const COLON_LINE_RE = /^(\s*(?:-\s+)?["']?)([A-Za-z_][A-Za-z0-9_.\-]*)(["']?\s*:\s+)(.+)$/;
-const INLINE_RE = /(?<![A-Za-z0-9_.\-])(["']?)([A-Za-z_][A-Za-z0-9_.\-]*)(\1\s*(?:=(?![=>~])|:(?=\s*["'])|:(?=\s+\S))\s*)(\[redacted:[a-z0-9-]+\]|"[^"\n]*"|'[^'\n]*'|[^\s,;&)}\]"']+)/g;
+// A value is a marker, a quoted string, a [list] or (group) taken whole (so nothing in it is left
+// behind: `token=[a b]`, `"apiKeys": ["sk-1", "sk-2"]`), or a bare word.
+const INLINE_RE = /(?<![A-Za-z0-9_.\-])(["']?)([A-Za-z_][A-Za-z0-9_.\-]*)(\1\s*(?:=(?![=>~])|:(?=\s*["'])|:(?=\s+\S))\s*)(\[redacted:[a-z0-9-]+\]|"[^"\n]*"|'[^'\n]*'|\[[^[\]\n]*\]|\([^()\n]*\)|[^\s,;&)}\]"']+)/g;
+/** Flags named for a secret that hold something else: where it is, which kind, its name or id, a limit. */
+const FLAG_NOT_SECRET = /[-_](?:file|path|dir|type|mode|method|kind|provider|scheme|strategy|flow|header|url|name|names|id|ids|arn|ref|label|env|var|count|ttl|length|size|limit|stdin)$|^--(?:max|min|num|no)-/i;
+const PROSE_WORD = /^(?:is|are|was|were|must|should|requires?|required|missing|expects?|expected|needs?|not|cannot|can't|isn't|only|and|or|to|with|without|flag|option|value)$/i;
+/** A usage line's placeholder for the value, not a value: `--token TOKEN`, `--api-key string`. */
+const METAVAR = /^(?:[A-Z][A-Z_-]*|string|str|value|val|text|token|key|secret|password|pass|int|num|number|bool|path|file|name)$/;
+/**
+ * A command-line flag with a secret-looking name: `--password=x`, `--api-key x`, `--token "x y"`.
+ * After `=` the value is the rest of the word; after a space it is a word that isn't the shell's
+ * (`< file`, `| cmd`) and ends before a closing bracket (`[--token TOKEN]` in a usage line).
+ */
+const FLAG_RE = /(?<![\w-])(--[A-Za-z][A-Za-z0-9_-]*)(=|[ \t]+)(\[redacted:[a-z0-9-]+\]|"[^"\n]*"|'[^'\n]*'|(?<==)[^\s]+|[^\s"'\-<>|&;()[\]][^\s\])]*)/g;
+/** `npm config set //registry.npmjs.org/:_authToken VALUE`, `aws configure set aws_secret_access_key VALUE` */
+const CONFIG_SET_RE = /\b(config(?:ure)?[ \t]+set[ \t]+(?:--?[\w-]+[ \t]+)*)([^\s=]+)([ \t]+)("[^"\n]*"|'[^'\n]*'|[^\s;|&]+)/g;
 
 export function redact(text: string): RedactResult {
   const counts: Record<string, number> = {};
@@ -130,6 +145,24 @@ export function redact(text: string): RedactResult {
       if (trivialValue(value) || referenceValue(value)) return m;
       return `${q}${key}${sep}${hit("secret")}`;
     });
+    line = line.replace(FLAG_RE, (m, flag: string, sep: string, value: string) => {
+      // --key-file and --token-path say where a secret is; --auth-type says which kind: not secrets
+      if (!looksSecretKey(flag.slice(2)) || FLAG_NOT_SECRET.test(flag)) return m;
+      if (trivialValue(value) || referenceValue(value)) return m;
+      // an error message about the flag ("--token is required"), or a usage line's placeholder
+      if (sep !== "=" && (PROSE_WORD.test(value) || METAVAR.test(value))) return m;
+      return `${flag}${sep}${hit("secret")}`;
+    });
+    line = line.replace(CONFIG_SET_RE, (m, lead: string, key: string, ws: string, value: string) => {
+      if (!looksSecretKey(key.split(/[:/]/).pop() ?? "") || trivialValue(value) || referenceValue(value)) return m;
+      return `${lead}${key}${ws}${hit("secret")}`;
+    });
+    // -p is a port almost everywhere, but the password for these: `mysql -pSECRET`, `docker login -p SECRET`, `sshpass -p SECRET`
+    if (/\b(?:mysql|mysqldump|mysqladmin|mariadb)\b/.test(line)) line = line.replace(/(?<![\w-])-p(?=[^\s[])\S+/g, () => `-p${hit("secret")}`);
+    if (/\b(?:docker|podman|nerdctl|helm|buildah|skopeo|oras)\b[^\n]*\blogin\b/.test(line)) line = line.replace(/(?<![\w-])-p([ \t]+)(?=[^\s[-])\S+/g, (_m, ws: string) => `-p${ws}${hit("secret")}`);
+    if (/\bsshpass\b/.test(line)) line = line.replace(/(?<![\w-])-p([ \t]*)(?=[^\s[-])\S+/g, (_m, ws: string) => `-p${ws}${hit("secret")}`);
+    // and redis-cli's -a
+    if (/\bredis-cli\b/.test(line)) line = line.replace(/(?<![\w-])-a([ \t]+)(?=[^\s[-])\S+/g, (_m, ws: string) => `-a${ws}${hit("secret")}`);
     lines[i] = line + cr;
   }
   return { text: lines.join("\n"), counts };

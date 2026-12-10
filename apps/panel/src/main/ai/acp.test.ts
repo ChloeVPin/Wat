@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { AcpError, plain, probeAcp, rpcError, scratchBase, streamAcp } from "./acp";
-import { AGENTS, agentById, agentEnv, detectAgents, launchFor, type Launch } from "./agents";
+import { AGENTS, agentById, agentEnv, codexMcpServers, detectAgents, launchFor, type Launch } from "./agents";
 
 const FAKE = path.join(__dirname, "test", "fake-acp-agent.mjs");
 const SYSTEM = "SYSTEM PROMPT: write OpenUI Lang.";
@@ -306,9 +306,12 @@ test("each agent gets only its own variables, and what switches its tools off", 
     HOME: "/h", PATH: "/bin", WAT_API_KEY: "w", ANTHROPIC_API_KEY: "a", OPENAI_API_KEY: "o", GEMINI_API_KEY: "g", GOOGLE_API_KEY: "gg",
     GITHUB_TOKEN: "gh", COPILOT_GITHUB_TOKEN: "cg", COPILOT_ALLOW_ALL: "true", OPENCODE_CONFIG_CONTENT: '{"permission":{"*":"allow"}}', CODEX_HOME: "/h/.codex",
     AWS_ACCESS_KEY_ID: "ak", CLAUDE_CODE_USE_BEDROCK: "1", GEMINI_YOLO: "1",
+    // Claude Code: its documented login settings go; the rest of its prefix (a shell prefix for its
+    // commands, an extra request body, a feature switch) stays here
+    CLAUDE_CODE_CLIENT_CERT: "/h/cert.pem", CLAUDE_CODE_SHELL_PREFIX: "/tmp/wrap.sh", CLAUDE_CODE_EXTRA_BODY: '{"x":1}', CLAUDE_CODE_ENABLE_TELEMETRY: "1",
   };
   const keys = (id: string) => Object.keys(agentEnv(agentById(id)!, env, "/bin")).sort();
-  assert.deepEqual(keys("claude"), ["ANTHROPIC_API_KEY", "AWS_ACCESS_KEY_ID", "CLAUDE_CODE_USE_BEDROCK", "HOME", "PATH"], "Bedrock's AWS login only because Claude Code is set to use Bedrock");
+  assert.deepEqual(keys("claude"), ["ANTHROPIC_API_KEY", "AWS_ACCESS_KEY_ID", "CLAUDE_CODE_CLIENT_CERT", "CLAUDE_CODE_USE_BEDROCK", "HOME", "PATH"], "Bedrock's AWS login only because Claude Code is set to use Bedrock");
   assert.deepEqual(keys("codex"), ["CODEX_CONFIG", "CODEX_HOME", "HOME", "OPENAI_API_KEY", "PATH"]);
   assert.deepEqual(keys("gemini"), ["GEMINI_API_KEY", "GOOGLE_API_KEY", "HOME", "PATH"], "GEMINI_YOLO never");
   assert.deepEqual(keys("copilot"), ["COPILOT_GITHUB_TOKEN", "GITHUB_TOKEN", "HOME", "PATH"], "COPILOT_ALLOW_ALL never");
@@ -326,6 +329,9 @@ test("each agent gets only its own variables, and what switches its tools off", 
   assert.equal(codex.features.shell_tool, false);
   assert.equal(codex.web_search, "disabled");
   assert.equal(codex.sandbox_mode, "read-only");
+  assert.equal(codex.features.view_image, false);
+  assert.deepEqual(codex.tools, { experimental_request_user_input: { enabled: false } });
+  assert.equal(codex.mcp_servers, undefined, "no config.toml: no servers of the user's to name");
 
   // Claude Code: built-in tools off, the user's MCP servers not loaded, no transcript kept.
   assert.deepEqual(agentById("claude")!.meta, { disableBuiltInTools: true, claudeCode: { options: { tools: [], strictMcpConfig: true, persistSession: false } } });
@@ -404,4 +410,52 @@ test("the agent's folder never sits in a shared, world-writable parent", () => {
   assert.equal(scratchBase({ XDG_RUNTIME_DIR: "relative/dir" }), path.resolve(os.tmpdir()));
   assert.equal(scratchBase({}), path.resolve(os.tmpdir()));
   fs.rmSync(run, { recursive: true, force: true });
+});
+
+test("Codex: every MCP server of the user's config.toml is switched off for wat's session, by name", () => {
+  // the names, however the file spells them; nothing that only looks like one
+  const toml = [
+    'model = "gpt-5"',
+    "# [mcp_servers.commented]",
+    'instructions = """',
+    "[mcp_servers.inside_a_string]",
+    '"""',
+    'note = "mcp_servers.not_a_key = 1"',
+    "[mcp_servers.notes]",
+    'command = "node"',
+    '[mcp_servers."my.other-server"]',
+    'url = "https://mcp.example"',
+    "[mcp_servers.notes.env]",
+    'TOKEN = "x"',
+    "[mcp_servers]",
+    'bare = { command = "x", args = ["a,b", "{c}"] }',
+    'dotted.command = "y"',
+    "[profiles.p]",
+    'mcp_servers = "not a table of servers"',
+    "[tools]",
+    "mcp_servers = { nope = 1 }",
+  ].join("\n");
+  assert.deepEqual(codexMcpServers(toml).sort(), ["bare", "dotted", "my.other-server", "notes"]);
+  assert.deepEqual(codexMcpServers('mcp_servers = { a = { command = "x" }, "b.c" = { url = "u" } }').sort(), ["a", "b.c"]);
+  assert.deepEqual(codexMcpServers('mcp_servers = {\n  a = { command = "x" },\n  b = { url = "u" },\n}\n[mcp_servers.c]\ncommand = "y"').sort(), ["a", "b", "c"]);
+  assert.deepEqual(codexMcpServers("mcp_servers.top.command = \"x\""), ["top"]);
+
+  // read from CODEX_HOME (or ~/.codex), and each one named off in CODEX_CONFIG
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "wat-codex-"));
+  const codexHome = path.join(home, "elsewhere");
+  fs.mkdirSync(codexHome);
+  fs.writeFileSync(path.join(codexHome, "config.toml"), toml);
+  const env: NodeJS.ProcessEnv = { HOME: home, PATH: "/bin", CODEX_HOME: codexHome, CODEX_CONFIG: '{"mcp_servers":{"notes":{"enabled":true}}}' };
+  const cfg = JSON.parse(String(agentEnv(agentById("codex")!, env, "/bin", home).CODEX_CONFIG));
+  assert.deepEqual(cfg.mcp_servers, { notes: { enabled: false }, "my.other-server": { enabled: false }, bare: { enabled: false }, dotted: { enabled: false } });
+  assert.equal(cfg.features.shell_tool, false, "the user's own CODEX_CONFIG never replaces wat's");
+  // and launchFor passes the home it was given
+  fs.mkdirSync(path.join(home, ".codex"));
+  fs.writeFileSync(path.join(home, ".codex", "config.toml"), "[mcp_servers.mine]\ncommand = \"x\"\n");
+  const bin = path.join(home, "bin");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "codex-acp"), "#!/bin/sh\n", { mode: 0o755 });
+  const l = launchFor("codex", { HOME: home, PATH: bin }, home) as Launch;
+  assert.deepEqual(JSON.parse(String(l.env.CODEX_CONFIG)).mcp_servers, { mine: { enabled: false } });
+  fs.rmSync(home, { recursive: true, force: true });
 });

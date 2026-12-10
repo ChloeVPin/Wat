@@ -6,10 +6,10 @@
  * Other keys in the file (hotkey, roots, …) are kept as they are. No key ever goes in this file.
  */
 import fs from "node:fs";
-import path from "node:path";
 import { z } from "zod";
 import { checkBaseUrl, normalizeBaseUrl, presetById, PRESETS, type ApiKind, type PresetId } from "@wat/library/model";
 import { agentById } from "./agents";
+import { writePrivate } from "../private-file";
 
 const PRESET_IDS = PRESETS.map((p) => p.id) as [PresetId, ...PresetId[]];
 
@@ -88,8 +88,5 @@ export function writeProvider(file: string, provider: ProviderConfig | null) {
   const next: ConfigFile = { ...current };
   if (provider) next.provider = provider;
   else delete next.provider;
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writePrivate(file, JSON.stringify(next, null, 2) + "\n");
 }

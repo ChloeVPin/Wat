@@ -29,10 +29,8 @@ export type AgentSpec = {
   loginEnv?: string[];
   /** the variables it reads for its own login and settings: exact names, or a prefix ending in * */
   env?: string[] | ((env: NodeJS.ProcessEnv) => string[]);
-  /** names its prefix matches that are not settings: a running session's own, when wat was started from inside one */
-  notEnv?: RegExp;
   /** set on every start: how wat switches the agent's own tools off where it takes that from the environment */
-  setEnv?: Record<string, string>;
+  setEnv?: Record<string, string> | ((env: NodeJS.ProcessEnv, home: string) => Record<string, string>);
   /** session/new _meta the agent understands: used only to switch its own tools off */
   meta?: Record<string, unknown>;
   install: string;
@@ -58,11 +56,131 @@ export const BASE_ENV: readonly string[] = [
 /** OpenCode and its fork Kilo read an inline config from the environment: every tool off, every permission denied. */
 const NO_TOOLS_CONFIG = JSON.stringify({ permission: { "*": "deny" }, tools: { "*": false } });
 
-const CODEX_LOCKED = JSON.stringify({
-  features: { shell_tool: false, multi_agent: false, goals: false, apps: false, plugins: false, image_generation: false, browser_use: false, computer_use: false, in_app_browser: false },
+const CODEX_LOCKED = {
+  features: { shell_tool: false, view_image: false, multi_agent: false, goals: false, apps: false, plugins: false, image_generation: false, browser_use: false, computer_use: false, in_app_browser: false },
+  tools: { experimental_request_user_input: { enabled: false } },
   web_search: "disabled",
   sandbox_mode: "read-only",
-});
+};
+
+/**
+ * The MCP servers a Codex config file defines, by name: `[mcp_servers.NAME]` and `[mcp_servers.NAME.env]`
+ * headers, keys under a bare `[mcp_servers]` table, dotted `mcp_servers.NAME.x =` keys, and the keys
+ * of an inline `mcp_servers = { NAME = { … } }`.
+ * Only names are read, here, to switch each server off for wat's session; nothing of the file is sent.
+ * Only names the file really defines: Codex refuses to start when told to switch off one it doesn't have.
+ */
+export function codexMcpServers(toml: string): string[] {
+  const names = new Set<string>();
+  // one TOML key path: bare keys, "basic" and 'literal' strings, joined by dots
+  const keyPath = (src: string): { keys: string[]; rest: string } | null => {
+    const keys: string[] = [];
+    let i = 0;
+    const ws = () => { while (src[i] === " " || src[i] === "\t") i++; };
+    for (;;) {
+      ws();
+      let m: RegExpExecArray | null;
+      if (src[i] === '"') {
+        m = /^"((?:[^"\\\n]|\\.)*)"/.exec(src.slice(i));
+        if (!m) return null;
+        try { keys.push(JSON.parse(`"${m[1]}"`)); } catch { return null; }
+      } else if (src[i] === "'") {
+        m = /^'([^'\n]*)'/.exec(src.slice(i));
+        if (!m) return null;
+        keys.push(m[1]!);
+      } else {
+        m = /^[A-Za-z0-9_-]+/.exec(src.slice(i));
+        if (!m) return null;
+        keys.push(m[0]);
+      }
+      i += m[0].length;
+      ws();
+      if (src[i] !== ".") return { keys, rest: src.slice(i) };
+      i++;
+    }
+  };
+  // `mcp_servers = { notes = { … }, other = { … } }`: the names are the inline table's own keys
+  // (strings skipped, nested tables and arrays not looked into), over as many lines as it takes.
+  // Returns where it ended: how deep, and whether a key comes next.
+  type At = { depth: number; expectKey: boolean };
+  const inlineKeys = (src: string, at: At): At => {
+    let { depth, expectKey } = at;
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i]!;
+      if (expectKey && depth === 1 && c !== " " && c !== "\t") {
+        expectKey = false;
+        const k = keyPath(src.slice(i));
+        if (k && k.rest.startsWith("=")) {
+          names.add(k.keys[0]!);
+          i = src.length - k.rest.length;
+          continue;
+        }
+      }
+      if (c === '"' || c === "'") {
+        const str = (c === '"' ? /^"(?:[^"\\\n]|\\.)*"/ : /^'[^'\n]*'/).exec(src.slice(i));
+        if (!str) return { depth, expectKey };
+        i += str[0].length - 1;
+      } else if (c === "#") return { depth, expectKey };
+      else if (c === "{" || c === "[") {
+        depth++;
+        expectKey = c === "{" && depth === 1;
+      }
+      else if (c === "}" || c === "]") {
+        if (--depth <= 0) return { depth: 0, expectKey: false };
+      } else if (c === "," && depth === 1) expectKey = true;
+    }
+    return { depth, expectKey };
+  };
+  let table: string[] = [];
+  let inMultiline: string | null = null;
+  let inInline: At = { depth: 0, expectKey: false };
+  for (const raw of toml.split(/\r?\n/)) {
+    if (inMultiline) {
+      if (raw.split(inMultiline).length % 2 === 0) inMultiline = null;
+      continue;
+    }
+    if (inInline.depth) {
+      inInline = inlineKeys(raw, inInline);
+      continue;
+    }
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    if (line.startsWith("[[")) {
+      table = ["(array)"];
+      continue;
+    }
+    if (line.startsWith("[")) {
+      const k = keyPath(line.slice(1));
+      table = k && /^\]\s*(?:#.*)?$/.test(k.rest) ? k.keys : ["(unknown)"];
+      if (table[0] === "mcp_servers" && table.length >= 2) names.add(table[1]!);
+      continue;
+    }
+    const k = keyPath(line);
+    if (!k || !k.rest.startsWith("=")) continue;
+    const full = [...table, ...k.keys];
+    if (full[0] === "mcp_servers" && full.length >= 2) names.add(full[1]!);
+    const value = k.rest.slice(1).trimStart();
+    if (full.length === 1 && full[0] === "mcp_servers" && value.startsWith("{")) {
+      inInline = inlineKeys(value, { depth: 0, expectKey: false });
+      continue;
+    }
+    // a value that opens a multi-line string: its lines are not keys
+    for (const q of ['"""', "'''"]) if (k.rest.split(q).length === 2) inMultiline = q;
+  }
+  return [...names];
+}
+
+/** Codex's settings for wat's session: CODEX_LOCKED, and every MCP server in the user's config switched off. */
+function codexConfig(env: NodeJS.ProcessEnv, home: string): Record<string, string> {
+  let servers: string[] = [];
+  try {
+    servers = codexMcpServers(fs.readFileSync(path.join(env.CODEX_HOME || path.join(home, ".codex"), "config.toml"), "utf8"));
+  } catch {
+    /* no config file: no servers of the user's to switch off */
+  }
+  const mcp = Object.fromEntries(servers.map((n) => [n, { enabled: false }]));
+  return { CODEX_CONFIG: JSON.stringify({ ...CODEX_LOCKED, ...(servers.length ? { mcp_servers: mcp } : {}) }) };
+}
 
 /** Never handed over, even when an agent's own prefix matches: switches that make it run tools without asking. */
 const NEVER_ENV = /ALLOW_ALL|YOLO|SKIP_PERMISSION|DANGEROUS|BYPASS|AUTO_?APPROV/i;
@@ -76,14 +194,18 @@ export const AGENTS: readonly AgentSpec[] = [
     loginFiles: (h, env) => [path.join(env.CLAUDE_CONFIG_DIR || path.join(h, ".claude"), ".credentials.json")],
     loginEnv: ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"],
     env: (e) => [
-      "ANTHROPIC_*", "CLAUDE_CODE_*", "CLAUDE_CONFIG_DIR",
+      "ANTHROPIC_*", "CLAUDE_CONFIG_DIR",
+      // Claude Code's documented login settings, by name. Not its whole prefix: that holds a thousand
+      // others, among them a running session's own ids and tokens (when wat was started from inside
+      // one) and switches like a shell prefix for its commands. These are the login token, which
+      // provider, that provider's auth skip, a key helper's lifetime, and a client certificate (mTLS).
+      "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+      "CLAUDE_CODE_SKIP_BEDROCK_AUTH", "CLAUDE_CODE_SKIP_VERTEX_AUTH", "CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
+      "CLAUDE_CODE_API_KEY_HELPER_TTL_MS", "CLAUDE_CODE_CLIENT_CERT", "CLAUDE_CODE_CLIENT_KEY", "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE",
       // Bedrock / Vertex logins, only when Claude Code is set to use them
       ...(e.CLAUDE_CODE_USE_BEDROCK ? ["AWS_*"] : []),
       ...(e.CLAUDE_CODE_USE_VERTEX ? ["GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT", "CLOUD_ML_REGION", "VERTEX_REGION_*"] : []),
     ],
-    // A Claude Code session that started wat (from its terminal) has its own ids and tokens here; the
-    // agent is a new session, not its child.
-    notEnv: /^CLAUDE_CODE_(ENTRYPOINT|SESSION|REMOTE|CHILD|MESSAGING|CONTAINER|WORKER|CCR|SSE_PORT|EXECPATH)/i,
     // Built-in tools (Read, Bash, …) off, the user's own MCP servers (settings, plugins, .mcp.json) not
     // loaded, and no transcript left in ~/.claude/projects: here it only writes the screen.
     meta: { disableBuiltInTools: true, claudeCode: { options: { tools: [], strictMcpConfig: true, persistSession: false } } },
@@ -97,8 +219,10 @@ export const AGENTS: readonly AgentSpec[] = [
     loginEnv: ["CODEX_API_KEY", "OPENAI_API_KEY"],
     env: ["CODEX_*", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID"],
     // codex-acp reads config overrides from CODEX_CONFIG: no shell tool (it runs read-only commands
-    // without asking), no web search, no sub-agents, goals, apps, plugins or browser; read-only sandbox.
-    setEnv: { CODEX_CONFIG: CODEX_LOCKED },
+    // without asking), no web search, image viewing, questions back, sub-agents, goals, apps, plugins
+    // or browser; read-only sandbox; and each MCP server of the user's config.toml switched off by name
+    // (an empty mcp_servers table is merged away, so Codex has no "all off").
+    setEnv: codexConfig,
     install: "npm i -g @agentclientprotocol/codex-acp",
   },
   {
@@ -232,12 +356,12 @@ const matches = (key: string, patterns: readonly string[]) => {
 };
 
 /** The environment an agent starts with: the base allowlist, its own variables, PATH, and what wat sets. Never WAT_*. */
-export function agentEnv(a: AgentSpec, env: NodeJS.ProcessEnv, PATH: string): NodeJS.ProcessEnv {
+export function agentEnv(a: AgentSpec, env: NodeJS.ProcessEnv, PATH: string, home = env.HOME || os.homedir()): NodeJS.ProcessEnv {
   const allowed = [...BASE_ENV, ...(typeof a.env === "function" ? a.env(env) : (a.env ?? []))];
   const out: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(env)) if (typeof v === "string" && !/^WAT_/i.test(k) && !NEVER_ENV.test(k) && !a.notEnv?.test(k) && matches(k, allowed)) out[k] = v;
+  for (const [k, v] of Object.entries(env)) if (typeof v === "string" && !/^WAT_/i.test(k) && !NEVER_ENV.test(k) && matches(k, allowed)) out[k] = v;
   out.PATH = PATH;
-  return { ...out, ...a.setEnv };
+  return { ...out, ...(typeof a.setEnv === "function" ? a.setEnv(env, home) : a.setEnv) };
 }
 
 function guessLogin(a: AgentSpec, env: NodeJS.ProcessEnv, home: string): Login {
@@ -257,7 +381,7 @@ export function launchFor(id: string, env: NodeJS.ProcessEnv = process.env, home
     const command = which(b.bin, dirs);
     if (!command) continue;
     // The agent's own login is what it uses; wat's keys and anything else it has no use for stay here.
-    const childEnv = agentEnv(a, env, [path.dirname(command), ...dirs].join(path.delimiter));
+    const childEnv = agentEnv(a, env, [path.dirname(command), ...dirs].join(path.delimiter), home);
     return { id: a.id, name: a.name, command, args: b.args, altArgs: a.altArgs, env: childEnv, meta: a.meta, signIn: signInFor(a, dirs) };
   }
   return { error: `${a.name} isn't installed. Install it with \`${a.install}\`, sign in, then try again.` };

@@ -1,4 +1,5 @@
 import type { AskEvent, AskFn } from "@wat/library/host";
+import { redactDeep } from "@wat/tools/redact";
 import type { Sim } from "./sim";
 import { recordingFor } from "./scenarios";
 
@@ -20,7 +21,9 @@ let liveDown = false;
 
 export function makeAsk(sim: Sim, opts: { forceRecorded?: boolean } = {}): AskFn {
   return async function* ask({ question }, signal) {
-    const context = sim.context(question);
+    // Redacted here, as the app does before anything leaves it: "What wat sent" shows what the
+    // model gets (the route redacts again; a question typed with a key in it never shows that key).
+    const context = redactDeep(sim.context(question));
     yield { type: "context", context };
 
     if (!opts.forceRecorded && !liveDown) {

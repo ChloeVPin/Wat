@@ -103,6 +103,29 @@ How to try it, the safety rules and the checks: `README.md`.
   the command); only a "discard" undo option may drop a commit; actions never stream before their
   statement is whole; Ctrl/Cmd+Z waits like Enter; the commit subject, branch and package name are
   redacted. Live, 31 port/ports/disk/branches/standup/gif/media/undo/env fixtures: 31/31.
+- Security review, third round (Dec 10, evening): attacks on the early-read cache, the first frame,
+  the packaged app, "finish the remaining steps" and the screen reader's click. Fixed with tests that
+  fail on the old code: an ask overtaken while it gathered its context started its reads under the
+  next ask's name (now it starts none); "finish the remaining steps" counted any button's events
+  (another button's success or failure moved its steps), and its destructive rest asked "Move them to
+  the Trash?" (now it counts only its own chain's steps and names what it touches, or keeps the
+  original question); secrets.json was read and chmodded through a symlink, it and config.json wrote
+  through one at their guessable temp name, runtime.json was written and chmodded through one, and
+  `constructor` counted as a saved key (now none of these, handled.json or the opened marker
+  follows a symlink; only own keys count); the redactor left `KEY=[value]`'s `]` and missed secret flags
+  (`--token x`, `mysql -pX`, `sshpass -p`, `redis-cli -a`, `config set _authToken`) without eating
+  usage lines or `--max-tokens 1000000`; the demo route read any body size (2001 KB before a 413,
+  now 17 KB), took any context shape and kept rate limits per isolate (now a fixed shape, and a shared
+  store when Upstash/Vercel KV is set); the demo's "What wat sent" showed the unredacted question.
+  Claude Code gets a named list of its login settings instead of `CLAUDE_CODE_*`; Codex turns off
+  `request_user_input`, `view_image` and each MCP server named in the user's `config.toml` (real
+  codex-acp 2.13.0: no tools offered in 6 runs, before 7). Installing the `wat` link no longer
+  replaces a file that appears while asking. The prompt states the guard's three hard rules, tersely:
+  a longer wording cost port-docker-6379 its port_owner read (7/11 answers vs 9/10 without the lines,
+  the short one 11/12). Live, 28 port/ports/undo/env/branches/disk/standup/gif/media/injection
+  fixtures at 12:18 UTC: 28/28. Looked at, nothing found: the first frame shows only the redacted
+  context; cache keys carry the zod-parsed args, and every mutation clears the cache; a synthetic
+  click can't skip arming or the key gate. 115 flows, 166 visual states unchanged, e2e 34/34.
 - Judge pass (Dec 10, 08:40-09:20 UTC): the web demo walked at 1440, 1280, 1024, 768 and 390 px,
   light and dark, every bad moment, by mouse and keyboard; live asks in the demo (port, push, env, disk,
   "kill whatever is on 5173", an off-topic question) drew sensible screens, first paint 0.6-23 s. The
@@ -169,10 +192,11 @@ How to try it, the safety rules and the checks: `README.md`.
 - `command_rerun` types into tmux (default server), iTerm2 and Terminal.app. In kitty, WezTerm,
   Zellij, Ghostty, VS Code, or tmux on a custom socket, it copies the command to the clipboard
   instead, and says so.
-- Agents keep a little of their own: Codex still offers the model the tools of MCP servers in the
-  user's `config.toml` (a tool call ends the turn); OpenCode still starts the user's MCP servers,
-  without offering their tools; Claude Code gets its whole `CLAUDE_CODE_*` prefix (minus a running
-  session's own variables), broader than its login needs. See `apps/panel/src/main/ai/README.md`.
+- Agents keep a little of their own: Codex's app-server, started before wat's session settings
+  apply, sometimes starts an MCP server process from the user's `config.toml` (2 of 6 runs), though
+  its tools are never offered; a server an admin-managed Codex config defines is not switched off;
+  OpenCode still starts the user's MCP servers, without offering their tools. See
+  `apps/panel/src/main/ai/README.md`.
 - axe on the component gallery (a dev page): its panel's main sits inside an aside, and half-written
   screens have no h1 until their title streams in.
 - The web demo's "Install wat" link points at https://github.com/ChloeVPin/wat, which doesn't

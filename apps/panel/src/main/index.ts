@@ -19,6 +19,7 @@ import { giveBackRoom, makeRoom } from "./room";
 import { clearNotice, nudgeRoute, watchTray } from "./nudge";
 import { commandPlan, installCommand } from "./command";
 import { trustSystemCAs } from "./trust";
+import { writePrivate } from "./private-file";
 
 const WAT_HOME = process.env.WAT_HOME || path.join(os.homedir(), ".wat");
 const RUNTIME = path.join(WAT_HOME, "runtime.json");
@@ -66,8 +67,7 @@ function markHandled(historyId: string) {
   handled.add(historyId);
   const keep = [...handled].slice(-50);
   try {
-    fs.mkdirSync(WAT_HOME, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(HANDLED, JSON.stringify(keep), { mode: 0o600 });
+    writePrivate(HANDLED, JSON.stringify(keep));
   } catch {
     /* in memory is enough for this run */
   }
@@ -237,9 +237,8 @@ function startBridge() {
   });
   server.listen(0, "127.0.0.1", () => {
     const port = (server.address() as { port: number }).port;
-    fs.mkdirSync(WAT_HOME, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(RUNTIME, JSON.stringify({ port, token, pid: process.pid }), { mode: 0o600 });
-    fs.chmodSync(RUNTIME, 0o600);
+    // the token: a fresh 0600 file renamed into place, never written or chmodded through a symlink
+    writePrivate(RUNTIME, JSON.stringify({ port, token, pid: process.pid }));
   });
   app.on("will-quit", () => {
     try {
@@ -316,7 +315,7 @@ ipcMain.on("wat:stream", async (e, id: string, question: string | null) => {
     if (provider.kind === "none") throw new Error(provider.problem);
     // The reads its screen most likely makes, started now, while the model thinks. From the context
     // as built (it is sent as it is), and only reads: a screen's Query takes the answer once it asks.
-    if (PREFETCH) for (const r of planReads(context)) reads.prefetch(r.tool, r.args, guarded[r.tool]);
+    if (PREFETCH && !ctl.signal.aborted) for (const r of planReads(context)) reads.prefetch(r.tool, r.args, guarded[r.tool], id);
     system ||= systemPrompt();
     // The screen is said to be live only once the model has answered: a request that fails before
     // a word (no key, rate limited, unreachable) is an error screen, not a live one.
@@ -384,8 +383,7 @@ function openedByHand() {
   if (fs.existsSync(seen)) return show();
   openSettings();
   try {
-    fs.mkdirSync(WAT_HOME, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(seen, "", { mode: 0o600 });
+    writePrivate(seen, "");
   } catch {
     /* settings again next time */
   }

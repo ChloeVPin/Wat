@@ -51,6 +51,37 @@ describe("redact: env-like lines", () => {
     expect(r("aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")).not.toContain("wJalrXUtnFEMI");
   });
 
+  it("a [list] or (group) value goes whole: nothing of it is left behind", () => {
+    expect(r("curl -d api_key=[abc123def] x")).toBe("curl -d api_key=[redacted:secret] x");
+    expect(r("curl -d password=[hunter 22] x")).toBe("curl -d password=[redacted:secret] x");
+    expect(r("x token=(abc 123) y")).toBe("x token=[redacted:secret] y");
+    expect(r('{"apiKey": ["sk-abc", "def"]}')).toBe('{"apiKey": [redacted:secret]}');
+    expect(r("KEY=[value]")).toBe("KEY=[redacted:env]");
+  });
+
+  it("command-line flags with secret names, = or a space", () => {
+    expect(r("mysql --password=hunter22 -u root")).toBe("mysql --password=[redacted:secret] -u root");
+    expect(r("run --api-key=abc123def now")).toBe("run --api-key=[redacted:secret] now");
+    expect(r("deploy --token abc123def456")).toBe("deploy --token [redacted:secret]");
+    expect(r('x --auth-token "two words" y')).toBe("x --auth-token [redacted:secret] y");
+    expect(r("mysql -u root -pS3cret mydb")).toBe("mysql -u root -p[redacted:secret] mydb");
+    expect(r("docker login -p s3cretPass99 reg.io")).toBe("docker login -p [redacted:secret] reg.io");
+    expect(r("sshpass -p hunter22 ssh host")).toBe("sshpass -p [redacted:secret] ssh host");
+    expect(r("redis-cli -a s3cretpass ping")).toBe("redis-cli -a [redacted:secret] ping");
+    expect(r("npm config set //registry.npmjs.org/:_authToken npm_abc123def")).toBe("npm config set //registry.npmjs.org/:_authToken [redacted:secret]");
+    expect(r("aws configure set aws_secret_access_key wJalrXUt")).toBe("aws configure set aws_secret_access_key [redacted:secret]");
+    // not secrets: references, where a key is, which kind, its name, a limit, a port, prose about
+    // the flag, a usage line's placeholders, the shell's own < and |
+    for (const line of [
+      "deploy --token $TOKEN", "ssh --key-file ~/.ssh/id_ed25519 host", "npm ERR! --auth-type=legacy", "serve -p3000", "docker run -p 3000:3000 img",
+      "ERROR: --token is required", "vite --port 5173 --host", "gh repo create x --private --source .", "aws secretsmanager get-secret-value --secret-id prod/db",
+      "llm --max-tokens 1000000 --model x", "Usage: tool [--token TOKEN] [--api-key KEY]", "  --api-key string   API key to use", "gh auth login --with-token < token.txt",
+      "docker login --password-stdin -u me", "git config set user.name Sam",
+    ]) {
+      expect(r(line)).toBe(line);
+    }
+  });
+
   it("leaves references to secrets alone", () => {
     for (const line of ["const apiKey = process.env.API_KEY", "API_KEY=$OTHER_KEY", "TOKEN=${GITHUB_TOKEN}", "API_KEY=<your-key-here>"]) {
       expect(r(line)).toBe(line);

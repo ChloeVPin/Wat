@@ -106,9 +106,13 @@ export class ReadCache {
     this.entries.clear();
   }
 
-  /** Start a read now, for a screen that may ask for it soon. Never a mutation. */
-  prefetch(tool: string, args: Record<string, unknown>, read: Read): void {
-    if (isMutation(tool)) return;
+  /**
+   * Start a read now, for a screen that may ask for it soon. Never a mutation. `ask`: the ask it was
+   * planned for; once another has begun (wat asked again while this one gathered its context), it is
+   * not that ask's read and is not started at all.
+   */
+  prefetch(tool: string, args: Record<string, unknown>, read: Read, ask: string | null = this.ask): void {
+    if (isMutation(tool) || ask !== this.ask) return;
     const key = readKey(tool, args);
     if (!key || this.entries.has(key)) return;
     const e: Entry = { ask: this.ask, gen: this.gen, p: Promise.resolve().then(() => read(args)), done: null };

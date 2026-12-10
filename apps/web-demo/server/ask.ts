@@ -12,61 +12,39 @@
  *   {error}              nothing could be drawn
  */
 import type { LibraryJSONSchema } from "@openuidev/lang-core";
-import type { WatContext } from "../../../packages/library/src/context";
 import { configFromEnv, streamChat } from "../../../packages/library/src/model";
 import { createGuard, fallbackProgram, repairMessage } from "../../../packages/library/src/guard";
 import { redactDeep } from "../../../packages/tools/src/redact";
 import { answerScreen, forScreens } from "../../panel/src/main/ai/harness";
+import { contextFrom, limiterFromEnv, readCapped, type Limiter } from "./limits";
 import prompt from "./prompt.generated.json";
 
-const PER_IP_PER_MIN = 8;
-const GLOBAL_PER_DAY = 1500;
-const hits = new Map<string, number[]>();
-let day = { key: "", count: 0 };
-
 const guard = createGuard((prompt as unknown as { schema: LibraryJSONSchema }).schema);
-
-function limited(ip: string): boolean {
-  const now = Date.now();
-  const key = new Date(now).toISOString().slice(0, 10);
-  if (day.key !== key) day = { key, count: 0 };
-  if (day.count >= GLOBAL_PER_DAY) return true;
-  const recent = (hits.get(ip) ?? []).filter((t) => now - t < 60_000);
-  if (recent.length >= PER_IP_PER_MIN) return true;
-  recent.push(now);
-  hits.set(ip, recent);
-  if (hits.size > 5000) hits.clear();
-  day.count++;
-  return false;
-}
+/** Per instance unless a shared store is configured (limits.ts says which, and what that means). */
+let limiter: Limiter | null = null;
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
-
-/** Enough of a WatContext for the guard's route check and fallback screen. */
-const contextShaped = (c: Record<string, unknown>) =>
-  !!c.last && typeof c.last === "object" && typeof (c.last as { cwd?: unknown }).cwd === "string" && typeof c.lastWorkday === "string";
 
 export async function handleAsk(req: Request, env: Record<string, string | undefined>): Promise<Response> {
   if (req.method !== "POST") return json(405, { error: "method" });
   const cfg = configFromEnv(env);
   if (!cfg || !cfg.model) return json(503, { error: "no-model" });
   const ip = (req.headers.get("x-forwarded-for") ?? "local").split(",")[0].trim();
-  if (limited(ip)) return json(429, { error: "rate-limited" });
+  if (await (limiter ??= limiterFromEnv(env))(ip)) return json(429, { error: "rate-limited" });
 
-  const text = await req.text();
-  if (text.length > 16_000) return json(413, { error: "too-large" });
-  let context: unknown;
+  // Read no further than the cap, then keep only the one shape a context has (limits.ts).
+  const text = await readCapped(req);
+  if (text === null) return json(413, { error: "too-large" });
+  let body: unknown;
   try {
-    context = JSON.parse(text)?.context;
+    body = JSON.parse(text);
   } catch {
     return json(400, { error: "bad-json" });
   }
-  if (!context || typeof context !== "object") return json(400, { error: "no-context" });
-  const q = (context as { question?: unknown }).question;
-  if (q != null && (typeof q !== "string" || q.length > 300)) return json(400, { error: "bad-question" });
-  if (!contextShaped(context as Record<string, unknown>)) return json(400, { error: "bad-context" });
+  const shaped = contextFrom(body);
+  if (!shaped.ok) return json(400, { error: shaped.error });
 
-  const redacted = redactDeep(context) as WatContext;
+  const redacted = redactDeep(shaped.context);
   const user = JSON.stringify(redacted);
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({

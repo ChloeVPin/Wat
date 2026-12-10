@@ -117,6 +117,24 @@ test("an answer older than the TTL, or from another ask, is not served", async (
   assert.equal(cache.take("disk_junk", {}), null, "a new ask starts empty");
 });
 
+test("an ask that was overtaken while it gathered its context starts no reads, and none of its reads go to the next", async () => {
+  const cache = new ReadCache();
+  let started = 0;
+  const read = async () => (started++, { repo: "/Users/sam/code/a" });
+  cache.begin("a");
+  // wat is asked again (from another folder) before ask a's context is built ...
+  cache.begin("b");
+  // ... then ask a plans its reads from its own context
+  cache.prefetch("git_log", { repo: "/Users/sam/code/a", n: 5 }, read, "a");
+  await tick();
+  assert.equal(started, 0, "a read for an ask that is no longer the current one was started");
+  assert.equal(cache.take("git_log", { repo: "/Users/sam/code/a", n: 5 }), null, "ask b was served ask a's read");
+  // ask b's own read is kept for b
+  cache.prefetch("git_log", { repo: "/Users/sam/code/b", n: 5 }, read, "b");
+  await tick();
+  assert.ok(cache.take("git_log", { repo: "/Users/sam/code/b", n: 5 }));
+});
+
 test("any mutation clears everything, in flight or in; a read after it goes to the machine", async () => {
   const cache = new ReadCache();
   cache.begin("a");

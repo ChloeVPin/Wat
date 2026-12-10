@@ -412,10 +412,21 @@ export function actionInfo(action: unknown, tools: Map<string, string> | null): 
  * A chain stops at the first change that fails. The changes before it ran and stay done (an undo
  * that ran must never run twice), so finishing means running the failed step and the ones after
  * it, and nothing before. */
-export type Rest = { action: { steps: unknown[] }; label: string; command?: string; ran: number };
+export type Rest = {
+  action: { steps: unknown[] };
+  label: string;
+  command?: string;
+  ran: number;
+  /** Every destructive step left names what it touches in `label` (only the failed step's arguments are known). */
+  named: boolean;
+};
 
 /** "the file" for a path given absolute: its name. */
 const fileName = (v: unknown) => (typeof v === "string" ? v.replace(/\/+$/, "").split("/").pop() ?? "" : "");
+/** A path as its last two parts, enough to tell one project's node_modules from another's: "api/node_modules". */
+const shortPath = (v: unknown) => (typeof v === "string" ? v.replace(/\/+$/, "").split("/").slice(-2).join("/") : "");
+const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : []);
+const list = (xs: string[]) => (xs.length <= 3 ? (xs.length === 1 ? xs[0]! : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`) : `${xs.slice(0, 2).join(", ")} and ${xs.length - 2} more`);
 /** What each step left does, in a few words, with the arguments of the step that failed when there are some. */
 const DOES: Record<string, (a: Record<string, unknown>, part: string) => string> = {
   git_untrack: (a) => `untrack ${fileName(a.path) || "the file"}`,
@@ -424,13 +435,41 @@ const DOES: Record<string, (a: Record<string, unknown>, part: string) => string>
   process_kill: (a) => (Number(a.pid) > 0 ? `stop pid ${a.pid}` : "stop it"),
   git_undo_commit: () => "undo the commit",
   git_revert: () => "revert the commit",
-  git_discard_last: () => "drop the commit",
+  git_discard_last: (a) => (typeof a.repo === "string" ? `drop the last commit in ${fileName(a.repo)}` : "drop the commit"),
   clipboard_copy: () => "copy it",
   open_url: () => "open the page",
-  trash_paths: () => "move them to the Trash",
-  git_delete_branches: () => "delete the branches",
+  trash_paths: (a) => (strings(a.paths).length ? `move ${list(strings(a.paths).map(shortPath))} to the Trash` : "move them to the Trash"),
+  git_delete_branches: (a) => (strings(a.branches).length ? `delete ${list(strings(a.branches))}` : "delete the branches"),
+  docker_remove: (a) => (strings(a.images).length + strings(a.volumes).length ? `remove ${list([...strings(a.images), ...strings(a.volumes)])}` : "remove them"),
   media_convert: () => "convert it",
 };
+
+const isChange = (s: unknown): s is { type: string; statementId: string; refType: string } =>
+  !!s && typeof s === "object" && (s as { type?: unknown }).type === "run" && (s as { refType?: unknown }).refType === "mutation";
+
+/**
+ * The events of this action's own changes, in order. Tool events go to every listener, so a change
+ * another button finishes while this one runs (a copy clicked meanwhile) is heard here too: it must
+ * not count as a step of this chain that ran (its rest would skip a step) or as this chain's failure.
+ * Matched by the tool each step calls, in order; without `tool` (no program to read), all of them.
+ */
+export function ownEvents(action: unknown, events: ToolEvent[], tool?: (id: string) => string | undefined): ToolEvent[] {
+  if (!tool) return events;
+  const want = runSteps(action).filter((s) => s.refType === "mutation").map((s) => tool(s.statementId));
+  if (want.some((t) => !t)) return events;
+  const out: ToolEvent[] = [];
+  let step = 0;
+  for (const e of events) {
+    // (no tool: the action itself threw before a step could report)
+    if (e.tool) {
+      if (e.tool !== want[step]) continue;
+      step++;
+    }
+    out.push(e);
+    if (!e.ok) break;
+  }
+  return out;
+}
 
 /**
  * The steps left once a chain stopped: the failed change and everything after it, named for what
@@ -441,24 +480,27 @@ const DOES: Record<string, (a: Record<string, unknown>, part: string) => string>
 export function restOf(action: unknown, events: ToolEvent[], command: string | undefined, tool?: (id: string) => string | undefined): Rest | null {
   const a = (action && typeof action === "object" ? action : {}) as { steps?: unknown };
   const all: unknown[] = Array.isArray(a.steps) ? a.steps : [action];
-  const isChange = (s: unknown): s is { type: string; statementId: string; refType: string } =>
-    !!s && typeof s === "object" && (s as { type?: unknown }).type === "run" && (s as { refType?: unknown }).refType === "mutation";
-  const ran = events.filter((e) => e.ok && e.tool && isMutation(e.tool)).length;
+  const mine = ownEvents(action, events, tool);
+  const ran = mine.filter((e) => e.ok && e.tool && isMutation(e.tool)).length;
   const changes = all.filter(isChange);
   if (ran === 0 || ran >= changes.length) return null;
   const at = all.indexOf(changes[ran]!);
   const steps = all.slice(at);
-  const failed = events.find((e) => !e.ok);
+  const failed = mine.find((e) => !e.ok);
   const parts = (command ?? "").split(/\s*&&\s*/).filter(Boolean);
   const own = parts.length === changes.length ? parts.slice(ran) : [];
+  let named = true;
   const left = changes.slice(ran).map((s, i) => {
     const name = tool?.(s.statementId) ?? (i === 0 ? failed?.tool : undefined) ?? "";
     const args = i === 0 && failed?.tool === name ? (failed.args ?? {}) : {};
-    return DOES[name]?.(args, own[i] ?? "") ?? "";
+    const said = DOES[name]?.(args, own[i] ?? "") ?? "";
+    // A destructive step after the failed one: its arguments are only read when it runs.
+    if ((!name || isDestructive(name)) && (i > 0 || said === "" || said === DOES[name]?.({}, ""))) named = false;
+    return said;
   });
   const said = left.every(Boolean) ? [...new Set(left)] : [];
   const words = said.length ? (said.length === 1 ? said[0]! : `${said.slice(0, -1).join(", ")} and ${said[said.length - 1]}`) : "finish the rest";
-  return { action: { steps }, label: words[0]!.toUpperCase() + words.slice(1), command: own.length ? own.join(" && ") : undefined, ran };
+  return { action: { steps }, label: words[0]!.toUpperCase() + words.slice(1), command: own.length ? own.join(" && ") : undefined, ran, named };
 }
 
 export type RunButtonProps = {
@@ -544,11 +586,13 @@ export function RunButton(p: RunButtonProps) {
     } finally {
       off();
     }
-    const failure = events.find((e) => !e.ok);
+    // (only this button's own steps: another button's change finishing meanwhile is not one of them)
+    const mine = ownEvents(p.action, events, judge?.tool);
+    const failure = mine.find((e) => !e.ok);
     if (failure) {
-      const changed = events.some((e) => e.ok && !e.note && !ONLY_LOOKS.has(e.tool));
+      const changed = mine.some((e) => e.ok && !e.note && !ONLY_LOOKS.has(e.tool));
       setPartial(changed);
-      setRest(changed ? restOf(p.action, events, ran.current, judge?.tool) : null);
+      setRest(changed ? restOf(p.action, mine, ran.current, judge?.tool) : null);
       // The chain stopped before its reads (@Run(log) at the end): read them anyway, so the
       // screen shows the machine as it is now, not the commit that was just undone.
       const reads = runSteps(p.action).filter((s) => s.refType !== "mutation");
@@ -559,10 +603,10 @@ export function RunButton(p: RunButtonProps) {
       setMood("worried");
       return;
     }
-    const n = events.filter((e) => e.note).map((e) => e.message).pop() ?? "";
+    const n = mine.filter((e) => e.note).map((e) => e.message).pop() ?? "";
     setNote(n);
     setPhase((cur) => (cur === "running" ? "done" : cur));
-    report?.({ label: as, phase: "done", note: n, changed: !!p.reportAs || events.some((e) => e.ok && !e.note && !ONLY_LOOKS.has(e.tool)) });
+    report?.({ label: as, phase: "done", note: n, changed: !!p.reportAs || mine.some((e) => e.ok && !e.note && !ONLY_LOOKS.has(e.tool)) });
     setMood("happy");
   };
 
@@ -697,6 +741,9 @@ export function RunButton(p: RunButtonProps) {
             label={rest.label}
             command={rest.command}
             action={rest.action}
+            // A destructive step it can't name yet (its arguments are read when it runs) keeps the
+            // first button's question, which names everything that button touches.
+            confirm={rest.named ? undefined : p.confirm}
             kind={kind === "danger" ? "danger" : kind}
             doneLabel={p.doneLabel}
             primaryKey={p.primaryKey}

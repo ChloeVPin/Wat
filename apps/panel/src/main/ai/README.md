@@ -73,14 +73,18 @@ own login and settings, so its provider sees the same redacted context an API mo
 
 **Environment.** An agent gets an allowlist, not wat's environment (`agentEnv` in `agents.ts`):
 `HOME`, user and locale, `XDG_*` dirs, proxy and CA variables, version-manager dirs, Windows system
-variables, plus its own login variables (Claude Code: `ANTHROPIC_*`, `CLAUDE_CODE_*`, and AWS or
-Google credentials only when Bedrock or Vertex is switched on; Codex: `CODEX_*`, `OPENAI_*`; Gemini:
+variables, plus its own login variables (Claude Code: `ANTHROPIC_*`, `CLAUDE_CONFIG_DIR` and, by
+name, its documented login settings `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK` / `_VERTEX` /
+`_FOUNDRY`, `CLAUDE_CODE_SKIP_*_AUTH`, `CLAUDE_CODE_API_KEY_HELPER_TTL_MS`, `CLAUDE_CODE_CLIENT_CERT` /
+`_KEY` / `_KEY_PASSPHRASE`, never the rest of its prefix; AWS or Google credentials only when Bedrock
+or Vertex is switched on; Codex: `CODEX_*`, `OPENAI_*`; Gemini:
 `GEMINI_*`, `GOOGLE_*` auth; Copilot: `COPILOT_*`, `GH_TOKEN`/`GITHUB_TOKEN`; and so on). Never
 `WAT_*`, never another vendor's key, never `NODE_OPTIONS`, `ELECTRON_RUN_AS_NODE`, database URLs or
 npm tokens, and never a variable that turns approvals off (`*ALLOW_ALL*`, `*YOLO*`,
 `*SKIP_PERMISSION*`, `*DANGEROUS*`, `*BYPASS*`, `*AUTO_APPROV*`). When wat was started from inside a
 Claude Code session, that session's own variables (`CLAUDE_CODE_SESSION_*`, `_ENTRYPOINT`, `_REMOTE*`,
-`_MESSAGING_*`, …) stay behind too: the agent is a new session, not its child.
+`_MESSAGING_*`, …) stay behind too (the agent is a new session, not its child), as do Claude Code's
+other switches, such as `CLAUDE_CODE_SHELL_PREFIX`.
 
 **Private dir.** On Linux the session dir sits in `$XDG_RUNTIME_DIR` when that is ours and 0700, else
 in the temp dir. Agents read project files (`AGENTS.md`, `CLAUDE.md`, `opencode.json`) from their cwd
@@ -91,7 +95,7 @@ in the temp dir. Agents read project files (`AGENTS.md`, `CLAUDE.md`, `opencode.
 | agent | how | tools offered to the model |
 | --- | --- | --- |
 | Claude Code (`claude-agent-acp`) | `_meta.claudeCode.options`: `tools: []`, `strictMcpConfig`, `persistSession: false` | none; the user's MCP servers are not started; no transcript is saved |
-| Codex (`codex-acp`) | `CODEX_CONFIG`: shell, web search, sub-agents, apps, plugins off; read-only sandbox | `request_user_input`, `view_image`, and the tools of MCP servers in the user's `config.toml` |
+| Codex (`codex-acp`) | `CODEX_CONFIG`: shell, `view_image`, web search, sub-agents, apps, plugins off, `tools.experimental_request_user_input.enabled = false`; read-only sandbox; each MCP server named in `$CODEX_HOME/config.toml` set `enabled = false` | none (see below) |
 | Gemini CLI (`gemini --acp`) | nothing more (the session folder is untrusted, so the user's MCP servers stay off) | built-ins; shell and edits ask, and wat refuses; reads are bound to the empty cwd |
 | OpenCode (`opencode acp`) | `OPENCODE_CONFIG_CONTENT`: `permission: {"*": "deny"}`, `tools: {"*": false}`; project config off | none (the user's MCP servers still start, but their tools are not offered) |
 | Kilo (`kilo acp`) | the same, as `KILO_CONFIG_CONTENT` | none |
@@ -99,7 +103,22 @@ in the temp dir. Agents read project files (`AGENTS.md`, `CLAUDE.md`, `opencode.
 | Qwen Code (`qwen --acp`) | `--safe-mode` `--no-chat-recording` | built-ins; the user's MCP servers are not started; shell asks, and wat refuses |
 
 Where tools remain, wat's own rules still hold: a tool call ends the turn and every permission
-request is refused. Codex runs its remaining tools without asking, so wat sees them only as they run.
+request is refused.
+
+**Codex and the user's MCP servers.** Codex has no "all MCP servers off" switch: an empty
+`mcp_servers` table in `CODEX_CONFIG` is merged away, and switching off a name the user's file
+doesn't define makes Codex refuse to start ("invalid transport"). So wat reads only the server *names*
+from `$CODEX_HOME/config.toml` (or `~/.codex/config.toml`: `[mcp_servers.NAME]` headers, keys of a
+bare `[mcp_servers]` table, dotted keys, inline tables; `codexMcpServers` in `agents.ts`) and sets
+each one `enabled = false` for wat's session. Checked against codex-acp 2.13.0 (Codex 0.172.0) with a
+local model server and two stdio MCP servers in `config.toml`, as tables and as an inline table: with
+wat's settings the model was offered no tools at all (6 runs); with the servers, `view_image` and
+`request_user_input` left on it was offered `mcp__notes`, `mcp__my_other_server`, the three MCP
+resource tools, `request_user_input` and `view_image`. What wat can't stop: codex-acp starts
+`codex app-server` before any session exists and passes it no settings but hooks, so the app server
+reads the user's `config.toml` itself and sometimes starts a configured server's process (2 of 6
+runs) before wat's session settings apply. That server's tools are still never offered to the model.
+A server defined anywhere but that file (an admin-managed config, say) is not switched off.
 
 Checked by hand against these releases, not signed in (each in an isolated npm prefix with a scratch
 HOME): `@agentclientprotocol/claude-agent-acp` 0.116.0, `@agentclientprotocol/codex-acp` 2.13.0,

@@ -162,12 +162,26 @@ export function install(w: Where, shell: unknown, token: unknown, parts: { link?
   try {
     if (parts.link === true && (l.state === "missing" || l.state === "stale")) {
       fs.mkdirSync(path.dirname(l.path), { recursive: true, mode: 0o755 });
-      const tmp = `${l.path}.wat-${process.pid}`;
-      if (l.script) fs.writeFileSync(tmp, appImageScript(w.appImage!, hooksIn(w.resources)), { mode: 0o755, flag: "wx" });
-      else fs.symlinkSync(l.to, tmp);
-      // Over a stale one of ours in one step; never over anything else (checked again right here).
-      if (l.state === "missing" && fs.existsSync(l.path)) throw new Error(`${l.shown} appeared while wat was asking`);
-      fs.renameSync(tmp, l.path);
+      const make = (at: string) => (l.script ? fs.writeFileSync(at, appImageScript(w.appImage!, hooksIn(w.resources)), { mode: 0o755, flag: "wx" }) : fs.symlinkSync(l.to, at));
+      if (l.state === "missing") {
+        // Made at the name itself, which fails on anything there (a dangling link included), so
+        // nothing that appeared while wat was asking is ever replaced.
+        try {
+          make(l.path);
+        } catch (e) {
+          throw (e as NodeJS.ErrnoException).code === "EEXIST" ? new Error(`${l.shown} appeared while wat was asking`) : e;
+        }
+      } else {
+        // Over a stale one of ours in one step.
+        const tmp = `${l.path}.wat-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
+        make(tmp);
+        try {
+          fs.renameSync(tmp, l.path);
+        } catch (e) {
+          fs.rmSync(tmp, { force: true });
+          throw e;
+        }
+      }
       did.push(l.script ? `wrote ${l.shown}` : `linked ${l.shown}`);
     }
   } catch (e) {

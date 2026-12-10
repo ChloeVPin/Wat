@@ -191,3 +191,26 @@ test("clearing the provider and choosing again works; a config file that isn't J
   assert.equal(p.setProvider({ kind: "acp", agent: "claude" }).ok, false);
   h.done();
 });
+
+test("secrets: a symlink in the file's place is never read, chmodded or written through; only own keys count", () => {
+  const h = home();
+  // a file outside ~/.wat, readable by others, that the link points at
+  const outside = path.join(h.dir, "elsewhere.json");
+  fs.writeFileSync(outside, JSON.stringify({ v: 1, keys: { "api:openai": cipher.encrypt("sk-planted-0000").toString("base64") } }), { mode: 0o644 });
+  fs.chmodSync(outside, 0o644);
+  fs.symlinkSync(outside, h.secretsFile);
+  assert.equal(h.secrets.get("api:openai"), null, "a key from the link's target was used");
+  assert.equal(fs.statSync(outside).mode & 0o777, 0o644, "the link's target was chmodded");
+  h.secrets.set("api:openai", "sk-1234567890");
+  assert.equal(fs.lstatSync(h.secretsFile).isSymbolicLink(), false);
+  assert.equal(fs.statSync(h.secretsFile).mode & 0o777, 0o600);
+  assert.match(fs.readFileSync(outside, "utf8"), /sk-planted|api:openai/);
+  assert.doesNotMatch(fs.readFileSync(outside, "utf8"), new RegExp(Buffer.from(cipher.encrypt("sk-1234567890")).toString("base64").slice(0, 12)));
+  assert.equal(h.secrets.get("api:openai"), "sk-1234567890");
+  // names every object has are not keys
+  for (const ref of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+    assert.equal(h.secrets.has(ref), false, ref);
+    assert.equal(h.secrets.get(ref), null, ref);
+  }
+  h.done();
+});
