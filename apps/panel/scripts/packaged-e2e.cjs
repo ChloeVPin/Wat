@@ -37,6 +37,17 @@ const live = !!(process.env.WAT_API_KEY && process.env.WAT_BASE_URL);
 const SHOTS = path.resolve(arg("--shots") || fs.mkdtempSync(path.join(os.tmpdir(), "wat-packaged-shots-")));
 fs.mkdirSync(SHOTS, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/**
+ * macOS finds the login keychain through HOME (~/Library/Keychains). Electron's safe storage (the
+ * saved API key) and a packaged app's cookie encryption use it; a fresh temp HOME has none, and
+ * macOS then asks for one in a dialog nobody answers on a runner. The temp HOME borrows the user's
+ * keychains, as a real HOME has them. (Removing the temp dir removes the link, not the keychains.)
+ */
+const lendKeychains = (home) => {
+  if (process.platform !== "darwin") return;
+  fs.mkdirSync(path.join(home, "Library"), { recursive: true });
+  fs.symlinkSync(path.join(os.homedir(), "Library/Keychains"), path.join(home, "Library/Keychains"));
+};
 const results = [];
 const check = (name, ok, detail = "") => {
   results.push({ name, ok });
@@ -69,8 +80,10 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
   const tmuxDir = fs.mkdtempSync("/tmp/wpk-");
   const HOME = path.join(tmp, "home");
   fs.mkdirSync(HOME);
+  lendKeychains(HOME);
   const USER_PATH = "/usr/bin:/bin";
   let app, mock, squatter, cold = null, darkMode = false;
+  let appLog = "";
   const tmuxEnv = {
     HOME, PATH: USER_PATH, TERM: "xterm-256color", LANG: "C.UTF-8", TMUX_TMPDIR: tmuxDir, SHELL: ZSH,
     // A desktop session's terminal: the app the packaged `wat` starts needs the display.
@@ -168,7 +181,6 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
     };
     const scale = process.env.WAT_SHOT_SCALE || "2";
     const runtime = path.join(HOME, ".wat", "runtime.json");
-    let appLog = "";
     /** Starts the app the way a launcher would, with a debugging port for this check to look in. */
     const openByHand = async () => {
       const cdp = await freePort();
@@ -179,6 +191,7 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
       app.stderr.on("data", (d) => (appLog += d));
       await until(() => fs.existsSync(runtime), 30000, 25);
       const bridgeMs = Date.now() - t0;
+      if (!fs.existsSync(runtime)) throw new Error(`no bridge (runtime.json) 30 s after launch; app ${app.exitCode === null ? "still running" : `exited ${app.exitCode}`}\n${appLog.slice(-3000)}`);
       const browser = await until(() => chromium.connectOverCDP(`http://127.0.0.1:${cdp}`).catch(() => null), 20000, 100);
       const page = browser && (await until(() => browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().endsWith("index.html")), 10000, 50));
       page?.on("console", (m) => m.type() === "error" && console.log("  renderer:", m.text().slice(0, 300)));
