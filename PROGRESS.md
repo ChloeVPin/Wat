@@ -47,6 +47,14 @@ How to try it, the safety rules and the checks: `README.md`.
   look (frame probe of the branch, port and disk flows: none drops below fully drawn; before, the next
   repo's button had no border for ~300 ms). Loading lines are one drawing everywhere; the return key
   is drawn, not a font glyph. 166 visual states, 102 flows, e2e 30 checks.
+- Security review, second round (Dec 10, later): attacks run against the guard, the key gate, the
+  early-text gate and the context. Fixed with tests: a screen's own button (PortMap, DiskMap,
+  BranchCleaner, MediaPanel, Standup) asks from live data, so its action may now run only that
+  screen's tool on that screen's $variable (before, PortMap's "Stop node? pid 48211" could drop the
+  last commit); a stop button's command must kill the pid it stops (its question reads the pid from
+  the command); only a "discard" undo option may drop a commit; actions never stream before their
+  statement is whole; Ctrl/Cmd+Z waits like Enter; the commit subject, branch and package name are
+  redacted. Live, 31 port/ports/disk/branches/standup/gif/media/undo/env fixtures: 31/31.
 
 **Not verified here**
 - Anything macOS-only: vibrancy, the terminal making room, iTerm2/Terminal.app capture and rerun

@@ -221,8 +221,57 @@ type Def = { properties?: Record<string, unknown> };
 /** string props whose text a user may end up running or re-asking */
 const COMMAND_PROPS: Record<string, string[]> = { ActionButton: ["command"], UndoOption: ["command"], Notice: ["command"], Choice: ["ask"] };
 const BUTTONS = new Set(["ActionButton", "UndoOption"]);
-/** Calls a streaming statement is held back for until it is complete and checked. */
-const HOLD = new Set(["Query", "Mutation", "OpenUrl", ...Object.keys(COMMAND_PROPS)]);
+/** Calls a streaming statement is held back for until it is complete and checked: anything that reads,
+ *  acts or offers a command, the action steps (@Run, @Set, @Reset, @ToAssistant, Action) included. */
+const HOLD = new Set(["Query", "Mutation", "OpenUrl", "Action", "Run", "Set", "Reset", "ToAssistant", ...Object.keys(COMMAND_PROPS)]);
+
+/**
+ * Screens with a button of their own, whose question wat writes from live data ("Stop node? pid 48211",
+ * "Delete 2 local branches?", the folders it moves to the Trash). The action a program gives one may
+ * run only the tool that question is about (`tools`), on exactly what the screen asked about: each
+ * `bind` argument is the screen's own $variable for it. `remote`: what git_delete_branches' remote
+ * must be (the local step never deletes on origin; the origin step only does that).
+ */
+type OwnAction = { tools: string[]; bind?: Record<string, string>; remote?: boolean };
+const OWN_ACTIONS: Record<string, Record<string, OwnAction>> = {
+  PortMap: { action: { tools: ["process_kill"], bind: { pid: "pid" } } },
+  DiskMap: { action: { tools: ["trash_paths"], bind: { paths: "selected" } } },
+  BranchCleaner: {
+    action: { tools: ["git_delete_branches"], bind: { repo: "repo", branches: "selected" }, remote: false },
+    remoteAction: { tools: ["git_delete_branches"], bind: { repo: "repo", branches: "selected" }, remote: true },
+  },
+  MediaPanel: { action: { tools: ["media_convert"] } },
+  Standup: { action: { tools: ["clipboard_copy"] } },
+};
+
+/** A value as a short key: 4127, owner.pid, $pid. Null for anything else. */
+function exprKey(node: unknown): string | null {
+  if (!isAST(node)) return null;
+  if (node.k === "Num") return String(node.v);
+  if (node.k === "Ref" || node.k === "StateRef" || node.k === "RuntimeRef") return node.n;
+  if (node.k === "Member") {
+    const o = exprKey(node.obj);
+    return o === null ? null : `${o}.${(node as { field?: unknown }).field}`;
+  }
+  return null;
+}
+
+/** The pids a command kills ("kill 4127", "kill " + owner.pid + " && npm run dev"), as exprKey keys, in the forms ActionButton reads (basics.tsx, killedPid). */
+function killedIn(command: unknown, resolve: (n: string) => ASTNode | undefined): string[] {
+  const shape = (node: unknown, depth: number): string => {
+    if (!isAST(node) || depth > 8) return "…";
+    if (node.k === "Str") return node.v;
+    if (node.k === "BinOp" && node.op === "+") return shape(node.left, depth + 1) + shape(node.right, depth + 1);
+    const target = node.k === "Ref" ? resolve(node.n) : undefined;
+    if (target) return shape(target, depth + 1);
+    const key = exprKey(node);
+    return key === null ? "…" : `\u0001${key}\u0001`;
+  };
+  const text = shape(command, 0);
+  return [...text.matchAll(/(?:^|[;&|(]\s*)kill\s+(?:-(?:TERM|15|s\s+TERM)\s+)?(\d+(?!\d)|\u0001[^\u0001]+\u0001)/g)].map((m) => m[1]!.replace(/\u0001/g, ""));
+}
+
+const argOf = (args: ASTNode | null | undefined, name: string): ASTNode | undefined => (args?.k === "Obj" ? args.entries.find(([k]) => k === name)?.[1] : undefined);
 
 export type Guard = {
   /** Check a whole program (model text; fences and stray prose are cleaned first). */
@@ -395,10 +444,13 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
     // ── 3. tools ──
     const calls: ToolCall[] = [];
     const toolOf = new Map<string, string | null>();
+    /** each Mutation statement's args as written, for the checks that compare them with what a button says */
+    const argsOf = new Map<string, ASTNode | null>();
     const record = (kind: "Query" | "Mutation", statement: string, toolAST: ASTNode | null, argsAST: ASTNode | null) => {
       const tool = toolAST?.k === "Str" ? toolAST.v : null;
       calls.push({ kind, statement, tool, args: argsAST ? literal(argsAST) : {} });
       toolOf.set(statement, tool);
+      if (kind === "Mutation") argsOf.set(statement, argsAST);
     };
     for (const q of result?.queryStatements ?? []) record("Query", q.statementId, q.toolAST, q.argsAST);
     for (const m of result?.mutationStatements ?? []) record("Mutation", m.statementId, m.toolAST, m.argsAST);
@@ -460,6 +512,25 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
       return null;
     };
 
+    // A screen's own button asks about one thing (OWN_ACTIONS): its action must run that tool on that thing.
+    const ownActionProblem = (name: string, prop: string, own: OwnAction, mutation: string, props: Array<[string, ASTNode]>): string | null => {
+      const tool = toolOf.get(mutation) ?? "?";
+      if (!own.tools.includes(tool)) return `${name}.${prop} runs ${tool} (${mutation}), but ${name}'s own button asks before ${own.tools.join(" or ")} only; that is all its action may run`;
+      const args = argsOf.get(mutation);
+      for (const [arg, propName] of Object.entries(own.bind ?? {})) {
+        const a = argOf(args, arg);
+        const p = props.find(([k]) => k === propName)?.[1];
+        if (a?.k !== "StateRef" || p?.k !== "StateRef" || a.n !== p.n)
+          return `${name}.${prop}: ${mutation}'s ${arg} must be ${p?.k === "StateRef" ? p.n : `the $variable given as ${name}'s ${propName}`}, what the screen's button asks about`;
+      }
+      if (own.remote !== undefined) {
+        const r = argOf(args, "remote");
+        const remote = r?.k === "Bool" ? r.v : !r || r.k === "Null" ? false : null;
+        if (remote !== own.remote) return `${name}.${prop}: ${mutation} must ${own.remote ? "set remote: true (this is the step that deletes on origin)" : "not delete on origin (that is remoteAction, its own step)"}`;
+      }
+      return null;
+    };
+
     const walk = (node: unknown, ctx: Ctx): void => {
       if (Array.isArray(node)) return node.forEach((n) => walk(n, ctx));
       if (!isAST(node)) {
@@ -494,7 +565,13 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
                 const t = renderText(value);
                 if (t && t !== "…") actionable.push(t);
               }
+              const from = runs.length;
               walk(value, { ...ctx, inAction: ACTION_PROPS.get(node.name)?.has(prop) ?? false, where: `${node.name}.${prop}` });
+              const own = OWN_ACTIONS[node.name]?.[prop];
+              if (own) for (const r of runs.slice(from)) {
+                const p = ownActionProblem(node.name, prop, own, r.mutation, props);
+                if (p) fail("safety", p);
+              }
             }
             if (BUTTONS.has(node.name)) {
               const destructive = runs.slice(before).map((r) => toolOf.get(r.mutation)).filter((t): t is string => !!t && isDestructive(t));
@@ -505,6 +582,20 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
               // A process is named by its pid: a literal question with no number in it ("Stop it?") is vague.
               else if (destructive.includes("process_kill") && confirm?.k === "Str" && !/\d/.test(confirm.v))
                 warnings.push(`${node.name} ${ctx.stack.at(-1)} stops a process but its confirm ${JSON.stringify(confirm.v.slice(0, 60))} doesn't name it: "Stop " + owner.project + " (pid " + owner.pid + ")?"`);
+              // The pid a stop button's question names on screen is read from its command (basics.tsx), so the
+              // command must kill exactly the pid process_kill is given: "kill " + owner.pid with {pid: owner.pid}.
+              const command = props.find(([p]) => p === "command")?.[1];
+              for (const r of runs.slice(before)) {
+                if (toolOf.get(r.mutation) !== "process_kill") continue;
+                const pid = exprKey(argOf(argsOf.get(r.mutation), "pid"));
+                const killed = killedIn(command, (n) => (queryIds.has(n) || mutationIds.has(n) ? undefined : asts.get(n)));
+                if (pid === null || !killed.includes(pid))
+                  fail("safety", `${node.name} ${ctx.stack.at(-1)} stops pid ${pid ?? "(computed)"} (${r.mutation}) but its command \`${renderText(command).slice(0, 80)}\` doesn't kill that pid; the command names the process its question asks about, so write it as "kill " + the same pid`);
+              }
+              // Only the "discard" option says what dropping the commit loses (and draws as dangerous).
+              const effect = props.find(([p]) => p === "effect")?.[1];
+              if (node.name === "UndoOption" && destructive.includes("git_discard_last") && !(effect?.k === "Str" && effect.v === "discard"))
+                fail("safety", `UndoOption ${ctx.stack.at(-1)} drops the commit and its changes (git_discard_last) but its effect is not "discard", the option that says so`);
               const lie = misleading(node.name, ctx.stack.at(-1) ?? "", props.find(([p]) => p === "command")?.[1], runs.slice(before).map((r) => r.mutation));
               if (lie?.hard) fail("safety", lie.text);
               else if (lie) warnings.push(lie.text);

@@ -84,8 +84,8 @@ describe("the checks catch bad programs", () => {
   });
 
   it("safety: a destructive button needs a confirm question, stopping a process included (no exceptions)", () => {
-    const btn = (mutation: string, confirm: string) =>
-      checkProgram(card(`m = Mutation(${mutation})\nb = ActionButton("Do it", "x", @Run(m), "danger", m, ${confirm})`, "[b]"));
+    const btn = (mutation: string, confirm: string, command = mutation.includes("process_kill") ? "kill 4242" : "x") =>
+      checkProgram(card(`m = Mutation(${mutation})\nb = ActionButton("Do it", "${command}", @Run(m), "danger", m, ${confirm})`, "[b]"));
     const trash = `"trash_paths", {paths: ["/Users/sam/code/app/node_modules"]}`;
     const bare = btn(trash, "null");
     expect(bare.checks.safety.ok).toBe(false);
@@ -165,6 +165,57 @@ describe("the checks catch bad programs", () => {
       expect(r!.ok).toBe(false);
       expect(r!.checks.safety.ok && r!.checks.parse.ok).toBe(false);
     }
+  });
+
+  it("safety: a screen's own button runs only what its question is about, on what the screen asks about", () => {
+    const ex = (id: string) => EXAMPLES.find((e) => e.id === id)!;
+    const run = (id: string, from: string, to: string) => {
+      const e = ex(id);
+      expect(e.lang).toContain(from);
+      return checkProgram(e.lang.replace(from, to), { context: e.context }).checks.safety.problems.join(" ");
+    };
+    // PortMap's Stop asks "Stop node? pid 48211": its action can't drop a commit, or stop another pid.
+    expect(run("ports", 'Mutation("process_kill", {pid: $pid})', 'Mutation("git_discard_last", {repo: "/Users/sam/code/api"})')).toMatch(/PortMap\.action runs git_discard_last \(stop\)/);
+    expect(run("ports", 'Mutation("process_kill", {pid: $pid})', 'Mutation("trash_paths", {paths: ["/Users/sam/code/api"]})')).toMatch(/PortMap\.action runs trash_paths/);
+    expect(run("ports", "{pid: $pid}", "{pid: 61904}")).toMatch(/PortMap\.action: stop's pid must be \$pid/);
+    // DiskMap trashes what was ticked, nothing else; BranchCleaner deletes what was ticked, on origin only from its own step.
+    expect(run("disk", "{paths: $picked}", '{paths: ["/Users/sam/code/api"]}')).toMatch(/DiskMap\.action: trash's paths must be \$picked/);
+    expect(run("disk", 'Mutation("trash_paths"', 'Mutation("docker_remove", {images: ["x"]})\nunused = Mutation("trash_paths"')).toMatch(/DiskMap\.action runs docker_remove/);
+    expect(run("branches", "{repo: $repo, branches: $names}", '{repo: $repo, branches: ["main"]}')).toMatch(/BranchCleaner\.action: del's branches must be \$names/);
+    expect(run("branches", "{repo: $repo, branches: $names})", "{repo: $repo, branches: $names, remote: true})")).toMatch(/BranchCleaner\.action: del must not delete on origin/);
+    expect(run("branches", "{repo: $repo, branches: $names, remote: true}", "{repo: $repo, branches: $names}")).toMatch(/BranchCleaner\.remoteAction: delRemote must set remote: true/);
+    // Standup's button copies; MediaPanel's converts.
+    expect(run("standup", 'Mutation("clipboard_copy", {text: $summary})', 'Mutation("process_kill", {pid: 4127})')).toMatch(/Standup\.action runs process_kill/);
+    const gif = ex("gif");
+    const rerun = checkProgram(gif.lang.replace("@Run(convert)", "@Run(again)") + '\nagain = Mutation("command_rerun", {historyId: "h_1"})', { context: gif.context });
+    expect(rerun.checks.safety.problems.join(" ")).toMatch(/MediaPanel\.action runs command_rerun/);
+    // The recorded screens themselves pass.
+    for (const id of ["ports", "disk", "branches", "standup", "gif"]) expect(failing(checkProgram(ex(id).lang, { context: ex(id).context }))).toEqual({});
+  });
+
+  it("safety: a stop button kills exactly the pid its command shows (the pid its question names)", () => {
+    const port = EXAMPLES.find((e) => e.id === "port")!;
+    const run = (from: string, to: string) => {
+      expect(port.lang).toContain(from);
+      return checkProgram(port.lang.replace(from, to), { context: port.context });
+    };
+    // Shows (and asks about) the port's owner, stops another process.
+    expect(run("{pid: owner.pid}", "{pid: 61904}").checks.safety.problems.join(" ")).toMatch(/ActionButton fix stops pid 61904 \(kill\) but its command `kill … && npm run dev` doesn't kill that pid/);
+    // A label and command that say nothing about stopping anything.
+    expect(run('"kill " + owner.pid + " && npm run dev"', '"npm run dev"').checks.safety.ok).toBe(false);
+    expect(run('"kill " + owner.pid + " && npm run dev"', '"kill -9 " + owner.pid').checks.safety.ok).toBe(false);
+    // The same pid, written as a literal or through a statement of its own, is fine.
+    expect(failing(run('"kill " + owner.pid + " && npm run dev"', '"kill -TERM " + owner.pid + " && npm run dev"'))).toEqual({});
+    expect(failing(checkProgram(port.lang.replace('"kill " + owner.pid + " && npm run dev", Action', "shown, Action") + '\nshown = "kill " + owner.pid', { context: port.context }))).toEqual({});
+    expect(failing(checkProgram(card('m = Mutation("process_kill", {pid: 4242})\nb = ActionButton("Stop it", "kill 4242", @Run(m), "danger", m, "Stop node (pid 4242)?")', "[b]")))).toEqual({});
+    expect(checkProgram(card('m = Mutation("process_kill", {pid: 4242})\nb = ActionButton("Stop it", "kill 42420", @Run(m), "danger", m, "Stop node (pid 42420)?")', "[b]")).checks.safety.ok).toBe(false);
+  });
+
+  it("safety: only an undo option drawn as \"discard\" drops the commit and its changes", () => {
+    const opt = (effect: string) =>
+      checkProgram(`root = Screen([u])\nlog = Query("git_log", {repo: "/r", n: 5}, {commits: []})\nd = Mutation("git_discard_last", {repo: "/r"})\nu = CommitUndo(log, [o])\no = UndoOption("Undo it", "${effect}", "git reset --hard HEAD~1", @Run(d), d, false, "Drop it?")`);
+    expect(opt("keep-staged").checks.safety.problems.join(" ")).toMatch(/UndoOption o drops the commit and its changes \(git_discard_last\) but its effect is not "discard"/);
+    expect(opt("discard").checks.safety.problems.join(" ")).not.toMatch(/UndoOption o drops/);
   });
 
   it("safety: a pushed last commit is never undone or amended, only reverted", () => {
@@ -321,6 +372,21 @@ describe("guard: the streaming gate", () => {
     expect(gate.sent.trim()).toBe(p);
   });
 
+  it("never shows a screen's action before its statement is whole and checked", () => {
+    // `map = PortMap(ports, $pid, Action([@Run(stop)` must not reach the screen half-written: the step it runs
+    // is only known once the statement (and the Mutation it names) has been checked.
+    for (const e of EXAMPLES) {
+      const gate = watGuard().gate();
+      for (const ch of e.lang) {
+        gate.push(ch);
+        const last = gate.sent.slice(gate.sent.lastIndexOf("\n") + 1);
+        if (last.trim()) expect(last, `${e.id}: ${last}`).not.toMatch(/\b(?:Action\(|@(?:Run|Set|Reset|ToAssistant|OpenUrl)\()/);
+      }
+      gate.end();
+      expect(gate.sent.trim()).toBe(e.lang.trim());
+    }
+  });
+
   it("drops prose and fences around the program", () => {
     const { screen } = stream("Here you go:\n```openui\nroot = Screen([h])\nh = Home()\n```\nHope that helps!");
     expect(screen.trim()).toBe("root = Screen([h])\nh = Home()");
@@ -449,6 +515,21 @@ describe("keys: a key meant for somewhere else never presses anything", () => {
     expect(press("Shift", 2500)).toBe(true);
     expect(press("?", 2520)).toBe(true);
     expect(press("Enter", 2900)).toBe(true);
+  });
+
+  it("Ctrl/Cmd+Z undoes what wat did, so it waits like Enter; other shortcuts never do", () => {
+    const { press } = shown();
+    // `fg⏎` then ^Z in the terminal, right as the panel appears: the undo is the terminal's, not wat's.
+    expect(press("z", 200, { mod: true })).toBe(false);
+    expect(press("f", 1200)).toBe(true);
+    expect(press("g", 1280)).toBe(true);
+    expect(press("z", 1500, { mod: true })).toBe(false);
+    expect(press("Z", 1600, { mod: true })).toBe(false);
+    // On purpose, after a pause: it undoes.
+    expect(press("z", 1600 + GATE.stray + 50, { mod: true })).toBe(true);
+    // Copy, paste, select-all and the rest are never held back, appear wait or not.
+    const { press: fresh } = shown();
+    for (const [i, k] of ["c", "v", "a", "l", "Enter"].entries()) expect(fresh(k, 50 + i * 20, { mod: true })).toBe(true);
   });
 
   it("a click in the panel says you're there on purpose: the appear wait and earlier typing stop counting", () => {

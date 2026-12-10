@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { redact } from "@wat/tools/redact";
+import { redact, redactDeep } from "@wat/tools/redact";
 import { lastWorkday, localDate, type WatContext } from "@wat/library";
 import type { ToolImpls } from "@wat/tools/specs";
 
@@ -43,7 +43,9 @@ export async function buildContext(question: string | null, cli: CliContext, too
     /* unreadable cwd: no media hints */
   }
   const scripts = pkg?.json.scripts && typeof pkg.json.scripts === "object" ? (pkg.json.scripts as Record<string, string>) : null;
-  return {
+  // Every string is redacted once more on the way out, the git and project facts included: a commit
+  // subject, a branch or a package name can carry a token as easily as the terminal output can.
+  return redactDeep<WatContext>({
     question: question ? redact(question).text : null,
     last: {
       historyId: cli.historyId,
@@ -74,5 +76,5 @@ export async function buildContext(question: string | null, cli: CliContext, too
     home: os.homedir(),
     today: localDate(new Date()),
     lastWorkday: lastWorkday(),
-  };
+  });
 }

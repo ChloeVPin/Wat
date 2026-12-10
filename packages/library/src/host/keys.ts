@@ -28,7 +28,7 @@ export const NAV_KEYS = new Set(["Tab", "ArrowDown", "ArrowUp", "ArrowLeft", "Ar
 
 /* ---- Keys meant for somewhere else never act -------------------------------------------------
  * The panel appears while you are typing in a terminal. Keys that press something (Enter, Space,
- * 1-9) or ask something (/) only do so once you have come to the panel on purpose:
+ * 1-9), ask something (/) or undo (Ctrl/Cmd+Z) only do so once you have come to the panel on purpose:
  *   - not in the first 600 ms after the panel appears, or 400 ms after its screen arrives, finishes
  *     drawing or changes what can be pressed (or the window takes focus);
  *   - not as part of a run of keys (each under 250 ms after the last) that began before then;
@@ -87,7 +87,9 @@ export function createKeyGate(): KeyGate {
       last = k.time;
       const printable = k.key.length === 1 || k.key === "Backspace" || k.key === "Delete";
       if (!k.mod && !k.inField && printable && !PANEL_CHARS.has(k.key)) strayAt = k.time;
-      if (k.mod || k.inField || !ACTION_KEYS.has(k.key)) return true;
+      // Ctrl/Cmd+Z undoes what wat did, so it waits like a key that presses (it is a terminal's suspend key too).
+      const acts = k.mod ? k.key.toLowerCase() === "z" : ACTION_KEYS.has(k.key);
+      if (k.inField || !acts) return true;
       if (k.repeat) return false;
       const ready = settled();
       return k.time >= ready && burstStart >= ready && k.time - strayAt >= GATE.stray;
