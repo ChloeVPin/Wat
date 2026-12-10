@@ -1089,6 +1089,26 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
 /* ---- wat in your terminal (the installed app only) ---- */
 
 /**
+ * Scrolls `el` into view and keeps it there while the page above it settles (a model list that
+ * loads late pushes it down), until the person scrolls, types or clicks, or 2 s have passed.
+ */
+function bringIntoView(el: HTMLElement) {
+  const show = () => el.scrollIntoView({ block: "end" });
+  show();
+  const page = el.parentElement;
+  if (!page || typeof ResizeObserver === "undefined") return;
+  const watch = new ResizeObserver(show);
+  watch.observe(page);
+  const events = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+  const stop = () => {
+    watch.disconnect();
+    for (const t of events) window.removeEventListener(t, stop, true);
+  };
+  for (const t of events) window.addEventListener(t, stop, true);
+  setTimeout(stop, 2000);
+}
+
+/**
  * Puts the app's own `wat` command on PATH and the shell hook in the rc file. It says exactly what
  * it will touch before anything happens, each part can be left out, and only "Make these changes"
  * changes anything. Already done: one line that says so.
@@ -1105,6 +1125,7 @@ function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNull
   const doneAtFirst = useRef<boolean | null>(null);
   if (plan && doneAtFirst.current === null) doneAtFirst.current = plan.done;
   const shownStale = useRef(false);
+  const section = useRef<HTMLElement | null>(null);
   if (!plan?.available || (onlyIfNeeded && doneAtFirst.current)) return null;
 
   const { link, hook, shell } = plan;
@@ -1150,15 +1171,13 @@ function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNull
   const done = result?.ok ? result : null;
   return (
     <section
-      ref={
-        stale
-          ? (el) => {
-              if (!el) return;
-              shownStale.current = true;
-              el.scrollIntoView({ block: "nearest" });
-            }
-          : undefined
-      }
+      ref={(el) => {
+        section.current = el;
+        if (el && stale) {
+          shownStale.current = true;
+          bringIntoView(el);
+        }
+      }}
       className="flex flex-col gap-3 border-t border-dashed border-current/15 pt-4"
       aria-label="wat in your terminal"
       data-terminal-setup={plan.done ? "done" : open ? "asking" : "offer"}
@@ -1182,7 +1201,15 @@ function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNull
       ) : !open ? (
         <div className="flex items-center justify-between gap-3">
           <p className="text-[15px] leading-snug">{missing}</p>
-          <Btn onClick={() => (setOpen(true), setResult(null), void load(shell))} className="min-h-10 shrink-0 px-4 text-[15px]">
+          <Btn
+            onClick={() => {
+              setOpen(true);
+              setResult(null);
+              // What it would change opens below, likely under the fold: keep it, and its button, in view.
+              void load(shell).then(() => section.current && bringIntoView(section.current));
+            }}
+            className="min-h-10 shrink-0 px-4 text-[15px]"
+          >
             {link.state === "stale" ? "Replace it" : "Set it up"}
           </Btn>
         </div>
