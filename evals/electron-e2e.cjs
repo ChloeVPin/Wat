@@ -62,6 +62,22 @@ async function launch(opts) {
   for (const d of artifactDirs()) if (!before.has(d)) artifacts.add(path.join(os.tmpdir(), d));
   return a;
 }
+/** Folders under root, a few levels down (not into node_modules or .git). */
+const dirsUnder = (root, depth = 3) => {
+  const out = [];
+  const walk = (dir, left) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (!e.isDirectory()) continue;
+      const p = path.join(dir, e.name);
+      out.push(p);
+      if (left > 1 && e.name !== "node_modules" && e.name !== ".git") walk(p, left - 1);
+    }
+  };
+  walk(root, depth);
+  return out;
+};
 async function artifactsGone() {
   for (let i = 0; i < 60 && [...artifacts].some((d) => fs.existsSync(d)); i++) await sleep(50);
 }
@@ -364,6 +380,9 @@ const portOpen = (port) =>
     await free.click().catch(() => {});
     await sleep(600);
     await shot("6-disk-confirm");
+    // macOS's Trash keeps no note of where a thing came from (wat keeps its own): there, what moved
+    // is what is gone from the playground.
+    const dirsBefore = process.platform === "darwin" ? dirsUnder(DEMO) : [];
     await win.getByRole("button", { name: /to the Trash\?/ }).click().catch(() => {});
     await sleep(3500);
     await shot("7-disk-freed");
@@ -375,7 +394,10 @@ const portOpen = (port) =>
     //     the freedesktop Trash where it was, its .trashinfo note gone with it.
     const infoDir = path.join(HOME, ".local/share/Trash/info");
     const notes = fs.existsSync(infoDir) ? fs.readdirSync(infoDir).filter((f) => f.endsWith(".trashinfo")) : [];
-    const origins = notes.map((f) => decodeURIComponent(/^Path=(.*)$/m.exec(fs.readFileSync(path.join(infoDir, f), "utf8"))?.[1] ?? ""));
+    const gone = dirsBefore.filter((d) => !fs.existsSync(d));
+    const origins = process.platform === "darwin"
+      ? gone.filter((d) => !gone.some((g) => d.startsWith(g + path.sep)))
+      : notes.map((f) => decodeURIComponent(/^Path=(.*)$/m.exec(fs.readFileSync(path.join(infoDir, f), "utf8"))?.[1] ?? ""));
     const entry = win.locator("[data-wat-undo-entry]");
     const offered = await entry.isVisible().catch(() => false);
     await entry.click().catch(() => {});
