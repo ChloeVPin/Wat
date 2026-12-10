@@ -5,15 +5,16 @@ import { cn } from "cn";
 import { watLibrary } from "../library";
 import { draw, InkBox, ReturnKey, Sketch, SOFT, Strike } from "../ink/ink";
 import { Duck, Eraser, Mascot, ReadyScene, type MascotState } from "../ink/art";
-import type { Session } from "./sessions";
+import { WORDS_EVENT, type Session } from "./sessions";
 import { isMutation } from "@wat/tools/specs";
 import { ActionTools, actionInfo, Lede, MachineHome, MachineOS, mutationTools, onToolEvent, Page, ReadScope, Title, watchTools, type ActionJudge, type Mood } from "../components/shared";
 import { wordsShown } from "../components/Screen";
 import { FirstFrameView, KEEP_LINE_MS, ReadingDuck, useElapsed, waitWords } from "./FirstFrame";
-import { firstFrameOf, type FirstFrame } from "./firstFacts";
+import { firstFrameOf, foundRows, type FirstFrame, type FoundRow, type ReadNote } from "./firstFacts";
 import { Settings, type SettingsBridge } from "./Settings";
 import { AskAgain, LookUp } from "../components/FixCard";
-import { acts, focusOn, keyboardInUse, NAV_KEYS, pressByKey, reveal, setKeyboardInUse, step, stops, typing, useFocusKeeper, useKeyboardInUse, useKeyGate } from "./keys";
+import { EarlyReads } from "../components/earlyReads";
+import { acts, focusOn, keyboardInUse, lastInputWasKey, NAV_KEYS, pressByKey, reveal, setKeyboardInUse, step, stops, typing, useFocusKeeper, useKeyboardInUse, useKeyGate } from "./keys";
 import { AskField, bumpLoop, KeyLayer, KeySheet } from "./KeyLayer";
 import { UndoScreen, useUndo, type UndoBridge } from "./UndoScreen";
 
@@ -270,6 +271,27 @@ function frameFor(s: Session): FirstFrame | null {
   return firstFrameOf(known.question, known.last) ?? { kind: "home" };
 }
 
+/** What the first frame says wat found: the session's reads and looks, in the frame's terms. */
+function foundFor(s: Session): FoundRow[] {
+  return foundRows(frameFor(s), s.reads ?? [], s.looks ?? [], s.context?.project?.name ?? "");
+}
+
+/** The session's early reads as a lookup for its screen (EarlyReads): the answers that are in, by tool and arguments. */
+const earlies = new WeakMap<readonly ReadNote[], (tool: string, args: Record<string, unknown>) => unknown>();
+const NO_READS: readonly ReadNote[] = [];
+function earlyFor(reads: readonly ReadNote[] = NO_READS) {
+  let get = earlies.get(reads);
+  if (!get) {
+    const same = (a: Record<string, unknown>, b: Record<string, unknown>) => {
+      const ka = Object.keys(a).filter((k) => a[k] != null);
+      return ka.length === Object.keys(b).filter((k) => b[k] != null).length && ka.every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
+    };
+    get = (tool, args) => reads.find((r) => r.tool === tool && r.out !== undefined && !r.error && same(r.args, args))?.out;
+    earlies.set(reads, get);
+  }
+  return get;
+}
+
 /** A back arrow, drawn: fixed seed, so it never jitters. */
 function BackArrow() {
   const shapes = useMemo(
@@ -287,6 +309,16 @@ function BackArrow() {
 }
 
 /** Header buttons share one look: 32px to hit, soft until pointed at. */
+/**
+ * The panel's own big buttons wrap a long label the way RunButton's do: balanced, in the room the
+ * key leaves it, with the key on its last line (a narrow panel, 200% zoom, a long agent name).
+ */
+const BIG_KEYED = "flex min-h-12 flex-wrap content-center items-baseline-last justify-between gap-x-3 px-5 py-2.5 text-left text-[17px] font-semibold";
+const BIG_LABEL = "min-w-0 flex-1 text-balance";
+const BIG_KEY = "shrink-0 text-sm font-normal whitespace-nowrap opacity-60";
+const BIG_SHORT = "min-h-12 max-w-full self-start px-5 py-2.5 text-left text-[17px] font-semibold text-balance";
+/** How long the header's spoken title stays in its live region before it is emptied again. */
+const HEARD_MS = 10_000;
 const HEAD_BTN = "grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:text-foreground";
 
 /** height: how far the eraser travels (px); ms: how long it takes. */
@@ -313,9 +345,9 @@ export function Ready({ onPickModel }: { onPickModel?: () => void } = {}) {
         <>
           <Title>One thing first.</Title>
           <Lede className="-mt-2">wat needs a model to draw with: an agent you're signed into, or your own key.</Lede>
-          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="flex min-h-12 items-center justify-between gap-3 px-5 text-left text-[17px] font-semibold" onClick={onPickModel} data-wat-primary="" data-wat-act="">
-            Pick a model
-            <span className="text-sm font-normal opacity-60" aria-hidden="true"><ReturnKey /></span>
+          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className={BIG_KEYED} onClick={onPickModel} data-wat-primary="" data-wat-act="">
+            <span className={BIG_LABEL}>Pick a model</span>
+            <span className={BIG_KEY} aria-hidden="true"><ReturnKey /></span>
           </InkBox>
         </>
       ) : (
@@ -334,7 +366,7 @@ export function Ready({ onPickModel }: { onPickModel?: () => void } = {}) {
       </ul>
       <ReadyScene className="mt-4" />
       <p className={cn("flex items-center gap-1.5 text-[13px] text-muted-foreground", keys && "invisible")}>
-        <InkBox radius={4} weight={1.1} seed={78} stroke="var(--ink-soft)" className="px-1.5 font-mono text-[11px] leading-[18px]"><kbd>?</kbd></InkBox>
+        <InkBox as="span" radius={4} weight={1.1} seed={78} stroke="var(--ink-soft)" className="px-1.5 font-mono text-[11px] leading-[18px]"><kbd>?</kbd></InkBox>
         for keys
       </p>
     </Page>
@@ -466,6 +498,12 @@ const stillPage = () => typeof document !== "undefined" && document.documentElem
  * out with the eraser.
  */
 type Handover = { how: "fade" | "keep" | "erase"; ms: number; height: number; dy: number };
+/**
+ * How long a failure's frame waits, once the screen has its first words, for the screen's own copy
+ * of the line it circled (a screen writes its title first and the output line a moment later): the
+ * line then stays where it is instead of being rubbed out and written again.
+ */
+const LINE_WAIT_MS = 2500;
 
 const sameText = (a: Element, b: Element) => (a.textContent ?? "").replace(/\s+/g, " ").trim() === (b.textContent ?? "").replace(/\s+/g, " ").trim();
 
@@ -478,10 +516,12 @@ const sameText = (a: Element, b: Element) => (a.textContent ?? "").replace(/\s+/
  * turns into the screen); otherwise rubbed out with the eraser, the way one screen gives way to the
  * next. The two are never both in the flow, so nothing below moves twice.
  */
-function Body({ busy, dim, frame, failed, painted, swapping, onHanded, children }: {
+function Body({ busy, dim, frame, found, failed, painted, swapping, onHanded, children }: {
   busy: boolean;
   dim: boolean;
   frame: FirstFrame | null;
+  /** what wat has read on the machine meanwhile, for the frame */
+  found: FoundRow[];
   /** the stream ended in an error: whatever the screen has, it shows */
   failed: boolean;
   /** the screen's first words have been on show before (a kept screen) */
@@ -502,8 +542,8 @@ function Body({ busy, dim, frame, failed, painted, swapping, onHanded, children 
   // Loading lines still to come in the screen arrive already drawn, the way the frame's were
   // (styles.css, .wat-handoff), not inked a second time.
   const [tookOver] = useState(phase === "first");
-  const latest = useRef({ frame, swapping });
-  latest.current = { frame, swapping };
+  const latest = useRef({ frame, swapping, busy });
+  latest.current = { frame, swapping, busy };
   const handOver = useRef<((sync: boolean) => void) | null>(null);
   /** the screen's copy of the circled line, held out of sight while the frame's stays */
   const shown = useRef<HTMLElement | null>(null);
@@ -516,6 +556,18 @@ function Body({ busy, dim, frame, failed, painted, swapping, onHanded, children 
     if (!x || !k || !b || typeof MutationObserver === "undefined") return;
     const born = performance.now();
     let done = false;
+    /** when the screen first had words, while the frame waits for its copy of the circled line */
+    let wordsAt = 0;
+    let lineWait = 0;
+    // The screen's "first words" (sessions.ts times first paint by it) are held until the screen is
+    // the one on show: words drawn out of sight behind the frame are not on screen yet.
+    let told: CustomEvent | null = null;
+    const hold = (e: Event) => {
+      if (done || e.target === b) return;
+      e.stopPropagation();
+      told = e as CustomEvent;
+    };
+    b.addEventListener(WORDS_EVENT, hold);
     // The screen is held out of sight behind the frame from here (before the first paint), not
     // from its first render: a screen that already has its words at mount (a failure's title)
     // never sits in a hidden layer, so it lays out and paints exactly as it would with no frame.
@@ -527,9 +579,21 @@ function Body({ busy, dim, frame, failed, painted, swapping, onHanded, children 
       if (on) live.setAttribute("aria-hidden", "true");
       else live.removeAttribute("aria-hidden");
     };
-    const go = (sync: boolean) => {
+    const go = (sync: boolean, waited = false) => {
       if (done) return;
+      const mine = k.querySelector("[data-wat-first-line]");
+      const theirs = mine ? [...b.querySelectorAll("pre")].find((p) => sameText(p, mine)) : undefined;
+      // A failure's screen with words but not yet the line the frame circled: wait a little for it
+      // (while it is still coming, and while there is no other output line in its place).
+      if (mine && !theirs && !waited && latest.current.busy && !b.querySelector("pre") && !stillPage() && !reducedMotion()) {
+        if (!wordsAt) {
+          wordsAt = performance.now();
+          lineWait = window.setTimeout(() => go(true, true), LINE_WAIT_MS);
+        }
+        return;
+      }
       done = true;
+      window.clearTimeout(lineWait);
       mo.disconnect();
       const seen = performance.now() - born;
       b.style.setProperty("--held", `${-Math.round(seen)}ms`);
@@ -538,8 +602,6 @@ function Body({ busy, dim, frame, failed, painted, swapping, onHanded, children 
       if (seen >= 160 && !stillPage() && !reducedMotion()) {
         const { swapping: sw } = latest.current;
         // the line the frame circled, set out the same way on the screen (FixCard's evidence)
-        const mine = k.querySelector("[data-wat-first-line]");
-        const theirs = mine ? [...b.querySelectorAll("pre")].find((p) => sameText(p, mine)) : undefined;
         if (mine && theirs) {
           const dy = Math.round(theirs.getBoundingClientRect().top - mine.getBoundingClientRect().top);
           // the screen's copy stays out of sight until the frame's has moved onto it and the
@@ -557,23 +619,29 @@ function Body({ busy, dim, frame, failed, painted, swapping, onHanded, children 
         }
       }
       // (measured above with the screen still where it will be: on top, out of sight)
+      // The screen comes out from behind the frame in the commit that hands over (this effect's
+      // cleanup), never before it: the two are not both in the flow for a single frame.
       const apply = () => {
-        hide(false);
         setHand(next);
         setPhase(next ? "handing" : "done");
       };
       // (from an observer, before the frame is painted: the words and the hand-over land together)
       if (sync) flushSync(apply);
       else apply();
+      // now the screen's first words are on show
+      b.removeEventListener(WORDS_EVENT, hold);
+      if (told) b.dispatchEvent(new CustomEvent(WORDS_EVENT, { bubbles: true, detail: told.detail }));
     };
     handOver.current = go;
     const mo = new MutationObserver(() => wordsShown(b) && go(true));
     mo.observe(b, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "aria-busy", "class"] });
     if (wordsShown(b)) go(false);
-    else hide(true);
+    if (!done) hide(true);
     return () => {
       done = true;
+      window.clearTimeout(lineWait);
       mo.disconnect();
+      b.removeEventListener(WORDS_EVENT, hold);
       hide(false);
       handOver.current = null;
     };
@@ -585,6 +653,8 @@ function Body({ busy, dim, frame, failed, painted, swapping, onHanded, children 
     if (phase !== "first") return;
     if (failed) return handOver.current?.(false);
     if (busy) return;
+    // The stream is whole: a screen waiting on its circled line won't get it any more.
+    if (wordsShown(body.current!)) handOver.current?.(false);
     const t = setTimeout(() => handOver.current?.(true), 6000);
     return () => clearTimeout(t);
   }, [phase, failed, busy]);
@@ -607,9 +677,11 @@ function Body({ busy, dim, frame, failed, painted, swapping, onHanded, children 
     };
   }, [phase, hand]);
 
+  // The screen has taken over: at once when it simply appears, faded or kept; once the eraser has
+  // gone over the page when it is rubbed in (the footer says where it came from only then).
   const told = useRef(false);
   useLayoutEffect(() => {
-    if (phase === "first" || told.current) return;
+    if (phase === "first" || (phase === "handing" && hand?.how === "erase") || told.current) return;
     told.current = true;
     onHanded();
   });
@@ -628,7 +700,7 @@ function Body({ busy, dim, frame, failed, painted, swapping, onHanded, children 
           aria-hidden={phase === "handing" || undefined}
           data-wat-first-frame=""
         >
-          <FirstFrameView frame={frame} keep={keeping ? hand.dy : null} />
+          <FirstFrameView frame={frame} found={found} keep={keeping ? hand.dy : null} />
         </div>
       )}
       {/* (out of sight while the frame is up: set by the effect above, before it is painted) */}
@@ -781,6 +853,8 @@ export function PanelView(p: PanelProps) {
   const mainRef = useRef<HTMLElement>(null);
   // A screen reader hears a new screen once, by its title, when it is written (never token by
   // token: <main> isn't live), and not again when the title later changes (its button says that).
+  // Said, the line is emptied again (once even a slow reader has had time to speak it), so reading
+  // the header line by line doesn't meet the title twice.
   const sid = session?.id;
   const [heard, setHeard] = useState("");
   const writing = !!session?.streaming;
@@ -788,17 +862,22 @@ export function PanelView(p: PanelProps) {
     setHeard("");
     const el = mainRef.current;
     if (!el || !sid || writing) return;
+    let said = 0;
     const look = () => {
       const h = el.querySelector<HTMLElement>(`[data-screen="${CSS.escape(sid)}"] h1`);
       const t = h?.textContent?.replace(/\s+/g, " ").trim();
       if (!t) return;
       setHeard(t);
       watch.disconnect();
+      said = window.setTimeout(() => setHeard(""), HEARD_MS);
     };
     const watch = new MutationObserver(look);
     watch.observe(el, { childList: true, subtree: true, characterData: true });
     look();
-    return () => watch.disconnect();
+    return () => {
+      watch.disconnect();
+      window.clearTimeout(said);
+    };
   }, [sid, writing]);
   // A read that failed is said once: when the screen draws its own note about it, the footer
   // doesn't repeat it.
@@ -843,6 +922,23 @@ export function PanelView(p: PanelProps) {
     const t = setTimeout(() => setSwap(null), swap.ms + 60);
     return () => clearTimeout(t);
   }, [swap]);
+  // The screen being rubbed out is rubbed out as it was: a still copy of it, taken as the eraser
+  // starts. Its own Queries keep answering underneath (it stays mounted for going back), and a
+  // late answer ("Port 3000 is free") would otherwise show up on it just as it is erased.
+  const frozen = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const into = frozen.current;
+    const live = into?.nextElementSibling as HTMLElement | null | undefined;
+    if (!swap || !into || !live) return;
+    const copy = live.cloneNode(true) as HTMLElement;
+    copy.inert = true;
+    into.replaceChildren(copy);
+    live.style.display = "none";
+    return () => {
+      into.replaceChildren();
+      live.style.removeProperty("display");
+    };
+  }, [swap]);
   // In settings the duck is about the settings: a failed screen underneath doesn't worry it.
   const over = sheetOpen || undo.open || settingsOpen;
   const duck = useDuck(over ? null : session, command);
@@ -874,8 +970,13 @@ export function PanelView(p: PanelProps) {
     r?.addEventListener("focusin", on);
     return () => r?.removeEventListener("focusin", on);
   }, []);
+  // Summoned with a key (⌥Space): the keys are driving, so the focus loop and the number badges show
+  // at once, on whatever focus lands on. (Summoned with the pointer, they wait for a key, as always.)
+  // Only drawing: the key gate still holds back an action key pressed too soon, and a fix still arms first.
   useEffect(() => {
-    if (p.summoned) keeper.restore(lastIn.current);
+    if (!p.summoned) return;
+    if (lastInputWasKey()) setKeyboardInUse(true);
+    keeper.restore(lastIn.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.summoned]);
   // Keys that press or ask wait until you have come to the panel on purpose (keys.ts, useKeyGate):
@@ -1035,9 +1136,9 @@ export function PanelView(p: PanelProps) {
             </svg>
           </header>
           <Lede className="-mt-2">{who ? "Add one in settings and this screen gets drawn." : "An agent you're signed into, or your own API key."}</Lede>
-          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="flex min-h-12 items-center justify-between gap-3 px-5 text-left text-[17px] font-semibold" onClick={openSettings} data-wat-primary="" data-wat-act="">
-            {who ? "Add a key" : "Pick a model"}
-            <span className="text-sm font-normal opacity-60" aria-hidden="true"><ReturnKey /></span>
+          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className={BIG_KEYED} onClick={openSettings} data-wat-primary="" data-wat-act="">
+            <span className={BIG_LABEL}>{who ? "Add a key" : "Pick a model"}</span>
+            <span className={BIG_KEY} aria-hidden="true"><ReturnKey /></span>
           </InkBox>
         </Page>
       );
@@ -1050,7 +1151,7 @@ export function PanelView(p: PanelProps) {
           <InkBox dashed radius={10} weight={1.3} className="px-4 py-3 font-mono text-[13px] leading-relaxed whitespace-pre">
             {`{\n  "apiKey": "your key",\n  "model": "model name"\n}`}
           </InkBox>
-          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="min-h-12 self-start px-5 text-[17px] font-semibold" onClick={() => p.onAsk(s.question ?? "")} data-wat-primary="" data-wat-act="">
+          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className={BIG_SHORT} onClick={() => p.onAsk(s.question ?? "")} data-wat-primary="" data-wat-act="">
             Try again
           </InkBox>
         </Page>
@@ -1061,7 +1162,7 @@ export function PanelView(p: PanelProps) {
           <Title>That screen didn't come out.</Title>
           <Lede>{s.error}</Lede>
           <div className="flex items-center gap-4">
-            <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="min-h-12 self-start px-5 text-[17px] font-semibold" onClick={() => p.onAsk(s.question ?? "")} data-wat-primary="" data-wat-act="">
+            <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className={BIG_SHORT} onClick={() => p.onAsk(s.question ?? "")} data-wat-primary="" data-wat-act="">
               Try again
             </InkBox>
             {p.settings && (
@@ -1093,11 +1194,13 @@ export function PanelView(p: PanelProps) {
         busy={!!s.streaming}
         dim={!!s.fixing}
         frame={frameFor(s)}
+        found={foundFor(s)}
         failed={!!s.error}
         painted={s.firstPaintMs != null}
         swapping={!!swap && s.id === session?.id}
         onHanded={handedFor(s.id)}
       >
+      <EarlyReads.Provider value={earlyFor(s.reads)}>
       <LookUp.Provider value={lookUp}>
       <AskAgain.Provider value={askAgain}>
       <ActionTools.Provider value={judgeFor(s.lang)}>
@@ -1128,6 +1231,7 @@ export function PanelView(p: PanelProps) {
       </ActionTools.Provider>
       </AskAgain.Provider>
       </LookUp.Provider>
+      </EarlyReads.Provider>
       </Body>
       </div>
     );
@@ -1135,12 +1239,6 @@ export function PanelView(p: PanelProps) {
 
   return (
     <div className="wat-root wat-panel flex h-full flex-col overflow-hidden text-sm" data-theme={p.theme ?? system} data-wat-keys={keysLive ? "live" : "wait"} ref={root}>
-      <svg width="0" height="0" className="absolute" aria-hidden="true">
-        <filter id="wat-wobble">
-          <feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="2" seed="4" result="n" />
-          <feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" />
-        </filter>
-      </svg>
       <header className="relative flex h-11 shrink-0 items-center gap-1.5 px-3">
         {sheetOpen ? (
           <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_ease-out_both]")} onClick={closeSheet} aria-label="Back to the screen" title="Back  Esc">
@@ -1161,7 +1259,8 @@ export function PanelView(p: PanelProps) {
             </button>
           )
         )}
-        <span className="relative -my-1 -ml-1 flex shrink-0">
+        {/* (the margin holds room for what the duck draws past its box: the page it reads, the pencil it writes with) */}
+        <span className="relative -my-1 -ml-1 mr-1.5 flex shrink-0">
           <button type="button" className="rounded-lg" onClick={duck.poke} aria-label="wat's duck. Click for a tip." title="Quack">
             {/* reading what it was given, until the model starts writing */}
             {firstUp && duck.state === "writing" && !session?.lang ? <ReadingDuck size={44} /> : <Mascot state={duck.state} beat={duck.beat} size={44} />}
@@ -1242,6 +1341,7 @@ export function PanelView(p: PanelProps) {
                   data-screen={s.id}
                   ref={seen.slot}
                 >
+                  {leaving && <div ref={frozen} />}
                   <div style={leaving ? { marginTop: -swap!.scroll } : undefined}>{screen(current ? session : s)}</div>
                 </div>
               );
@@ -1296,7 +1396,7 @@ export function PanelView(p: PanelProps) {
         {/* Once the keyboard is in use, where the rest of the keys are. */}
         {keys && !toast && (
           <span className="flex items-center gap-1.5 pr-1" aria-hidden="true">
-            <InkBox radius={4} weight={1.1} seed={77} stroke="var(--ink-soft)" className="px-1.5 font-mono text-[11px] leading-[18px]"><kbd>?</kbd></InkBox>
+            <InkBox as="span" radius={4} weight={1.1} seed={77} stroke="var(--ink-soft)" className="px-1.5 font-mono text-[11px] leading-[18px]"><kbd>?</kbd></InkBox>
             keys
           </span>
         )}

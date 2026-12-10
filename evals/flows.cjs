@@ -153,7 +153,7 @@ const drawFlows = (ids) =>
 const FIXES = [
   // id, button, [tool, args] in order, done title, machine check
   // Stopping a process asks first, naming it: the second press runs the fix.
-  ["port", "Stop it and rerun", [["process_kill", { pid: 48211 }], ["command_rerun", { historyId: "h_1765300000000_a1" }]], "Stopped and rerunning", (t, m) => t.ok(!m.ports.some((p) => p.pid === 48211), "old-landing (pid 48211) was stopped"), { asks: ["Stop old-landing?", "node · pid 48211"] }],
+  ["port", "Stop it and rerun", [["process_kill", { pid: 48211 }], ["command_rerun", { historyId: "h_1765300000000_a1" }]], "Stopped and rerunning", (t, m) => t.ok(!m.ports.some((p) => p.pid === 48211), "old-landing (pid 48211) was stopped"), { asks: ["Stop old-landing?", "node · pid 48211"], up: [3000, /^Stopped old-landing\. .+ has the port now \(pid \d+\)\.$/] }],
   // One port named in a question ("kill whatever is on 5173"): a stop for that port alone.
   ["stop-port", "Stop it", [["process_kill", { pid: 61904 }]], "Stopped", (t, m) => t.ok(!m.ports.some((p) => p.pid === 61904), "docs (pid 61904) was stopped"), { asks: ["Stop docs?", "node · pid 61904"] }],
   // A fix that only types the command back is sent, not done: the problem stays the title until
@@ -234,6 +234,15 @@ for (const [id, label, steps, done, machine, opts = {}] of FIXES) {
       t.ok(await g.screen.getByRole("status").filter({ hasText: done }).first().isVisible(), `the screen says "${done}"`);
       if (opts.told) t.ok(await g.sees(opts.told), `and what the tool did, in its own words: "${opts.told}"`);
       t.eq(await g.screen.locator("article").first().getAttribute("data-tone"), "ok", "the page turns ok");
+      if (opts.up) {
+        // Once the rerun is seen listening, the title is what is true now, and what the fix did is the lede.
+        const [port, lede] = opts.up;
+        await g.screen.locator(`[data-wat-running="${port}"]`).waitFor({ timeout: 8000 }).catch(() => {});
+        t.ok(await g.screen.getByRole("heading", { name: `Running on :${port}` }).isVisible().catch(() => false), `then the title is "Running on :${port}"`);
+        t.ok(!(await g.screen.getByRole("heading", { name: done }).isVisible().catch(() => false)), `and no longer "${done}"`);
+        const said = (await g.screen.locator(`[data-wat-running="${port}"] [role=status]`).first().innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+        t.ok(lede.test(said), `with what the fix did in the lede (${said})`);
+      }
       // The fixes that weren't used are put away.
       for (const o of others) t.ok(!(await g.button(o).isVisible().catch(() => false)), `"${o}" is put away`);
     }
@@ -1223,6 +1232,19 @@ flow("port: What wat sent shows the context, and never file contents", [], async
   t.ok(fix && box && fix.y + fix.height <= box.y, "below the fixes, not over them");
 });
 
+flow("port: a screen reader hears a screen's title once; the header's live line is emptied after", [], async (t, g) => {
+  const said = () => g.page.locator("header [role=status]").first().textContent();
+  await g.page.waitForFunction(() => document.querySelector("header [role=status]")?.textContent === "Port 3000 is taken", null, { timeout: 3000 }).catch(() => {});
+  t.eq(await said(), "Port 3000 is taken", "the new screen is said by its title");
+  // (long enough for a slow screen reader to have spoken it; then reading the header doesn't meet the title twice)
+  await g.page.clock.fastForward(5000);
+  t.eq(await said(), "Port 3000 is taken", "it is still there a few seconds on");
+  await g.page.clock.fastForward(5500);
+  await g.page.waitForFunction(() => document.querySelector("header [role=status]")?.textContent === "", null, { timeout: 2000 }).catch(() => {});
+  t.eq(await said(), "", "then the line is empty again");
+  t.ok(await g.screen.getByRole("heading", { name: "Port 3000 is taken" }).isVisible(), "the title itself stays");
+});
+
 flow("port: a model that thinks before it writes is timed in the footer, not left silent", [], async (t, g) => {
   const waited = g.page.locator("footer [data-wat-waited]");
   t.eq(await waited.textContent().catch(() => ""), "Reading the error", "first it says what it is doing, with nothing to count yet");
@@ -1279,13 +1301,16 @@ flow("home: a bare wat's first frame is the shape of the machine today, without 
 // The real thing, on the demo page: a model that thinks for 2 s (&slow=2000). The frame is up the
 // moment the panel is; the footer reads "Reading the error", then counts; the screen takes over
 // once its own words are drawn, with its title once, and only then does the footer say where it
-// came from.
+// came from. "Then" is measured from the screen being on show (`seen`: a heading with words, out
+// of the hidden layer it is written in behind the frame), not from the whole title being in the
+// page: a title streams in pieces, and under load the rest of it can land well after the screen
+// has taken over with the first piece, which is the screen being there all the same.
 flow("port: the first frame holds while the model thinks, then the screen takes over, its title drawn once", [], async (t, g) => {
   const page = g.page;
   const back = page.url();
   await page.goto(`${new URL(back).origin}/?play=port&recorded&slow=2000&theme=light`);
   await page.evaluate(() => {
-    const log = (window.__first = { frame: null, panel: null, title: null, gone: null, titles: 0, footer: [] });
+    const log = (window.__first = { frame: null, panel: null, title: null, line: null, seen: null, gone: null, titles: 0, footer: [] });
     const t0 = performance.now();
     const look = () => {
       const now = Math.round(performance.now() - t0);
@@ -1296,6 +1321,10 @@ flow("port: the first frame holds while the model thinks, then the screen takes 
       if (log.frame != null && log.gone == null && !frame) log.gone = now;
       const titles = [...(aside?.querySelectorAll("h1, h2, [role=heading]") ?? [])].filter((h) => /Port 3000 is taken/.test(h.textContent ?? "") && h.closest("[data-current]"));
       if (log.title == null && titles.length) log.title = now;
+      // the screen's own copy of the line the frame circled
+      if (log.line == null && [...(aside?.querySelectorAll("[data-current] pre") ?? [])].some((p) => !p.closest("[data-wat-first]") && /EADDRINUSE/.test(p.textContent ?? ""))) log.line = now;
+      const onShow = [...(aside?.querySelectorAll("[data-current] h1") ?? [])].some((h) => /\p{L}{2}/u.test(h.textContent ?? "") && !h.closest('.invisible, [aria-hidden="true"], [inert]'));
+      if (log.seen == null && onShow) (log.seen = now), (log.seenText = aside.querySelector("[data-current] h1")?.textContent ?? "");
       log.titles = Math.max(log.titles, titles.length);
       const f = (aside?.querySelector("footer [role=status]")?.textContent ?? "").replace(/, \d+s$/, ", Ns");
       if (f !== (log.footer.at(-1)?.[1] ?? null)) log.footer.push([now, f]);
@@ -1306,8 +1335,13 @@ flow("port: the first frame holds while the model thinks, then the screen takes 
   await page.waitForTimeout(600);
   const log = await page.evaluate(() => window.__first);
   t.ok(log.frame != null && log.panel != null && log.frame - log.panel <= 150, `the frame is up with the panel (${log.frame - log.panel} ms after)`);
-  t.ok(log.title != null && log.title - log.frame >= 1800, `and holds while the model thinks (${log.title - log.frame} ms)`);
-  t.ok(log.gone != null && log.gone >= log.title && log.gone - log.title <= 1200, `the screen takes over once its words are drawn (frame gone ${log.gone - log.title} ms after the title)`);
+  t.ok(log.seen != null && log.seen - log.frame >= 1800, `and holds while the model thinks (${log.seen - log.frame} ms)`);
+  // The frame waits for the screen's copy of the line it circled (a screen writes its title a moment
+  // before its output line: LINE_WAIT_MS at most), takes over as that line lands, and the line then
+  // stays where it is while the rest crosses over (KEEP_LINE_MS). Bounds are loose for a loaded machine.
+  t.ok(log.seen != null && log.title != null && log.seen >= log.title && log.seen - log.title <= 2900, `the screen takes over once its words are drawn (on show ${log.seen - log.title} ms after the title is written)`);
+  t.ok(log.line != null && log.seen != null && log.seen - log.line <= 400, `as its copy of the circled line lands (on show ${log.seen - log.line} ms after it)`);
+  t.ok(log.gone != null && log.gone >= log.seen && log.gone - log.seen <= 2400, `and the frame is gone once it has crossed over (${log.gone - log.seen} ms after)`);
   t.eq(log.titles, 1, "the title is drawn once");
   // (what it said, empty footers left out; a mutation seen before the panel had a footer logs one,
   // so times come from these entries, not from the log by the same index)
@@ -1316,9 +1350,109 @@ flow("port: the first frame holds while the model thinks, then the screen takes 
   const source = said.findIndex((f) => /Recorded|Live/.test(f));
   t.ok(said[0] === "Reading the error", `the footer starts with what wat is doing (${said.join(" → ")})`);
   t.ok(source > 0 && said.slice(source).every((f) => /Recorded/.test(f)), "and says where the screen came from once, at the end");
-  t.ok(steps[source]?.[0] >= log.title, `not before there is a screen (said at ${steps[source]?.[0]} ms, title at ${log.title} ms)`);
+  t.ok(steps[source]?.[0] >= log.seen, `not before there is a screen (said at ${steps[source]?.[0]} ms, screen on show at ${log.seen} ms with "${log.seenText}", whole title at ${log.title} ms)`);
   t.ok(said.slice(0, source).every((f) => /^(Reading the error|Working out a fix(, Ns)?|Writing the screen(, Ns)?|Checking your machine(, Ns)?)$/.test(f)), "every step before it says what wat is doing, and elapsed time only");
   // back to the gallery page, for the checks every flow ends with
+  await page.goto(back);
+  await page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
+});
+// While the model thinks, wat reads what the fix will need (reads.ts planReads: who holds the port)
+// and the frame says what it found, in pencil while the read is out and in ink once it is back.
+// Facts only: every word is the machine's. The screen then takes the read over (its scene shows the
+// holder while it is still being written) and the frame's lines go with the frame: nothing said twice.
+flow("port: while the model thinks, the first frame says who wat found on the port; the screen picks it up, nothing said twice", [], async (t, g) => {
+  const page = g.page;
+  const back = page.url();
+  await page.goto(`${new URL(back).origin}/?play=port&recorded&slow=4000&theme=light`);
+  const side = page.locator("#demo-side");
+  const rows = () => side.locator("[data-wat-found-row]").evaluateAll((els) => els.map((e) => `${e.getAttribute("data-wat-found-row")}: ${(e.textContent ?? "").replace(/\s+/g, " ").trim()}`));
+  t.ok(await side.locator("[data-wat-found]").first().waitFor({ timeout: 4000 }).then(() => true, () => false), "the frame has a place for what wat finds");
+  t.eq(await rows(), ["pending: Who's on :3000…"], "a read still out says what it is looking at, in pencil");
+  await page.waitForFunction(() => document.querySelector("#demo-side [data-wat-found-row]")?.getAttribute("data-wat-found-row") !== "pending", null, { timeout: 9000 }).catch(() => {});
+  t.eq(await rows(), ["bad: old-landing (node · pid 48211) is on :3000"], "back, it says who the demo machine has on :3000, with its pid");
+  t.ok(await side.locator('[data-wat-first="failure"] [data-wat-circled]').isVisible().catch(() => false), "under the line wat circled, which stays");
+  // the screen takes over while it is still being written: its scene already names the holder
+  await page.waitForFunction(() => [...document.querySelectorAll("#demo-side main [data-current] h1")].some((h) => /Port 3000/.test(h.textContent ?? "") && !h.closest('.invisible, [aria-hidden="true"], [inert]')), null, { timeout: 9000 }).catch(() => {});
+  // (the scene is written after the title: watch until the stream ends for it to name the holder)
+  const early = await page.waitForFunction(() => {
+    const cur = document.querySelector("#demo-side main [data-current]");
+    const live = !!cur?.querySelector("[data-streaming]");
+    const said = [...(cur?.querySelectorAll("*") ?? [])].some((e) => !e.closest("[data-wat-first]") && /old-landing/.test(e.textContent ?? "") && !e.children.length);
+    return said || !live ? { live, said } : null;
+  }, null, { timeout: 9000, polling: 50 }).then((h) => h.jsonValue(), () => ({ live: false, said: false }));
+  t.ok(early.live && early.said, `while still being written, the screen already names old-landing (still writing: ${early.live}, names it: ${early.said})`);
+  await page.waitForFunction(() => !document.querySelector("#demo-side [data-wat-found]"), null, { timeout: 9000 }).catch(() => {});
+  const screen = side.locator("main [data-current]").first();
+  t.ok(/old-landing/.test((await screen.innerText().catch(() => "")) ?? ""), "the screen shows old-landing on the port");
+  t.eq(await side.locator("[data-wat-found]").count(), 0, "and the frame's lines are gone with it: nothing said twice");
+  t.eq(await screen.getByText("old-landing (node · pid 48211) is on :3000").count(), 0, "the frame's line is not left in the screen");
+  await page.goto(back);
+  await page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
+});
+// The screen being rubbed out is rubbed out as it was: its Queries keep answering underneath (it
+// stays mounted, for going back), and a late answer ("Port 3000 is free") used to show up on it in
+// the middle of the eraser's pass. Now the eraser goes over a still copy taken as it starts.
+flow("port: the screen being erased stays as it was under the eraser; its live copy is out of sight", [], async (t, g) => {
+  const page = g.page;
+  const back = page.url();
+  await page.goto(`${new URL(back).origin}/?play=port&recorded&slow=200`);
+  const side = page.locator("#demo-side");
+  await page.waitForFunction(() => [...document.querySelectorAll("#demo-side button")].some((b) => /Stop it and rerun/.test(b.innerText) && !b.disabled), null, { timeout: 20000 }).catch(() => {});
+  await page.waitForTimeout(700);
+  await side.getByRole("button", { name: /Stop it and rerun/ }).click();
+  await page.waitForTimeout(400);
+  await side.getByRole("button", { name: /Stop old-landing/ }).click();
+  await side.getByRole("heading", { name: "Running on :3000" }).waitFor({ timeout: 10000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  await page.evaluate(() => {
+    const log = (window.__swap = []);
+    const look = () => {
+      const slot = document.querySelector("#demo-side main [data-screen].wat-leaving");
+      if (!slot) return;
+      const [still, live] = slot.children;
+      log.push({ still: !!still?.firstElementChild?.inert, liveOut: !!live && getComputedStyle(live).display === "none", text: (slot.innerText ?? "").replace(/\s+/g, " ").trim() });
+    };
+    new MutationObserver(look).observe(document.querySelector("#demo-side main"), { subtree: true, childList: true, characterData: true, attributes: true });
+  });
+  await page.keyboard.press("/");
+  await page.waitForTimeout(300);
+  await page.keyboard.type("what's running");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.__swap.length > 0 && !document.querySelector("#demo-side main [data-screen].wat-leaving"), null, { timeout: 8000 }).catch(() => {});
+  const log = await page.evaluate(() => window.__swap);
+  t.ok(log.length > 0, "the port screen is erased as the next one comes");
+  t.ok(log.every((s) => s.still && s.liveOut), "the eraser goes over a still copy; the live screen is out of sight the whole time");
+  const texts = [...new Set(log.map((s) => s.text))];
+  t.eq(texts.length, 1, `what is erased doesn't change under the eraser (${texts.map((x) => x.slice(0, 60)).join(" | ")})`);
+  t.ok(/^Running on :3000/.test(texts[0] ?? ""), "it is the screen as it was");
+  await page.goto(back);
+  await page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
+});
+// A screen rubbed in with the eraser is there once the eraser has gone over it: the footer says
+// where it came from then, not as the eraser starts (it used to, ~300 ms early).
+flow("disk: a screen rubbed in over the first frame is said to be recorded only once the eraser is done", [], async (t, g) => {
+  const page = g.page;
+  const back = page.url();
+  await page.goto(`${new URL(back).origin}/?play=disk&recorded&slow=2000&theme=light`);
+  await page.evaluate(() => {
+    const log = (window.__erase = []);
+    let last = "";
+    const look = () => {
+      const a = document.getElementById("demo-side");
+      if (!a) return;
+      const f = a.querySelector("footer [role=status]")?.textContent ?? "";
+      const now = { said: /Recorded/.test(f), first: !!a.querySelector("[data-wat-first]"), rubbing: !!a.querySelector("main .wat-leaving [data-wat-first]") };
+      const k = JSON.stringify(now);
+      if (k !== last) log.push(now), (last = k);
+    };
+    new MutationObserver(look).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
+    look();
+  });
+  await page.waitForFunction(() => window.__erase.some((s) => s.said), null, { timeout: 15000 }).catch(() => {});
+  const log = await page.evaluate(() => window.__erase);
+  t.ok(log.some((s) => s.rubbing), `the first frame is rubbed out (${JSON.stringify(log)})`);
+  t.ok(log.some((s) => s.said), "and then the footer says where the screen came from");
+  t.ok(!log.some((s) => s.said && s.first), "never while any of the frame is still there");
   await page.goto(back);
   await page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
 });
@@ -1458,6 +1592,9 @@ flow("port: Alt+Space summons the panel with the keys in it, as the app's hotkey
   await g.page.keyboard.press("Alt+Space");
   t.ok(await g.page.locator("#demo-side main [data-current]").first().waitFor({ timeout: 8000 }).then(() => true, () => false), "the panel opens with a screen");
   t.ok(await g.page.waitForFunction(() => document.activeElement?.closest("#demo-side main [data-current]") && document.activeElement.matches("button, a, input, [tabindex]"), null, { timeout: 6000 }).then(() => true, () => false), "focus is on the screen's first control");
+  // summoned by a key, the keys are driving: where focus is, and the number keys, show at once
+  t.ok(await g.page.locator("#demo-side [data-wat-loop]").first().waitFor({ timeout: 2000 }).then(() => true, () => false), "the drawn focus ring shows, with no other key pressed");
+  t.ok((await g.page.locator("#demo-side [data-wat-badge]").count()) > 0, "and the number badges");
   // the keys are the panel's now, but not at once: the gate still waits after it shows
   await g.page.keyboard.press("Enter");
   await g.page.waitForTimeout(300);

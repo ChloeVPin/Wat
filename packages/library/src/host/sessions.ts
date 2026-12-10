@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WatContext } from "../context";
 import { cleanLang } from "../model";
+import type { Look, ReadNote } from "./firstFacts";
 
 export type AskEvent =
   | { type: "context"; context: WatContext }
   /** the first of the context, as soon as it is known (the desktop app sends it before the slower
    *  git and project facts): the same redacted question and command the model will be sent */
   | { type: "facts"; question: string | null; last: WatContext["last"] }
+  /** a read wat started for this ask while the model thinks (reads.ts): once when it goes out, again with its answer */
+  | { type: "read"; read: ReadNote }
+  /** something wat looked at on the disk itself for the first frame (a package's folder, a script's mode) */
+  | { type: "look"; look: Look }
   | { type: "text"; delta: string }
   | { type: "source"; source: "live" | "recorded"; model?: string }
   | { type: "error"; message: string }
@@ -27,6 +32,10 @@ export type Session = {
   /** the question and command of `context`, before the rest of it has been gathered; the panel's
    *  first frame is drawn from it */
   facts?: { question: string | null; last: WatContext["last"] } | null;
+  /** reads started for this ask while the model thinks, out or back, in the order they went out (the first frame says what came back) */
+  reads?: ReadNote[];
+  /** what wat looked at on the disk for the first frame */
+  looks?: Look[];
   raw: string;
   lang: string;
   streaming: boolean;
@@ -123,6 +132,14 @@ export function useSessions(ask: AskFn, opts: { persist?: boolean } = {}) {
           if (ctl.signal.aborted) return;
           if (ev.type === "context") patch(id, (s) => ({ ...s, context: ev.context }));
           else if (ev.type === "facts") patch(id, (s) => ({ ...s, facts: { question: ev.question, last: ev.last } }));
+          else if (ev.type === "read") {
+            const same = (r: ReadNote) => r.tool === ev.read.tool && JSON.stringify(r.args) === JSON.stringify(ev.read.args);
+            patch(id, (s) => {
+              const list = s.reads ?? [];
+              const at = list.findIndex(same);
+              return { ...s, reads: at < 0 ? [...list, ev.read].slice(0, 8) : list.map((r, i) => (i === at ? ev.read : r)) };
+            });
+          } else if (ev.type === "look") patch(id, (s) => ({ ...s, looks: [...(s.looks ?? []), ev.look].slice(0, 4) }));
           else if (ev.type === "source") patch(id, (s) => ({ ...s, source: ev.source, model: ev.model ?? null }));
           else if (ev.type === "error") patch(id, (s) => ({ ...s, error: ev.message }));
           else if (ev.type === "program") patch(id, (s) => ({ ...s, raw: ev.text, lang: cleanLang(ev.text) }));

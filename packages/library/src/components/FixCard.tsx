@@ -307,7 +307,7 @@ function useRerunEnding(rerun: Rerun | null): Ending | null {
  * this same port) sees holding it now, if it is someone new; undefined when the card doesn't watch
  * this port, and this reads it itself.
  */
-function usePortUp(port: number, held: Holder | null | undefined): { up: Holder | null; gaveUp: boolean; looking: boolean } {
+function usePortUp(port: number, held: Holder | null | undefined, gone = 0): { up: Holder | null; gaveUp: boolean; looking: boolean } {
   const lookUp = useContext(LookUp);
   const [seen, setSeen] = useState<Holder | null>(null);
   const [gaveUp, setGaveUp] = useState(false);
@@ -320,7 +320,8 @@ function usePortUp(port: number, held: Holder | null | undefined): { up: Holder 
     const look = async () => {
       const o = obj(await lookUp!("port_owner", { port }).catch(() => null));
       if (stop) return;
-      if (o && !bool(o.free) && num(o.pid) > 0) return setSeen({ pid: num(o.pid), command: str(o.command), project: str(o.project) });
+      // (`gone`: the process the fix stopped, if it is still letting go of the port, isn't the app back up)
+      if (o && !bool(o.free) && num(o.pid) > 0 && num(o.pid) !== gone) return setSeen({ pid: num(o.pid), command: str(o.command), project: str(o.project) });
       if (Date.now() > until) return setGaveUp(true);
       t = window.setTimeout(look, 1500);
     };
@@ -329,7 +330,7 @@ function usePortUp(port: number, held: Holder | null | undefined): { up: Holder 
       stop = true;
       window.clearTimeout(t);
     };
-  }, [watching, seen, lookUp, port]);
+  }, [watching, seen, lookUp, port, gone]);
   return { up: port > 0 ? (held ?? seen) : null, gaveUp, looking: port > 0 && (held !== undefined || !!lookUp) };
 }
 
@@ -511,9 +512,12 @@ export const FixCard = defineComponent({
       if (!acted || !r || Date.now() - r.at > 10_000) return setReran(null);
       setReran({ ...r, port: r.port || ownerPort });
     }, [outcome]); // eslint-disable-line react-hooks/exhaustive-deps
-    // The card's PortOwner reads that same port: someone new holding it is the app, back up.
-    const heldNow = reran && reran.port > 0 && reran.port === ownerPort ? (holder.current.moved && live && live.pid !== holder.current.pid ? live : null) : undefined;
-    const { up, gaveUp, looking } = usePortUp(reran?.port ?? 0, heldNow);
+    // The card's PortOwner reads that same port: someone new holding it is the app, back up. Until it
+    // shows one (its Query may not be read again: a program without a refresh, or the chain read it
+    // once, between the stop and the rerun), the port is watched as any rerun's is, so the title
+    // moves on from what the button did to what is true now.
+    const heldNow = reran && reran.port > 0 && reran.port === ownerPort && holder.current.moved && live && live.pid !== holder.current.pid ? live : undefined;
+    const { up, gaveUp, looking } = usePortUp(reran?.port ?? 0, heldNow, reran && reran.port === ownerPort ? holder.current.pid : 0);
     const ending = useRerunEnding(reran);
     const failedAgain = !up && ending && typeof ending === "object" ? ending : null;
     // Each time a typed rerun fails again its buttons start over, so it can be run again once

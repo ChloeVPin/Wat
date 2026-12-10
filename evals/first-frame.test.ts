@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { EXAMPLES } from "@wat/library";
 import { redact } from "@wat/tools/redact";
-import { errorLine, errorPort, firstFrameOf, intentOf, outputLines, questionPort } from "../packages/library/src/host/firstFacts.ts";
+import { deniedScript, errorLine, errorPort, firstFrameOf, foundRows, intentOf, missingModule, outputLines, questionPort, type FoundRow } from "../packages/library/src/host/firstFacts.ts";
 
 const ex = (id: string) => EXAMPLES.find((e) => e.id === id)!.context;
 
@@ -158,5 +158,75 @@ describe("firstFrameOf: what can be drawn before the model writes", () => {
     // nothing known yet (the context hasn't arrived)
     expect(firstFrameOf(null, null)).toBeNull();
     expect(firstFrameOf("  ", null)).toBeNull();
+  });
+});
+
+/** A row as it reads, with mono bits in backticks. */
+const said = (rows: FoundRow[]) => rows.map((r) => `${r.pending ? "… " : ""}${r.parts.map((p) => (typeof p === "string" ? p : `\`${p.code}\``)).join("")}${r.tone ? ` [${r.tone}]` : ""}`);
+
+describe("missingModule and deniedScript: what a failure names that wat can look at", () => {
+  it("a package as its package name, never a path or one of Node's own", () => {
+    expect(missingModule("Error: Cannot find module 'express'\nRequire stack:\n- /a/server.js")).toBe("express");
+    expect(missingModule("Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'lodash/fp' imported from /a/b.js")).toBe("lodash");
+    expect(missingModule("Module not found: Error: Can't resolve '@tanstack/react-query' in '/a/src'")).toBe("@tanstack/react-query");
+    expect(missingModule("[vite] Failed to resolve import \"zod\" from \"src/a.ts\"")).toBe("zod");
+    for (const o of ["Cannot find module './config'", "Cannot find module '/abs/x'", "Cannot find module 'node:fs'", "Cannot find module '../up'", "nothing here"]) expect(missingModule(o)).toBeNull();
+  });
+  it("a script as an absolute path under the folder it ran in", () => {
+    expect(deniedScript("zsh: permission denied: ./scripts/deploy.sh", "/Users/sam/code/api")).toBe("/Users/sam/code/api/scripts/deploy.sh");
+    expect(deniedScript("bash: ./deploy.sh: Permission denied", "/Users/sam/code/api/")).toBe("/Users/sam/code/api/deploy.sh");
+    expect(deniedScript("zsh: permission denied: ../x.sh", "/Users/sam/code/api")).toBeNull();
+    expect(deniedScript("zsh: permission denied: /etc/x.sh", "/Users/sam/code/api")).toBeNull();
+    expect(deniedScript("zsh: permission denied: ./x.sh", null)).toBeNull();
+  });
+});
+
+describe("foundRows: what the first frame says wat found while the model thinks", () => {
+  const port = firstFrameOf(null, ex("port").last);
+  it("a read still out is a pencil row that says what it is looking at; back, it says what it found", () => {
+    const out = { tool: "port_owner", args: { port: 3000 } };
+    expect(said(foundRows(port, [out], []))).toEqual(["… Who's on `:3000`"]);
+    expect(said(foundRows(port, [{ ...out, out: { port: 3000, pid: 18059, command: "node /a/next dev", project: "old-landing" } }], []))).toEqual(["old-landing (`node · pid 18059`) is on `:3000` [bad]"]);
+    expect(said(foundRows(port, [{ ...out, out: { port: 3000, free: true } }], []))).toEqual(["`:3000` is free now [ok]"]);
+    // the row keeps its key from pencil to ink, so the frame doesn't move when a read lands
+    expect(foundRows(port, [out], [])[0]!.key).toBe(foundRows(port, [{ ...out, out: { port: 3000, free: true } }], [])[0]!.key);
+  });
+  it("a read that failed says nothing, and nothing is made up", () => {
+    expect(foundRows(port, [{ tool: "port_owner", args: { port: 3000 }, error: "lsof failed" }], [])).toEqual([]);
+    expect(foundRows(null, [{ tool: "port_owner", args: { port: 3000 }, out: { pid: 1 } }], [])).toEqual([]);
+  });
+  it("the toolchain is a line only when the failure is about Node, or a package it couldn't find", () => {
+    const tc = (output: string, out: unknown, project = "dashboard") => said(foundRows(firstFrameOf(null, { cmd: "pnpm dev", exit: 1, output }), [{ tool: "toolchain", args: { cwd: "/a" }, out }], [], project));
+    const node = { node: { installed: "v22.3.0", required: ">=24", satisfies: false }, packageManager: { name: "pnpm", lockfile: "pnpm-lock.yaml" }, versionManagers: ["nvm"] };
+    expect(tc("ERR_PNPM_UNSUPPORTED_ENGINE Unsupported engine", node)).toEqual(["Node `22.3.0` here; dashboard needs `>=24` [bad]"]);
+    expect(tc("Error: Cannot find module 'express'", node)).toEqual(["dashboard uses `pnpm` (`pnpm-lock.yaml`)"]);
+    expect(tc("Error: Cannot find module 'express'", { ...node, packageManager: {} })).toEqual([]);
+    // a port failure in a Node project: the toolchain says nothing worth a line (and no pencil row for it either)
+    expect(tc("Error: listen EADDRINUSE: address already in use :::3000", { ...node, node: { installed: "v22.3.0", satisfies: true } })).toEqual([]);
+    expect(said(foundRows(port, [{ tool: "toolchain", args: { cwd: "/a" } }], []))).toEqual([]);
+    expect(tc("Unsupported engine", { node: {} })).toEqual(["No `node` on the PATH here [bad]"]);
+  });
+  it("what wat looked at itself comes first, then the reads in the order they were planned, three at most", () => {
+    const frame = firstFrameOf(null, { cmd: "node server.js", exit: 1, output: "Error: Cannot find module 'express'" });
+    const rows = foundRows(
+      frame,
+      [
+        { tool: "toolchain", args: { cwd: "/a" }, out: { node: { installed: "v22.3.0" }, packageManager: { name: "npm" } } },
+        { tool: "docker_summary", args: {}, out: { running: false } },
+        { tool: "git_status", args: { repo: "/a" }, out: { branch: "main", upstream: "origin/main", ahead: 2, behind: 1 } },
+      ],
+      [{ kind: "module", name: "express", installed: false, listed: true }],
+      "api",
+    );
+    expect(said(rows)).toEqual(["`express` isn't in node_modules; package.json lists it [bad]", "api uses `npm`", "Docker isn't running here [bad]"]);
+    // a package that is installed is not news
+    expect(foundRows(frame, [], [{ kind: "module", name: "express", installed: true, listed: true }])).toEqual([]);
+    expect(said(foundRows(frame, [], [{ kind: "mode", path: "/a/deploy.sh", mode: 0o644 }]))).toEqual(["`deploy.sh` has no run bit (mode 644) [bad]"]);
+  });
+  it("a question and the home screen get the lines of their own reads", () => {
+    const disk = firstFrameOf("what's eating my disk", null);
+    expect(said(foundRows(disk, [{ tool: "disk_junk", args: {}, out: { totalBytes: 2_400_000_000, items: [{}, {}, {}] } }], []))).toEqual(["`2.4 GB` in 3 folders of build output and caches"]);
+    const home = firstFrameOf(null, ex("home").last);
+    expect(said(foundRows(home, [{ tool: "ports_list", args: {}, out: { ports: [{ port: 5173 }, { port: 3000 }] } }, { tool: "git_branches", args: { mergedOnly: true } }], []))).toEqual(["2 servers on `:3000 :5173`", "… Branches"]);
   });
 });

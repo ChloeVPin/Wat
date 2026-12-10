@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Duck, InkBox } from "@wat/library";
-import { currentChain, PanelView, useSessions, type AskFn, type DetectedAgent, type SettingsBridge } from "@wat/library/host";
+import { cachedTools, currentChain, PanelView, ReadCache, useSessions, type AskFn, type DetectedAgent, type SettingsBridge } from "@wat/library/host";
 import { PRESETS } from "@wat/library/model";
 import { createSim, type TermLine } from "./sim";
 import { makeAsk } from "./ask";
@@ -55,23 +55,6 @@ function demoSettings(model: () => string | null, recorded: () => boolean): Sett
 const THINK = Math.max(0, Number(params.get("slow")) || 0);
 /** How long the hosted model may go without a word before the demo offers its recorded screen. */
 const SLOW_MS = 6000;
-function thinking(ask: AskFn): AskFn {
-  if (!THINK) return ask;
-  return async function* (req, signal) {
-    let first = true;
-    for await (const ev of ask(req, signal)) {
-      if (first && ev.type !== "context") {
-        first = false;
-        await new Promise<void>((done) => {
-          const t = setTimeout(done, THINK);
-          signal.addEventListener("abort", () => (clearTimeout(t), done()), { once: true });
-        });
-        if (signal.aborted) return;
-      }
-      yield ev;
-    }
-  };
-}
 
 export function App() {
   const [theme, setTheme] = useState<Theme>(() => (params.get("theme") as Theme) || systemTheme());
@@ -92,11 +75,16 @@ export function App() {
   // Recorded from the start with ?recorded, or from the moment someone tired of a slow model asks
   // for the recorded screen instead (below): from then on, every ask replays.
   const recorded = useRef(params.has("recorded"));
+  // The reads a screen will most likely make start the moment it is asked, while the model thinks
+  // (ask.ts); its Queries take those answers through the same cache, so its buttons wake as soon as
+  // its program is whole instead of after the reads it then starts.
+  const reads = useMemo(() => new ReadCache(), []);
+  const tools = useMemo(() => cachedTools(sim.tools, reads), [sim, reads]);
   const ask = useMemo<AskFn>(() => {
-    const live = thinking(makeAsk(sim));
-    const replay = thinking(makeAsk(sim, { forceRecorded: true }));
+    const live = makeAsk(sim, { reads, thinkMs: THINK });
+    const replay = makeAsk(sim, { forceRecorded: true, reads, thinkMs: THINK });
     return (req, signal) => (recorded.current ? replay : live)(req, signal);
-  }, [sim]);
+  }, [sim, reads]);
   const { current, depth, start, back, saveState } = useSessions(ask);
   // No words after a while from the hosted model: offer the recorded screen for the same ask.
   const [slow, setSlow] = useState(false);
@@ -317,7 +305,7 @@ export function App() {
               <PanelView
                 session={current}
                 depth={depth}
-                toolProvider={sim.tools}
+                toolProvider={tools}
                 theme={theme}
                 onAsk={(q) => runWat(q || null)}
                 onBack={back}

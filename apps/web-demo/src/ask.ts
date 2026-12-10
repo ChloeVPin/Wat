@@ -1,9 +1,66 @@
-import type { AskEvent, AskFn } from "@wat/library/host";
+import { planReads, plannedLooks, type AskEvent, type AskFn, type Look, type ReadCache } from "@wat/library/host";
+import type { WatContext } from "@wat/library";
 import { redactDeep } from "@wat/tools/redact";
 import type { Sim } from "./sim";
 import { recordingFor } from "./scenarios";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleepOr = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((done) => {
+    const t = setTimeout(done, ms);
+    signal.addEventListener("abort", () => (clearTimeout(t), done()), { once: true });
+  });
+
+/** Events from more than one place (the answer, reads as they land), handed on in the order they happen. */
+function channel<T>() {
+  const items: T[] = [];
+  let wake: (() => void) | null = null;
+  let end: { error?: unknown } | null = null;
+  const poke = () => {
+    const w = wake;
+    wake = null;
+    w?.();
+  };
+  return {
+    push(v: T) {
+      if (end) return;
+      items.push(v);
+      poke();
+    },
+    close(error?: unknown) {
+      end ??= error === undefined ? {} : { error };
+      poke();
+    },
+    async *drain(): AsyncGenerator<T> {
+      for (;;) {
+        while (items.length) yield items.shift()!;
+        if (end) {
+          if ("error" in end) throw end.error;
+          return;
+        }
+        await new Promise<void>((r) => (wake = r));
+      }
+    },
+  };
+}
+
+/**
+ * What the demo machine's disk says about a failure's output, the way the desktop app looks
+ * (prefetch.ts): whether a package it couldn't find is in the project (the demo installs and lists
+ * a package in one go), and a script's mode.
+ */
+function looksFor(sim: Sim, last: WatContext["last"]): Look[] {
+  const want = plannedLooks(last);
+  const out: Look[] = [];
+  if (want.module) {
+    const dir = Object.keys(sim.state.projects).find((d) => last.cwd === d || last.cwd.startsWith(`${d}/`));
+    const p = dir ? sim.state.projects[dir] : undefined;
+    const has = !!p && (want.module in p.deps || want.module in p.devDeps);
+    out.push({ kind: "module", name: want.module, installed: has, listed: p ? has : null });
+  }
+  if (want.script && want.script in sim.state.modes) out.push({ kind: "mode", path: want.script, mode: sim.state.modes[want.script]! });
+  return out;
+}
 
 /** Replay a recording through the real Renderer at a believable token cadence. */
 async function* replay(lang: string, signal: AbortSignal): AsyncGenerator<AskEvent> {
@@ -19,13 +76,52 @@ async function* replay(lang: string, signal: AbortSignal): AsyncGenerator<AskEve
 
 let liveDown = false;
 
-export function makeAsk(sim: Sim, opts: { forceRecorded?: boolean } = {}): AskFn {
+let asks = 0;
+
+/**
+ * `reads`: the reads the screen will most likely make start against the demo machine the moment the
+ * context is in (as the desktop app's do), and the first frame says what they found; the screen's
+ * Queries take the answers through the same cache (App.tsx). `thinkMs`: the model takes that long
+ * before its first word (&slow), and the reads don't wait for it.
+ */
+export function makeAsk(sim: Sim, opts: { forceRecorded?: boolean; reads?: ReadCache; thinkMs?: number } = {}): AskFn {
   return async function* ask({ question }, signal) {
     // Redacted here, as the app does before anything leaves it: "What wat sent" shows what the
     // model gets (the route redacts again; a question typed with a key in it never shows that key).
     const context = redactDeep(sim.context(question));
     yield { type: "context", context };
+    const cache = opts.reads;
+    if (!cache) {
+      if (opts.thinkMs) await sleepOr(opts.thinkMs, signal);
+      if (!signal.aborted) yield* answer(context, question, signal);
+      return;
+    }
+    const id = `demo_${++asks}`;
+    cache.begin(id);
+    const box = channel<AskEvent>();
+    for (const { tool, args } of planReads(context)) {
+      const p = cache.prefetch(tool, args, sim.tools[tool] as (a: Record<string, unknown>) => Promise<unknown>, id);
+      if (!p) continue;
+      box.push({ type: "read", read: { tool, args } });
+      p.then(
+        (out) => box.push({ type: "read", read: { tool, args, out } }),
+        (e) => box.push({ type: "read", read: { tool, args, error: e instanceof Error ? e.message : String(e) } }),
+      );
+    }
+    for (const look of looksFor(sim, context.last)) box.push({ type: "look", look });
+    void (async () => {
+      try {
+        if (opts.thinkMs) await sleepOr(opts.thinkMs, signal);
+        if (!signal.aborted) for await (const ev of answer(context, question, signal)) box.push(ev);
+        box.close();
+      } catch (e) {
+        box.close(e);
+      }
+    })();
+    yield* box.drain();
+  };
 
+  async function* answer(context: WatContext, question: string | null, signal: AbortSignal): AsyncGenerator<AskEvent> {
     if (!opts.forceRecorded && !liveDown) {
       try {
         const res = await fetch("/api/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ context }), signal });
@@ -73,5 +169,5 @@ export function makeAsk(sim: Sim, opts: { forceRecorded?: boolean } = {}): AskFn
 
     yield { type: "source", source: "recorded" };
     yield* replay(recordingFor(question, sim).lang, signal);
-  };
+  }
 }

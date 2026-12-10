@@ -37,6 +37,36 @@ backup ref with .env tracked and .gitignore byte for byte as before; the footer'
 folders back from the freedesktop Trash, with Trash files/ and info/ empty after; package and chmod
 undo by keys. Not run: the macOS Trash put-back (code and words exist; tests run on Linux).
 
+### While the model thinks (Dec 10, 16:40-18:10 UTC)
+
+- **The first frame says what wat read on the machine**, while the model thinks: who holds the
+  failed port (name, pid), the Node here and its version manager, whether a missing module is
+  installed or in package.json, a script's mode. Each row is "Who's on :3000…" until the read is
+  back, then exactly what it said; a failed read says nothing. The screen's own card shows the same
+  holder while it streams, and the frame's rows go when the screen takes over, so nothing is said
+  twice. Reads are planned for more failures (the toolchain for any Node failure, Docker, a rejected
+  push) and for more questions. The web demo plans the same reads against its machine, and a read
+  the screen asks for again within 15 s is served from the one already made.
+- **Hand-over:** the frame's circled line stays until the screen's copy of it is drawn, then
+  crosses over; the footer says "Recorded response"/the model only once that screen is on show
+  (after the eraser, when it erases). The screen being erased stays frozen under the eraser.
+- **Alt+Space** draws the focus ring and number badges at once in the web demo (keys still wait
+  for the gate). After a port fix, the title becomes "Running on :3000" and the history moves to the
+  line under it, also when the card's port read is not re-run. The duck has room for its writing
+  pose. PanelView: the ? key is a span, the unused wobble filter is gone, long button labels wrap,
+  the header's screen-reader line is emptied 10 s after it is said.
+- **Which model:** measured, runs started together; the recommendation and numbers are in
+  `docs/deploy.md`. Nearly all the wait is reasoning and queueing; a smaller prompt was slower and
+  wronger, a hedged second request gained nothing (not kept).
+
+Checked: typecheck 6/6; unit tests (panel 96, evals 322, tools 249, cli 199); flows 135/135 (841
+checks, 4 new, 3 extended); visual 176/176 (172 baselines redrawn for the duck's margin, header band only);
+e2e 46/46 in the real app, new: the first frame lists old-landing with its real pid and this
+machine's Node version, nothing else. Not done: the Electron panel has no summon signal for the
+ring (the global hotkey isn't seen by the page; needs main → preload → renderer). The flows
+"words before the screen" failure seen once was not reproduced in 16 parallel runs of the old or
+new code; the footer now waits for the screen on show, but the old cause is not proven.
+
 ### Real fixes instead of copy-paste (Dec 10, 14:25-15:45 UTC)
 
 Judges said five of seven failure kinds ended in a command to paste. Those are now buttons that do

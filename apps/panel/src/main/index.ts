@@ -13,7 +13,7 @@ import { answerScreen, forScreens, type HarnessEvent } from "./ai/harness";
 import { Providers, type KeyTarget } from "./ai/providers";
 import { electronCipher, Secrets } from "./ai/secrets";
 import { buildContext, type CliContext } from "./context";
-import { planReads, ReadCache } from "./prefetch";
+import { lookMode, lookModule, plannedLooks, planReads, ReadCache, readKey, type Planned } from "./prefetch";
 import { giveBackRoom, makeRoom } from "./room";
 import { clearNotice, nudgeRoute, watchTray } from "./nudge";
 import { commandPlan, installCommand } from "./command";
@@ -326,14 +326,42 @@ ipcMain.on("wat:stream", async (e, id: string, question: string | null) => {
     // exactly as the model gets them, before the git and project facts are read.
     const facts = await buildContext(question, cli, NOT_YET);
     send({ type: "facts", question: facts.question, last: facts.last });
-    // A follow-up asked from inside the panel (a Home tile, a Chooser choice) is a new question about the same moment.
-    const context = await buildContext(question, cli, typed);
+    // The reads its screen most likely makes, started now, while the model thinks (prefetch.ts): only
+    // reads, with arguments from the context. A screen's Query takes the answer once it asks; the
+    // first frame says what came back, the moment it does. Never sent to the model.
+    const told = new Set<string>();
+    const read = ({ tool, args }: Planned, via = guarded) => {
+      if (!PREFETCH || ctl.signal.aborted) return;
+      const p = reads.prefetch(tool, args, via[tool] as (a: Record<string, unknown>) => Promise<unknown>, id);
+      const key = readKey(tool, args);
+      if (!p || !key || told.has(key)) return;
+      told.add(key);
+      send({ type: "read", read: { tool, args } });
+      p.then(
+        (out) => send({ type: "read", read: { tool, args, out } }),
+        (e) => send({ type: "read", read: { tool, args, error: e instanceof Error ? e.message : String(e) } }),
+      );
+    };
+    // (what the question and the command alone say to read: who holds the port in the error, ...)
+    for (const r of planReads(facts)) read(r);
+    // What only the disk itself can say, looked at here: a package the failure couldn't find, a script's mode.
+    if (PREFETCH) {
+      const want = plannedLooks(facts.last);
+      for (const look of [want.module ? lookModule(want.module, facts.last.cwd) : null, want.script ? lookMode(want.script, facts.last.cwd) : null])
+        if (look) send({ type: "look", look });
+    }
+    // The rest of the context. Its own reads (the toolchain, git) go through the same cache, so a
+    // screen that asks for them again gets them at once instead of reading twice.
+    const viaCache = new Proxy(typed, {
+      get: (t, name: string) => (a: Record<string, unknown>) =>
+        isMutation(name) ? Promise.reject(new Error("not here")) : (reads.prefetch(name, a, t[name as keyof typeof t] as (x: Record<string, unknown>) => Promise<unknown>, id) ?? t[name as keyof typeof t](a as never)),
+    }) as typeof typed;
+    const context = await buildContext(question, cli, PREFETCH ? viaCache : typed);
     send({ type: "context", context });
     const provider = ai().resolve();
     if (provider.kind === "none") throw new Error(provider.problem);
-    // The reads its screen most likely makes, started now, while the model thinks. From the context
-    // as built (it is sent as it is), and only reads: a screen's Query takes the answer once it asks.
-    if (PREFETCH && !ctl.signal.aborted) for (const r of planReads(context)) reads.prefetch(r.tool, r.args, guarded[r.tool], id);
+    // (and what the whole context says: the toolchain for a Node failure, the repo for a push)
+    for (const r of planReads(context)) read(r);
     system ||= systemPrompt();
     // The screen is said to be live only once the model has answered: a request that fails before
     // a word (no key, rate limited, unreachable) is an error screen, not a live one.
@@ -440,4 +468,4 @@ else {
     killAllAgents();
   });
 }
-void shell; void isMutation;
+void shell;

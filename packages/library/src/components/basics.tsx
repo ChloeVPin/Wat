@@ -7,6 +7,7 @@ import { bool, mutation, num, obj, oneOf, str } from "../util";
 import { ActionTools, actionInfo, Cmd, MachineHome, RetryButton, RunButton, tidyPath, useReadFailure } from "./shared";
 import { PortScene } from "../ink/art";
 import { Asterisk, Tick } from "../ink/ink";
+import { useEarlyRead } from "./earlyReads";
 
 const KINDS = ["primary", "secondary", "danger"] as const;
 const mutationRef = z.any().describe("the Mutation(...) reference this button runs, so it can show success or the error");
@@ -163,7 +164,13 @@ export const PortOwner = defineComponent({
   }),
   component: ({ props }) => {
     const streaming = useIsStreaming();
-    const live = obj(props.owner);
+    const asked = obj(props.owner);
+    // Until its Query has answered (it runs once the whole program is in), who wat already found on
+    // the port while the model was thinking, so the picture doesn't go back to looking.
+    const answered = useRef(false);
+    if (num(asked.pid) || bool(asked.free)) answered.current = true;
+    const early = useEarlyRead("port_owner", { port: num(props.port) });
+    const live = !answered.current && early ? obj(early) : asked;
     // Remember who held the port first. After a kill the port is free; after a rerun the
     // user's own server holds it, which is success, not the same problem again.
     const firstPid = useRef(0);

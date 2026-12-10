@@ -23,6 +23,16 @@ export function useKeyboardInUse(): boolean {
   return useSyncExternalStore(subscribe, keyboardInUse, () => false);
 }
 
+/* Whether the last thing the person did was a key (⌥Space summoning the panel) or the pointer (a
+ * click on the duck). Heard from the moment this module loads, so a key that brings the panel up
+ * before it is mounted counts. */
+let lastByKey = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("keydown", (e) => void (lastByKey = !e.repeat || lastByKey), true);
+  window.addEventListener("pointerdown", () => void (lastByKey = false), true);
+}
+export const lastInputWasKey = (): boolean => lastByKey;
+
 /** Keys that mean "I'm using the keyboard to get around" (typing a letter in a field doesn't). */
 export const NAV_KEYS = new Set(["Tab", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Enter", " ", "Escape", "Home", "End", "j", "k", "?", "/", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
 
@@ -325,6 +335,15 @@ export function focusOn(el: HTMLElement, scroller: HTMLElement | null, smooth = 
 
 type Spot = { screen: string; index: number };
 
+/** The longest focus waits for a screen to stop moving before it is put down anyway. */
+const SETTLE_MAX_MS = 1200;
+/** Whether something on the screen is still on its way somewhere (a fold, an unfold, a row rubbed
+ *  out): a running animation or transition that ends. Ones that never end (a pulse, the duck) don't count. */
+function moving(el: Element | null): boolean {
+  if (!el || typeof el.getAnimations !== "function") return false;
+  return el.getAnimations({ subtree: true }).some((a) => a.playState === "running" && Number.isFinite(Number(a.effect?.getComputedTiming().endTime)));
+}
+
 export function useFocusKeeper(o: {
   root: RefObject<HTMLElement | null>;
   main: RefObject<HTMLElement | null>;
@@ -435,13 +454,20 @@ export function useFocusKeeper(o: {
     // Focus dropped on the floor (its element was removed, disabled or made inert): pick it up,
     // on the stop that took the old one's place, else the screen's first control.
     let raf = 0;
-    const check = () => {
-      raf = 0;
-      if (!owned.current || !parked() || document.activeElement === main.current) return;
-      // Still there and usable: the user clicked somewhere blank, which is theirs to do.
-      if (usable(lastEl.current) && lastEl.current !== document.activeElement && !lastEl.current.closest("[inert]")) return;
-      const spot = lastSpot.current;
+    let later = 0;
+    // Picked up once the screen has stopped moving (rows folding away, a fix's lines unfolding):
+    // focus put on a control while the layout shifts is drawn where the control is about to leave.
+    // Meanwhile it waits on <main>, so the keys still reach the panel.
+    const pickUp = (since: number) => {
+      window.clearTimeout(later);
+      if (!owned.current || !parked()) return;
       const screenEl = current();
+      if (moving(screenEl) && performance.now() - since < SETTLE_MAX_MS) {
+        park();
+        later = window.setTimeout(() => pickUp(since), 60);
+        return;
+      }
+      const spot = lastSpot.current;
       if (spot && spot.screen === shown.current) {
         const list = stops(screenEl);
         const near = spot.index >= 0 && list.length ? targetOf(list[Math.min(spot.index, list.length - 1)]!) : null;
@@ -449,6 +475,13 @@ export function useFocusKeeper(o: {
         if (c) return focusOn(c, main.current, false);
       }
       wait();
+    };
+    const check = () => {
+      raf = 0;
+      if (!owned.current || !parked() || document.activeElement === main.current) return;
+      // Still there and usable: the user clicked somewhere blank, which is theirs to do.
+      if (usable(lastEl.current) && lastEl.current !== document.activeElement && !lastEl.current.closest("[inert]")) return;
+      pickUp(performance.now());
     };
     const schedule = () => {
       if (!raf) raf = requestAnimationFrame(check);
@@ -467,6 +500,7 @@ export function useFocusKeeper(o: {
     return () => {
       mo.disconnect();
       cancelAnimationFrame(raf);
+      window.clearTimeout(later);
       window.clearTimeout(timer.current);
       document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("focusin", onIn);

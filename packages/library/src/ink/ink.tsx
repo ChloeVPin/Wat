@@ -296,7 +296,7 @@ const DRAW_ON_MS = 1200;
 const FADE_MS = 240;
 
 export type InkBoxProps = {
-  as?: "div" | "button" | "li" | "label" | "section";
+  as?: "div" | "span" | "button" | "li" | "label" | "section";
   /** hatch = scribbled fill in `tone`; wash = flat tint; none = outline only. */
   fill?: "hatch" | "wash" | "none";
   tone?: string;

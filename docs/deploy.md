@@ -43,6 +43,42 @@ download), then `pnpm --filter @wat/web-demo build:vercel`:
 A reasoning model can think for a while before its first word; the stream sends a keep-alive comment
 every 15 seconds so nothing in between cuts it.
 
+## Which model for the hosted demo
+
+Use `subq-savant-latest` (`WAT_BASE_URL=https://api.subq.ai/v1`) with the default reasoning effort
+(`low`; leave `WAT_REASONING_EFFORT` unset) and the full prompt. `subq-savant-1.4` measured the same
+and is the one to pin if you want the demo not to move under you. Measured on 10 December 2026 with
+the live eval (`evals/run.ts`, 62 screens), runs started together so they saw the same load:
+
+| Run (started together, 3 asks at a time each) | Passed | First words, median / p90 | Thinking, median / p90 | Reasoning tokens, median / p90 |
+| --- | --- | --- | --- | --- |
+| `subq-savant-latest`, full prompt (37,182 chars) | 61/62 | 2.6 s / 16.0 s | 1.6 s / 13.2 s | 151 / 1,567 |
+| `subq-savant-1.4`, full prompt | 62/62 | 2.5 s / 25.1 s | 1.6 s / 17.7 s | 112 / 1,436 |
+| `subq-savant-latest`, prompt without its examples (26,710 chars) | 57/62 | 8.3 s / 21.2 s | 5.9 s / 20.4 s | 570 / 1,435 |
+
+Where the time to the first word goes: the response headers come back in 0.3 s (median; p90 0.5 s),
+and the prompt is cached by the provider, so its length costs little to read. Nearly all of the wait
+is the model reasoning before it writes (the "thinking" column) and, at busy times, queueing: the
+same model and prompt measured 7.3 s / 29.5 s to the first word in a run 15 minutes earlier (62/62
+passed, 4 asks at a time), and there even the response headers took 8.0 s at p90. Writing runs at
+about 50 tokens a second once it starts.
+
+What was tried and not kept:
+
+- **A smaller prompt.** Without its worked examples the model reasons four times as long and gets 5
+  more screens wrong (table above). The examples are what make it quick.
+- **Lower effort.** `minimal` was no faster than `low` and got two screens wrong (an earlier run; see
+  `apps/panel/src/main/ai/harness.ts`).
+- **A second, hedged request** when the first is slow to start (6 s): 62/62 passed, but first words
+  were 7.3 s / 33.3 s against 7.3 s / 29.5 s without it, in runs started together. It doubles the
+  cost of slow asks for nothing, so it is not in the client.
+- **The `subq-snap-*` models.** The endpoint lists them, but they answer "does not support
+  completions requests" on `/v1/chat/completions`.
+
+Whatever the model, the panel does not wait on it to show something true: the first frame and what
+wat reads on the machine meanwhile (who holds the port, the Node version) are drawn before the model's
+first word.
+
 ## Any Node host
 
 ```sh

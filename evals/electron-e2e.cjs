@@ -158,9 +158,15 @@ const portOpen = (port) =>
     });
     await win.evaluate(() => {
       window.__watFirst = null;
+      // what the frame says wat found on the machine meanwhile: each row as it reads, pencil or ink
+      window.__watFound = [];
       const look = () => {
         const el = !window.__watFirst && document.querySelector("[data-wat-first-line]");
         if (el) window.__watFirst = { at: Date.now(), line: el.textContent, circled: el.querySelector("[data-wat-circled]")?.textContent ?? "" };
+        for (const r of document.querySelectorAll("[data-wat-found-row]")) {
+          const row = `${r.getAttribute("data-wat-found-row")}: ${(r.textContent ?? "").replace(/\s+/g, " ").trim()}`;
+          if (!window.__watFound.includes(row)) window.__watFound.push(row);
+        }
       };
       new MutationObserver(look).observe(document.documentElement, { subtree: true, childList: true });
     });
@@ -199,6 +205,19 @@ const portOpen = (port) =>
       "the first frame (the failed line, EADDRINUSE circled) is up within 150 ms of the panel showing",
       firstIn !== null && firstIn <= 150 && /EADDRINUSE/.test(first.line) && first.circled.trim() === "EADDRINUSE",
       first ? `${firstIn} ms after the panel showed: "${first.line.trim().slice(0, 80)}"` : `never seen (panel shown: ${!!shownAt})`,
+    );
+    // The frame's facts are read on this machine while the model thinks (the port's holder, its pid):
+    // a row is only ever what a read said, and ink only once the read is back.
+    const found = await win.evaluate(() => window.__watFound ?? []);
+    const oldPidNow = Number(fs.readFileSync(path.join(DEMO, ".pids"), "utf8").split("\n").find((l) => l.includes("old-landing"))?.split("\t")[0] || 0);
+    // Two reads are planned for this failure: who holds the port, and the Node toolchain here.
+    const portRow = `bad: old-landing (node · pid ${oldPidNow}) is on :${demoPort}`;
+    const nodeRow = new RegExp(`^plain: Node ${process.versions.node.replace(/\./g, "\\.")} here(;|$)`);
+    const known = (r) => r === portRow || r === `pending: Who's on :${demoPort}…` || r === "pending: The Node here…" || nodeRow.test(r);
+    check(
+      "the first frame says who wat found on the port, from the machine (old-landing, its pid), and only what this machine's reads said",
+      found.includes(portRow) && found.every(known),
+      found.join(" / ") || "no rows (the screen came before the read)",
     );
     await shot("1-port");
     check("FixCard shows Stop it and rerun", await kill.isVisible().catch(() => false));

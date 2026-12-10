@@ -185,7 +185,7 @@ type Last = { cmd: string | null; exit: number | null; output: string | null };
 
 export type FirstFrame =
   /** a command failed: its line, if any output was captured */
-  | { kind: "failure"; cmd: string; exit: number; error: ErrorLine | null; port: number | null }
+  | { kind: "failure"; cmd: string; exit: number; error: ErrorLine | null; port: number | null; output?: string | null }
   /** `wat <question>`: the question, and the screen it most likely gets */
   | { kind: "question"; question: string; intent: Intent | null; port: number | null }
   /** a bare `wat` with nothing failing: the machine today */
@@ -199,6 +199,203 @@ export function firstFrameOf(question: string | null | undefined, last: Last | n
   const q = (question ?? "").trim();
   if (q) return { kind: "question", question: q, intent: intentOf(q), port: questionPort(q) };
   if (!last) return null;
-  if (last.cmd && last.exit) return { kind: "failure", cmd: last.cmd, exit: last.exit, error: errorLine(last.output), port: errorPort(last.output) };
+  if (last.cmd && last.exit) return { kind: "failure", cmd: last.cmd, exit: last.exit, error: errorLine(last.output), port: errorPort(last.output), output: last.output };
   return { kind: "home" };
+}
+
+/* ---- What wat looks up while the model thinks ------------------------------------------ */
+
+/** A bare npm package name (scoped or not): never a path, so it can only name a folder in node_modules. */
+const PACKAGE_NAME = /^(?:@[a-z0-9][\w.~-]*\/)?[a-z0-9][\w.~-]*$/i;
+
+/**
+ * The package a failure says it can't find ("Cannot find module 'dotenv'", "Cannot find package
+ * 'zod' imported from …", "Module not found: Can't resolve 'react-dom'"), as its package name
+ * (`lodash/fp` is lodash). Relative and absolute imports and Node's own modules are not packages.
+ */
+export function missingModule(output: string | null | undefined): string | null {
+  const m = /Cannot find (?:module|package) ['"]([^'"\s]+)['"]|Can't resolve ['"]([^'"\s]+)['"]|Failed to resolve import ['"]([^'"\s]+)['"]/.exec(outputLines(output).join("\n"));
+  const spec = m?.[1] ?? m?.[2] ?? m?.[3];
+  if (!spec || /^(?:\.|\/|[a-z]:\\|node:)/i.test(spec)) return null;
+  const parts = spec.split("/");
+  const name = spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]!;
+  return PACKAGE_NAME.test(name) && name.length <= 214 ? name : null;
+}
+
+/**
+ * The script a shell wouldn't run ("zsh: permission denied: ./scripts/deploy.sh", bash's
+ * "./deploy.sh: Permission denied"), as an absolute path under the folder it was run in. Anything
+ * that leaves that folder is not looked at.
+ */
+export function deniedScript(output: string | null | undefined, cwd: string | null | undefined): string | null {
+  if (!cwd) return null;
+  const text = outputLines(output).join("\n");
+  const m = /(?:zsh|bash|sh|fish): (?:permission denied|Permission denied): (\S+)/.exec(text) ?? /^(?:(?:zsh|bash|sh): )?(?:line \d+: )?(\.{0,2}\/?[\w./-]+): Permission denied$/m.exec(text);
+  const file = m?.[1];
+  if (!file || file.includes("..") || !/[\w-]/.test(file)) return null;
+  const base = cwd.replace(/\/+$/, "");
+  const abs = file.startsWith("/") ? file : `${base}/${file.replace(/^\.\//, "")}`;
+  return abs.startsWith(`${base}/`) ? abs : null;
+}
+
+/** What wat looked at on the disk itself, for the first frame: a package's folder, a script's mode. */
+export type Look =
+  /** `installed`: node_modules has it (walking up, as Node does); `listed`: package.json names it (null: no package.json) */
+  | { kind: "module"; name: string; installed: boolean; listed: boolean | null }
+  /** the script's permission bits (0o644) */
+  | { kind: "mode"; path: string; mode: number };
+
+/** One thing read on the machine while the model thinks: a read the screen will make, out or back. */
+export type ReadNote = { tool: string; args: Record<string, unknown>; out?: unknown; error?: string };
+
+/** A line the first frame writes: plain words and mono bits (a port, a pid, a version). */
+export type Part = string | { code: string };
+export type FoundLine = { key: string; parts: Part[]; tone?: "bad" | "ok" };
+/** A read still out: the line it will become, in pencil ("Who's on :3000"). */
+export type FoundRow = FoundLine & { pending?: boolean };
+
+const o = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
+const s = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+const n = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const plural = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
+const exe = (command: string) => (command.trim().split(/\s+/)[0] ?? "").split("/").pop() ?? "";
+const fileName = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
+function size(bytes: number): string {
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  let v = bytes;
+  let i = 0;
+  while (v >= 1000 && i < u.length - 1) (v /= 1000), i++;
+  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${u[i]}`;
+}
+const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
+const version = (v: string) => v.replace(/^v/, "");
+
+/** The line a read becomes, in the frame's terms; null when it says nothing worth a line here. */
+function lineOf(frame: FirstFrame, r: ReadNote, project: string): FoundLine | null {
+  const out = o(r.out);
+  const key = `${r.tool}:${JSON.stringify(r.args)}`;
+  switch (r.tool) {
+    case "port_owner": {
+      const port = n(out.port) || n(r.args.port);
+      if (out.free === true) return { key, parts: [{ code: `:${port}` }, " is free now"], tone: "ok" };
+      const name = exe(s(out.command));
+      const who = out.isDocker === true ? `${s(out.project) || "A container"} (Docker)` : s(out.project) || name || "Something";
+      const what = [name && name !== who ? name : "", n(out.pid) ? `pid ${n(out.pid)}` : ""].filter(Boolean).join(" · ");
+      return { key, parts: [who, ...(what && out.isDocker !== true ? [" (", { code: what }, ")"] : []), " is on ", { code: `:${port}` }], tone: frame.kind === "failure" ? "bad" : undefined };
+    }
+    case "toolchain": {
+      const node = o(out.node);
+      const pm = o(out.packageManager);
+      const installed = version(s(node.installed));
+      const required = s(node.required);
+      const managers = Array.isArray(out.versionManagers) ? out.versionManagers.map(s).filter(Boolean) : [];
+      const failure = frame.kind === "failure" ? frame : null;
+      if (failure && missingModule(failure.output ?? null)) {
+        const name = s(pm.name);
+        return name ? { key, parts: [project ? `${project} uses ` : "Uses ", { code: name }, ...(s(pm.lockfile) ? [" (", { code: s(pm.lockfile) }, ")"] : [])] } : null;
+      }
+      const aboutNode = !!failure && NODE_WORDS.test(failure.output ?? "");
+      if (!installed) return aboutNode || node.satisfies === false ? { key, parts: ["No ", { code: "node" }, " on the PATH here"], tone: "bad" } : null;
+      if (node.satisfies === false && required) return { key, parts: ["Node ", { code: installed }, " here; ", project || "this", " needs ", { code: required }], tone: "bad" };
+      if (!aboutNode) return null;
+      const tail: Part[] = managers.length ? ["; ", { code: managers.join(", ") }, managers.length === 1 ? " is installed" : " are installed"] : ["; no version manager here"];
+      return { key, parts: ["Node ", { code: installed }, " here", ...(required ? [", ", project || "this", " needs ", { code: required }] : []), ...tail] };
+    }
+    case "docker_summary":
+      return out.running === false ? { key, parts: ["Docker isn't running here"], tone: "bad" } : out.running === true ? { key, parts: ["Docker is running here"], tone: "ok" } : null;
+    case "git_status": {
+      const branch = s(out.branch);
+      const up = s(out.upstream);
+      if (!branch || !up) return null;
+      const ahead = n(out.ahead);
+      const behind = n(out.behind);
+      return { key, parts: [{ code: branch }, ` has ${plural(ahead, "commit")} not on `, { code: up }, behind ? `, which has ${behind} new` : ""] };
+    }
+    case "disk_junk": {
+      const items = Array.isArray(out.items) ? out.items : [];
+      return items.length ? { key, parts: [{ code: size(n(out.totalBytes)) }, ` in ${plural(items.length, "folder")} of build output and caches`] } : { key, parts: ["No build output or caches to clear"], tone: "ok" };
+    }
+    case "ports_list": {
+      const ports = (Array.isArray(out.ports) ? out.ports : []).map((p) => n(o(p).port)).filter(Boolean).sort((a, b) => a - b);
+      if (!ports.length) return { key, parts: ["No dev servers running"] };
+      const shown = ports.slice(0, 4).map((p) => `:${p}`).join(" ");
+      return { key, parts: [`${plural(ports.length, "server")} on `, { code: shown + (ports.length > 4 ? " …" : "") }] };
+    }
+    case "git_branches": {
+      const list = (Array.isArray(out.branches) ? out.branches : []).map(o).filter((b) => b.isDefault !== true && b.current !== true);
+      const merged = list.filter((b) => b.merged === true).length;
+      const repos = new Set(list.map((b) => s(b.repo))).size;
+      if (r.args.mergedOnly === true) return { key, parts: [merged ? `${plural(merged, "merged branch", "merged branches")} to tidy` : "No merged branches to tidy", merged && repos > 1 ? ` in ${repos} repos` : ""] };
+      return { key, parts: [`${plural(list.length, "branch", "branches")}`, repos > 1 ? ` in ${repos} repos` : "", `, ${merged} merged`] };
+    }
+    case "git_log": {
+      const c = o((Array.isArray(out.commits) ? out.commits : [])[0]);
+      if (!s(c.subject)) return null;
+      const secrets = (Array.isArray(c.files) ? c.files : []).map(o).filter((f) => f.secret === true).map((f) => fileName(s(f.path)));
+      return { key, parts: ["Last commit “", s(c.subject), "”, ", c.pushed === true ? "pushed" : "not pushed", ...(secrets.length ? [", with ", { code: secrets.slice(0, 2).join(", ") }] : [])], tone: secrets.length ? "bad" : undefined };
+    }
+    case "commits_since": {
+      const repos = Array.isArray(out.repos) ? out.repos.map(o).filter((x) => Array.isArray(x.commits) && x.commits.length) : [];
+      const total = n(out.total);
+      return { key, parts: [total ? `${plural(total, "commit")} since ${s(r.args.since)}` : `No commits since ${s(r.args.since)}`, repos.length > 1 ? ` in ${repos.length} repos` : ""] };
+    }
+    case "media_probe":
+      if (out.exists !== true) return { key, parts: [{ code: fileName(s(r.args.path)) }, " isn't there"], tone: "bad" };
+      return { key, parts: [{ code: fileName(s(out.path)) }, ": ", { code: `${mmss(n(out.durationSec))}, ${n(out.width)}×${n(out.height)}, ${size(n(out.bytes))}` }] };
+  }
+  return null;
+}
+const NODE_WORDS = /\b(?:engines?|unsupported engine|node(?:\.js)? (?:version|v?\d+)|requires node|EBADENGINE|ERR_REQUIRE_ESM|SyntaxError: Unexpected token)\b/i;
+
+/** The line a read will become while it is still out: what it is looking at, in pencil. */
+function pendingOf(frame: FirstFrame, r: ReadNote): FoundRow | null {
+  const key = `${r.tool}:${JSON.stringify(r.args)}`;
+  switch (r.tool) {
+    case "port_owner": return { key, parts: ["Who's on ", { code: `:${n(r.args.port)}` }], pending: true };
+    case "toolchain": {
+      // only where its answer will be a line (lineOf): a failure about Node, or a missing package
+      const out = frame.kind === "failure" ? frame.output ?? "" : "";
+      return NODE_WORDS.test(out) || missingModule(out) ? { key, parts: [missingModule(out) ? "The package manager" : "The Node here"], pending: true } : null;
+    }
+    case "docker_summary": return { key, parts: ["Docker"], pending: true };
+    case "disk_junk": return { key, parts: ["Build output and caches"], pending: true };
+    case "ports_list": return { key, parts: ["What's listening"], pending: true };
+    case "git_branches": return { key, parts: ["Branches"], pending: true };
+    case "git_log": return { key, parts: ["Recent commits"], pending: true };
+    case "git_status": return { key, parts: ["The branch and its upstream"], pending: true };
+    case "commits_since": return { key, parts: [`Commits since ${s(r.args.since)}`], pending: true };
+    case "media_probe": return { key, parts: [{ code: fileName(s(r.args.path)) }], pending: true };
+  }
+  return null;
+}
+
+function lookLine(l: Look): FoundLine | null {
+  if (l.kind === "module") {
+    if (l.installed) return null;
+    return { key: `module:${l.name}`, parts: [{ code: l.name }, " isn't in node_modules", l.listed === true ? "; package.json lists it" : l.listed === false ? " or package.json" : ""], tone: "bad" };
+  }
+  const bits = (l.mode & 0o777).toString(8).padStart(3, "0");
+  const runs = (l.mode & 0o100) !== 0;
+  return { key: `mode:${l.path}`, parts: [{ code: fileName(l.path) }, runs ? ` can run (mode ${bits})` : ` has no run bit (mode ${bits})`], tone: runs ? undefined : "bad" };
+}
+
+/**
+ * What the first frame says wat found on the machine, from the reads it started and what it looked
+ * at itself: true lines only (a read that failed says nothing), at most `max`. Reads still out are
+ * pencil rows, so the frame doesn't move when they land. Lines are in the order the reads were
+ * planned (the fix's own first: who holds the port, then the toolchain).
+ */
+export function foundRows(frame: FirstFrame | null, reads: readonly ReadNote[], looks: readonly Look[], project = "", max = 3): FoundRow[] {
+  if (!frame) return [];
+  const rows: FoundRow[] = [];
+  for (const l of looks) {
+    const line = lookLine(l);
+    if (line) rows.push(line);
+  }
+  for (const r of reads) {
+    if (r.error) continue;
+    const row = r.out === undefined ? pendingOf(frame, r) : lineOf(frame, r, project);
+    if (row) rows.push(row);
+  }
+  return rows.slice(0, max);
 }

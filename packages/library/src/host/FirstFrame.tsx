@@ -8,10 +8,10 @@
  * The screen takes over once its own first words are on show (PanelView's Body).
  */
 import { memo, useEffect, useMemo, useState } from "react";
-import { draw, InkBox, InkPlaceholder, PenCircle, Sketch, type Drawable } from "../ink/ink";
+import { draw, InkBox, InkPlaceholder, PenCircle, Sketch, Tick, type Drawable } from "../ink/ink";
 import { Duck } from "../ink/art";
 import { Page, Skeleton, Title } from "../components/shared";
-import type { ErrorLine, FirstFrame, Intent } from "./firstFacts";
+import type { ErrorLine, FirstFrame, FoundRow, Intent } from "./firstFacts";
 import { cn } from "cn";
 
 /** Pencil for what isn't there yet: the same soft line every placeholder uses. */
@@ -229,6 +229,35 @@ function Shape({ intent }: { intent: Intent | "home" | null }) {
   }
 }
 
+/**
+ * What wat found on this machine while the model thinks: the reads the screen will make, started
+ * the moment it was asked, and what it looked at on the disk itself. Each line is the read's own
+ * answer (never a guess about the fix); a read still out is its line in pencil, ticked in place
+ * when it lands, so nothing moves. A failure's lines are the problem, so they are not ticked green.
+ */
+function Found({ rows, className }: { rows: FoundRow[]; className?: string }) {
+  if (!rows.length) return null;
+  return (
+    <section className={cn("flex flex-col gap-1.5", className)} aria-label="What wat found on this machine" data-wat-found="">
+      <p className="text-[13px] text-muted-foreground">On this machine</p>
+      <ul className="flex flex-col gap-1.5">
+        {rows.map((r) => (
+          <li key={r.key} className="flex items-start gap-2 text-[15px] leading-snug [overflow-wrap:anywhere]" data-wat-found-row={r.pending ? "pending" : (r.tone ?? "plain")}>
+            <span className="flex w-4 shrink-0 justify-center pt-[3px]" aria-hidden="true">
+              {r.pending ? <Dot size={12} seed={seedFor(r.key)} /> : <Tick size={16} color={r.tone === "ok" ? undefined : "var(--ink-soft)"} />}
+            </span>
+            <span className={r.pending ? "text-muted-foreground" : r.tone === "bad" ? "text-foreground" : "text-foreground/90"}>
+              {r.parts.map((p, i) => (typeof p === "string" ? p : <code key={i} className="font-mono text-[13px]">{p.code}</code>))}
+              {r.pending && <span aria-hidden="true">…</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+const seedFor = (k: string) => [...k].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 4761) >>> 0;
+
 /** How long the circled line stays once the screen has taken over: its own ring is drawn by then. */
 export const KEEP_LINE_MS = 1150;
 const AWAY = "animate-[wat-fade-out_180ms_ease-out_forwards]";
@@ -237,11 +266,13 @@ const AWAY = "animate-[wat-fade-out_180ms_ease-out_forwards]";
  * The frame itself. `frame` null: the facts haven't arrived yet (a few milliseconds in the
  * desktop app), so there is nothing true to draw: the page stays blank rather than guess.
  *
+ * `found`: what wat has read on the machine meanwhile (firstFacts.ts foundRows).
+ *
  * `keep`: the screen has taken over and sets out the same line, this many pixels further down.
  * The rest of the frame fades; the circled line moves onto the screen's copy of it and stays
  * until the screen's own ring is drawn, so the line never leaves the page (PanelView's Body).
  */
-export function FirstFrameView({ frame, keep = null }: { frame: FirstFrame | null; keep?: number | null }) {
+export function FirstFrameView({ frame, found = [], keep = null }: { frame: FirstFrame | null; found?: FoundRow[]; keep?: number | null }) {
   if (!frame) return <div className="min-h-40" aria-busy="true" />;
   if (frame.kind === "failure") {
     const away = keep !== null ? AWAY : undefined;
@@ -262,7 +293,8 @@ export function FirstFrameView({ frame, keep = null }: { frame: FirstFrame | nul
             </pre>
           )}
         </header>
-        <InkPlaceholder className={cn("h-28 w-full", away)} />
+        {/* where the screen's picture will be: what wat found meanwhile, else the picture's outline */}
+        <div className={cn("flex min-h-28 flex-col", away)}>{found.length ? <Found rows={found} /> : <InkPlaceholder className="h-28 w-full" />}</div>
         <div className={away}>
           <Button />
         </div>
@@ -272,6 +304,7 @@ export function FirstFrameView({ frame, keep = null }: { frame: FirstFrame | nul
   if (frame.kind === "home") {
     return (
       <Page aria-busy="true" aria-label="Taking a look" data-wat-first="home">
+        <Found rows={found} />
         <Shape intent="home" />
       </Page>
     );
@@ -284,6 +317,7 @@ export function FirstFrameView({ frame, keep = null }: { frame: FirstFrame | nul
         {frame.question}
         <span aria-hidden="true">”</span>
       </p>
+      <Found rows={found} />
       <Shape intent={frame.intent} />
     </Page>
   );
