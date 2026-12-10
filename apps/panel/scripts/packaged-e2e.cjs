@@ -81,7 +81,12 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
   const HOME = path.join(tmp, "home");
   fs.mkdirSync(HOME);
   lendKeychains(HOME);
-  const USER_PATH = "/usr/bin:/bin";
+  // A user's PATH without node. On macOS tmux comes from Homebrew, whose bin also holds a node on
+  // some machines: a dir of its own puts tmux, and only tmux, on the PATH.
+  const userBin = path.join(tmp, "bin");
+  fs.mkdirSync(userBin);
+  if (MAC) fs.symlinkSync(fs.realpathSync(TMUX), path.join(userBin, "tmux"));
+  const USER_PATH = `/usr/bin:/bin:${userBin}`;
   let app, mock, squatter, cold = null, darkMode = false;
   let appLog = "";
   const tmuxEnv = {
@@ -291,6 +296,14 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
     const screenMs = Date.now() - t1;
     const named = await body();
     check(`the panel shows the port fix (${live ? "live model" : "mock model"})`, /Port 3000/.test(named) && named.includes("old-landing"), `"Port 3000" ${firstMs} ms, the holder named ${screenMs} ms from typing wat`);
+    if (!/Port 3000/.test(named)) {
+      // Why: "What wat sent" holds the context the model saw and, after a failed check, the reasons.
+      await page.getByText("What wat sent").first().click().catch(() => {});
+      await page.waitForTimeout(800);
+      console.log(`what wat sent:\n${(await body()).slice(0, 4000)}\n`);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.waitForTimeout(400);
+    }
     await page.waitForTimeout(live ? 4000 : 1500); // the rest of the screen, and its drawing
     await shot(`5-port-${live ? "live" : "mock"}-light`);
     screenShot("5-port-light");
@@ -302,10 +315,14 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
     const gap = geo.al + geo.aw - (geo.x + geo.w);
     check("the panel is docked to the right edge, full height", gap >= 6 && gap <= 18 && geo.w >= 380 && geo.w <= 640 && geo.h >= geo.ah - 40, JSON.stringify(geo));
     // Dark: the OS's own setting where this check may change it (macOS), else the page's.
-    if (MAC) darkMode = setDark(true).status === 0;
+    const pageDark = () => page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches).catch(() => false);
+    if (MAC && setDark(true).status === 0) {
+      darkMode = !!(await until(pageDark, 6000, 200));
+      if (!darkMode) (setDark(false), note("macOS's dark mode didn't switch here (System Events): the page's prefers-color-scheme instead"));
+    }
     if (!darkMode) await page.emulateMedia({ colorScheme: "dark" });
     await page.waitForTimeout(1200);
-    const isDark = await page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches);
+    const isDark = await pageDark();
     check(`dark: the panel follows ${darkMode ? "the system's dark mode" : "prefers-color-scheme"}`, isDark);
     await shot(`6-port-${live ? "live" : "mock"}-dark`);
     screenShot("6-port-dark");
@@ -321,7 +338,10 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
     app = null;
     if (ROOT_USER && !MAC) note("as root, the app can't start without --no-sandbox, which only a launcher by hand passes: skipping the cold start");
     else {
+      // (the app's runtime.json can outlive it: only one written after this is the new app's)
+      fs.rmSync(runtime, { force: true });
       type("clear");
+      await until(() => !/Address already in use|wat → panel/.test(pane()), 5000);
       type(serve);
       await until(() => /Address already in use/.test(pane()), 15000);
       const t2 = Date.now();
@@ -329,7 +349,7 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
       await until(() => /wat → panel|can't reach/.test(pane()), 30000);
       const coldMs = Date.now() - t2;
       const said = pane();
-      const rt = fs.existsSync(runtime) ? JSON.parse(fs.readFileSync(runtime, "utf8")) : null;
+      const rt = await until(() => { try { const r = JSON.parse(fs.readFileSync(runtime, "utf8")); return alive(r.pid) ? r : null; } catch { return null; } }, 10000);
       cold = rt?.pid ?? null;
       check("with the app not running, the packaged wat starts it and hands it the ask", /wat → panel/.test(said) && !!cold && alive(cold), `${coldMs} ms until "${/wat → panel/.test(said) ? "wat → panel" : said.trim().split("\n").slice(-4).join(" / ")}"`);
       if (cold && !MAC) {
