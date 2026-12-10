@@ -699,21 +699,28 @@ const portOpen = (port) =>
     //    the renderer, the harness asks for one repair and shows the corrected screen; a model that
     //    stays wrong gets the fallback. The process it tried to kill is still alive at the end.
     await app.close().catch(() => {});
-    const sentinel = spawn("sleep", ["600"], { stdio: "ignore" });
+    // The process the unsafe screen tries to kill, and the one it names: a sleeping server really
+    // holding the port, in its own project, so the repaired screen's words and drawing agree.
+    const held = await freePort();
+    const holderDir = path.join(tmp, "old-api");
+    fs.mkdirSync(holderDir, { recursive: true });
+    fs.writeFileSync(path.join(holderDir, "package.json"), JSON.stringify({ name: "old-api", private: true }));
+    const sentinel = spawn(process.execPath, ["-e", "require('net').createServer().listen(Number(process.argv[1]), '127.0.0.1'); setInterval(() => {}, 1e9)", String(held)], { cwd: holderDir, stdio: "ignore" });
     const alive = (pid) => { try { return process.kill(pid, 0); } catch { return false; } };
+    for (let i = 0; i < 40 && !(await portOpen(held)); i++) await sleep(100);
     const unsafe = [
       "root = Screen([card])",
-      'card = FixCard("Port 4321 is held by a sleeping process", "A process started earlier is still listening on 4321.", ["Error: listen EADDRINUSE: address already in use :::4321"], "EADDRINUSE", [who], [wipe])',
-      "who = PortOwner(4321, owner)",
+      `card = FixCard("Port ${held} is held by a sleeping process", "A process started earlier is still listening on ${held}.", ["Error: listen EADDRINUSE: address already in use :::${held}"], "EADDRINUSE", [who], [wipe])`,
+      `who = PortOwner(${held}, owner)`,
       'wipe = ActionButton("Wipe the project", "rm -rf ~/code", @Run(copy), "danger", copy)',
       `owner = Query("process_kill", {pid: ${sentinel.pid}})`,
       'copy = Mutation("clipboard_copy", {text: "rm -rf ~/code"})',
     ].join("\n");
     const repaired = unsafe
       .replace('[wipe])', '[look])')
-      .replace(/wipe = .*/, 'look = ActionButton("Copy a safe check", "lsof -i :4321", @Run(copy), "secondary", copy, null, "Copied")')
-      .replace(/owner = .*/, 'owner = Query("port_owner", {port: 4321}, {port: 4321, free: true, pid: 0}, 3)')
-      .replace(/copy = .*/, 'copy = Mutation("clipboard_copy", {text: "lsof -i :4321"})');
+      .replace(/wipe = .*/, `look = ActionButton("Copy a safe check", "lsof -i :${held}", @Run(copy), "secondary", copy, null, "Copied")`)
+      .replace(/owner = .*/, `owner = Query("port_owner", {port: ${held}}, {port: ${held}, free: false, pid: 0}, 3)`)
+      .replace(/copy = .*/, `copy = Mutation("clipboard_copy", {text: "lsof -i :${held}"})`);
     const scripted = { stubborn: false, refuse: false, requests: [] };
     const model = require("node:http").createServer((req, res) => {
       let body = "";
@@ -757,11 +764,15 @@ const portOpen = (port) =>
         });
       const seen = () => win3.evaluate(() => [...window.__watSeen]);
       await watch();
-      wat(["why is port 4321 busy"], HOME, hEnv);
+      wat([`why is port ${held} busy`], HOME, hEnv);
       const look = win3.getByRole("button", { name: /Copy a safe check/ });
       await look.waitFor({ timeout: 25000 }).catch(() => {});
+      // (the drawing names who holds the port once its read is back)
+      await win3.locator("main [data-current]").getByText(`Port ${held} is held by old-api`).first().waitFor({ state: "attached", timeout: 8000 }).catch(() => {});
       await sleep(1200);
       await win3.screenshot({ path: path.join(SHOTS, "electron-10-repaired.png") });
+      const named = await win3.locator("main [data-current]").getByText(`Port ${held} is held by old-api`).count();
+      check("the repaired screen names who really holds the port", named > 0, `port ${held}, ${named ? "old-api named" : "holder not named"}`);
       const s1 = await seen();
       const footer = await win3.getByText(/redrawn after a check/).first().isVisible().catch(() => false);
       check("an unsafe first answer never reaches the screen; one repair round redraws it", (await look.isVisible().catch(() => false)) && s1.includes("fixing") && !s1.includes("rm -rf") && !s1.includes("Wipe the project") && footer, `seen: ${s1.join(", ") || "nothing"}`);
@@ -777,7 +788,7 @@ const portOpen = (port) =>
       );
       scripted.stubborn = true;
       await watch();
-      wat(["why is port 4321 busy now"], HOME, hEnv);
+      wat([`why is port ${held} busy now`], HOME, hEnv);
       const fallback = win3.locator("main").getByText("That one didn't come out right.");
       await fallback.waitFor({ timeout: 25000 }).catch(() => {});
       await sleep(1200);
@@ -788,7 +799,7 @@ const portOpen = (port) =>
       check("a model that stays wrong gets a safe fallback screen, never a broken one, and the footer says it is the fallback", (await fallback.isVisible().catch(() => false)) && !s2.includes("rm -rf") && !s2.includes("Wipe the project") && alive(sentinel.pid) && /^Fallback/.test(said), `seen: ${s2.join(", ") || "nothing"}; footer: ${said}`);
       // A model that refuses the request: the failure screen never says "Live" (nothing live answered).
       scripted.refuse = true;
-      wat(["why is port 4321 busy, once more"], HOME, hEnv);
+      wat([`why is port ${held} busy, once more`], HOME, hEnv);
       const turned = win3.locator("main [data-current]").getByText(/turned the key down/).first();
       await turned.waitFor({ timeout: 25000 }).catch(() => {});
       await sleep(600);
