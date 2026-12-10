@@ -100,9 +100,9 @@ root = Screen([card])
 owner = Query("port_owner", {port: 3000}, {port: 3000, free: false, pid: 0}, 3)
 kill = Mutation("process_kill", {pid: owner.pid})
 rerun = Mutation("command_rerun", {historyId: "h_1765300000000_a1"})
-card = FixCard("Port 3000 is taken", "Another process is listening on port 3000.", ["Error: listen EADDRINUSE: address already in use :::3000"], "EADDRINUSE", [who], [fix])
+card = FixCard("Port 3000 is taken", "Another process is already listening on port 3000, so next dev could not start.", ["Error: listen EADDRINUSE: address already in use :::3000"], "EADDRINUSE", [who], [fix])
 who = PortOwner(3000, owner)
-fix = ActionButton("Stop it and rerun", "kill " + owner.pid + " && npm run dev", Action([@Run(kill), @Run(owner), @Run(rerun)]), "primary", kill, "Stop " + owner.project + "?", "Stopped and rerunning")
+fix = ActionButton("Stop it and rerun", "kill " + owner.pid + " && npm run dev", Action([@Run(kill), @Run(owner), @Run(rerun)]), "primary", kill, "Stop " + owner.project + " (pid " + owner.pid + ")?", "Stopped and rerunning")
 ```
 
 </details>
@@ -120,6 +120,9 @@ fix = ActionButton("Stop it and rerun", "kill " + owner.pid + " && npm run dev",
   can set a key, never read one.
 - wat never re-runs a failed command to get its output: it reads your terminal's scrollback or a pipe.
 - Keys typed for the terminal never press a button.
+- `Ctrl+Z` (or Undo in the footer) names what it would put back, and a second press puts it back:
+  from the Trash, from the backup ref, the line wat added. If anything changed since, it changes
+  nothing and says how to do it by hand.
 
 Every rule, and the file that enforces it: [`docs/safety.md`](docs/safety.md).
 
@@ -137,7 +140,7 @@ Both go through the same guard and harness. Details: [`apps/panel/src/main/ai/RE
 
 | Screen | For | Its buttons |
 | --- | --- | --- |
-| FixCard | any failed command, with a drawing of the failure (port taken, Node too old, missing module, permission, push rejected, Docker down, anything else) | stop what holds the port and rerun, copy the fix (showing exactly what is copied), rerun |
+| FixCard | any failed command, with a drawing of the failure (port taken, Node too old, missing module, permission, push rejected, Docker down, anything else) | fix it and rerun: stop what holds the port, add the missing package with the project's own package manager, make the script runnable, start Docker, pull with a backup ref (then the push, asked on its own); copy a fix wat can't make, showing exactly what is copied |
 | CommitUndo | "undo that commit", a committed `.env` | undo and keep the changes, untrack and ignore a secret, reword, revert a pushed commit; dropping a commit keeps a backup ref |
 | DiskMap | "what's eating my disk" | move stale build output and caches to the Trash |
 | BranchCleaner | merged local branches across your repos | `git branch -d` (never `-D`); then their copies on origin, if any, asked separately. Branches only on origin aren't listed |
