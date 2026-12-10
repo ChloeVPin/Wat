@@ -30,6 +30,10 @@ test("the plan: one plain question gets that screen's read, a failure its fix's,
   assert.deepEqual(planReads(ctx({ question: "kill whatever is on port 5173" })), [{ tool: "port_owner", args: { port: 5173 } }]);
   assert.deepEqual(planReads(ctx({ question: "undo my last commit" })), [{ tool: "git_log", args: { repo: "/Users/sam/code/api", n: 5 } }]);
   assert.deepEqual(planReads(ctx({ question: "what did I do yesterday" })), [{ tool: "commits_since", args: { since: "2026-12-09" } }]);
+  assert.deepEqual(planReads(ctx({ question: "what's in my trash" })), [{ tool: "trash_list", args: { sort: "size", limit: 50 } }]);
+  assert.deepEqual(planReads(ctx({ question: "where is my invoices folder" })), [{ tool: "folder_find", args: { name: "invoices", withSize: false, limit: 10 } }]);
+  assert.deepEqual(planReads(ctx({ question: "how big is ~/Downloads" })), [{ tool: "folder_size", args: { path: "/Users/sam/Downloads", top: 8 } }]);
+  assert.deepEqual(planReads(ctx({ question: "what's taking space in this folder" })), [{ tool: "folder_size", args: { path: "/Users/sam/code/api", top: 8 } }]);
   // a media question reads only a file it names, in the folder it was asked in
   assert.deepEqual(planReads(ctx({ question: "make demo.mov a gif", mediaFiles: ["demo.mov", "b.mp4"] })), [{ tool: "media_probe", args: { path: "/Users/sam/code/api/demo.mov" } }]);
   assert.deepEqual(planReads(ctx({ question: "make a gif", mediaFiles: ["demo.mov", "b.mp4"] })), []);

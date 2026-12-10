@@ -32,6 +32,14 @@ export function answer(ctx: WatContext): string {
   const fixFor = fixScreen(ctx);
   if (!q && last.exit && fixFor) return fixFor;
   if (/undo|commit|amend|revert/.test(q)) return ex("env").replaceAll("/Users/sam/code/api", repo);
+  if (/\btrash\b/.test(q) && !/empty/.test(q)) return ex("trash");
+  const called = /folder\s+(?:called|named)\s+["'`]?(.{1,80}?)["'`]?\s*$/i.exec(ctx.question ?? "")?.[1];
+  const before = /(?:where(?:'s| is)?|find|locate)\s+(?:my\s+|the\s+|a\s+)?["'`]?(.{1,80}?)["'`]?\s+folder\b/i.exec(ctx.question ?? "")?.[1];
+  const folderName = (called ?? before ?? "").trim().replace(/^(?:my|the|a)\s+/i, "");
+  if (folderName && /\b(?:where|find|locate)\b/.test(q)) return ex("folder-find").replace('{name: "invoices"', `{name: ${lit(folderName)}`);
+  const rawPath = /(^|\s)(~(?:\/[^\s,?]+)?|\/[^\s,?]+)(?=\s|[?,.]|$)/.exec(ctx.question ?? "")?.[2];
+  const sizePath = rawPath?.startsWith("~/") ? ctx.home + rawPath.slice(1) : rawPath === "~" ? ctx.home : rawPath;
+  if (sizePath && /how big|what(?:'s| is)\s+(?:the\s+)?size|taking space|space in/.test(q)) return ex("folder-size").replaceAll("/Users/sam/Downloads", sizePath);
   if (/disk|space|eating/.test(q)) return ex("disk");
   if (/branch/.test(q)) return ex("branches");
   if (/yesterday|standup/.test(q)) return ex("standup").replaceAll("2026-12-08", ctx.lastWorkday);

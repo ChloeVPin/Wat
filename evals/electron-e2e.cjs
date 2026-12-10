@@ -430,6 +430,39 @@ const portOpen = (port) =>
     await win.keyboard.press("Escape");
     await sleep(400);
 
+    // 3c. The file questions read the real sandboxed home: an empty Trash, folder discovery and folder sizing.
+    fs.mkdirSync(path.join(HOME, "Documents/invoices"), { recursive: true });
+    fs.mkdirSync(path.join(HOME, "Downloads"), { recursive: true });
+    fs.writeFileSync(path.join(HOME, "Downloads/big.bin"), Buffer.alloc(128 * 1024, 1));
+    wat(["what's in my trash"], HOME);
+    const trashEmpty = await win.getByRole("heading", { name: "The Trash is empty" }).waitFor({ timeout: MODEL_WAIT }).then(() => true, () => false);
+    check("trash_list answers an empty Trash as empty in the real app", trashEmpty);
+    await shot("7d-trash-empty");
+    const trashFiles = process.platform === "darwin" ? path.join(HOME, ".Trash") : path.join(HOME, ".local/share/Trash/files");
+    fs.mkdirSync(trashFiles, { recursive: true });
+    fs.writeFileSync(path.join(trashFiles, "report.txt"), "x".repeat(32 * 1024));
+    wat(["what's in my trash"], HOME);
+    const trashItemShown = await win.getByText("report.txt").first().waitFor({ timeout: MODEL_WAIT }).then(() => true, () => false);
+    const trashCountShown = await win.getByRole("heading", { name: "1 thing in the Trash" }).isVisible().catch(() => false);
+    check("trash_list reads an item in the real OS Trash location", trashItemShown && trashCountShown, `item ${trashItemShown}; count ${trashCountShown}`);
+    await shot("7d2-trash-item");
+    fs.chmodSync(trashFiles, 0o000);
+    wat(["what's in my trash"], HOME);
+    const trashDenied = await win.getByRole("heading", { name: "Couldn't read the Trash" }).waitFor({ timeout: MODEL_WAIT }).then(() => true, () => false);
+    fs.chmodSync(trashFiles, 0o700);
+    check("trash_list never presents an unreadable Trash as empty", trashDenied);
+    await shot("7d3-trash-denied");
+    wat(["where is my invoices folder"], HOME);
+    const foundInvoices = await win.getByRole("heading", { name: /folder.*found/ }).waitFor({ timeout: MODEL_WAIT }).then(() => true, () => false);
+    const invoicesPathShown = await win.getByText(/Documents\/invoices/).first().isVisible().catch(() => false);
+    check("folder_find finds a real folder in the sandboxed home", foundInvoices && invoicesPathShown, `screen ${foundInvoices}; path ${invoicesPathShown}`);
+    await shot("7e-folder-find");
+    wat(["how big is ~/Downloads"], HOME);
+    const sizeShown = await win.getByText("big.bin").first().waitFor({ timeout: MODEL_WAIT }).then(() => true, () => false);
+    const revealShown = await win.getByRole("button", { name: /Show in (Finder|Files)/ }).isVisible().catch(() => false);
+    check("folder_size measures a real folder and offers reveal without opening it", sizeShown && revealShown, `big.bin ${sizeShown}; button ${revealShown}`);
+    await shot("7f-folder-size");
+
     // 4. Home: nothing failing.
     wat([], HOME);
     await win.getByText(/All quiet|servers? running/).first().waitFor({ timeout: MODEL_WAIT }).catch(() => {});

@@ -670,7 +670,7 @@ flow("disk: Free 41.2 GB asks first, names the count, then trashes exactly the o
   await g.press(h);
   t.eq(await g.phase(h), "confirm", "first click only asks");
   t.ok(await g.sees("Move 63 folders to the Trash?"), "the question names how many folders");
-  t.ok(await g.sees("Nothing is deleted: Ctrl+Z puts it all back where it was."), "and says nothing is deleted, and how to get it back");
+  t.ok(/Nothing is deleted: (?:Ctrl\+Z|⌘Z) puts it all back where it was\./.test(await g.screen.innerText().catch(() => "")), "and says nothing is deleted, and how to get it back");
   t.eq((await g.calls("trash_paths")).length, 0, "no trash_paths yet");
   await beat(g);
   await g.press(h);
@@ -779,6 +779,61 @@ flow("disk: from the keys alone: k/j move between rows, Space flips a tick, 1 on
     t.ok(stale.every((p) => sent.includes(p)) && added.length === 1 && a.name.startsWith(row(added[0])?.project ?? "\0"), `the old folders and the ticked one go (added: ${added.join(", ")})`);
   }
 });
+
+/* File screens: looking is free, reveal runs only on a click, and Put Back asks first naming what moves. */
+flow("trash: Show in Finder reveals the selected item without changing the Trash", [["trash", "Show in Finder"]], async (t, g) => {
+  const before = await g.machine();
+  const h = await g.run("Show in Finder");
+  await g.press(h);
+  await g.waitPhase(h, "done");
+  const muts = await g.mutations();
+  t.eq(muts.map((c) => c.tool), ["reveal_path"], "only reveal_path ran");
+  t.eq(muts[0]?.args.path, "/Users/sam/.Trash/node_modules 2026-12-06 14.32.10", "the preselected Trash item is revealed");
+  t.eq((await g.machine()).trashItems.length, before.trashItems.length, "nothing left the Trash");
+});
+flow("trash: Put Back asks first, names the item and destination, then moves exactly it and rereads the Trash", [["trash", "Put it back"]], async (t, g) => {
+  const before = await g.machine();
+  const h = await g.run("Put it back");
+  await g.press(h);
+  t.eq(await g.phase(h), "confirm", "first click only asks");
+  t.ok(await g.sees("Put node_modules 2026-12-06 14.32.10 back where it was?"), "the question names the item");
+  t.ok(await g.sees("~/code/old-landing/node_modules"), "and its exact destination");
+  t.eq((await g.mutations()).length, 0, "nothing ran yet");
+  await beat(g);
+  await g.press(h);
+  await g.waitPhase(h, "done");
+  const muts = await g.mutations();
+  t.eq(muts.map((c) => c.tool), ["trash_put_back"], "only the restore ran");
+  t.has(muts[0]?.args ?? {}, { path: "/Users/sam/.Trash/node_modules 2026-12-06 14.32.10", originalPath: "/Users/sam/code/old-landing/node_modules" }, "restore args");
+  t.eq((await g.machine()).trashItems.length, before.trashItems.length - 1, "exactly one item left the Trash");
+  t.ok((await g.calls("trash_list")).length >= 2, "the Trash is read again after");
+});
+flow("folder-find: Show in Finder reveals the selected match", [["folder-find", "Show in Finder"]], async (t, g) => {
+  const h = await g.run("Show in Finder");
+  await g.press(h);
+  await g.waitPhase(h, "done");
+  const muts = await g.mutations();
+  t.eq(muts.map((c) => c.tool), ["reveal_path"], "only reveal_path ran");
+  t.eq(muts[0]?.args.path, "/Users/sam/Documents/invoices", "the first match is revealed");
+});
+flow("folder-size: Show in Finder reveals the measured folder", [["folder-size", "Show in Finder"]], async (t, g) => {
+  const h = await g.run("Show in Finder");
+  await g.press(h);
+  await g.waitPhase(h, "done");
+  const muts = await g.mutations();
+  t.eq(muts.map((c) => c.tool), ["reveal_path"], "only reveal_path ran");
+  t.eq(muts[0]?.args.path, "/Users/sam/Downloads", "the measured folder is revealed");
+});
+flow("trash: Put Back failing is owned up to and moves nothing", [], async (t, g) => {
+  const before = await g.machine();
+  const h = await g.run("Put it back");
+  await g.press(h);
+  await beat(g);
+  await g.press(h);
+  await g.waitPhase(h, "error");
+  t.ok(await g.sees("trash_put_back failed on the demo machine (simulated)."), "the failure is on the screen");
+  t.eq((await g.machine()).trashItems.length, before.trashItems.length, "the Trash is unchanged");
+}).query = "&fail-tool=trash_put_back";
 
 /* Undo: Ctrl+Z (or the footer's Undo) first shows what wat would put back, naming each thing, and
    changes nothing; Ctrl+Z again (or the big button) does it, and the screen says what is back.
@@ -903,7 +958,7 @@ flow("env: Ctrl+Z after Undo commit, keep changes, ignore .env takes all three b
   const h = await g.run("Undo commit, keep changes, ignore .env");
   await g.press(h);
   await g.waitPhase(h, "done");
-  t.ok(/Ctrl\+Z puts it all back as it was\./.test(await g.screen.locator("[data-wat-undo-hint]").innerText().catch(() => "")), "the done screen says Ctrl+Z puts it back");
+  t.ok(/(?:Ctrl\+Z|⌘Z) puts it all back as it was\./.test(await g.screen.locator("[data-wat-undo-hint]").innerText().catch(() => "")), "the done screen says the undo key puts it back");
   const undone = (await g.machine()).repos[API];
   await g.key("Control+z");
   t.ok(await undoShows(g, "plan"), "Ctrl+Z shows the undo screen");
