@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { JunkItem, ToolOutput } from "../specs.ts";
+import { trashPutBackHowTo } from "../format.ts";
 import { assertTrashable, getRoots, homeDir, isInside, JUNK_BASENAMES, knownCaches } from "./allowlist.ts";
 import { mapLimit, run } from "./exec.ts";
 import { resolveRoots } from "./git.ts";
@@ -315,10 +316,7 @@ const tildeOf = (p: string, home: string) => (home && (p === home || p.startsWit
 
 /** How to get something back from the Trash by hand, in the words of the file manager on this OS. */
 export function trashHowTo(many: boolean, platform: NodeJS.Platform = process.platform): string {
-  const it = many ? "them" : "it";
-  return platform === "darwin"
-    ? `Open the Trash in Finder, select ${it} and choose File → Put Back.`
-    : `Open Files, go to Trash, select ${it} and click Restore.`;
+  return trashPutBackHowTo(many, platform === "darwin");
 }
 
 /** What `.trashinfo` says the item's original path was ("" when it can't be read). */

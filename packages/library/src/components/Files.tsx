@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { action, defineComponent, reactive, useIsStreaming, useStateField } from "@openuidev/react-lang";
 import { z } from "zod/v4";
-import { formatBytes, tildify } from "@wat/tools/format";
+import { formatBytes, tildify, trashPutBackHowTo } from "@wat/tools/format";
 import { cn } from "cn";
 import { arr, bool, mutation, num, obj, plural, str } from "../util";
 import { Lede, Page, ReadFailed, Row, RunButton, Skeleton, Title, useReadFailure, useSettled } from "./shared";
@@ -155,7 +155,7 @@ export const TrashPanel = defineComponent({
                 doneLabel="Put back"
               />
             )}
-            {picked && !picked.originalPath && <span className="text-sm text-muted-foreground">Where this one came from isn't recorded; use the file manager's Put Back.</span>}
+            {picked && !picked.originalPath && <span className="text-sm text-muted-foreground">{trashPutBackHowTo(false, fileManagerFor(picked.path) === "Finder")}</span>}
           </div>
         )}
         {putBack.status === "success" && <p className="flex items-center gap-2 text-sm text-ok"><Tick size={15} /> {str(putBack.data.message, "Put back where it was.")}</p>}
