@@ -520,6 +520,8 @@ flow("port: What wat sent shows the context, and never file contents", [], async
 });
 
 flow("port: a model that thinks before it writes is timed in the footer, not left silent", [], async (t, g) => {
+  // (a ticking count is motion, which the frozen gallery leaves out: unfreeze it for this one)
+  await g.page.evaluate(() => document.documentElement.removeAttribute("data-still"));
   const waited = g.page.locator("footer [data-wat-waited]");
   await waited.waitFor({ timeout: 8000 }).catch(() => {});
   const shown = /^Waiting on the model, (\d+)s$/.exec((await waited.textContent().catch(() => "")) ?? "");
@@ -527,6 +529,12 @@ flow("port: a model that thinks before it writes is timed in the footer, not lef
   t.ok(shown && Number(shown[1]) >= 3, `only once the wait is long enough to wonder about (${shown?.[1]}s)`);
   t.eq(await waited.getAttribute("aria-hidden").catch(() => null), "true", "the ticking count stays out of the screen reader's live region");
 }).query = "&cut=0";
+flow("disk: once the model has started, the footer says the screen is being written until a piece of it shows", [], async (t, g) => {
+  await g.page.evaluate(() => document.documentElement.removeAttribute("data-still"));
+  const waited = g.page.locator("footer [data-wat-waited]");
+  await waited.waitFor({ timeout: 8000 }).catch(() => {});
+  t.ok(/^Writing the screen, \d+s$/.test((await waited.textContent().catch(() => "")) ?? ""), "the count names what it is waiting for");
+}).query = "&cut=0.5";
 
 /* The demo page itself: the terminal is what you type into, from the moment it loads. */
 flow("port: the demo terminal has the keys on arrival, and typing wat opens the panel", [], async (t, g) => {

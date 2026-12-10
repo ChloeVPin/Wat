@@ -184,12 +184,28 @@ function Bubble({ text }: { text: string }) {
 }
 
 /**
- * How long a screen has waited on its first line, in whole seconds, once that is long enough to
- * wonder whether anything is happening (a reasoning model can think for half a minute before it
- * writes a word). 0 otherwise.
+ * Whether the program so far draws anything of the screen: root's Screen([...]) and at least one of
+ * the components it holds. Until then the panel can only show its loading lines (the guard holds a
+ * statement back until it is whole, so a long FixCard(...) can take seconds to land after the
+ * model's first word).
  */
-function useWaited(session: Session | null): number {
-  const waiting = !!session?.streaming && !session.lang && !session.error;
+function screenDrawn(lang: string): boolean {
+  const root = /^\s*root\s*=\s*Screen\(\s*\[([^\]]*)/m.exec(lang);
+  if (!root) return false;
+  const kids = root[1].split(",").map((k) => k.trim()).filter(Boolean);
+  // a component written inline (Screen([FixCard(...)])) is drawn as it streams
+  if (kids.some((k) => !/^[$A-Za-z_][\w$]*$/.test(k))) return true;
+  return kids.some((k) => new RegExp(`^\\s*${k.replace(/\$/g, "\\$")}\\s*=`, "m").test(lang));
+}
+
+/**
+ * How long a screen has been on its way with nothing of it on show, in whole seconds, once that
+ * is long enough to wonder whether anything is happening: a reasoning model can think for half a
+ * minute before it writes a word. `writing`: the model has started (wat is waiting for the first
+ * whole piece of the screen). 0 otherwise.
+ */
+function useWaited(session: Session | null): { secs: number; writing: boolean } {
+  const waiting = !!session?.streaming && !session.error && !screenDrawn(session.lang);
   const id = session?.id;
   const [secs, setSecs] = useState(0);
   useEffect(() => {
@@ -199,7 +215,9 @@ function useWaited(session: Session | null): number {
     const t = setInterval(() => setSecs(Math.floor((performance.now() - since) / 1000)), 1000);
     return () => clearInterval(t);
   }, [waiting, id]);
-  return waiting && secs >= 3 ? secs : 0;
+  // A ticking count is motion: the gallery's frozen renders (html[data-still]) leave it out.
+  const still = typeof document !== "undefined" && document.documentElement.hasAttribute("data-still");
+  return { secs: waiting && secs >= 3 && !still ? secs : 0, writing: !!session?.lang };
 }
 
 /** A back arrow, drawn: fixed seed, so it never jitters. */
@@ -883,9 +901,11 @@ export function PanelView(p: PanelProps) {
         )}
         <span role="status" aria-live="polite" className={cn("min-w-0 pr-2 text-right leading-tight text-balance [overflow-wrap:anywhere] line-clamp-2", toast && "animate-[wat-row-open_220ms_both] text-foreground")} key={toast ? `t:${toast}` : "status"}>
           {toast ||
-            (waited ? (
+            (waited.secs ? (
               // ticks once a second, so it stays out of what a screen reader reads ("Writing the screen" covers it)
-              <span aria-hidden="true" className="tabular-nums" data-wat-waited="">Waiting on the model, {waited}s</span>
+              <span aria-hidden="true" className="tabular-nums" data-wat-waited="">
+                {waited.writing ? "Writing the screen" : "Waiting on the model"}, {waited.secs}s
+              </span>
             ) : dataError
               ? "Some live data didn't load."
               : session?.source === "recorded"
