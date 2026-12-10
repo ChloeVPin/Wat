@@ -105,7 +105,8 @@ jobs:
           cmp .vercel/output/functions/api/ask.func/index.js apps/web-demo/server/dist/ask.js
           grep -q 'content="https://wat-demo.example.com/og.png"' .vercel/output/static/index.html
 
-      # No model is configured here, so the route says so (503) and the page replays recordings.
+      # No model is configured here, so the route answers {"recorded": true} (200, so the browser
+      # logs no error) and the page replays recorded screens.
       - name: pnpm demo:serve answers
         run: |
           pnpm demo:serve > serve.log 2>&1 &
@@ -114,8 +115,8 @@ jobs:
           test "$(code http://127.0.0.1:4173/)" = 200
           test "$(code http://127.0.0.1:4173/some/deep/link)" = 200
           test "$(code http://127.0.0.1:4173/assets/missing.js)" = 404
-          test "$(code -X POST -H 'content-type: application/json' -d '{}' http://127.0.0.1:4173/api/ask)" = 503
-          curl -s -X POST -H 'content-type: application/json' -d '{}' http://127.0.0.1:4173/api/ask | grep -q no-model
+          test "$(code -X POST -H 'content-type: application/json' -d '{}' http://127.0.0.1:4173/api/ask)" = 200
+          curl -s -X POST -H 'content-type: application/json' -d '{}' http://127.0.0.1:4173/api/ask | grep -q '"recorded": *true'
           cat serve.log
 
   live-eval:
