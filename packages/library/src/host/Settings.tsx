@@ -1104,13 +1104,20 @@ function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNull
   // Done before it was shown: nothing to offer (where onlyIfNeeded). Done here: it says so.
   const doneAtFirst = useRef<boolean | null>(null);
   if (plan && doneAtFirst.current === null) doneAtFirst.current = plan.done;
+  const shownStale = useRef(false);
   if (!plan?.available || (onlyIfNeeded && doneAtFirst.current)) return null;
 
   const { link, hook, shell } = plan;
+  // Out of date (an AppImage replaced in place, a moved app): the app opens Settings on it, so bring it into view, once.
+  const stale = link.state === "stale" && !open && !result && !shownStale.current;
   const canLink = link.state === "missing" || link.state === "stale";
   const canHook = hook.already === null;
   const missing =
-    canLink && canHook ? (
+    link.state === "stale" ? (
+      <>
+        Your <code className="font-mono text-[13px]">{link.shown}</code> is from an older copy of wat.
+      </>
+    ) : canLink && canHook ? (
       <>
         <code className="font-mono text-[13px]">wat</code> isn't in your terminal yet.
       </>
@@ -1142,7 +1149,20 @@ function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNull
   const heading = <h2 className="text-[17px] font-semibold">wat in your terminal</h2>;
   const done = result?.ok ? result : null;
   return (
-    <section className="flex flex-col gap-3 border-t border-dashed border-current/15 pt-4" aria-label="wat in your terminal" data-terminal-setup={plan.done ? "done" : open ? "asking" : "offer"}>
+    <section
+      ref={
+        stale
+          ? (el) => {
+              if (!el) return;
+              shownStale.current = true;
+              el.scrollIntoView({ block: "nearest" });
+            }
+          : undefined
+      }
+      className="flex flex-col gap-3 border-t border-dashed border-current/15 pt-4"
+      aria-label="wat in your terminal"
+      data-terminal-setup={plan.done ? "done" : open ? "asking" : "offer"}
+    >
       {heading}
       {plan.done && !open ? (
         <div className="flex flex-col gap-1">
@@ -1163,7 +1183,7 @@ function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNull
         <div className="flex items-center justify-between gap-3">
           <p className="text-[15px] leading-snug">{missing}</p>
           <Btn onClick={() => (setOpen(true), setResult(null), void load(shell))} className="min-h-10 shrink-0 px-4 text-[15px]">
-            Set it up
+            {link.state === "stale" ? "Replace it" : "Set it up"}
           </Btn>
         </div>
       ) : (
@@ -1188,7 +1208,9 @@ function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNull
                   <>
                     {link.state === "stale" ? "Replace" : link.script ? "Write" : "Link"} <code className="font-mono text-[13px]">{link.shown}</code>
                     {link.script ? " (runs wat from this AppImage)" : " to this app's wat"}
-                    {link.state === "stale" && link.was && <span className="block text-[13px] text-muted-foreground [overflow-wrap:anywhere]">It points at {link.was}.</span>}
+                    {link.state === "stale" && (
+                      <span className="block text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{link.was && link.was !== link.to ? `It points at ${link.was}.` : "An older wat wrote it."}</span>
+                    )}
                   </>
                 )}
               </span>

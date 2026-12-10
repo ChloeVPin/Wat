@@ -165,7 +165,27 @@ function hide() {
     if (win) win.setBounds(at);
   }, 260);
 }
-const toggle = () => (win?.isVisible() && !hiding ? hide() : show());
+/**
+ * The installed `wat` command, when it is ours but out of date: an AppImage replaced in place (the
+ * script in ~/.local/bin keeps the old hooks), or an app that moved. Checked once at start; the
+ * first time the panel is opened by hand it opens on Settings, where "wat in your terminal" says
+ * what Replace would change. Nothing is replaced without that click.
+ */
+let replaceOffer = false;
+function checkCommand() {
+  try {
+    replaceOffer = app.isPackaged && commandPlan().link.state === "stale";
+  } catch {
+    replaceOffer = false;
+  }
+}
+/** Opened by hand (tray, hotkey, the app's icon): Settings once if the command is stale, else the panel. */
+function showByHand() {
+  if (!replaceOffer) return show();
+  replaceOffer = false;
+  openSettings();
+}
+const toggle = () => (win?.isVisible() && !hiding ? hide() : showByHand());
 /** The hotkey: shows the panel with the keys, hands the keys to a panel that is showing without them, hides one that has them. */
 const summon = () => (win?.isVisible() && !hiding && !win.isFocused() ? win.focus() : toggle());
 
@@ -182,7 +202,7 @@ function createTray() {
   tray.setToolTip(tip);
   watchTray(tray, icon, tip);
   const menu = Menu.buildFromTemplate([
-    { label: "Show wat", accelerator: hotkey, click: () => show() },
+    { label: "Show wat", accelerator: hotkey, click: () => showByHand() },
     { label: "Settings…", click: openSettings },
     { type: "separator" },
     { label: "Quit wat", role: "quit" },
@@ -426,7 +446,8 @@ ipcMain.handle("wat:command:install", (e, shell: unknown, token: unknown, parts:
  */
 function openedByHand() {
   const seen = path.join(WAT_HOME, "opened");
-  if (fs.existsSync(seen)) return show();
+  if (fs.existsSync(seen)) return showByHand();
+  replaceOffer = false; // the first time is Settings anyway
   openSettings();
   try {
     writePrivate(seen, "");
@@ -437,12 +458,13 @@ function openedByHand() {
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on("second-instance", (_e, argv) => argv.includes("--from-cli") || show());
+  app.on("second-instance", (_e, argv) => argv.includes("--from-cli") || showByHand());
   void app.whenReady().then(() => {
     if (process.platform === "darwin") app.dock?.hide();
     createWindow();
     createTray();
     startBridge();
+    checkCommand();
     const hotkey = readConfig().hotkey || "Alt+Space";
     if (!globalShortcut.register(hotkey, summon)) console.warn(`wat: could not register ${hotkey}`);
     if (process.argv.includes("--show")) show();
