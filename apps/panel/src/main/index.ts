@@ -16,6 +16,8 @@ import { electronCipher, Secrets } from "./ai/secrets";
 import { buildContext, type CliContext } from "./context";
 import { giveBackRoom, makeRoom } from "./room";
 import { clearNotice, nudgeRoute, watchTray } from "./nudge";
+import { commandPlan, installCommand } from "./command";
+import { trustSystemCAs } from "./trust";
 
 const WAT_HOME = process.env.WAT_HOME || path.join(os.homedir(), ".wat");
 const RUNTIME = path.join(WAT_HOME, "runtime.json");
@@ -65,8 +67,10 @@ function markHandled(historyId: string) {
 
 /** Which model answers (an API provider or a signed-in ACP agent); keys stay in this process. Needs app ready. */
 let providers: Providers | null = null;
-const ai = () =>
-  (providers ??= new Providers({ configFile: CONFIG, secrets: new Secrets(SECRETS, electronCipher(safeStorage)), clientVersion: app.getVersion() }));
+const ai = () => (
+  trustSystemCAs(), // the OS's CAs too (trust.ts); a no-op after the first call
+  (providers ??= new Providers({ configFile: CONFIG, secrets: new Secrets(SECRETS, electronCipher(safeStorage)), clientVersion: app.getVersion() }))
+);
 
 /** Where the panel sits: docked to the right edge of the display the pointer is on. */
 function dock() {
@@ -330,9 +334,30 @@ ipcMain.handle("wat:ai:models", (e, t: unknown) => {
   return ai().models({ ...target(o), ...(api ? { api } : {}) });
 });
 
+// ── "wat in your terminal" (Settings, installed app only): shows what it would change, then does that ──
+ipcMain.handle("wat:command:plan", (e, shell: unknown) => (fromPanel(e), commandPlan(shell)));
+ipcMain.handle("wat:command:install", (e, shell: unknown, token: unknown, parts: unknown) => (fromPanel(e), installCommand(shell, token, parts)));
+
+/**
+ * The installed app, opened by hand (not by `wat`, which passes --from-cli and wants the keys left
+ * in the terminal): show the panel. The first time, on settings: who draws the screens, and
+ * putting `wat` in your terminal.
+ */
+function openedByHand() {
+  const seen = path.join(WAT_HOME, "opened");
+  if (fs.existsSync(seen)) return show();
+  openSettings();
+  try {
+    fs.mkdirSync(WAT_HOME, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(seen, "", { mode: 0o600 });
+  } catch {
+    /* settings again next time */
+  }
+}
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on("second-instance", () => show());
+  app.on("second-instance", (_e, argv) => argv.includes("--from-cli") || show());
   void app.whenReady().then(() => {
     if (process.platform === "darwin") app.dock?.hide();
     createWindow();
@@ -341,12 +366,14 @@ else {
     const hotkey = readConfig().hotkey || "Alt+Space";
     if (!globalShortcut.register(hotkey, summon)) console.warn(`wat: could not register ${hotkey}`);
     if (process.argv.includes("--show")) show();
+    else if (app.isPackaged && !process.argv.includes("--from-cli")) openedByHand();
     // The panel is already loading, hidden. Once it has, build what the first ask would otherwise
     // build on its critical path (~40 ms): the screen guard, and Node's fetch (loaded lazily on first
     // use; a data: URL exercises it without touching the network).
     win?.webContents.once("did-finish-load", () =>
       setTimeout(() => {
         watGuard();
+        trustSystemCAs();
         void fetch("data:,").then((r) => r.text()).catch(() => {});
       }, 500),
     );

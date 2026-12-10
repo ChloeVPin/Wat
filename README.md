@@ -25,6 +25,33 @@ anything that changes your machine asks first, naming what it touches.
 
 _The real Electron app on Linux, captured by the end-to-end check (`evals/screenshots/electron-*.png`)._
 
+## Install
+
+Download from [Releases](https://github.com/ChloeVPin/wat/releases) (built by
+`.github/workflows/release.yml` for each `v*` tag):
+
+- **macOS** (`arm64` for Apple silicon, `x64` for Intel): open the `.dmg` and drag wat to
+  Applications. It isn't signed by Apple, so the first launch is blocked: open System Settings →
+  Privacy & Security and click **Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/wat.app`).
+- **Linux** (x64): the `.AppImage` (`chmod +x`, then run it), the `.deb` (`sudo apt install ./wat-*.deb`),
+  or the `.tar.gz` (run `wat-app` inside; on Ubuntu 24.04 and later use the `.deb` or the AppImage, which
+  handle its sandbox rules).
+
+The first time you open it, Settings offers **wat in your terminal**. It shows exactly what it would
+do (`~/.local/bin/wat`, a link to the app's own `wat` command, and the lines it adds to `~/.zshrc`,
+`~/.bashrc` or fish's config, with a backup), and changes nothing until you click. No Node needed: the
+command runs on the app's own runtime (`ELECTRON_RUN_AS_NODE`), so the app keeps Electron's `RunAsNode`
+fuse on, as VS Code does for `code`. That lets any program already running as you start the wat binary
+as plain Node; such a program can already read your files, and gains only the app's identity (on macOS,
+its Keychain item, which holds the key that encrypts saved API keys). `NODE_OPTIONS` and `--inspect` stay
+off for the app itself.
+
+From source: `pnpm install && pnpm package` builds the Linux packages into `apps/panel/dist/`
+(`pnpm --filter @wat/panel package:mac` on a Mac). To check a Linux build the way a user would meet it
+(scratch home, no Node on PATH, the Settings step, a port conflict in zsh in tmux, the packaged `wat`):
+`xvfb-run -a -s "-screen 0 2560x1800x24" node apps/panel/scripts/packaged-e2e.cjs --from apps/panel/dist/wat-<version>-linux-x64.tar.gz`
+(needs tmux, zsh and python3; add `WAT_API_KEY`, `WAT_BASE_URL`, `WAT_MODEL` for a live model).
+
 ## Try it
 
 **Web demo**: a simulated machine behind the same tool contract. Nothing touches your computer.
@@ -168,7 +195,7 @@ words at a median of 5.7 and 7.1 s, p90 19.2 and 24.5 s, nearly all of it the pr
 
 What is verified, what is not, with dates and numbers: [`PROGRESS.md`](PROGRESS.md). In short:
 everything above runs and is checked on Linux. macOS-only paths (vibrancy, iTerm2/Terminal.app
-capture and rerun, the macOS Trash) are written but have not run, there is no packaged app yet, and
+capture and rerun, the macOS Trash, the macOS packages) are written but have not run, and
 the ACP agents were run without a login (no signed-in Claude Code, Codex, Gemini or Copilot session).
 
 ## Layout

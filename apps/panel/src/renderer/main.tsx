@@ -25,6 +25,8 @@ const settings: SettingsBridge = {
   setKey: (target, key) => bridge.setKey(target, key),
   testProvider: () => bridge.testProvider(),
   detectAgents: () => bridge.detectAgents(),
+  commandPlan: (shell) => bridge.commandPlan!(shell),
+  installCommand: (shell, token, parts) => bridge.installCommand!(shell, token, parts),
 };
 
 /** Turn the IPC event stream into the async iterable the shared host expects. */

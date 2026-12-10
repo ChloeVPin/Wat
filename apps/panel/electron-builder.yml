@@ -1,0 +1,85 @@
+# Packaging for the wat desktop app: `pnpm package` (Linux, from the repo root) or the release
+# workflow (.github/workflows/release.yml: Linux and macOS, on a v* tag).
+#
+# The app is already bundled by build.mjs (out/: main, preload, renderer), so nothing from
+# node_modules ships. The `wat` command ships next to it in resources/cli (see cli/wat) and runs
+# on the app's own Electron as Node, so a packaged install needs no Node.
+appId: io.github.chloevpin.wat
+productName: wat
+copyright: Copyright © 2026 ChloeVPin
+directories:
+  output: dist
+  buildResources: build
+files:
+  - package.json
+  - out/**
+  - "!out/**/*.map"
+extraResources:
+  - from: ../../packages/cli/dist/wat.mjs
+    to: cli/wat.mjs
+  - from: cli
+    to: cli
+    filter: [wat, run.mjs]
+  # What `wat init <shell>` prints, for the launcher's fast path (cli/wat).
+  - from: ../../packages/cli/src/hooks
+    to: cli/hooks
+    filter: [wat.zsh, wat.bash, wat.fish]
+asar: true
+afterPack: scripts/after-pack.cjs
+# The panel is in English; Chromium's other 50-odd locales only make the download bigger.
+electronLanguages: [en-US]
+# Releases go to GitHub by the workflow (gh release), not by electron-builder, and there are no
+# auto-updates: nothing in the app phones home.
+publish: null
+electronFuses:
+  # The `wat` command is the CLI run by this app's own binary with ELECTRON_RUN_AS_NODE=1 (cli/wat).
+  # That needs this fuse. What it costs, and why it's kept: README "Install", and cli/wat.
+  runAsNode: true
+  # Nothing else can steer the app's runtime: no NODE_OPTIONS / NODE_EXTRA_CA_CERTS, no --inspect
+  # (and no SIGUSR1 debugger) for the panel or the CLI, and the app only loads from app.asar.
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  enableCookieEncryption: true
+  # The panel is a file:// page whose scripts are ES modules; they need this.
+  grantFileProtocolExtraPrivileges: true
+  # Unsigned macOS builds: the fuse flip voids Electron's signature, so sign ad hoc again.
+  resetAdHocDarwinSignature: true
+
+mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+  category: public.app-category.developer-tools
+  icon: build/icon.icns
+  # Not notarized: ad-hoc signed only, so Apple Silicon runs it (README "Install" says how to open it).
+  identity: "-"
+  hardenedRuntime: false
+  artifactName: wat-${version}-mac-${arch}.${ext}
+  extendInfo:
+    # A menu-bar app: no Dock icon, from the first frame (index.ts also hides it).
+    LSUIElement: true
+    # Reading a terminal's output and typing a rerun into it (iTerm2, Terminal), moving the
+    # terminal aside, and the Trash all go through Apple Events.
+    NSAppleEventsUsageDescription: wat reads your terminal's last output and types a rerun into it, only when you ask.
+dmg:
+  title: wat ${version}
+  contents:
+    - { x: 150, y: 190 }
+    - { x: 390, y: 190, type: link, path: /Applications }
+
+linux:
+  target: [AppImage, tar.gz, deb]
+  category: Development
+  icon: build/icons
+  # Not `wat`: that name is the command (resources/cli/wat), which Settings puts on PATH. The deb
+  # links /usr/bin/wat-app.
+  executableName: wat-app
+  synopsis: A command fails, type wat, get one screen that fixes it.
+  description: When a terminal command fails, type `wat`. A panel shows one screen that explains it, with real buttons for the fix.
+  maintainer: ChloeVPin
+  artifactName: wat-${version}-linux-${arch}.${ext}
+  # Electron's window app_id matches the .desktop file, so docks group the window with its icon.
+  syncDesktopName: true

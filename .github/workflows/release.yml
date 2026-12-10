@@ -1,0 +1,174 @@
+# Release: on a v* tag, build the desktop app for Linux and macOS, check each package works, and
+# attach them to a GitHub Release.
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# Run it by hand (Actions > release > Run workflow) to build and check without releasing: the
+# packages are kept as the run's artifacts.
+#
+# macOS builds are ad-hoc signed, not notarized (there is no Apple Developer ID here): the README's
+# Install section says how to open them the first time.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: package (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux
+            os: ubuntu-24.04
+          - target: mac
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4 # version from package.json "packageManager"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Electron and electron-builder downloads cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/electron
+            ~/.cache/electron-builder
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+          key: package-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - run: pnpm install --frozen-lockfile
+
+      # The version comes from the tag: v0.1.0 -> 0.1.0, for the app and for `wat --version`.
+      - name: Version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          node -e '
+            const fs = require("fs");
+            const version = process.env.GITHUB_REF_NAME.replace(/^v/, "");
+            for (const f of ["apps/panel/package.json", "packages/cli/package.json"]) {
+              const p = JSON.parse(fs.readFileSync(f, "utf8"));
+              p.version = version;
+              fs.writeFileSync(f, JSON.stringify(p, null, 2) + "\n");
+            }
+            console.log("version", version);
+          '
+
+      - name: Package (Linux AppImage, deb, tar.gz)
+        if: matrix.target == 'linux'
+        run: pnpm --filter @wat/panel package
+
+      - name: Package (macOS dmg and zip, arm64 and x64)
+        if: matrix.target == 'mac'
+        run: pnpm --filter @wat/panel package:mac
+        env:
+          # No certificate here: never pick one up from the runner's keychain.
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      # The packaged app from the tar.gz, as a downloaded app: scratch HOME, no Node on PATH, its
+      # first-run settings, "wat in your terminal", a real port conflict in zsh in tmux, the packaged
+      # `wat`, the screen it draws (mock model). Ubuntu 24.04 stops unprivileged user namespaces,
+      # which Chromium's sandbox needs; allowing them is what the deb's AppArmor profile does.
+      - name: Check the Linux package end to end
+        if: matrix.target == 'linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb tmux zsh lsof
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          xvfb-run -a -s "-screen 0 2560x1800x24" node apps/panel/scripts/packaged-e2e.cjs --shots packaged-shots
+
+      # What can be checked without a screen session: the signature, the fuses, the `wat` command
+      # on the app's own runtime (no Node), and that the app starts and opens its bridge.
+      - name: Check the macOS package
+        if: matrix.target == 'mac'
+        run: |
+          set -euo pipefail
+          app="apps/panel/dist/mac-arm64/wat.app"
+          [ "$(uname -m)" = arm64 ] || app="apps/panel/dist/mac/wat.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          node node_modules/.pnpm/node_modules/@electron/fuses/dist/bin.js read --app "$app" | tee fuses.txt
+          grep -q "RunAsNode is Enabled" fuses.txt
+          grep -q "EnableNodeOptionsEnvironmentVariable is Disabled" fuses.txt
+          home="$(mktemp -d)"
+          env -i HOME="$home" PATH=/usr/bin:/bin "$app/Contents/Resources/cli/wat" --version
+          env -i HOME="$home" PATH=/usr/bin:/bin "$app/Contents/Resources/cli/wat" init zsh | grep "__wat_precmd" > /dev/null
+          env -i HOME="$home" PATH=/usr/bin:/bin "$app/Contents/Resources/cli/wat" doctor || true
+          HOME="$home" "$app/Contents/MacOS/wat" --from-cli &
+          pid=$!
+          for _ in $(seq 1 60); do [ -f "$home/.wat/runtime.json" ] && break; sleep 0.5; done
+          kill "$pid" || true
+          test -f "$home/.wat/runtime.json" || { echo "the app never opened its bridge"; exit 1; }
+
+      - name: Upload the packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: wat-${{ matrix.target }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            apps/panel/dist/*.AppImage
+            apps/panel/dist/*.deb
+            apps/panel/dist/*.tar.gz
+            apps/panel/dist/*.dmg
+            apps/panel/dist/*.zip
+
+      - name: Upload what the Linux check saw
+        if: always() && matrix.target == 'linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: packaged-shots
+          path: packaged-shots/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  release:
+    name: GitHub Release
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wat-*
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum -- * | tee SHA256SUMS.txt
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat > notes.md <<'EOF'
+          **macOS**: `wat-*-mac-arm64.dmg` (Apple Silicon) or `wat-*-mac-x64.dmg` (Intel). Drag wat to Applications. It isn't notarized, so the first time: open it, then System Settings > Privacy & Security > Open Anyway (or run `xattr -dr com.apple.quarantine /Applications/wat.app`).
+
+          **Linux**: `wat-*-linux-x86_64.AppImage` (`chmod +x` it and run it), `wat-*-linux-amd64.deb`, or `wat-*-linux-x64.tar.gz`.
+
+          The first time it opens on settings: pick who draws the screens, then "wat in your terminal" puts the `wat` command on your PATH and the shell hook in your rc file (it shows exactly what it changes first). Then break something and type `wat`.
+          EOF
+          prerelease=""
+          case "$TAG" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "wat $TAG" --notes-file notes.md --verify-tag $prerelease

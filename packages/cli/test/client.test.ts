@@ -1,4 +1,4 @@
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ask, assertLoopback, ensureApp, health, pidAlive, probeApp, readRuntime, request, toggle, type AskBody } from "../src/client.ts";
@@ -126,6 +126,24 @@ describe("probeApp / ensureApp", () => {
     expect(r.launched).toBe(true);
     expect(r.runtime?.port).toBe(app.port);
     expect(r.warning).toBeUndefined();
+  });
+
+  it("launches the app its packaged command came with (WAT_APP), hidden, outside Node mode", async () => {
+    const file = join(home, "runtime.json");
+    const seen = join(home, "seen.txt");
+    const json = JSON.stringify({ port: app.port, token: app.token, pid: process.pid });
+    // A stand-in for the app executable: records its arguments and environment, then comes up.
+    const exe = join(home, "wat-app");
+    writeFileSync(exe, `#!/bin/sh\nprintf '%s|%s|%s|%s' "$*" "\${ELECTRON_RUN_AS_NODE-unset}" "\${APPDIR-unset}" "$PWD" > '${seen}'\nsleep 0.2; umask 077; printf '%s' '${json}' > '${file}'\n`);
+    chmodSync(exe, 0o755);
+    const r = await ensureApp({ WAT_HOME: home, WAT_APP: exe, HOME: home, PATH: process.env.PATH, ELECTRON_RUN_AS_NODE: "1", APPDIR: "/tmp/.mount_watX" }, "linux");
+    expect(r).toMatchObject({ launched: true, runtime: { port: app.port } });
+    expect(readFileSync(seen, "utf8")).toBe(`--from-cli|unset|unset|${home}`);
+  });
+
+  it("ignores a WAT_APP that isn't an absolute path", async () => {
+    const r = await ensureApp({ WAT_HOME: home, WAT_APP: "wat-app" }, "linux");
+    expect(r).toEqual({ runtime: null, launched: false });
   });
 
   it("times out when the launched app never answers", async () => {

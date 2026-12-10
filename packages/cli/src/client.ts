@@ -188,11 +188,31 @@ export async function probeApp(env: Env = process.env): Promise<Probe> {
   return { runtime, reachable: await health(runtime), ...base };
 }
 
+/**
+ * What a started app inherits: not the packaged `wat` command's Node mode (an Electron app would
+ * start as plain Node), and not an AppImage's own mount (the app's AppImage sets up its own).
+ */
+export function appEnv(env: Env): Env {
+  const out = { ...env };
+  for (const k of ["ELECTRON_RUN_AS_NODE", "WAT_APPIMAGE_CLI", "APPDIR", "APPIMAGE", "ARGV0", "OWD"]) delete out[k];
+  return out;
+}
+
 /** Starts the app in the background. Returns false when there is no way to start it here. */
 export function launchApp(env: Env = process.env, platform: NodeJS.Platform = process.platform): boolean {
   const custom = env.WAT_APP_CMD;
   if (custom && custom.trim().length > 0) {
     const child = spawn("sh", ["-c", custom], { detached: true, stdio: "ignore" });
+    child.on("error", () => {});
+    child.unref();
+    return true;
+  }
+  // The installed app's own `wat` command (resources/cli/wat) says which app it came with: the
+  // executable, the AppImage, or the macOS .app. `--from-cli` keeps the panel hidden until the ask.
+  const bundled = env.WAT_APP;
+  if (bundled && bundled.startsWith("/")) {
+    if (platform === "darwin") return spawnSync("open", ["-g", "-a", bundled, "--args", "--from-cli"], { stdio: "ignore", timeout: 5000, env: appEnv(env) }).status === 0;
+    const child = spawn(bundled, ["--from-cli"], { detached: true, stdio: "ignore", cwd: env.HOME || "/", env: appEnv(env) });
     child.on("error", () => {});
     child.unref();
     return true;

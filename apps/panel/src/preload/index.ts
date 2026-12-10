@@ -34,4 +34,7 @@ contextBridge.exposeInMainWorld("wat", {
   setKey: (target: unknown, key: string | null) => ipcRenderer.invoke("wat:ai:set-key", target, key),
   testProvider: () => ipcRenderer.invoke("wat:ai:test"),
   detectAgents: () => ipcRenderer.invoke("wat:ai:agents"),
+  // "wat in your terminal" (src/main/command.ts): what it would change, then doing exactly that.
+  commandPlan: (shell?: string) => ipcRenderer.invoke("wat:command:plan", shell ?? null),
+  installCommand: (shell: string, token: string, parts: unknown) => ipcRenderer.invoke("wat:command:install", shell, token, parts),
 });

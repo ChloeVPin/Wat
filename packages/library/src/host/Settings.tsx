@@ -10,7 +10,7 @@
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "cn";
-import { draw, InkBox, InkSkeleton, ReturnKey, Scribble, Sketch, Tick, Underline, INK, SOFT } from "../ink/ink";
+import { draw, InkBox, InkCheck, InkSkeleton, ReturnKey, Scribble, Sketch, Tick, Underline, INK, SOFT } from "../ink/ink";
 import { Duck, Mascot } from "../ink/art";
 import { Lede, Page, Title, setMood } from "../components/shared";
 import { checkBaseUrl, normalizeBaseUrl, type ApiKind, type ModelInfo } from "../model";
@@ -42,7 +42,22 @@ export type Login = "signed-in" | "signed-out" | "unknown";
 export type ModelsResult = { ok: true; models: ModelInfo[]; current?: string; login?: Login } | { ok: false; message: string; login?: Login };
 export type DetectedAgent = { id: string; name: string; installed: boolean; path: string | null; login: Login; signIn: string; install: string };
 export type ModelTarget = { preset: string; baseUrl?: string; api?: ApiKind } | { agent: string };
+/** The installed app's `wat` command (mirrors apps/panel/src/main/command.ts). */
+export type CommandShell = "zsh" | "bash" | "fish";
+export type CommandPlan = {
+  available: boolean;
+  shell: CommandShell;
+  link: { path: string; shown: string; to: string; state: "missing" | "ours" | "stale" | "theirs"; was: string | null; script: boolean };
+  hook: { file: string; shown: string; exists: boolean; already: number | null; lines: string[] };
+  shadowed: string | null;
+  done: boolean;
+  token: string;
+};
+export type CommandResult = { ok: true; plan: CommandPlan; backup: string | null; did: string[] } | { ok: false; message: string; plan: CommandPlan; did: string[] };
 export type SettingsBridge = {
+  /** Only the installed desktop app has these: what putting `wat` in the terminal changes, and doing it. */
+  commandPlan?(shell?: CommandShell): Promise<CommandPlan>;
+  installCommand?(shell: CommandShell, token: string, parts: { link: boolean; hook: boolean }): Promise<CommandResult>;
   getProviderState(): Promise<ProviderState>;
   listPresets(): Promise<PresetInfo[]>;
   listModels(target?: ModelTarget): Promise<ModelsResult>;
@@ -743,6 +758,7 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
           </Btn>
           <Link onClick={() => (setDone(null), setTrial(null))}>Change</Link>
         </div>
+        {!readOnly && bridge.commandPlan && bridge.installCommand && <TerminalSetup plan={bridge.commandPlan} install={bridge.installCommand} onlyIfNeeded />}
       </Page>
     );
 
@@ -1063,7 +1079,181 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
           {saveError && <p className="text-[14px] text-pen" role="alert">{saveError}</p>}
         </div>
       )}
+
+      {!readOnly && bridge.commandPlan && bridge.installCommand && <TerminalSetup plan={bridge.commandPlan} install={bridge.installCommand} />}
     </Page>
+  );
+}
+
+/* ---- wat in your terminal (the installed app only) ---- */
+
+/**
+ * Puts the app's own `wat` command on PATH and the shell hook in the rc file. It says exactly what
+ * it will touch before anything happens, each part can be left out, and only "Make these changes"
+ * changes anything. Already done: one line that says so.
+ */
+function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNullable<SettingsBridge["commandPlan"]>; install: NonNullable<SettingsBridge["installCommand"]>; onlyIfNeeded?: boolean }) {
+  const [plan, setPlan] = useState<CommandPlan | null>(null);
+  const [open, setOpen] = useState(false);
+  const [want, setWant] = useState({ link: true, hook: true });
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<CommandResult | null>(null);
+  const load = useCallback((shell?: CommandShell) => getPlan(shell).then(setPlan, () => setPlan(null)), [getPlan]);
+  useEffect(() => void load(), [load]);
+  // Done before it was shown: nothing to offer (where onlyIfNeeded). Done here: it says so.
+  const doneAtFirst = useRef<boolean | null>(null);
+  if (plan && doneAtFirst.current === null) doneAtFirst.current = plan.done;
+  if (!plan?.available || (onlyIfNeeded && doneAtFirst.current)) return null;
+
+  const { link, hook, shell } = plan;
+  const canLink = link.state === "missing" || link.state === "stale";
+  const canHook = hook.already === null;
+  const missing =
+    canLink && canHook ? (
+      <>
+        <code className="font-mono text-[13px]">wat</code> isn't in your terminal yet.
+      </>
+    ) : canHook ? (
+      <>
+        The hook isn't in <code className="font-mono text-[13px]">{hook.shown}</code> yet.
+      </>
+    ) : (
+      <>
+        <code className="font-mono text-[13px]">wat</code> isn't on your PATH yet.
+      </>
+    );
+  const doLink = canLink && want.link;
+  const doHook = canHook && want.hook;
+  const make = async () => {
+    setBusy(true);
+    try {
+      const r = await install(shell, plan.token, { link: doLink, hook: doHook });
+      setResult(r);
+      setPlan(r.plan);
+      if (r.ok) setOpen(false);
+    } catch (e) {
+      setResult({ ok: false, message: msg(e), plan, did: [] });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const heading = <h2 className="text-[17px] font-semibold">wat in your terminal</h2>;
+  const done = result?.ok ? result : null;
+  return (
+    <section className="flex flex-col gap-3 border-t border-dashed border-current/15 pt-4" aria-label="wat in your terminal" data-terminal-setup={plan.done ? "done" : open ? "asking" : "offer"}>
+      {heading}
+      {plan.done && !open ? (
+        <div className="flex flex-col gap-1">
+          <p className="flex items-center gap-2 text-[15px]">
+            <Tick size={16} />
+            <span>
+              Type <code className="font-mono text-[13px]">wat</code> in a new {shell} terminal.
+            </span>
+          </p>
+          {done && (
+            <p className="text-[13px] text-muted-foreground">
+              {done.did.length ? `Done: ${done.did.join(", ")}.` : "Nothing needed changing."}
+              {done.backup && <> Backup: <code className="font-mono text-[12px]">{done.backup}</code></>}
+            </p>
+          )}
+        </div>
+      ) : !open ? (
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-[15px] leading-snug">{missing}</p>
+          <Btn onClick={() => (setOpen(true), setResult(null), void load(shell))} className="min-h-10 shrink-0 px-4 text-[15px]">
+            Set it up
+          </Btn>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <ul className="flex flex-col gap-3">
+            <li className="flex items-start gap-2.5">
+              {canLink ? (
+                <InkCheck checked={want.link} onChange={() => setWant((w) => ({ ...w, link: !w.link }))} label={`Link ${link.shown}`} />
+              ) : (
+                <span className="flex size-5 shrink-0 items-center justify-center">{link.state === "ours" ? <Tick size={16} /> : null}</span>
+              )}
+              <span className="min-w-0 text-[15px] leading-snug">
+                {link.state === "theirs" ? (
+                  <>
+                    <code className="font-mono text-[13px]">{link.shown}</code> is already there, not from this app. wat leaves it alone.
+                  </>
+                ) : link.state === "ours" ? (
+                  <>
+                    <code className="font-mono text-[13px]">{link.shown}</code> is this app's.
+                  </>
+                ) : (
+                  <>
+                    {link.state === "stale" ? "Replace" : link.script ? "Write" : "Link"} <code className="font-mono text-[13px]">{link.shown}</code>
+                    {link.script ? " (runs wat from this AppImage)" : " to this app's wat"}
+                    {link.state === "stale" && link.was && <span className="block text-[13px] text-muted-foreground [overflow-wrap:anywhere]">It points at {link.was}.</span>}
+                  </>
+                )}
+              </span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              {canHook ? (
+                <InkCheck checked={want.hook} onChange={() => setWant((w) => ({ ...w, hook: !w.hook }))} label={`Add ${hook.lines.length} lines to ${hook.shown}`} />
+              ) : (
+                <span className="flex size-5 shrink-0 items-center justify-center">
+                  <Tick size={16} />
+                </span>
+              )}
+              <div className="flex min-w-0 flex-1 flex-col gap-2 text-[15px] leading-snug">
+                {canHook ? (
+                  <span>
+                    Add {hook.lines.length} lines to <code className="font-mono text-[13px]">{hook.shown}</code>
+                    {hook.exists ? ", keeping a backup" : " (a new file)"}
+                  </span>
+                ) : (
+                  <span>
+                    <code className="font-mono text-[13px]">{hook.shown}</code> already has the hook (line {hook.already}).
+                  </span>
+                )}
+                {canHook && (
+                  <InkBox dashed radius={8} weight={1.2} className={cn("px-3 py-2", !want.hook && "opacity-45")}>
+                    <pre className="font-mono text-[12px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{hook.lines.join("\n")}</pre>
+                  </InkBox>
+                )}
+                <span className="flex items-center gap-2 text-[13px] text-muted-foreground" role="group" aria-label="Your shell">
+                  {(["zsh", "bash", "fish"] as const).map((sh) => (
+                    <button
+                      key={sh}
+                      type="button"
+                      aria-pressed={sh === shell}
+                      className={cn("rounded px-1 underline-offset-4", sh === shell ? "font-semibold text-foreground underline decoration-[var(--hl)] decoration-2" : "hover:text-foreground")}
+                      onClick={() => sh !== shell && (setResult(null), void load(sh))}
+                    >
+                      {sh}
+                    </button>
+                  ))}
+                </span>
+              </div>
+            </li>
+          </ul>
+          {plan.shadowed && (
+            <p className="text-[13px] text-muted-foreground">
+              Another <code className="font-mono text-[12px]">wat</code> comes first on your PATH: <code className="font-mono text-[12px] [overflow-wrap:anywhere]">{plan.shadowed}</code>
+            </p>
+          )}
+          <div className="flex items-center gap-4">
+            <Btn onClick={() => void make()} disabled={busy || (!doLink && !doHook)} busy={busy} className="flex-1">
+              {busy ? "Changing…" : "Make these changes"}
+            </Btn>
+            <Link onClick={() => (setOpen(false), setResult(null))} disabled={busy}>
+              Not now
+            </Link>
+          </div>
+        </div>
+      )}
+      {result && !result.ok && (
+        <p className="text-[14px] leading-snug text-pen" role="alert">
+          {result.message}
+          {result.did.length > 0 && ` (Done before that: ${result.did.join(", ")}.)`}
+        </p>
+      )}
+    </section>
   );
 }
 

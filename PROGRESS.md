@@ -90,6 +90,24 @@ How to try it, the safety rules and the checks: `README.md`.
   fixtures: 25/25, first words median 8.3 s, p90 30.1 s. Fixed: demo settings no longer say a hosted
   model drew a recorded screen; README and the demo terminal no longer suggest `wat what's ...`, which
   a real shell leaves open; the demo has a share card (`og.png`, absolute on a Vercel or SITE_URL build).
+- Packaged app (Dec 10, 09:30-10:05 UTC): `pnpm package` (electron-builder, 3 min 18 s) builds an
+  AppImage (104.8 MB), a .deb (82.1 MB) and a .tar.gz (99.4 MB; 254 MB unpacked), English locale
+  only. Fuses read back from the binary: RunAsNode on (the packaged `wat` runs on it), NodeOptions and
+  NodeCliInspect off, OnlyLoadAppFromAsar on, cookie encryption on. `apps/panel/scripts/packaged-e2e.cjs`
+  runs the packaged app under xvfb with a scratch home and `PATH=/usr/bin:/bin` (no Node): first launch
+  opens Settings, "wat in your terminal" shows the link and the exact `.zshrc` lines and touches nothing
+  before the click, then makes exactly those; a new zsh in tmux finds `wat`, a port conflict fails in
+  it, the packaged `wat` sends it, and the panel names the old-landing server that holds the port and
+  offers to stop exactly its pid. tar.gz: 12/12 with the mock model (holder named 1.4 s after
+  typing `wat`) and 12/12 with the live model at 09:49 and 10:04 UTC (10.6 s in the second, nearly all
+  of it the provider). AppImage: 12/12 with the mock. Start (tar.gz, files fresh in the page cache, 8
+  runs): bridge up 0.38-0.44 s, first-run Settings drawn 0.73-0.91 s after launch; `wat` to panel
+  0.33 s. `wat init zsh` (every new shell) takes 5 ms: the launcher prints the hook itself, and the
+  AppImage's script carries the hooks, so a new shell never opens the AppImage.
+  The .deb's files run the same way (extracted, `wat --version`, `wat init bash`). Found and fixed on
+  the way: with the NodeOptions fuse off, Electron drops `NODE_EXTRA_CA_CERTS`, so behind a
+  TLS-inspecting proxy (this sandbox) every model request failed; the main process now also trusts
+  the OS's certificate store, as Chromium does (`trust.ts`). `release.yml` passes actionlint.
 
 **Not verified here**
 - Anything macOS-only: vibrancy, the terminal making room, iTerm2/Terminal.app capture and rerun
@@ -100,9 +118,15 @@ How to try it, the safety rules and the checks: `README.md`.
   agent's tools were checked against a local model server. No signed-in Claude Code / Codex / Gemini /
   Copilot session was used. See `apps/panel/src/main/ai/README.md`.
 - CI on GitHub: the workflow mirrors `pnpm check`, but the repo has no remote yet.
+- The macOS packages (dmg and zip, arm64 and x64) and the release workflow: they build on GitHub's
+  macOS runners only, and the repo has no remote yet. Linux packages, here, always ran as root with
+  `--no-sandbox` (making a non-root user wasn't possible); the AppImage ran unpacked each time (no
+  FUSE here), so its start, 2.2 s, is slower than a mounted one; the packaged `wat` starting the app
+  when it isn't running is covered by a unit test only; the .deb was not installed.
 
 **Known gaps**
-- No packaged app (.dmg, signing, start at login): the desktop app runs from a clone.
+- The macOS app is not signed or notarized (first launch needs Open Anyway); no start at login, no
+  auto-update, no Windows build.
 - A slow model is the slowest part: the panel counts the wait, but a reasoning model's first token
   can take tens of seconds (p90 18-24 s on the tested provider in today's runs, single fixtures up
   to 132 s; lower effort did not help). No faster default model or provider was chosen or measured.

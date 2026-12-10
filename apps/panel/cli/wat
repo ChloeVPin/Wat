@@ -1,0 +1,46 @@
+#!/bin/sh
+# The `wat` command of the installed wat app (packaged as resources/cli/wat, next to wat.mjs).
+#
+# It runs the wat CLI on the app's own Electron binary in Node mode (ELECTRON_RUN_AS_NODE=1), so a
+# packaged install needs no Node. Settings > "wat in your terminal" links ~/.local/bin/wat here
+# (for an AppImage it writes a two-line script that runs the AppImage this way instead).
+#
+# That is why the app keeps Electron's RunAsNode fuse on: anything that can run programs as you
+# can also run this binary as plain Node. It is the same trade VS Code makes for its `code`
+# command. The other fuses are off: no NODE_OPTIONS, no --inspect (electron-builder.yml).
+
+# Where this script really is (the link in ~/.local/bin points here).
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in
+    /*) self=$link ;;
+    *) self=$(dirname "$self")/$link ;;
+  esac
+done
+here=$(cd "$(dirname "$self")" && pwd -P) || exit 1
+
+# `wat init <shell>` runs in every new terminal (eval "$(wat init zsh)"). The hook is plain text,
+# the same the CLI prints, so print it without starting the runtime: ~5 ms instead of ~180.
+if [ $# -eq 2 ] && [ "$1" = init ]; then
+  case $2 in
+    zsh | bash | fish) [ -f "$here/hooks/wat.$2" ] && exec cat "$here/hooks/wat.$2" ;;
+  esac
+fi
+
+if [ -x "$here/../../MacOS/wat" ]; then
+  # macOS: wat.app/Contents/Resources/cli
+  exe=$here/../../MacOS/wat
+  WAT_APP=$(cd "$here/../../.." && pwd -P)
+elif [ -n "${APPIMAGE-}" ] && [ -n "${APPDIR-}" ] && [ "${here#"$APPDIR"/}" != "$here" ]; then
+  # Inside a running AppImage: start the app from the AppImage file, not from its mount.
+  exe=$here/../../wat-app
+  WAT_APP=$APPIMAGE
+else
+  # Linux: <app>/resources/cli
+  exe=$here/../../wat-app
+  WAT_APP=$(cd "$here/../.." && pwd -P)/wat-app
+fi
+export WAT_APP
+
+ELECTRON_RUN_AS_NODE=1 exec "$exe" "$here/run.mjs" "$@"
