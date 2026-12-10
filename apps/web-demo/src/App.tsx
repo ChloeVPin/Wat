@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Duck, InkBox } from "@wat/library";
-import { PanelView, useSessions, type DetectedAgent, type SettingsBridge } from "@wat/library/host";
+import { PanelView, useSessions, type AskFn, type DetectedAgent, type SettingsBridge } from "@wat/library/host";
 import { PRESETS } from "@wat/library/model";
 import { createSim, type TermLine } from "./sim";
 import { makeAsk } from "./ask";
@@ -47,6 +47,30 @@ function demoSettings(model: () => string | null, recorded: () => boolean): Sett
   };
 }
 
+/**
+ * &slow=<ms> (the demo machine's reads take that much longer, sim.ts): the model does too, before
+ * its first word, the way a reasoning model thinks. The context still comes at once, so the panel's
+ * first frame can be watched for that long.
+ */
+const THINK = Math.max(0, Number(params.get("slow")) || 0);
+function thinking(ask: AskFn): AskFn {
+  if (!THINK) return ask;
+  return async function* (req, signal) {
+    let first = true;
+    for await (const ev of ask(req, signal)) {
+      if (first && ev.type !== "context") {
+        first = false;
+        await new Promise<void>((done) => {
+          const t = setTimeout(done, THINK);
+          signal.addEventListener("abort", () => (clearTimeout(t), done()), { once: true });
+        });
+        if (signal.aborted) return;
+      }
+      yield ev;
+    }
+  };
+}
+
 export function App() {
   const [theme, setTheme] = useState<Theme>(() => (params.get("theme") as Theme) || systemTheme());
   const [lines, setLines] = useState<TermLine[]>([]);
@@ -61,7 +85,7 @@ export function App() {
 
   const print = useCallback((more: TermLine[]) => setLines((l) => [...l, ...more].slice(-200)), []);
   const sim = useMemo(() => createSim(print), [print]);
-  const ask = useMemo(() => makeAsk(sim, { forceRecorded: params.has("recorded") }), [sim]);
+  const ask = useMemo(() => thinking(makeAsk(sim, { forceRecorded: params.has("recorded") })), [sim]);
   const { current, depth, start, back, saveState } = useSessions(ask);
   // The hosted model's name, as the demo server reports it (recorded replays have none).
   const hosted = useRef<string | null>(null);

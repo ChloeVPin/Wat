@@ -108,6 +108,19 @@ How to try it, the safety rules and the checks: `README.md`.
   the way: with the NodeOptions fuse off, Electron drops `NODE_EXTRA_CA_CERTS`, so behind a
   TLS-inspecting proxy (this sandbox) every model request failed; the main process now also trusts
   the OS's certificate store, as Chromium does (`trust.ts`). `release.yml` passes actionlint.
+- The wait while a model thinks (Dec 10, later): the panel's first frame comes from what the model
+  was sent, at once: a failure's command, exit and the one line wat circles (picked locally: an error
+  code, else the first error/fatal/failed line, else the last line), a question in its own words over
+  the shape of its likely screen. The footer says only what is true ("Reading the error", "Working out
+  a fix, 6s", "Writing the screen"), and where the screen came from only once there is one. Real
+  Electron app: the frame was up 28-40 ms after the panel showed (e2e check, limit 150 ms). The
+  hand-over keeps the circled line when the screen shows it, else erases; looked at frame by frame,
+  2x, light and dark (live port fix, recorded disk). Reads start while the model thinks (reads only,
+  arguments from the context, 15 s, any change clears them): program complete -> disk data on screen
+  292 ms vs 463 ms without (mock model, median of 5), 52 ms vs 487 ms with the live model (one run
+  each); the e2e checks the port read was taken from the early read and that every read after the kill
+  went to the machine. After a rerun was typed, the card says "Running on :PORT" (with Open) once a
+  read finds the server there.
 
 **Not verified here**
 - Anything macOS-only: vibrancy, the terminal making room, iTerm2/Terminal.app capture and rerun
@@ -127,9 +140,10 @@ How to try it, the safety rules and the checks: `README.md`.
 **Known gaps**
 - The macOS app is not signed or notarized (first launch needs Open Anyway); no start at login, no
   auto-update, no Windows build.
-- A slow model is the slowest part: the panel counts the wait, but a reasoning model's first token
-  can take tens of seconds (p90 18-24 s on the tested provider in today's runs, single fixtures up
-  to 132 s; lower effort did not help). No faster default model or provider was chosen or measured.
+- A slow model is the slowest part: the panel shows the first frame and counts the wait, and reads
+  start early, but a reasoning model's first token can take tens of seconds (p90 18-24 s on the
+  tested provider in today's runs, single fixtures up to 132 s; lower effort did not help). No
+  faster default model or provider was chosen or measured.
 - The GIF screen shows the film strip and the size, not a frame of the clip itself.
 - `command_rerun` types into tmux (default server), iTerm2 and Terminal.app. In kitty, WezTerm,
   Zellij, Ghostty, VS Code, or tmux on a custom socket, it copies the command to the clipboard

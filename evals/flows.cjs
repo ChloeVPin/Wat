@@ -228,6 +228,29 @@ for (const [id, label, steps, done, machine, opts = {}] of FIXES) {
   }).query = `&fail-tool=${tool}`;
 }
 
+// After a rerun, where the app runs now: what wat did (typed it) until a read of the port finds it
+// listening, then "Running on :3001" and a real open_url to it.
+flow("port: after Use 3001 instead, the panel says where the app runs, once a read says so, and Open opens it", [], async (t, g) => {
+  const h = await g.run("Use 3001 instead");
+  await g.press(h);
+  await g.waitPhase(h, "done");
+  const line = g.screen.locator("[data-wat-running], p:has-text('Watching :3001')").first();
+  const before = ((await line.textContent({ timeout: 2000 }).catch(() => "")) ?? "").replace(/\s+/g, " ");
+  const listening = (await g.machine()).ports.some((p) => p.port === 3001);
+  t.ok(/Typed into your terminal\. Watching :3001/.test(before) && !listening, `before anything listens on 3001 it says only what it did (${before})`);
+  const running = g.screen.locator('[data-wat-running="3001"]');
+  await running.waitFor({ timeout: 8000 }).catch(() => {});
+  const said = ((await running.textContent().catch(() => "")) ?? "").replace(/\s+/g, " ");
+  const owner = (await g.machine()).ports.find((p) => p.port === 3001);
+  t.ok(owner && said.includes(`Running on :3001, new-app (pid ${owner.pid})`), `then where it runs, as the read found it (${said})`);
+  t.ok((await g.calls("port_owner")).some((c) => c.args?.port === 3001), "found by reading port 3001");
+  await g.button("Open localhost:3001").click();
+  await g.page.waitForTimeout(300);
+  const opened = (await g.mutations()).filter((c) => c.tool === "open_url");
+  t.eq(opened.map((c) => c.args), [{ url: "http://localhost:3001" }], "Open opens it, with a real open_url");
+  t.eq((await g.mutations()).map((c) => c.tool), ["command_rerun", "open_url"], "and nothing else ran");
+});
+
 // Once a fix that changed the machine worked, the header's red exit code is history: struck, grey.
 // A look (open, copy) leaves it red: nothing is fixed yet.
 flow("port: once fixed, the header's exit 1 is struck out; a look leaves it red", [], async (t, g) => {
@@ -749,20 +772,109 @@ flow("port: What wat sent shows the context, and never file contents", [], async
 });
 
 flow("port: a model that thinks before it writes is timed in the footer, not left silent", [], async (t, g) => {
+  const waited = g.page.locator("footer [data-wat-waited]");
+  t.eq(await waited.textContent().catch(() => ""), "Reading the error", "first it says what it is doing, with nothing to count yet");
   // (a ticking count is motion, which the frozen gallery leaves out: unfreeze it for this one)
   await g.page.evaluate(() => document.documentElement.removeAttribute("data-still"));
-  const waited = g.page.locator("footer [data-wat-waited]");
-  await waited.waitFor({ timeout: 8000 }).catch(() => {});
-  const shown = /^Waiting on the model, (\d+)s$/.exec((await waited.textContent().catch(() => "")) ?? "");
-  t.ok(shown, "the footer counts the wait");
-  t.ok(shown && Number(shown[1]) >= 3, `only once the wait is long enough to wonder about (${shown?.[1]}s)`);
+  await g.page.waitForFunction(() => /^Working out a fix, \d+s$/.test(document.querySelector("footer [data-wat-waited]")?.textContent ?? ""), null, { timeout: 8000 }).catch(() => {});
+  const shown = /^Working out a fix, (\d+)s$/.exec((await waited.textContent().catch(() => "")) ?? "");
+  t.ok(shown, `then it counts the wait, in whole seconds (${await waited.textContent().catch(() => "")})`);
+  t.ok(shown && Number(shown[1]) >= 2, `once there is a wait to count (${shown?.[1]}s)`);
   t.eq(await waited.getAttribute("aria-hidden").catch(() => null), "true", "the ticking count stays out of the screen reader's live region");
+  t.eq(await g.page.locator("header [role=status]").first().textContent(), "Reading the error", "a screen reader hears what it is doing, once");
 }).query = "&cut=0";
+
+/* The first frame: what the panel draws the moment it is asked, from what the model is sent, and
+   nothing more. A failure's one telling line circled; a question in its own words over the shape
+   of the screen it most likely gets; nothing about where the screen will come from. */
+flow("port: the first frame circles the failed command's own line, from what the model was sent", [], async (t, g) => {
+  const frame = g.screen.locator('[data-wat-first="failure"]');
+  t.ok(await frame.isVisible(), "the failure's first frame is up");
+  const line = ((await frame.locator("[data-wat-first-line]").textContent()) ?? "").replace(/\s+/g, " ").trim();
+  t.eq(line, "Error: listen EADDRINUSE: address already in use :::3000", "the line wat would circle");
+  t.eq(((await frame.locator("[data-wat-circled]").textContent()) ?? "").trim(), "EADDRINUSE", "circled: the code that names the failure");
+  // nothing else in the frame is words: no title, no cause, no fix it hasn't been told
+  t.eq(((await frame.textContent()) ?? "").replace(/\s+/g, " ").trim(), line, "the frame says nothing but that line");
+  t.eq(await g.screen.getByRole("button").count(), 0, "and offers nothing to press");
+  t.ok(/npm run dev\s*exit 1/.test(await g.page.locator("header").first().innerText()), "the header names the command and its exit");
+  t.ok(await g.page.locator('header [data-wat-duck="reading"]').isVisible(), "the duck is reading");
+  const footer = await g.page.locator("footer [role=status]").first().textContent();
+  t.ok(!/Recorded|Live|Fallback/.test(footer ?? ""), `nothing about where the screen comes from before there is one (${footer})`);
+  // every word of it is in what the model was sent
+  await g.page.getByRole("button", { name: "What wat sent" }).click();
+  const sent = await g.page.getByRole("region", { name: "What wat sent to the model" }).innerText();
+  t.ok(sent.includes(line), "the line is in what wat sent");
+}).query = "&cut=0";
+for (const [id, shape, words] of [
+  ["disk", "disk", "what's eating my disk"],
+  ["ports", "ports", "what's running"],
+  ["branches", "branches", "which branches can I delete"],
+  ["ambiguous", "question", "clean up"],
+])
+  flow(`${id}: a question's first frame is the question, in its own words, over the shape of its screen`, [], async (t, g) => {
+    const frame = g.screen.locator(`[data-wat-first="${shape}"]`);
+    t.ok(await frame.isVisible(), `the first frame is shaped "${shape}"`);
+    t.eq(((await frame.locator("[data-wat-first-question]").textContent()) ?? "").replace(/[“”]/g, "").trim(), words, "the question as asked");
+    t.eq(((await frame.textContent()) ?? "").replace(/[“”\s]+/g, " ").trim(), words, "and nothing else said");
+    t.eq(await g.page.locator("footer [data-wat-waited]").textContent(), "Reading the question", "the footer says what it is doing");
+  }).query = "&cut=0";
+flow("home: a bare wat's first frame is the shape of the machine today, without a word", [], async (t, g) => {
+  t.ok(await g.screen.locator('[data-wat-first="home"]').isVisible(), "the home shape is up");
+  t.eq(((await g.screen.innerText()) ?? "").trim(), "", "nothing said yet");
+  t.eq(await g.page.locator("footer [data-wat-waited]").textContent(), "Taking a look", "the footer says what it is doing");
+}).query = "&cut=0";
+
+// The real thing, on the demo page: a model that thinks for 2 s (&slow=2000). The frame is up the
+// moment the panel is; the footer reads "Reading the error", then counts; the screen takes over
+// once its own words are drawn, with its title once, and only then does the footer say where it
+// came from.
+flow("port: the first frame holds while the model thinks, then the screen takes over, its title drawn once", [], async (t, g) => {
+  const page = g.page;
+  const back = page.url();
+  await page.goto(`${new URL(back).origin}/?play=port&recorded&slow=2000&theme=light`);
+  await page.evaluate(() => {
+    const log = (window.__first = { frame: null, panel: null, title: null, gone: null, titles: 0, footer: [] });
+    const t0 = performance.now();
+    const look = () => {
+      const now = Math.round(performance.now() - t0);
+      const aside = document.querySelector("aside");
+      if (log.panel == null && aside?.querySelector("main")) log.panel = now;
+      const frame = aside?.querySelector("[data-wat-first]");
+      if (log.frame == null && frame) log.frame = now;
+      if (log.frame != null && log.gone == null && !frame) log.gone = now;
+      const titles = [...(aside?.querySelectorAll("h1, h2, [role=heading]") ?? [])].filter((h) => /Port 3000 is taken/.test(h.textContent ?? "") && h.closest("[data-current]"));
+      if (log.title == null && titles.length) log.title = now;
+      log.titles = Math.max(log.titles, titles.length);
+      const f = (aside?.querySelector("footer [role=status]")?.textContent ?? "").replace(/, \d+s$/, ", Ns");
+      if (f !== (log.footer.at(-1)?.[1] ?? null)) log.footer.push([now, f]);
+    };
+    new MutationObserver(look).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
+  });
+  await page.waitForFunction(() => window.__first.gone != null && /Recorded/.test(window.__first.footer.at(-1)?.[1] ?? ""), null, { timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(600);
+  const log = await page.evaluate(() => window.__first);
+  t.ok(log.frame != null && log.panel != null && log.frame - log.panel <= 150, `the frame is up with the panel (${log.frame - log.panel} ms after)`);
+  t.ok(log.title != null && log.title - log.frame >= 1800, `and holds while the model thinks (${log.title - log.frame} ms)`);
+  t.ok(log.gone != null && log.gone >= log.title && log.gone - log.title <= 1200, `the screen takes over once its words are drawn (frame gone ${log.gone - log.title} ms after the title)`);
+  t.eq(log.titles, 1, "the title is drawn once");
+  const said = log.footer.map(([, f]) => f).filter(Boolean);
+  const source = said.findIndex((f) => /Recorded|Live/.test(f));
+  t.ok(said[0] === "Reading the error", `the footer starts with what wat is doing (${said.join(" → ")})`);
+  t.ok(source > 0 && said.slice(source).every((f) => /Recorded/.test(f)), "and says where the screen came from once, at the end");
+  t.ok(log.footer[source]?.[0] >= log.title, `not before there is a screen (said at ${log.footer[source]?.[0]} ms, title at ${log.title} ms)`);
+  t.ok(said.slice(0, source).every((f) => /^(Reading the error|Working out a fix(, Ns)?|Writing the screen(, Ns)?|Checking your machine(, Ns)?)$/.test(f)), "every step before it says what wat is doing, and elapsed time only");
+  // back to the gallery page, for the checks every flow ends with
+  await page.goto(back);
+  await page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
+});
 flow("disk: once the model has started, the footer says the screen is being written until a piece of it shows", [], async (t, g) => {
   await g.page.evaluate(() => document.documentElement.removeAttribute("data-still"));
   const waited = g.page.locator("footer [data-wat-waited]");
   await waited.waitFor({ timeout: 8000 }).catch(() => {});
-  t.ok(/^Writing the screen, \d+s$/.test((await waited.textContent().catch(() => "")) ?? ""), "the count names what it is waiting for");
+  t.ok(/^Writing the screen(, \d+s)?$/.test((await waited.textContent().catch(() => "")) ?? ""), "it says what it is waiting for");
+  // seconds only once there are some to count
+  const counted = await g.page.waitForFunction(() => /^Writing the screen, \d+s$/.test(document.querySelector("footer [data-wat-waited]")?.textContent ?? ""), null, { timeout: 8000 }).then(() => true, () => false);
+  t.ok(counted, "the count names what it is waiting for");
 }).query = "&cut=0.5";
 
 /* Data truth: a screen says nothing about the machine before its reads are back, says so when a

@@ -4,6 +4,9 @@ import { cleanLang } from "../model";
 
 export type AskEvent =
   | { type: "context"; context: WatContext }
+  /** the first of the context, as soon as it is known (the desktop app sends it before the slower
+   *  git and project facts): the same redacted question and command the model will be sent */
+  | { type: "facts"; question: string | null; last: WatContext["last"] }
   | { type: "text"; delta: string }
   | { type: "source"; source: "live" | "recorded"; model?: string }
   | { type: "error"; message: string }
@@ -21,6 +24,9 @@ export type Session = {
   id: string;
   question: string | null;
   context: WatContext | null;
+  /** the question and command of `context`, before the rest of it has been gathered; the panel's
+   *  first frame is drawn from it */
+  facts?: { question: string | null; last: WatContext["last"] } | null;
   raw: string;
   lang: string;
   streaming: boolean;
@@ -113,6 +119,7 @@ export function useSessions(ask: AskFn, opts: { persist?: boolean } = {}) {
         for await (const ev of ask({ question, context }, ctl.signal)) {
           if (ctl.signal.aborted) return;
           if (ev.type === "context") patch(id, (s) => ({ ...s, context: ev.context }));
+          else if (ev.type === "facts") patch(id, (s) => ({ ...s, facts: { question: ev.question, last: ev.last } }));
           else if (ev.type === "source") patch(id, (s) => ({ ...s, source: ev.source, model: ev.model ?? null }));
           else if (ev.type === "error") patch(id, (s) => ({ ...s, error: ev.message }));
           else if (ev.type === "program") patch(id, (s) => ({ ...s, raw: ev.text, lang: cleanLang(ev.text) }));

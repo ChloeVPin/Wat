@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { Renderer } from "@openuidev/react-lang";
 import { cn } from "cn";
 import { watLibrary } from "../library";
@@ -7,8 +8,11 @@ import { Duck, Eraser, Mascot, ReadyScene, type MascotState } from "../ink/art";
 import type { Session } from "./sessions";
 import { isMutation } from "@wat/tools/specs";
 import { ActionTools, actionInfo, Lede, mutationTools, onToolEvent, Page, ReadScope, Title, watchTools, type ActionInfo, type Mood } from "../components/shared";
-import { ScreenSkeleton } from "../components/Screen";
+import { wordsShown } from "../components/Screen";
+import { FirstFrameView, KEEP_LINE_MS, ReadingDuck, useElapsed, waitWords } from "./FirstFrame";
+import { firstFrameOf, type FirstFrame } from "./firstFacts";
 import { Settings, type SettingsBridge } from "./Settings";
+import { LookUp } from "../components/FixCard";
 import { acts, focusOn, keyboardInUse, NAV_KEYS, reveal, setKeyboardInUse, step, stops, typing, useFocusKeeper, useKeyboardInUse, useKeyGate } from "./keys";
 import { AskField, bumpLoop, KeyLayer, KeySheet } from "./KeyLayer";
 
@@ -32,7 +36,7 @@ export type PanelProps = {
 
 /** `fixed`: a fix on the screen worked, so the exit code is history, struck through in pencil. */
 function Trigger({ session, fixed }: { session: Session | null; fixed: boolean }) {
-  const last = session?.context?.last;
+  const last = session?.context?.last ?? session?.facts?.last;
   const failed = !session?.question && !!last?.cmd && !!last.exit;
   const text = session?.question ?? (failed ? last!.cmd : "");
   return (
@@ -240,44 +244,13 @@ function Bubble({ text }: { text: string }) {
 }
 
 /**
- * Whether the program so far draws anything of the screen: root's Screen([...]) and at least one of
- * the components it holds. Until then the panel can only show its loading lines (the guard holds a
- * statement back until it is whole, so a long FixCard(...) can take seconds to land after the
- * model's first word).
+ * What the first frame can show for a session: only what the model is also sent (the redacted
+ * question and command), so before the facts arrive, nothing.
  */
-function screenDrawn(lang: string): boolean {
-  const root = /^\s*root\s*=\s*Screen\(\s*\[([^\]]*)/m.exec(lang);
-  if (!root) return false;
-  const kids = root[1].split(",").map((k) => k.trim()).filter(Boolean);
-  // a component written inline (Screen([FixCard(...)])) is drawn as it streams
-  if (kids.some((k) => !/^[$A-Za-z_][\w$]*$/.test(k))) return true;
-  return kids.some((k) => new RegExp(`^\\s*${k.replace(/\$/g, "\\$")}\\s*=`, "m").test(lang));
-}
-
-/**
- * How long a screen has been on its way with nothing of it on show, in whole seconds, once that
- * is long enough to wonder whether anything is happening: a reasoning model can think for half a
- * minute before it writes a word. `writing`: the model has started (wat is waiting for the first
- * real words of the screen: a screen built from live data has none until its program is whole and
- * its Queries have run). 0 otherwise.
- */
-function useWaited(session: Session | null): { secs: number; writing: boolean } {
-  // Until the screen's first words are on show (sessions.ts times that); a session nothing times
-  // (the gallery's) counts until its screen component is in the program.
-  const shown = session?.firstPaintMs != null || (!session?.startedAt && screenDrawn(session?.lang ?? ""));
-  const waiting = !!session?.streaming && !session.error && !shown;
-  const id = session?.id;
-  const [secs, setSecs] = useState(0);
-  useEffect(() => {
-    setSecs(0);
-    if (!waiting) return;
-    const since = performance.now();
-    const t = setInterval(() => setSecs(Math.floor((performance.now() - since) / 1000)), 1000);
-    return () => clearInterval(t);
-  }, [waiting, id]);
-  // A ticking count is motion: the gallery's frozen renders (html[data-still]) leave it out.
-  const still = typeof document !== "undefined" && document.documentElement.hasAttribute("data-still");
-  return { secs: waiting && secs >= 3 && !still ? secs : 0, writing: !!session?.lang };
+function frameFor(s: Session): FirstFrame | null {
+  const known = s.context ?? s.facts;
+  if (!known) return null;
+  return firstFrameOf(known.question, known.last) ?? { kind: "home" };
 }
 
 /** A back arrow, drawn: fixed seed, so it never jitters. */
@@ -443,91 +416,211 @@ function useSeenLayout(main: RefObject<HTMLElement | null>) {
   return seen;
 }
 
-/** Crumbs the eraser leaves behind, along the line it rubs. */
-function Crumbs({ swap }: { swap: Swap }) {
+/**
+ * The eraser on its way down (up, going back) the page, set down at the start of the line and
+ * lifted off at the end, and the crumbs it leaves along the line it rubs. Inside a .wat-swap.
+ */
+function Rub({ dir, height, ms, salt }: { dir: 1 | -1; height: number; ms: number; salt: number }) {
   return (
     <>
+      <div className="wat-eraser" style={{ animationDuration: `${ms}ms` }} aria-hidden="true">
+        <div>
+          <div style={{ animation: `wat-eraser-lift ${ms}ms linear both` }}>
+            <Eraser />
+          </div>
+        </div>
+      </div>
       {Array.from({ length: 9 }, (_, i) => {
         const at = (i + 0.5) / 9;
-        const y = swap.dir === 1 ? at * swap.height : (1 - at) * swap.height;
-        const x = 18 + ((i * 37 + swap.from.id.length * 11) % 64);
-        return <span key={i} className="wat-crumb" style={{ top: y, left: `${x}%`, animationDelay: `${Math.round(at * swap.ms * 0.9)}ms`, transform: `rotate(${(i * 47) % 90}deg)` }} />;
+        const y = dir === 1 ? at * height : (1 - at) * height;
+        const x = 18 + ((i * 37 + salt * 11) % 64);
+        return <span key={i} className="wat-crumb" style={{ top: y, left: `${x}%`, animationDelay: `${Math.round(at * ms * 0.9)}ms`, transform: `rotate(${(i * 47) % 90}deg)` }} aria-hidden="true" />;
       })}
     </>
   );
 }
 
+const stillPage = () => typeof document !== "undefined" && document.documentElement.hasAttribute("data-still");
+
 /**
- * A screen's body. While it streams in, the panel's skeleton stays up until the Renderer has
- * drawn something, so there is never a blank frame between the two; when that first thing is the
- * Renderer's own copy of the same skeleton (Screen.tsx), it takes over as it is: already drawn,
- * pulsing in step (styles.css, .wat-handoff), instead of being inked on a second time.
+ * How the first frame gives way to the screen: faded through; faded through but for its circled
+ * line, which moves `dy` onto the screen's own copy of it and stays a moment ("keep"); or rubbed
+ * out with the eraser.
  */
-function Body({ busy, dim, children }: { busy: boolean; dim: boolean; children: ReactNode }) {
-  const body = useRef<HTMLDivElement>(null);
+type Handover = { how: "fade" | "keep" | "erase"; ms: number; height: number; dy: number };
+
+const sameText = (a: Element, b: Element) => (a.textContent ?? "").replace(/\s+/g, " ").trim() === (b.textContent ?? "").replace(/\s+/g, " ").trim();
+
+/**
+ * A screen's body. A screen on its way starts as its first frame (FirstFrame.tsx): what wat
+ * already knows, drawn the moment it is asked. The screen renders underneath, out of sight and out
+ * of reach, until its own first real words are drawn (what the footer's first paint times), then
+ * takes over in the same frame: at once if the first frame was barely seen; faded through if the
+ * screen sets out the line the frame circled (the line stays where it was, the pencil around it
+ * turns into the screen); otherwise rubbed out with the eraser, the way one screen gives way to the
+ * next. The two are never both in the flow, so nothing below moves twice.
+ */
+function Body({ busy, dim, frame, failed, painted, swapping, onHanded, children }: {
+  busy: boolean;
+  dim: boolean;
+  frame: FirstFrame | null;
+  /** the stream ended in an error: whatever the screen has, it shows */
+  failed: boolean;
+  /** the screen's first words have been on show before (a kept screen) */
+  painted: boolean;
+  /** the panel's own eraser is going over the page right now */
+  swapping: boolean;
+  /** called once the screen has taken over */
+  onHanded: () => void;
+  children: ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
   const held = useRef<HTMLDivElement>(null);
-  // Loading lines that take over from the panel's skeleton come already drawn (styles.css), and
-  // stay that way once the stream ends, so they are never drawn a second time.
-  const [tookOver, setTookOver] = useState(busy);
-  if (busy && !tookOver) setTookOver(true);
+  const body = useRef<HTMLDivElement>(null);
+  // Decided once, as it mounts: a screen that already has its words (kept on the back stack,
+  // restored, finished) never shows the frame.
+  const [phase, setPhase] = useState<"first" | "handing" | "done">(() => (busy && !painted && !failed ? "first" : "done"));
+  const [hand, setHand] = useState<Handover | null>(null);
+  // Loading lines still to come in the screen arrive already drawn, the way the frame's were
+  // (styles.css, .wat-handoff), not inked a second time.
+  const [tookOver] = useState(phase === "first");
+  const latest = useRef({ frame, swapping });
+  latest.current = { frame, swapping };
+  const handOver = useRef<((sync: boolean) => void) | null>(null);
+  /** the screen's copy of the circled line, held out of sight while the frame's stays */
+  const shown = useRef<HTMLElement | null>(null);
+
   useLayoutEffect(() => {
-    const b = body.current;
+    if (phase !== "first") return;
+    const x = box.current;
     const k = held.current;
-    if (!b || !k) return;
-    const since = performance.now();
-    let gone = false;
-    // (the skeleton's own strokes end their draw-on too: only its fade counts)
-    const faded = (e: AnimationEvent) => {
-      if (e.target !== k || !gone) return;
-      k.hidden = true;
-      k.removeEventListener("animationend", faded);
+    const b = body.current;
+    if (!x || !k || !b || typeof MutationObserver === "undefined") return;
+    const born = performance.now();
+    let done = false;
+    // The screen is held out of sight behind the frame from here (before the first paint), not
+    // from its first render: a screen that already has its words at mount (a failure's title)
+    // never sits in a hidden layer, so it lays out and paints exactly as it would with no frame.
+    const live = b.parentElement!;
+    const HIDE = ["invisible", "absolute", "inset-x-0", "top-0"];
+    const hide = (on: boolean) => {
+      for (const c of HIDE) live.classList.toggle(c, on);
+      live.inert = on;
+      if (on) live.setAttribute("aria-hidden", "true");
+      else live.removeAttribute("aria-hidden");
     };
-    // These observers run before paint, so the hand-over lands in one frame. The
-    // panel's skeleton leaves the flow where it stands (the screen takes its place) and fades out
-    // over what is arriving: a screen's own loading lines need a frame to measure themselves, and
-    // this way that frame is never blank.
-    const sync = () => {
-      // drawn: something you can see, and no loading line still waiting to measure itself
-      const unmeasured = [...b.querySelectorAll(".animate-pulse > svg")].some((svg) => !svg.querySelector("path"));
-      const drawn = b.offsetHeight > 0 && !unmeasured && !!(b.querySelector("path, img") || b.textContent?.trim());
-      if (drawn === gone) return;
-      gone = drawn;
-      if (drawn) {
-        b.style.setProperty("--held", `${-Math.round(performance.now() - since)}ms`);
-        // The same skeleton, from the Screen: it simply takes over (two of them would double the lines).
-        if (b.querySelector('[aria-label="Building the screen"]')) return void (k.hidden = true);
-        Object.assign(k.style, { position: "absolute", left: "0", right: "0", top: `${k.offsetTop}px`, pointerEvents: "none", animation: "wat-fade-out 220ms ease-out forwards" });
-        k.addEventListener("animationend", faded);
-      } else {
-        k.removeAttribute("style");
-        k.hidden = false;
-      }
-    };
-    sync();
-    const ro = new ResizeObserver(sync);
-    ro.observe(b);
-    const mo = new MutationObserver(sync);
-    mo.observe(b, { childList: true, subtree: true });
-    return () => {
-      ro.disconnect();
+    const go = (sync: boolean) => {
+      if (done) return;
+      done = true;
       mo.disconnect();
-      k.removeEventListener("animationend", faded);
+      const seen = performance.now() - born;
+      b.style.setProperty("--held", `${-Math.round(seen)}ms`);
+      let next: Handover | null = null;
+      // barely seen, or no motion wanted: the screen is simply there
+      if (seen >= 160 && !stillPage() && !reducedMotion()) {
+        const { swapping: sw } = latest.current;
+        // the line the frame circled, set out the same way on the screen (FixCard's evidence)
+        const mine = k.querySelector("[data-wat-first-line]");
+        const theirs = mine ? [...b.querySelectorAll("pre")].find((p) => sameText(p, mine)) : undefined;
+        if (mine && theirs) {
+          const dy = Math.round(theirs.getBoundingClientRect().top - mine.getBoundingClientRect().top);
+          // the screen's copy stays out of sight until the frame's has moved onto it and the
+          // screen's own ring is drawn, then the two cross
+          theirs.style.visibility = "hidden";
+          shown.current = theirs;
+          next = { how: "keep", ms: KEEP_LINE_MS, height: 0, dy };
+        } else if (sw || seen < 700) next = { how: "fade", ms: 200, height: 0, dy: 0 };
+        else {
+          // the eraser rubs down to the end of the taller of the two, as far as can be seen
+          const main = x.closest("main");
+          const visible = main ? main.getBoundingClientRect().bottom - x.getBoundingClientRect().top : 600;
+          const height = Math.round(Math.max(120, Math.min(visible, Math.max(k.offsetHeight, b.offsetHeight) + 20)));
+          next = { how: "erase", ms: Math.round(Math.min(520, Math.max(320, 180 + height * 0.55))), height, dy: 0 };
+        }
+      }
+      // (measured above with the screen still where it will be: on top, out of sight)
+      const apply = () => {
+        hide(false);
+        setHand(next);
+        setPhase(next ? "handing" : "done");
+      };
+      // (from an observer, before the frame is painted: the words and the hand-over land together)
+      if (sync) flushSync(apply);
+      else apply();
     };
-  }, [busy]);
+    handOver.current = go;
+    const mo = new MutationObserver(() => wordsShown(b) && go(true));
+    mo.observe(b, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "aria-busy", "class"] });
+    if (wordsShown(b)) go(false);
+    else hide(true);
+    return () => {
+      done = true;
+      mo.disconnect();
+      hide(false);
+      handOver.current = null;
+    };
+  }, [phase]);
+
+  // A stream that ended in an error shows what it got. One that ended whole is waiting on the
+  // machine's answers to fill in; a screen with no words at all still gets its turn.
+  useEffect(() => {
+    if (phase !== "first") return;
+    if (failed) return handOver.current?.(false);
+    if (busy) return;
+    const t = setTimeout(() => handOver.current?.(true), 6000);
+    return () => clearTimeout(t);
+  }, [phase, failed, busy]);
+
+  useEffect(() => {
+    if (phase !== "handing" || !hand) return;
+    const show = () => {
+      const p = shown.current;
+      shown.current = null;
+      if (!p) return;
+      p.style.removeProperty("visibility");
+      p.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "ease-out" });
+    };
+    const cross = hand.how === "keep" ? setTimeout(show, hand.ms - 160) : 0;
+    const t = setTimeout(() => setPhase("done"), hand.ms + 60);
+    return () => {
+      clearTimeout(cross);
+      clearTimeout(t);
+      show();
+    };
+  }, [phase, hand]);
+
+  const told = useRef(false);
+  useLayoutEffect(() => {
+    if (phase === "first" || told.current) return;
+    told.current = true;
+    onHanded();
+  });
+
+  const erasing = phase === "handing" && hand?.how === "erase";
+  const fading = phase === "handing" && hand?.how === "fade";
+  const keeping = phase === "handing" && hand?.how === "keep";
+  const timing = hand && phase === "handing" ? { animationDuration: `${hand.ms}ms` } : undefined;
   return (
-    <>
-      {/* (one wrapper deeper than the Renderer's root, so styles.css's "no 70% fade" rule leaves its pulse alone) */}
-      {busy && (
-        <div ref={held}>
-          <div>
-            <ScreenSkeleton />
-          </div>
+    <div ref={box} className={cn("relative", erasing && "wat-swap")} style={erasing ? ({ "--vh": `${hand.height}px` } as CSSProperties) : undefined}>
+      {phase !== "done" && (
+        <div
+          ref={held}
+          className={erasing ? "wat-leaving absolute inset-x-0 top-0" : fading ? "pointer-events-none absolute inset-x-0 top-0 animate-[wat-fade-out_200ms_ease-out_forwards]" : keeping ? "pointer-events-none absolute inset-x-0 top-0 z-[1]" : undefined}
+          style={erasing ? timing : undefined}
+          aria-hidden={phase === "handing" || undefined}
+          data-wat-first-frame=""
+        >
+          <FirstFrameView frame={frame} keep={keeping ? hand.dy : null} />
         </div>
       )}
-      <div ref={body} className={cn(dim && "pointer-events-none opacity-40 transition-opacity duration-300", tookOver && "wat-handoff")}>
-        {children}
+      {/* (out of sight while the frame is up: set by the effect above, before it is painted) */}
+      <div className={erasing ? "wat-arriving" : undefined} style={erasing ? timing : undefined}>
+        <div ref={body} className={cn(dim && "pointer-events-none opacity-40 transition-opacity duration-300", tookOver && "wat-handoff")}>
+          {children}
+        </div>
       </div>
-    </>
+      {erasing && <Rub dir={1} height={hand.height} ms={hand.ms} salt={5} />}
+    </div>
   );
 }
 
@@ -535,6 +628,12 @@ export function PanelView(p: PanelProps) {
   const { session } = p;
   const system = useSystemTheme();
   const tools = useMemo(() => watchTools(p.toolProvider, isMutation), [p.toolProvider]);
+  // A screen's own look at the machine, outside its program (a reran server coming up): reads only.
+  const lookUp = useMemo(
+    () => (tool: string, args: Record<string, unknown>) =>
+      isMutation(tool) || !p.toolProvider[tool] ? Promise.reject(new Error("Screens can only read here.")) : p.toolProvider[tool]!(args),
+    [p.toolProvider],
+  );
   const root = useRef<HTMLDivElement>(null);
   const [showSent, setShowSent] = useState(false);
   const [toast, setToast] = useState("");
@@ -657,7 +756,20 @@ export function PanelView(p: PanelProps) {
   }, [swap]);
   // In settings the duck is about the settings: a failed screen underneath doesn't worry it.
   const duck = useDuck(settingsOpen || sheetOpen ? null : session, command);
-  const waited = useWaited(session);
+  // The first frame is up until the screen takes over (Body): meanwhile the footer says what wat
+  // is doing, and nothing about where the screen comes from, which there isn't one to say it of.
+  const [handed, setHanded] = useState<ReadonlySet<string>>(() => new Set());
+  const handedFor = (id: string) => () =>
+    setHanded((h) => {
+      if (h.has(id)) return h;
+      const next = new Set(h).add(id);
+      if (next.size > 40) next.delete(next.values().next().value!);
+      return next;
+    });
+  const firstUp = !!session && !handed.has(session.id) && !(session.error && !session.lang);
+  const frame = useMemo(() => (session ? frameFor(session) : null), [session?.question, session?.context, session?.facts]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stage = !session?.lang ? "thinking" : session.streaming ? "writing" : "reading";
+  const waitedSecs = useElapsed(session?.startedAt ?? 0, firstUp);
   const fixed = useFixed(session?.id ?? null, mainRef);
 
   // Focus never gets lost: a new screen hands it to its first control, a finished action to the
@@ -867,7 +979,16 @@ export function PanelView(p: PanelProps) {
           </button>
         </p>
       )}
-      <Body busy={!!s.streaming} dim={!!s.fixing}>
+      <Body
+        busy={!!s.streaming}
+        dim={!!s.fixing}
+        frame={frameFor(s)}
+        failed={!!s.error}
+        painted={s.firstPaintMs != null}
+        swapping={!!swap && s.id === session?.id}
+        onHanded={handedFor(s.id)}
+      >
+      <LookUp.Provider value={lookUp}>
       <ActionTools.Provider value={judgeFor(s.lang)}>
       {/* Until the first of the program arrives there is nothing to render: the skeleton above stands in. */}
       {/* Each screen counts its own reads, so it knows when its data is in (shared.tsx, useSettled). */}
@@ -890,6 +1011,7 @@ export function PanelView(p: PanelProps) {
         }}
       />}</ReadScope>}
       </ActionTools.Provider>
+      </LookUp.Provider>
       </Body>
       </div>
     );
@@ -921,7 +1043,8 @@ export function PanelView(p: PanelProps) {
         )}
         <span className="relative -my-1 -ml-1 flex shrink-0">
           <button type="button" className="rounded-lg" onClick={duck.poke} aria-label="wat's duck. Click for a tip." title="Quack">
-            <Mascot state={duck.state} beat={duck.beat} size={44} />
+            {/* reading what it was given, until the model starts writing */}
+            {firstUp && duck.state === "writing" && !session?.lang ? <ReadingDuck size={44} /> : <Mascot state={duck.state} beat={duck.beat} size={44} />}
           </button>
           {duck.tip && <Bubble text={duck.tip} />}
         </span>
@@ -933,7 +1056,11 @@ export function PanelView(p: PanelProps) {
         ) : (
           <Trigger session={session} fixed={fixed} />
         )}
-        {session?.streaming && <span className="sr-only" role="status">Writing the screen</span>}
+        {firstUp ? (
+          <span className="sr-only" role="status">{waitWords(frame, stage, 0)}</span>
+        ) : (
+          session?.streaming && <span className="sr-only" role="status">Writing the screen</span>
+        )}
         {p.settings && (
           <button
             ref={gearRef}
@@ -997,19 +1124,7 @@ export function PanelView(p: PanelProps) {
                 </div>
               );
             })}
-            {swap && (
-              <>
-                <div className="wat-eraser" style={{ animationDuration: `${swap.ms}ms` }} aria-hidden="true">
-                  <div>
-                    {/* set down at the start of the line and lifted off at the end, not popped in and out */}
-                    <div style={{ animation: `wat-eraser-lift ${swap.ms}ms linear both` }}>
-                      <Eraser />
-                    </div>
-                  </div>
-                </div>
-                <Crumbs swap={swap} />
-              </>
-            )}
+            {swap && <Rub dir={swap.dir} height={swap.height} ms={swap.ms} salt={swap.from.id.length} />}
           </div>
         )}
         </div>
@@ -1047,10 +1162,11 @@ export function PanelView(p: PanelProps) {
         )}
         <span role="status" aria-live="polite" className={cn("min-w-0 pr-2 text-right leading-tight text-balance [overflow-wrap:anywhere] line-clamp-2", toast && "animate-[wat-row-open_220ms_both] text-foreground")} key={toast ? `t:${toast}` : "status"}>
           {toast ||
-            (waited.secs ? (
-              // ticks once a second, so it stays out of what a screen reader reads ("Writing the screen" covers it)
+            (firstUp ? (
+              // elapsed time only, never progress it can't know; it ticks once a second, so it stays
+              // out of what a screen reader reads (the header's status says the same, once)
               <span aria-hidden="true" className="tabular-nums" data-wat-waited="">
-                {waited.writing ? "Writing the screen" : "Waiting on the model"}, {waited.secs}s
+                {waitWords(frame, stage, waitedSecs)}
               </span>
             ) : dataError
               ? "Some live data didn't load."

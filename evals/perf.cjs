@@ -2,7 +2,9 @@
 // and a sandboxed machine, and prints:
 //   bundle     what the renderer and the main process load (raw and gzip)
 //   cold start launch -> main ready (bridge up) -> renderer painted, hidden and warm
-//   wat        `wat what's eating my disk` typed -> panel shown -> first screen painted -> done
+//   wat        `wat what's eating my disk` typed -> panel shown -> first screen painted -> done -> data
+//              (and program complete -> data on screen; WAT_PREFETCH=0 measures it without the reads
+//              wat starts while the model thinks)
 //   stream     renderer main-thread time while a screen streams in, per program update
 //   render     DiskMap with 70 folders: show all rows, select none, select everything
 //   memory     every Electron process (working set), renderer JS heap, main heap
@@ -198,6 +200,7 @@ async function once(n, live) {
     const ask = async (args, sel, data) => {
       await win.evaluate(([s, d]) => window.__perf.arm(s, d), [sel, data]);
       const m0 = await metrics(cdp);
+      const logged = (await app.evaluate(() => globalThis.__watReads?.length ?? 0)) || 0;
       const start = Date.now();
       const cli = spawnSync(process.execPath, [CLI, ...args], { cwd: HOME, env, encoding: "utf8", timeout: 30000 });
       const cliMs = Date.now() - start;
@@ -209,8 +212,11 @@ async function once(n, live) {
       const { t, n, longMs, gaps } = await win.evaluate(() => ({ t: window.__perf.t, n: window.__perf.longtasks, longMs: window.__perf.longMs, gaps: window.__perf.gaps }));
       const rel = (k) => (t[k] ? t[k] - start : null);
       const h = screens.shift() ?? {};
+      // Reads started while the model thought (prefetch.ts) that the screen took (hit) or made itself (miss).
+      const log = ((await app.evaluate(() => globalThis.__watReads ?? []).catch(() => [])) || []).slice(logged);
+      const reads = { prefetched: log.filter((e) => e.kind === "prefetch").length, hit: log.filter((e) => e.kind === "hit").length, miss: log.filter((e) => e.kind === "miss").length };
       const frames = { n: gaps.length, worst: gaps.length ? Math.max(...gaps) : null, dropped: gaps.filter((g) => g > 34).length };
-      return { ok: cli.status === 0, cliMs, slot: rel("slot"), screen: rel("screen"), content: rel("content"), data: rel("data"), done: rel("done"), cost: delta(m0, m1), longtasks: n, longMs, frames, model: { firstToken: h.firstToken ?? null, firstPaint: h.firstPaint ?? null } };
+      return { ok: cli.status === 0, cliMs, slot: rel("slot"), screen: rel("screen"), content: rel("content"), data: rel("data"), done: rel("done"), reads, cost: delta(m0, m1), longtasks: n, longMs, frames, model: { firstToken: h.firstToken ?? null, firstPaint: h.firstPaint ?? null } };
     };
     r.disk = await ask(["what's eating my disk"], '[aria-label="Folders by size"]', `Show all ${JUNK}`);
     await sleep(1000); // let the draw-on finish
@@ -304,6 +310,8 @@ async function memory(app, cdp) {
   console.log(`  ${"".padEnd(38)} ${"cli".padStart(7)} ${"slot".padStart(7)} ${"screen".padStart(7)} ${"content".padStart(7)} ${"done".padStart(7)} ${"data".padStart(7)}`);
   row("wat what's eating my disk (first ask)", "disk");
   row("wat (second ask, eraser swap)", "home");
+  // The wait a prefetch can take away: the program is whole, the screen's read is still out.
+  console.log(`  program complete -> data on screen (disk, ${JUNK} folders)  ${ms(med((r) => (r.disk.data != null && r.disk.done != null ? r.disk.data - r.disk.done : null)))}  (reads started early ${med((r) => r.disk.reads.prefetched)}, taken by the screen ${med((r) => r.disk.reads.hit)}, made by it ${med((r) => r.disk.reads.miss)}${process.env.WAT_PREFETCH === "0" ? "; WAT_PREFETCH=0" : ""})`);
   console.log(`  of which the model (main process, from the request): first token ${ms(med((r) => r.disk.model.firstToken))} / ${ms(med((r) => r.home.model.firstToken))}, first paint ${ms(med((r) => r.disk.model.firstPaint))} / ${ms(med((r) => r.home.model.firstPaint))}`);
 
   console.log("\nstreaming (renderer main thread from the ask until the stream ends, median; home includes the eraser swap)");
@@ -327,7 +335,7 @@ async function memory(app, cdp) {
     live = await once(0, true).catch((e) => ({ error: String(e) }));
     console.log("\nlive model (one run; network and model time)");
     if (live.error) console.log(`  failed: ${live.error}`);
-    else console.log(`  disk: slot ${ms(live.disk.slot)}, first screen ${ms(live.disk.screen)}, content ${ms(live.disk.content)}, done ${ms(live.disk.done)}; home: first screen ${ms(live.home.screen)}, done ${ms(live.home.done)}`);
+    else console.log(`  disk: slot ${ms(live.disk.slot)}, first screen ${ms(live.disk.screen)}, content ${ms(live.disk.content)}, done ${ms(live.disk.done)}, data ${ms(live.disk.data)} (program complete -> data ${ms(live.disk.data != null && live.disk.done != null ? live.disk.data - live.disk.done : null)}; reads taken ${live.disk.reads.hit}, made ${live.disk.reads.miss}); home: first screen ${ms(live.home.screen)}, done ${ms(live.home.done)}`);
   }
   if (JSON_OUT) fs.writeFileSync(JSON_OUT, JSON.stringify({ panel: PANEL, bundle: { ...b, files: b.files }, runs, live }, null, 2));
 })().catch((e) => {

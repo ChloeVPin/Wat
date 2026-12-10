@@ -128,6 +128,20 @@ const portOpen = (port) =>
     type("wat run -- npm run dev");
     for (let i = 0; i < 40 && !/EADDRINUSE/.test(tmux("capture-pane", "-p", "-t", session).stdout); i++) await sleep(250);
     check("npm run dev fails in the pane", /EADDRINUSE/.test(tmux("capture-pane", "-p", "-t", session).stdout));
+    // The first frame: when the panel shows, the failed line is already there, circled, before the
+    // model has said anything. Main notes when the window shows; the page notes when the line lands.
+    await app.evaluate(({ BrowserWindow }) => {
+      globalThis.__watShownAt = null;
+      for (const w of BrowserWindow.getAllWindows()) w.once("show", () => (globalThis.__watShownAt ??= Date.now()));
+    });
+    await win.evaluate(() => {
+      window.__watFirst = null;
+      const look = () => {
+        const el = !window.__watFirst && document.querySelector("[data-wat-first-line]");
+        if (el) window.__watFirst = { at: Date.now(), line: el.textContent, circled: el.querySelector("[data-wat-circled]")?.textContent ?? "" };
+      };
+      new MutationObserver(look).observe(document.documentElement, { subtree: true, childList: true });
+    });
     type("wat");
     // The user is still typing as the panel appears: Enter and digits among letters, 70 ms apart,
     // until well after the fix is on screen. The panel shows without taking focus, so these keys
@@ -156,6 +170,14 @@ const portOpen = (port) =>
     check("opening the panel clears the duck's notice", (await duck()) === null);
     const shown = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), focused: w.isFocused() })));
     check("the panel shows without taking the keys from the terminal", shown.some((w) => w.visible) && !shown.some((w) => w.focused), JSON.stringify(shown));
+    const shownAt = await app.evaluate(() => globalThis.__watShownAt);
+    const first = await win.evaluate(() => window.__watFirst);
+    const firstIn = first && shownAt ? first.at - shownAt : null;
+    check(
+      "the first frame (the failed line, EADDRINUSE circled) is up within 150 ms of the panel showing",
+      firstIn !== null && firstIn <= 150 && /EADDRINUSE/.test(first.line) && first.circled.trim() === "EADDRINUSE",
+      first ? `${firstIn} ms after the panel showed: "${first.line.trim().slice(0, 80)}"` : `never seen (panel shown: ${!!shownAt})`,
+    );
     await shot("1-port");
     check("FixCard shows Kill it and rerun", await kill.isVisible().catch(() => false));
     const oldPid = Number(fs.readFileSync(path.join(DEMO, ".pids"), "utf8").split("\n").find((l) => l.includes("old-landing"))?.split("\t")[0] || 0);
@@ -187,6 +209,32 @@ const portOpen = (port) =>
     }
     check("npm run dev was typed back into the pane", /npm run dev[\s\S]*npm run dev/.test(paneText()));
     check("new-app now serves the port", /new-app/.test(body));
+    // After the rerun was typed, the card says where the app now runs, once a read of the port says
+    // so (new-app, not the old-landing it stopped), with an Open button (not pressed here).
+    const runs = win.locator(`[data-wat-running="${demoPort}"]`);
+    await runs.waitFor({ timeout: 8000 }).catch(() => {});
+    const runsText = (await runs.innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+    const openBtn = await runs.getByRole("button", { name: `Open localhost:${demoPort}` }).count().catch(() => 0);
+    check(`after the rerun the card says "Running on :${demoPort}", new-app, with Open`, runsText.startsWith(`Running on :${demoPort}`) && /new-app/.test(runsText) && !/old-landing/.test(runsText) && openBtn === 1, runsText || "(no line)");
+    // Reads started while the model thought: the port in the error was read early and the screen
+    // took that answer. Nothing read before a change is ever served after it: every read the card
+    // made of the port after the kill went to the machine.
+    const reads = (await app.evaluate(() => globalThis.__watReads ?? [])).map((e, i) => ({ ...e, i }));
+    const ofPort = (e) => e.tool === "port_owner" && e.key.includes(`"port":${demoPort}`);
+    const pre = reads.find((e) => e.kind === "prefetch" && ofPort(e));
+    const took = pre && reads.find((e) => e.kind === "hit" && e.key === pre.key && e.ask === pre.ask && e.i > pre.i);
+    check("the port the error names was read while the model thought; the screen took that answer", !!took, reads.filter(ofPort).map((e) => e.kind).join(", ") || "no reads of the port logged");
+    const kill1 = reads.find((e) => e.kind === "mutation");
+    const stale = reads.filter((h) => h.kind === "hit").filter((h) => {
+      const p = reads.filter((e) => e.kind === "prefetch" && e.key === h.key && e.i < h.i).at(-1);
+      return !p || reads.some((m) => m.kind === "mutation" && m.i > p.i && m.i < h.i);
+    });
+    const after = kill1 ? reads.filter((e) => e.i > kill1.i && ofPort(e) && (e.kind === "hit" || e.kind === "miss")) : [];
+    check(
+      "after a change, a refetch is never served from the cache",
+      !!kill1 && after.length > 0 && after.every((e) => e.kind === "miss") && stale.length === 0,
+      `${after.length} read(s) of :${demoPort} after ${kill1?.tool ?? "no mutation"}: ${after.map((e) => e.kind).join(", ")}; ${stale.length} stale hit(s)`,
+    );
 
     // 2. Committed .env: undo, untrack, ignore.
     const api = path.join(DEMO, "api");

@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { createGuardedNodeTools, createNodeTools } from "@wat/tools/node";
 import { undoLast } from "../../../../packages/tools/src/node/undo";
-import { isMutation, TOOL_NAMES } from "@wat/tools/specs";
+import { isMutation, TOOL_NAMES, type ToolImpls } from "@wat/tools/specs";
 import { systemPrompt, watGuard } from "@wat/library/prompt";
 import { fallbackProgram, repairMessage } from "@wat/library/guard";
 import { killAllAgents } from "./ai/acp";
@@ -14,6 +14,7 @@ import { answerScreen, forScreens, type HarnessEvent } from "./ai/harness";
 import { Providers, type KeyTarget } from "./ai/providers";
 import { electronCipher, Secrets } from "./ai/secrets";
 import { buildContext, type CliContext } from "./context";
+import { planReads, ReadCache } from "./prefetch";
 import { giveBackRoom, makeRoom } from "./room";
 import { clearNotice, nudgeRoute, watchTray } from "./nudge";
 import { commandPlan, installCommand } from "./command";
@@ -36,6 +37,13 @@ const readConfig = (): Config => {
 
 const typed = createNodeTools();
 const guarded = createGuardedNodeTools();
+/** Reads started while the model thinks, for the screen to take (prefetch.ts). WAT_PREFETCH=0 turns it off. */
+const reads = new ReadCache();
+const PREFETCH = process.env.WAT_PREFETCH !== "0";
+/** The real-app e2e checks what was read when, and from where; nothing else does. Tools and arguments only, never answers. */
+(globalThis as { __watReads?: unknown }).__watReads = reads.log;
+/** Tools for the first look at the context: none answer, so it has only what the CLI sent (the facts). */
+const NOT_YET = new Proxy({}, { get: () => () => Promise.reject(new Error("not yet")) }) as ToolImpls;
 let win: BrowserWindow | null = null;
 let lastCli: CliContext | null = null;
 let system = "";
@@ -250,7 +258,22 @@ function fromPanel(e: Electron.IpcMainInvokeEvent) {
 ipcMain.handle("wat:tool", async (e, name: unknown, args: unknown) => {
   fromPanel(e);
   if (typeof name !== "string" || !(TOOL_NAMES as string[]).includes(name)) throw new Error("unknown tool");
-  const out = await guarded[name]((args ?? {}) as Record<string, unknown>);
+  const a = (args ?? {}) as Record<string, unknown>;
+  let out: unknown;
+  if (isMutation(name)) {
+    // Nothing read before a change is served after it (nor anything read while it ran).
+    reads.mutated(name);
+    try {
+      out = await guarded[name](a);
+    } finally {
+      reads.mutated(name);
+    }
+  } else {
+    // A read the screen asks for that started while the model was thinking: its answer, once.
+    // (If that read failed, this one goes to the machine itself.)
+    const early = reads.take(name, a);
+    out = early ? await early.catch(() => guarded[name](a)) : await guarded[name](a);
+  }
   // Opening a URL or copying text looks at the problem; it does not fix it.
   if (explaining && isMutation(name) && name !== "open_url" && name !== "clipboard_copy" && (out as { ok?: unknown })?.ok !== false) markHandled(explaining);
   // WAT_DEBUG=1 prints every tool call; arguments are paths, pids and names, never file contents.
@@ -260,7 +283,12 @@ ipcMain.handle("wat:tool", async (e, name: unknown, args: unknown) => {
 
 ipcMain.handle("wat:undo", async (e) => {
   fromPanel(e);
-  return undoLast();
+  reads.mutated("undo");
+  try {
+    return await undoLast();
+  } finally {
+    reads.mutated("undo");
+  }
 });
 
 ipcMain.on("wat:hide", (e) => {
@@ -276,11 +304,19 @@ ipcMain.on("wat:stream", async (e, id: string, question: string | null) => {
     const blank: CliContext = { historyId: null, cmd: null, exit: null, cwd: lastCli?.cwd ?? os.homedir(), output: null, outputSource: "none", tty: lastCli?.tty ?? null, tmuxPane: lastCli?.tmuxPane ?? null, term: lastCli?.term ?? null, at: new Date().toISOString() };
     const cli: CliContext = lastCli && !(question === null && lastCli.historyId && handled.has(lastCli.historyId)) ? lastCli : blank;
     explaining = question === null && cli.exit ? cli.historyId : null;
+    reads.begin(id);
+    // What the panel can draw at once (its first frame): the question and the command, redacted
+    // exactly as the model gets them, before the git and project facts are read.
+    const facts = await buildContext(question, cli, NOT_YET);
+    send({ type: "facts", question: facts.question, last: facts.last });
     // A follow-up asked from inside the panel (a Home tile, a Chooser choice) is a new question about the same moment.
     const context = await buildContext(question, cli, typed);
     send({ type: "context", context });
     const provider = ai().resolve();
     if (provider.kind === "none") throw new Error(provider.problem);
+    // The reads its screen most likely makes, started now, while the model thinks. From the context
+    // as built (it is sent as it is), and only reads: a screen's Query takes the answer once it asks.
+    if (PREFETCH) for (const r of planReads(context)) reads.prefetch(r.tool, r.args, guarded[r.tool]);
     system ||= systemPrompt();
     // The screen is said to be live only once the model has answered: a request that fails before
     // a word (no key, rate limited, unreachable) is an error screen, not a live one.

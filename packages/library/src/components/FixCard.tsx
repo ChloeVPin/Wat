@@ -1,11 +1,11 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { defineComponent, useIsStreaming } from "@openuidev/react-lang";
+import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { defineComponent, useIsStreaming, useTriggerAction } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { bool, nodes, num, obj, str, strs, type Node } from "../util";
-import { InkPlaceholder } from "../ink/ink";
+import { InkBox, InkPlaceholder } from "../ink/ink";
 import { PenCircle } from "../ink/ink";
 import { DockerScene, MissingModuleScene, NodeVersionScene, OtherScene, PermissionScene, PushRejectedScene, SCENES, type SceneKind } from "../ink/art";
-import { RunOutcome, type Outcome, Check, Lede, Page, Skeleton, Title } from "./shared";
+import { RunOutcome, type Outcome, Check, Lede, onToolEvent, Page, Skeleton, Title } from "./shared";
 import { ActionButton, Fact, LeadAction, Notice, PortHolder, PortOwner, type Holder } from "./basics";
 
 /** A port already taken, said any of the usual ways. */
@@ -197,6 +197,81 @@ function FailureScene({ d, fixed }: { d: SceneData; fixed: boolean }) {
   }
 }
 
+/**
+ * A read the card makes outside its program: whether a server it reran has come up. The host hands
+ * over reads only (PanelView refuses anything that changes the machine); without one, the card
+ * says what it did and nothing it can't know.
+ */
+export const LookUp = createContext<((tool: string, args: Record<string, unknown>) => Promise<unknown>) | null>(null);
+
+/** How long to watch a reran server's port for it to come up. */
+const WATCH_MS = 60_000;
+
+/**
+ * Where the app runs now, after a fix typed its command back into the terminal: "Running on :3001"
+ * and a way to open it, once a read of the port finds something listening there. Until then, only
+ * what wat knows: it typed the command and is watching the port. `held`: who the card's own
+ * PortOwner (reading this same port) sees holding it now, if it is someone new; undefined when the
+ * card doesn't watch this port, and the line reads it itself.
+ */
+function RunningOn({ port, held }: { port: number; held: Holder | null | undefined }) {
+  const lookUp = useContext(LookUp);
+  const trigger = useTriggerAction();
+  const [seen, setSeen] = useState<Holder | null>(null);
+  const [gaveUp, setGaveUp] = useState(false);
+  const up = held ?? seen;
+  const watching = held === undefined && !!lookUp;
+  useEffect(() => {
+    if (!watching || seen) return;
+    let stop = false;
+    let t = 0;
+    const until = Date.now() + WATCH_MS;
+    const look = async () => {
+      const o = obj(await lookUp!("port_owner", { port }).catch(() => null));
+      if (stop) return;
+      if (o && !bool(o.free) && num(o.pid) > 0) return setSeen({ pid: num(o.pid), command: str(o.command), project: str(o.project) });
+      if (Date.now() > until) return setGaveUp(true);
+      t = window.setTimeout(look, 1500);
+    };
+    t = window.setTimeout(look, 600);
+    return () => {
+      stop = true;
+      window.clearTimeout(t);
+    };
+  }, [watching, seen, lookUp, port]);
+  const url = `http://localhost:${port}`;
+  return (
+    <div className="flex flex-col gap-3 pt-3 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_200ms_both]" data-wat-running={up ? port : undefined}>
+      <p className="text-[15px] leading-snug text-pretty text-muted-foreground" role="status" aria-live="polite">
+        {up ? (
+          <>
+            <span className="font-semibold text-foreground">Running on :{port}</span>
+            {up.project ? `, ${up.project}` : ""} (pid {up.pid}).
+          </>
+        ) : gaveUp || (held === undefined && !lookUp) ? (
+          `Typed into your terminal. Nothing is listening on :${port} yet: your terminal says why.`
+        ) : (
+          `Typed into your terminal. Watching :${port} for it to come up…`
+        )}
+      </p>
+      {up && (
+        <InkBox
+          as="button"
+          type="button"
+          radius={12}
+          weight={1.5}
+          className="flex min-h-12 items-center justify-between gap-2 px-4 py-2.5 text-left text-[17px] font-semibold transition-transform duration-100 active:translate-y-px"
+          title={url}
+          onClick={() => trigger(`Open localhost:${port}`, undefined, { type: "open_url", params: { url } })}
+          data-wat-act=""
+        >
+          Open localhost:{port}
+        </InkBox>
+      )}
+    </div>
+  );
+}
+
 export const FixCard = defineComponent({
   name: "FixCard",
   description:
@@ -272,6 +347,30 @@ export const FixCard = defineComponent({
     const livePid = bool(owner.free) ? 0 : num(owner.pid);
     const live = useMemo<Holder | null>(() => (livePid > 0 ? { pid: livePid, command: str(owner.command), project: str(owner.project) } : null), [livePid, str(owner.command), str(owner.project)]); // eslint-disable-line react-hooks/exhaustive-deps
     const quiet = pictured || portToCome;
+    // A fix that typed the command back into the terminal (a rerun that went to the clipboard is a
+    // note, and only copied it): which port the app should now come up on. The rerun's own PORT,
+    // else the port the card is about.
+    const lastRerun = useRef<{ at: number; port: number; typed: boolean } | null>(null);
+    useEffect(
+      () =>
+        onToolEvent((e) => {
+          if (e.tool !== "command_rerun" || !e.ok) return;
+          const env = obj(e.args?.env);
+          lastRerun.current = { at: Date.now(), port: Number(str(env.PORT)) || 0, typed: !e.note };
+        }),
+      [],
+    );
+    const [reran, setReran] = useState<{ port: number } | null>(null);
+    const ownerPort = num(facts.find((f) => f.typeName === "PortOwner")?.props.port) || num(owner.port);
+    useEffect(() => {
+      const r = lastRerun.current;
+      // (heard during this fix's own run: the button reports right after its last step)
+      if (!worked || !r || !r.typed || Date.now() - r.at > 10_000) return setReran(null);
+      const port = r.port || ownerPort;
+      setReran(port > 0 ? { port } : null);
+    }, [!!worked]); // eslint-disable-line react-hooks/exhaustive-deps
+    // The card's PortOwner reads that same port: someone new holding it is the app, back up.
+    const heldNow = reran && reran.port === ownerPort ? (holder.current.moved && live && live.pid !== holder.current.pid ? live : null) : undefined;
     return (
       <RunOutcome.Provider value={setOutcome}>
       <Page data-tone={worked ? "ok" : "bad"}>
@@ -283,6 +382,7 @@ export const FixCard = defineComponent({
                 {str(worked.props.doneLabel) || "Fixed"}
               </Title>
               {outcome?.note && <Lede className="pt-1.5 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_120ms_both]">{outcome.note}</Lede>}
+              {reran && <RunningOn port={reran.port} held={heldNow} />}
             </>
           ) : (
             <Title key="problem">{title || <Skeleton w="60%" h={22} />}</Title>
