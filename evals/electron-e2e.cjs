@@ -115,7 +115,12 @@ const portOpen = (port) =>
 
     // The failure nudge: a command fails in a real interactive bash with the real hook; the duck in
     // the menu bar notices it (by the history id the hook sent) and nothing opens or takes focus.
-    const duck = () => app.evaluate(() => globalThis.__watTrayNotice ?? null);
+    // A read polled in a loop: now and then (seen once on a CI runner) Electron's inspector loses the
+    // result ("Promise was collected"), and the next poll reads it again.
+    const duck = () => app.evaluate(() => globalThis.__watTrayNotice ?? null).catch((e) => {
+      if (/garbage collected/.test(e.message)) return null;
+      throw e;
+    });
     spawnSync("bash", ["--norc", "--noprofile", "-i"], {
       input: `eval "$('${process.execPath}' '${CLI}' init bash)"\nls /no/such/dir-for-the-duck\n`,
       env: { ...env, HOME }, encoding: "utf8", timeout: 15000,
