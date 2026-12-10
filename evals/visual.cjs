@@ -10,8 +10,8 @@
 //   WAT_VISUAL_MAX_DIFF=0                differing pixels a state may have and still pass
 //
 // States, each in light and dark: every example id × (settled screen, half-streamed, cut off,
-// model failed, no key), the idle screen (it does not depend on the id), and the art sheet before
-// and fixed. Output: evals/out/visual/ (current/, diff/, index.html side by side).
+// model failed, no key), the idle screen (it does not depend on the id), the screens a press leads
+// to (undo, the keys sheet), and the art sheet before and fixed. Output: evals/out/visual/ (current/, diff/, index.html side by side).
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -55,11 +55,55 @@ const VARIANTS = [
   ["nokey", "&error=nokey"],
 ];
 
+// States reached by pressing things on a screen first: the undo screens (what Ctrl+Z shows, what
+// it says once done, how to undo what wat can't) and the keys sheet.
+const panel = (page) => page.locator("main [data-current]");
+const keysLive = (page) => page.waitForSelector("[data-wat-keys=live]", { timeout: 5000 });
+/** Press a run button; `confirm`: it asks first, so press it again once the double-click guard is past. */
+async function pressRun(page, name, confirm) {
+  // (kept by element: its label changes as it asks)
+  const run = await panel(page).getByRole("button", { name }).first().locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
+  await (await run.$("button")).click();
+  if (confirm) {
+    await page.waitForTimeout(450);
+    await (await run.$("button")).click();
+  }
+  await page.waitForFunction((el) => el.getAttribute("data-phase") === "done", run, { timeout: 10_000 });
+}
+async function ctrlZ(page, phase) {
+  await keysLive(page);
+  await page.keyboard.press("Control+z");
+  await page.waitForSelector(`[data-wat-undo=${phase}]`, { timeout: 8000 });
+}
+const ACTS = {
+  "undo-trash-ask": async (page) => (await pressRun(page, /^Free 41\.2 GB/, true), await ctrlZ(page, "plan")),
+  "undo-trash-done": async (page) => (await ACTS["undo-trash-ask"](page), await ctrlZ(page, "done")),
+  "undo-group-ask": async (page) => (await pressRun(page, "Undo commit, keep changes, ignore .env"), await ctrlZ(page, "plan")),
+  "undo-how": async (page) => {
+    await pressRun(page, "Stop it and rerun", true);
+    await panel(page).getByText("Running on :3000").first().waitFor({ timeout: 8000 });
+    await page.waitForTimeout(500);
+    await ctrlZ(page, "plan");
+  },
+  keys: async (page) => {
+    await page.keyboard.press("?");
+    await page.waitForSelector("[data-wat-key-rule]", { timeout: 5000 });
+  },
+};
+const ACTED = [
+  ["undo.trash-ask", "disk"],
+  ["undo.trash-done", "disk"],
+  ["undo.group-ask", "env"],
+  ["undo.how", "port"],
+  ["keys", "port"],
+];
+
 function statesFor(ids) {
   const out = [];
   for (const theme of ["light", "dark"]) {
     for (const id of ids) for (const [v, q] of VARIANTS) out.push({ name: `${id}.${v}.${theme}`, query: `?gallery&still&log&id=${id}&theme=${theme}${q}` });
     out.push({ name: `idle.${theme}`, query: `?gallery&still&idle&theme=${theme}` });
+    for (const [name, id] of ACTED) out.push({ name: `${name}.${theme}`, query: `?gallery&still&log&id=${id}&theme=${theme}`, act: name.replace(".", "-") });
     out.push({ name: `art.before.${theme}`, query: `?gallery&still&art&theme=${theme}`, full: true });
     out.push({ name: `art.fixed.${theme}`, query: `?gallery&still&art&fixed&theme=${theme}`, full: true });
   }
@@ -86,6 +130,11 @@ async function render(browser, url, s) {
     await page.waitForFunction(() => (window.__watGallery?.calls ?? []).every((c) => c.ok !== null), null, { timeout: 8000 }).catch(() => {});
     await page.waitForFunction(() => !document.querySelector('[data-current] [aria-busy="true"]'), null, { timeout: 4000 }).catch(() => {});
     await page.waitForTimeout(400);
+    if (s.act) {
+      await ACTS[s.act](page);
+      // (the duck in the corner reacts to a press for a moment, 4 s at most: it is back to plain by then)
+      await page.waitForTimeout(4500);
+    }
     const target = s.full ? page : page.locator("aside.demo-panel");
     // Settled means two shots in a row agree. A state that never settles is a bug in itself:
     // something still moves with every animation frozen.
@@ -154,7 +203,7 @@ ${warned.length ? `<h2>Console errors (not failed on)</h2><ul>${warned.map((r) =
     fs.rmSync(OUT, { recursive: true, force: true });
     for (const d of ["current", "diff"]) fs.mkdirSync(path.join(OUT, d), { recursive: true });
     fs.mkdirSync(BASE_DIR, { recursive: true });
-    console.log(`${UPDATE ? "updating" : "checking"} ${states.length} states (${ids.length} examples × ${VARIANTS.length} variants × 2 themes, idle, art), ${JOBS} at a time`);
+    console.log(`${UPDATE ? "updating" : "checking"} ${states.length} states (${ids.length} examples × ${VARIANTS.length} variants × 2 themes, idle, ${ACTED.length} pressed into, art), ${JOBS} at a time`);
 
     const rows = [];
     let next = 0;

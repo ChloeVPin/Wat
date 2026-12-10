@@ -109,6 +109,28 @@ const portOpen = (port) =>
 
     const wat = (args, cwd, extra = {}) => spawnSync(process.execPath, [CLI, ...args], { cwd, env: { ...env, ...extra }, encoding: "utf8", timeout: 30000 });
     const shot = (name) => win.screenshot({ path: path.join(SHOTS, `electron-${name}.png`) });
+    // Undo from the keys, as a person would: Ctrl+Z shows what it would put back (and changes
+    // nothing), Ctrl+Z again does it, and the screen says what is back. `before` runs between the two.
+    const undoByKeys = async (name, before = async () => {}) => {
+      await win.keyboard.press("Control+z");
+      const plan = win.locator("[data-wat-undo=plan]");
+      await plan.waitFor({ timeout: 8000 }).catch(() => {});
+      await sleep(700);
+      const asked = (await plan.innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+      const can = await plan.getAttribute("data-can").catch(() => null);
+      await shot(`${name}-undo-ask`);
+      await before(asked);
+      await win.keyboard.press("Control+z");
+      const done = win.locator("[data-wat-undo=done]");
+      await done.waitFor({ timeout: 60000 }).catch(() => {});
+      await sleep(500);
+      const said = (await done.innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+      const ok = (await done.getAttribute("data-ok").catch(() => null)) === "true";
+      await shot(`${name}-undone`);
+      await win.keyboard.press("Escape");
+      await sleep(400);
+      return { asked, can, said, ok };
+    };
 
     // 1. Port taken, typed in a real tmux pane: `npm run dev` fails, `wat` shows the fix; the first
     //    click asks, naming the squatter, and the second stops it and types the command back into
@@ -239,6 +261,9 @@ const portOpen = (port) =>
 
     // 2. Committed .env: undo, untrack, ignore.
     const api = path.join(DEMO, "api");
+    const git = (...a) => spawnSync("git", a, { cwd: api, encoding: "utf8" }).stdout.trim();
+    const apiStatus = git("status", "--porcelain");
+    const apiIgnore = fs.existsSync(path.join(api, ".gitignore")) ? fs.readFileSync(path.join(api, ".gitignore"), "utf8") : null;
     wat(["undo my last commit"], api);
     const undo = win.getByRole("button", { name: /Undo commit, keep changes/ });
     await undo.waitFor({ timeout: MODEL_WAIT }).catch(() => {});
@@ -252,6 +277,23 @@ const portOpen = (port) =>
     const ignore = fs.existsSync(path.join(api, ".gitignore")) ? fs.readFileSync(path.join(api, ".gitignore"), "utf8") : "";
     check("ship it commit is gone", head !== "ship it", head);
     check(".env untracked and ignored, file kept", !tracked && /^\.env$/m.test(ignore) && fs.existsSync(path.join(api, ".env")));
+
+    // 2b. Ctrl+Z puts it all back, for real: the commit from wat's backup ref (HEAD and the index are
+    //     where wat left them), .env tracked again, and only the line wat added gone from .gitignore.
+    //     The first press names all three and changes nothing.
+    const envUndo = await undoByKeys("4b-env", async (asked) => {
+      check(
+        "Ctrl+Z first shows the three changes of that press, naming each, and changes nothing",
+        /Undo all 3 of those changes\?/.test(asked) && /Take \.env out of \.gitignore.*Track \.env again.*Bring back "ship it"/.test(asked) && git("log", "-1", "--format=%s") !== "ship it" && !git("ls-files", ".env"),
+        asked.slice(0, 160),
+      );
+    });
+    const ignoreAfter = fs.existsSync(path.join(api, ".gitignore")) ? fs.readFileSync(path.join(api, ".gitignore"), "utf8") : null;
+    check(
+      "Ctrl+Z again: ship it is back from the backup ref, .env is tracked again, .gitignore is byte for byte as it was, and git status is as before",
+      envUndo.ok && git("log", "-1", "--format=%s") === "ship it" && git("ls-files", ".env") === ".env" && ignoreAfter === apiIgnore && git("status", "--porcelain") === apiStatus,
+      `${envUndo.said.slice(0, 120)}; HEAD "${git("log", "-1", "--format=%s")}"; status "${git("status", "--porcelain").replace(/\n/g, ", ")}"`,
+    );
 
     // 3. Disk: two clicks move stale junk to the (sandboxed) Trash.
     wat(["what's eating my disk"], api);
@@ -268,6 +310,40 @@ const portOpen = (port) =>
     const trash = path.join(HOME, ".local/share/Trash/files");
     const trashed = fs.existsSync(trash) ? fs.readdirSync(trash).length : 0;
     check("stale folders are in the Trash, nothing deleted", trashed > 0, `${trashed} in Trash`);
+
+    // 3b. Undo from the footer's Undo, with clicks: it names every folder, and puts each back from
+    //     the freedesktop Trash where it was, its .trashinfo note gone with it.
+    const infoDir = path.join(HOME, ".local/share/Trash/info");
+    const notes = fs.existsSync(infoDir) ? fs.readdirSync(infoDir).filter((f) => f.endsWith(".trashinfo")) : [];
+    const origins = notes.map((f) => decodeURIComponent(/^Path=(.*)$/m.exec(fs.readFileSync(path.join(infoDir, f), "utf8"))?.[1] ?? ""));
+    const entry = win.locator("[data-wat-undo-entry]");
+    const offered = await entry.isVisible().catch(() => false);
+    await entry.click().catch(() => {});
+    const trashPlan = win.locator("[data-wat-undo=plan]");
+    await trashPlan.waitFor({ timeout: 8000 }).catch(() => {});
+    await sleep(600);
+    const trashAsked = (await trashPlan.innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+    await shot("7b-disk-undo-ask");
+    const named = origins.filter((o) => trashAsked.includes(o.replace(HOME, "~")));
+    check(
+      "the footer offers Undo; it names every folder it would put back from the Trash, and moves nothing yet",
+      offered && /back from the Trash\?/.test(trashAsked) && origins.length === trashed && named.length === origins.length && fs.readdirSync(trash).length === trashed,
+      `${named.length}/${origins.length} named: ${trashAsked.slice(0, 100)}`,
+    );
+    await win.locator("[data-wat-undo-run]").click().catch(() => {});
+    await win.locator("[data-wat-undo=done]").waitFor({ timeout: 15000 }).catch(() => {});
+    await sleep(500);
+    const trashSaid = (await win.locator("[data-wat-undo=done]").innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+    await shot("7c-disk-undone");
+    const left = fs.existsSync(trash) ? fs.readdirSync(trash).length : 0;
+    const notesLeft = fs.existsSync(infoDir) ? fs.readdirSync(infoDir).length : 0;
+    check(
+      "the click puts every folder back where it was: the Trash and its notes are empty again, and the screen says what is back",
+      origins.length > 0 && origins.every((o) => fs.existsSync(o)) && left === 0 && notesLeft === 0 && /are back|is back/.test(trashSaid),
+      `${origins.filter((o) => fs.existsSync(o)).length}/${origins.length} back; ${left} left in the Trash; "${trashSaid.slice(0, 60)}"`,
+    );
+    await win.keyboard.press("Escape");
+    await sleep(400);
 
     // 4. Home: nothing failing.
     wat([], HOME);
@@ -354,8 +430,8 @@ const portOpen = (port) =>
       await sleep(1500);
       await shot("16-package-added");
       check("the rerun typed into the pane now works", /is-number says true/.test(paneText()), paneText().trim().split("\n").slice(-2).join(" / "));
-      const undone = await win.evaluate(() => window.wat.undo());
-      check("undo removes the package it added, and only that", undone.ok && !deps()["is-number"] && !fs.existsSync(path.join(scratch, "node_modules/is-number")), JSON.stringify(undone));
+      const undone = await undoByKeys("16b-package");
+      check("Ctrl+Z, Ctrl+Z removes the package it added, and only that", undone.can === "run" && /Remove is-number from scratch-fix\?/.test(undone.asked) && undone.ok && !deps()["is-number"] && !fs.existsSync(path.join(scratch, "node_modules/is-number")), `${undone.asked.slice(0, 80)} / ${undone.said.slice(0, 80)}`);
     }
     type("clear");
     type("wat run -- bash -c ./hello.sh");
@@ -375,8 +451,8 @@ const portOpen = (port) =>
     await sleep(1500);
     await shot("18-chmod-done");
     check("the second click made hello.sh executable for its owner only (644 → 744), and the rerun ran it", modeOf() === 0o744 && /hello from wat/.test(paneText()), `mode ${modeOf().toString(8)}; ${paneText().trim().split("\n").slice(-1)[0]}`);
-    const undoneX = await win.evaluate(() => window.wat.undo());
-    check("undo passes over the typed rerun and takes the execute bit back off", undoneX.ok && modeOf() === 0o644, `${JSON.stringify(undoneX)}; mode ${modeOf().toString(8)}`);
+    const undoneX = await undoByKeys("18b-chmod");
+    check("Ctrl+Z, Ctrl+Z passes over the typed rerun and takes the execute bit back off", /Take the run bit off hello\.sh\?/.test(undoneX.asked) && undoneX.ok && modeOf() === 0o644, `${undoneX.asked.slice(0, 80)} / ${undoneX.said.slice(0, 60)}; mode ${modeOf().toString(8)}`);
     fs.rmSync(scratch, { recursive: true, force: true });
 
     // 5. Settings bridge: a key goes in and never comes back out; at rest it is encrypted, 0600.

@@ -6,6 +6,37 @@ Every goal of the brief has a working implementation, checked on Linux today. ma
 written but have not run. How to try it, the safety rules and the checks: `README.md`. The owner's
 remaining steps are at the end of this file.
 
+### Real undo (Dec 10, 15:45-16:40 UTC)
+
+Judges said Ctrl+Z only gave guidance. Undo now puts things back itself wherever wat holds the
+state, and checks first that nothing has changed since; if something has, it changes nothing and
+says how, step by step:
+
+- **Trash:** each folder goes back from the exact place wat put it (Linux: the Trash's files/ and
+  its .trashinfo note; macOS: ~/.Trash). It refuses if something is at the old path again or the
+  item has left the Trash, and then says Files → Trash → Restore (Linux) or Finder's Put Back (macOS).
+- **Commits** (undo, discard, pull): back to the refs/wat/backup ref, only while HEAD and the index
+  are where wat left them; otherwise the steps name the ref. **.gitignore:** only the line wat
+  added, only if the file is as wat left it. **Untrack:** git tracks the file again. **Local
+  branches:** made again at their recorded sha. **package_add:** the same names removed with the
+  same manager. **chmod_exec:** the bit taken off. **A stopped process** can't come back: undo
+  says so and offers the command that started it. **A push** can't be taken back: it says how to
+  revert.
+- What one press did goes back together, newest first ("Undo all 3 of those changes?"). If one of
+  them has changed since, the rest still go back and that one is listed as staying, with its steps.
+- **Ctrl+Z** (or Undo in the footer) shows a full screen naming everything it would put back; Ctrl+Z
+  again (or its button) does it, and the screen says what is back. Esc or Cancel runs nothing; a
+  double press within 350 ms or a held key only shows. The keys sheet says what Ctrl+Z does. The web
+  demo's machine undoes the same way.
+
+Checked: `pnpm check` in one run at 16:37 UTC, 231 s, 12/12 passed: 856 unit tests, visual
+176/176, flows 131/131 (811 checks), e2e 45/45. New in those: 20 unit tests in packages/tools/test/undo.test.ts
+in scratch repos and dirs, every refusal included; 13 flows; 10 visual states (undo.* and keys.*,
+new baselines, looked at); e2e steps in the real app: Ctrl+Z, Ctrl+Z restores "ship it" from the
+backup ref with .env tracked and .gitignore byte for byte as before; the footer's Undo puts 7 real
+folders back from the freedesktop Trash, with Trash files/ and info/ empty after; package and chmod
+undo by keys. Not run: the macOS Trash put-back (code and words exist; tests run on Linux).
+
 ### Real fixes instead of copy-paste (Dec 10, 14:25-15:45 UTC)
 
 Judges said five of seven failure kinds ended in a command to paste. Those are now buttons that do
