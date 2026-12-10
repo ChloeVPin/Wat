@@ -28,7 +28,7 @@ export const watLibrary = createLibrary({
       components: ["FixCard", "PortOwner", "Fact", "Notice", "ActionButton"],
       notes: [
         "- FixCard is for any failed command. Evidence lines are copied verbatim from the output; never invent output.",
-        "- Port in use: put a PortOwner in facts, fed by a port_owner Query with a 3 second refresh (4th Query argument), and @Run that Query after the kill so the card flips to free.",
+        "- Port in use: put a PortOwner in facts, fed by a port_owner Query with a 3 second refresh (4th Query argument), and @Run that Query after the kill so the card flips to free. The kill button asks first, naming the process: confirm \"Stop \" + owner.project + \" (pid \" + owner.pid + \")?\".",
         "- Port held by Docker (the daemon says \"port is already allocated\", or port_owner says isDocker): never process_kill, that pid is Docker itself. Offer to copy `docker ps --filter publish=PORT` to find the container, and the same run on another host port.",
         "- Exactly one ActionButton is \"primary\" and it comes first. At most three actions.",
       ],

@@ -53,8 +53,8 @@ a committed `.env`, stale build folders, merged branches), `scripts/demo-reset.s
 
 - Only a click runs a mutation. A program that calls a mutation anywhere but a button is rejected
   before it reaches the screen. Destructive actions take two steps, and the confirm names exactly what
-  is touched. (One exception: "Kill it and rerun" on a port, where the drawing beside the button
-  already names the process.)
+  is touched, stopping a process included: "Kill it and rerun" first asks "Stop old-landing?"
+  (node · pid 4127).
 - Nothing is lost quietly: folders go to the Trash, dropping a commit leaves a backup ref, branches are
   deleted only once merged (`git branch -d`), a kill is SIGTERM first. Tools only touch your code
   roots (`~/code`, `~/dev`, `~/src`, ... or `roots` in `~/.wat/config.json`) and known caches.
@@ -84,10 +84,15 @@ Environment variables work too: `WAT_API_KEY`, `WAT_BASE_URL`, `WAT_MODEL`.
 
 ## Keys
 
-`1`–`9` press a button (a destructive one only arms), `↑ ↓` or `j k` move, `Space` ticks, `Enter` is
-the yellow button, `Esc` cancels then closes, `/` asks a new question in place, `?` shows every key,
-`Ctrl/Cmd+[` goes back a screen, `Ctrl/Cmd+Z` undoes the last action, `Alt+Space` shows or hides wat
-from anywhere.
+`1`–`9` press a button, `↑ ↓` or `j k` move, `Space` ticks, `Enter` is the yellow button, `Esc`
+cancels then closes, `/` asks a new question in place, `?` shows every key, `Ctrl/Cmd+[` goes back a
+screen, `Ctrl/Cmd+Z` undoes the last action, `Alt+Space` shows wat from anywhere (and gives it the keys).
+
+Keys wait until you've stopped typing, and anything but a copy takes two presses. `wat` from a
+terminal shows the panel without taking the keys from it; a click or `Alt+Space` hands them over.
+Even then, `Enter`, `Space`, `1`–`9` and `/` do nothing for a moment after the panel or a screen
+appears (600 ms, 400 ms), never as part of a run of keys that started before that, and not for a
+second after a letter typed where it types nothing. Moving, `?` and `Esc` always work.
 
 ## Checks
 

@@ -36,7 +36,7 @@ rerunOther = Mutation("command_rerun", {historyId: "h_1765300000000_a1", env: {P
 open = Mutation("open_url", {url: "http://localhost:3000"})
 card = FixCard("Port 3000 is taken", "Another process is already listening on port 3000, so next dev could not start.", ["Error: listen EADDRINUSE: address already in use :::3000"], "EADDRINUSE", [who], [fix, other, look])
 who = PortOwner(3000, owner)
-fix = ActionButton("Kill it and rerun", "kill " + owner.pid + " && npm run dev", Action([@Run(kill), @Run(owner), @Run(rerun)]), "primary", kill, null, "Killed and rerunning")
+fix = ActionButton("Kill it and rerun", "kill " + owner.pid + " && npm run dev", Action([@Run(kill), @Run(owner), @Run(rerun)]), "primary", kill, "Stop " + owner.project + " (pid " + owner.pid + ")?", "Killed and rerunning")
 other = ActionButton("Use 3001 instead", "PORT=3001 npm run dev", @Run(rerunOther), "secondary", rerunOther, null, "Rerunning on 3001")
 look = ActionButton("Open what's on 3000", "open http://localhost:3000", @Run(open), "secondary", open, null, "Opened")`,
   },

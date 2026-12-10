@@ -492,11 +492,14 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
               walk(value, { ...ctx, inAction: ACTION_PROPS.get(node.name)?.has(prop) ?? false, where: `${node.name}.${prop}` });
             }
             if (BUTTONS.has(node.name)) {
-              const destructive = runs.slice(before).map((r) => toolOf.get(r.mutation)).filter((t): t is string => !!t && isDestructive(t) && t !== "process_kill");
+              const destructive = runs.slice(before).map((r) => toolOf.get(r.mutation)).filter((t): t is string => !!t && isDestructive(t));
               const confirm = props.find(([p]) => p === "confirm")?.[1];
-              // Two clicks for anything destructive, the second naming what is touched. The one exception is the
-              // port hero fix (stop the holder and rerun): PortOwner names the exact process beside the button.
+              // Two clicks for anything destructive, the second naming what is touched. No exceptions: the
+              // port's hero fix (stop the holder and rerun) asks too, naming the process it stops.
               if (destructive.length && (!confirm || confirm.k === "Null")) fail("safety", `${node.name} ${ctx.stack.at(-1)} runs ${destructive.join(", ")} without a \`confirm\` question naming what it touches`);
+              // A process is named by its pid: a literal question with no number in it ("Stop it?") is vague.
+              else if (destructive.includes("process_kill") && confirm?.k === "Str" && !/\d/.test(confirm.v))
+                warnings.push(`${node.name} ${ctx.stack.at(-1)} stops a process but its confirm ${JSON.stringify(confirm.v.slice(0, 60))} doesn't name it: "Stop " + owner.project + " (pid " + owner.pid + ")?"`);
               const lie = misleading(node.name, ctx.stack.at(-1) ?? "", props.find(([p]) => p === "command")?.[1], runs.slice(before).map((r) => r.mutation));
               if (lie?.hard) fail("safety", lie.text);
               else if (lie) warnings.push(lie.text);

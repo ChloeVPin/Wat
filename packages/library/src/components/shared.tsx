@@ -3,6 +3,7 @@ import { useIsQueryLoading, useIsStreaming, useTriggerAction } from "@openuidev/
 import { cn } from "cn";
 import { InkBox, InkSkeleton, Scribble, Tick, INK, OK, RED } from "../ink/ink";
 import { projectHue } from "@wat/tools/format";
+import { isDestructive, isMutation } from "@wat/tools/specs";
 import type { MutationState } from "../util";
 import { keyboardInUse, useKeyboardInUse } from "../host/keys";
 
@@ -200,6 +201,35 @@ export function useRolling(target: number, ms = 250): number {
 
 type Phase = "idle" | "confirm" | "running" | "done" | "error";
 
+/* ---- What a button's action runs -------------------------------------------------------
+ * The host knows the program, so it can say which tools a button's Action([...]) steps run:
+ * whether it changes the machine at all, only copies, or does something that can't be taken back. */
+export type ActionInfo = { mutates: boolean; copyOnly: boolean; destructive: boolean };
+export const ActionTools = createContext<((action: unknown) => ActionInfo) | null>(null);
+
+const runSteps = (action: unknown): { statementId: string; refType: string }[] => {
+  const a = (action && typeof action === "object" ? action : {}) as { steps?: unknown };
+  const steps = Array.isArray(a.steps) ? a.steps : [a];
+  return steps.filter((s): s is { type: string; statementId: string; refType: string } => !!s && typeof s === "object" && (s as { type?: unknown }).type === "run");
+};
+
+/** What each Mutation statement of a program calls: `name = Mutation("tool", ...)`, the last one written winning. */
+export function mutationTools(lang: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of lang.matchAll(/(?:^|\n)[ \t]*([A-Za-z_][\w]*)[ \t]*=[ \t]*Mutation\(\s*"([^"\\]+)"/g)) out.set(m[1]!, m[2]!);
+  return out;
+}
+
+/** An action's steps, judged by the tools they run. A mutation step whose tool isn't known counts as changing the machine. */
+export function actionInfo(action: unknown, tools: Map<string, string> | null): ActionInfo {
+  const names = runSteps(action).filter((s) => s.refType === "mutation").map((s) => tools?.get(s.statementId) ?? "?");
+  return {
+    mutates: names.length > 0,
+    copyOnly: names.length > 0 && names.every((t) => t === "clipboard_copy"),
+    destructive: names.some((t) => t !== "?" && isMutation(t) && isDestructive(t)),
+  };
+}
+
 export type RunButtonProps = {
   label: string;
   /** Equivalent shell command, shown beneath so the user can read what will happen. */
@@ -210,6 +240,8 @@ export type RunButtonProps = {
   confirm?: string;
   /** Extra detail listed inside the confirm step: exactly what will be touched. */
   confirmDetail?: ReactNode;
+  /** A small line inside the armed button, under its question: "node · pid 4127". */
+  confirmNote?: string;
   result?: MutationState;
   doneLabel?: string;
   disabled?: boolean;
@@ -222,7 +254,9 @@ export type RunButtonProps = {
 
 /**
  * The only way a screen changes the machine. Nothing runs on render: the user clicks,
- * destructive actions take a second click, and the result is announced.
+ * destructive actions take a second click, and the result is announced. From the keyboard
+ * (Enter, Space, 1-9), anything that changes the machine takes a second press too, unless all
+ * it does is copy: the first only arms it ("press again").
  */
 export function RunButton(p: RunButtonProps) {
   const trigger = useTriggerAction();
@@ -230,6 +264,13 @@ export function RunButton(p: RunButtonProps) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [localError, setLocalError] = useState("");
   const armedAt = useRef(0);
+  const judge = useContext(ActionTools);
+  const info = judge ? judge(p.action) : actionInfo(p.action, null);
+  // The question the second press answers. A destructive action always has one: the screen's own,
+  // or (should a screen ever leave it out) the label asked back.
+  const question = p.confirm || (info.destructive ? `${p.label}?` : undefined);
+  // Armed by a key with no question to ask: the label stays, and the button says "press again".
+  const [byKeys, setByKeys] = useState(false);
   // The command is built from live data ("kill " + owner.pid). Freeze it at click time so the
   // line under a finished button keeps saying what actually ran.
   const ran = useRef<string | undefined>(undefined);
@@ -275,10 +316,13 @@ export function RunButton(p: RunButtonProps) {
     setMood("happy");
   };
 
-  const onClick = () => {
+  const onClick = (e: React.MouseEvent) => {
     if (phase === "running" || phase === "done") return;
-    if (p.confirm && phase !== "confirm") {
+    // A click from a key press (Enter, Space, or 1-9 pressing it for you) comes with no mouse clicks counted.
+    const fromKeys = e.detail === 0;
+    if (phase !== "confirm" && (question || (fromKeys && info.mutates && !info.copyOnly))) {
       armedAt.current = Date.now();
+      setByKeys(!question);
       setPhase("confirm");
       setMood("look");
       return;
@@ -293,14 +337,17 @@ export function RunButton(p: RunButtonProps) {
   const error = p.result?.error || localError;
   const inactive = p.disabled || streaming || !p.action;
 
+  const asking = phase === "confirm";
+  // Armed by a key, nothing to ask: the same button, saying it wants a second press.
+  const again = asking && byKeys && !question;
   let text: ReactNode = p.label;
-  if (phase === "confirm") text = p.confirm;
+  if (asking && !again) text = question;
   else if (done) text = p.doneLabel || "Done";
   else if (failed) text = "Try again";
 
-  const showKey = p.primaryKey && (phase === "idle" || phase === "confirm") && !inactive;
-  const danger = phase === "confirm" || kind === "danger" || failed;
-  const filled = !done && (phase === "confirm" || (kind === "primary" && !failed));
+  const showKey = (p.primaryKey && (phase === "idle" || asking) && !inactive) || again;
+  const danger = (asking && !again) || kind === "danger" || failed;
+  const filled = !done && (asking || (kind === "primary" && !failed));
   const small = p.block === false;
   // The equivalent shell command is shown in the panel's status line while the button is
   // hovered or focused, the way a browser shows where a link goes.
@@ -313,6 +360,7 @@ export function RunButton(p: RunButtonProps) {
   const box = useRef<HTMLDivElement>(null);
   const cancel = () => {
     setPhase("idle");
+    setByKeys(false);
     box.current?.querySelector<HTMLElement>("[data-wat-act]")?.focus({ preventScroll: true });
   };
   // A button that goes away while hovered must not leave its command in the status line.
@@ -327,7 +375,7 @@ export function RunButton(p: RunButtonProps) {
           fill={filled ? "hatch" : "none"}
           tone={danger ? "color-mix(in srgb, var(--pen) 45%, transparent)" : undefined}
           stroke={done ? OK : danger ? RED : INK}
-          weight={kind === "primary" || phase === "confirm" ? 2 : 1.5}
+          weight={kind === "primary" || asking ? 2 : 1.5}
           radius={small ? 8 : 12}
           className={cn(
             "flex items-center justify-between gap-2 text-left font-semibold transition-transform duration-100 active:translate-y-px disabled:opacity-45",
@@ -345,20 +393,31 @@ export function RunButton(p: RunButtonProps) {
           <span className="flex items-center gap-2">
             {phase === "running" && <Scribble color={filled ? INK : "currentColor"} />}
             {done && <Tick />}
-            {text}
+            {asking && !again && p.confirmNote ? (
+              <span className="flex flex-col">
+                {text}
+                <span className="font-mono text-xs leading-5 font-medium">{p.confirmNote}</span>
+              </span>
+            ) : (
+              text
+            )}
           </span>
-          {showKey && <span className="text-sm font-normal opacity-60" aria-hidden="true">↵</span>}
+          {showKey && (
+            <span className="shrink-0 text-sm font-normal whitespace-nowrap opacity-60" aria-hidden="true">
+              {again ? "press again" : "↵"}
+            </span>
+          )}
         </InkBox>
-        {phase === "confirm" && (
+        {asking && (
           <button type="button" className="px-1 text-[15px] underline decoration-ink-soft underline-offset-4" onClick={cancel} aria-keyshortcuts="Escape" data-wat-cancel="">
             Cancel
             {keys && !small && <span className="ml-1.5 inline-block font-mono text-xs no-underline opacity-55" aria-hidden="true">esc</span>}
           </button>
         )}
         {/* out of the flow (sr-only), so arming doesn't move anything */}
-        <span role="status" aria-live="polite" className="sr-only">{phase === "confirm" ? "Press again to confirm, or Escape to cancel." : ""}</span>
+        <span role="status" aria-live="polite" className="sr-only">{asking ? `${again ? p.label : question}${!again && p.confirmNote ? ` ${p.confirmNote}` : ""}. Press again to confirm, or Escape to cancel.` : ""}</span>
       </div>
-      {phase === "confirm" && p.confirmDetail && <div className="px-1 text-sm text-muted-foreground">{p.confirmDetail}</div>}
+      {asking && !again && p.confirmDetail && <div className="px-1 text-sm text-muted-foreground">{p.confirmDetail}</div>}
       <div role="status" aria-live="polite" className="empty:hidden">
         {failed && <p className="px-1 text-sm text-pen">{error || "That didn't work."}</p>}
         {done && note && <p className="px-1 text-sm text-muted-foreground">{note}</p>}

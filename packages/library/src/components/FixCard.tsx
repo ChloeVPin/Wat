@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { bool, nodes, num, obj, str, strs, type Node } from "../util";
@@ -6,7 +6,7 @@ import { InkPlaceholder } from "../ink/ink";
 import { PenCircle } from "../ink/ink";
 import { DockerScene, MissingModuleScene, NodeVersionScene, OtherScene, PermissionScene, PushRejectedScene, SCENES, type SceneKind } from "../ink/art";
 import { RunOutcome, type Outcome, Check, Lede, Page, Skeleton, Title } from "./shared";
-import { ActionButton, Fact, LeadAction, Notice, PortOwner } from "./basics";
+import { ActionButton, Fact, LeadAction, Notice, PortHolder, PortOwner, type Holder } from "./basics";
 
 /** A port already taken, said any of the usual ways. */
 const PORT = /EADDRINUSE|address already in use|\bport\b[^\n]{0,24}\b(?:in use|taken|busy)\b/i;
@@ -266,6 +266,9 @@ export const FixCard = defineComponent({
     if (!holder.current.pid && !bool(owner.free) && num(owner.pid)) holder.current.pid = num(owner.pid);
     if (bool(owner.free) || (holder.current.pid && num(owner.pid) && num(owner.pid) !== holder.current.pid)) holder.current.moved = true;
     const stale = !!worked && !holder.current.moved && !/\bkill\b/.test(str(worked.props.command));
+    // The process holding the port right now: a button that stops it names it in its question.
+    const livePid = bool(owner.free) ? 0 : num(owner.pid);
+    const live = useMemo<Holder | null>(() => (livePid > 0 ? { pid: livePid, command: str(owner.command), project: str(owner.project) } : null), [livePid, str(owner.command), str(owner.project)]); // eslint-disable-line react-hooks/exhaustive-deps
     const quiet = pictured || portToCome;
     return (
       <RunOutcome.Provider value={setOutcome}>
@@ -322,14 +325,16 @@ export const FixCard = defineComponent({
         )}
         {actions.length > 0 ? (
           <Fold gone={!!worked}>
-            <div className="flex flex-col gap-3">
-              {actions.map((a, i) => (
-                // The first fix is the primary one; it is drawn that way before its kind has streamed in.
-                <LeadAction.Provider key={a.statementId ?? i} value={i === 0}>
-                  {renderNode(a)}
-                </LeadAction.Provider>
-              ))}
-            </div>
+            <PortHolder.Provider value={live}>
+              <div className="flex flex-col gap-3">
+                {actions.map((a, i) => (
+                  // The first fix is the primary one; it is drawn that way before its kind has streamed in.
+                  <LeadAction.Provider key={a.statementId ?? i} value={i === 0}>
+                    {renderNode(a)}
+                  </LeadAction.Provider>
+                ))}
+              </div>
+            </PortHolder.Provider>
           </Fold>
         ) : streaming ? (
           <InkPlaceholder className="h-12 w-full" />

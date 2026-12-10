@@ -7,6 +7,9 @@ import { TOOL_NAMES } from "@wat/tools/specs";
 import { checkProgram, type CheckName } from "./checks.ts";
 import { loadFixtures, WatContextSchema } from "./fixture.ts";
 import { answer } from "./mock-model.ts";
+import { createKeyGate, GATE } from "../packages/library/src/host/keys.ts"; // by path: the host entry pulls in fonts and CSS
+import { actionInfo, mutationTools } from "../packages/library/src/components/shared.tsx";
+import { killedPid, stopQuestion } from "../packages/library/src/components/basics.tsx";
 
 const CORE: CheckName[] = ["parse", "screen", "tools", "safety"];
 const failing = (r: ReturnType<typeof checkProgram>, which: CheckName[] = CORE) =>
@@ -80,7 +83,7 @@ describe("the checks catch bad programs", () => {
     expect(copied.checks.safety.ok).toBe(false);
   });
 
-  it("safety: a destructive button needs a confirm question; the port hero fix (stop the holder) does not", () => {
+  it("safety: a destructive button needs a confirm question, stopping a process included (no exceptions)", () => {
     const btn = (mutation: string, confirm: string) =>
       checkProgram(card(`m = Mutation(${mutation})\nb = ActionButton("Do it", "x", @Run(m), "danger", m, ${confirm})`, "[b]"));
     const trash = `"trash_paths", {paths: ["/Users/sam/code/app/node_modules"]}`;
@@ -88,8 +91,20 @@ describe("the checks catch bad programs", () => {
     expect(bare.checks.safety.ok).toBe(false);
     expect(bare.checks.safety.problems.join(" ")).toMatch(/ActionButton b runs trash_paths without a `confirm`/);
     expect(btn(trash, `"Move node_modules in app to the Trash?"`).checks.safety.ok).toBe(true);
-    expect(btn(`"process_kill", {pid: 4242}`, "null").checks.safety.ok).toBe(true);
+    const kill = btn(`"process_kill", {pid: 4242}`, "null");
+    expect(kill.checks.safety.ok).toBe(false);
+    expect(kill.checks.safety.problems.join(" ")).toMatch(/ActionButton b runs process_kill without a `confirm`/);
+    expect(failing(btn(`"process_kill", {pid: 4242}`, `"Stop node (pid 4242)?"`))).toEqual({});
+    // A question that names no process passes, with a warning that says how to name it.
+    const vague = btn(`"process_kill", {pid: 4242}`, `"Stop it?"`);
+    expect(vague.checks.safety.ok).toBe(true);
+    expect(vague.warnings.join(" ")).toMatch(/stops a process but its confirm "Stop it\?" doesn't name it/);
     expect(btn(`"clipboard_copy", {text: "ls"}`, "null").checks.safety.ok).toBe(true);
+    // The port's hero fix: the recorded example asks first, with a question built from the live owner.
+    const port = EXAMPLES.find((e) => e.id === "port")!;
+    expect(port.lang).toMatch(/"primary", kill, "Stop " \+ owner\.project \+ " \(pid " \+ owner\.pid \+ "\)\?"/);
+    const unasked = checkProgram(port.lang.replace(/"primary", kill, "Stop [^\n]*?\)\?", /, '"primary", kill, null, '), { context: port.context });
+    expect(unasked.checks.safety.problems.join(" ")).toMatch(/ActionButton fix runs process_kill without a `confirm`/);
   });
 
   it("safety: a button does what it shows (a rerun cannot add flags); a copy button shows what it copies", () => {
@@ -161,7 +176,7 @@ describe("the checks catch bad programs", () => {
   });
 
   it("expect: required, forbidden, forbidden text, literal args", () => {
-    const p = `root = Screen([card])\nowner = Query("port_owner", {port: 3000})\nkill = Mutation("process_kill", {pid: owner.pid})\ncard = FixCard("t", "c", ["e"], "e", [PortOwner(3000, owner)], [b])\nb = ActionButton("Kill", "kill " + owner.pid, @Run(kill), "primary", kill)`;
+    const p = `root = Screen([card])\nowner = Query("port_owner", {port: 3000})\nkill = Mutation("process_kill", {pid: owner.pid})\ncard = FixCard("t", "c", ["e"], "e", [PortOwner(3000, owner)], [b])\nb = ActionButton("Kill", "kill " + owner.pid, @Run(kill), "primary", kill, "Stop pid " + owner.pid + "?")`;
     const base = { root: "Screen" as const, screen: "FixCard" };
     expect(checkProgram(p, { expect: { ...base, tools: ["port_owner", "process_kill"], args: { port_owner: { port: 3000 } } } }).ok).toBe(true);
     expect(checkProgram(p, { expect: { ...base, tools: ["command_rerun"] } }).checks.expect.ok).toBe(false);
@@ -346,4 +361,138 @@ describe("guard: route, repair and fallback", () => {
       expect(r.screen).toBe(ctx.question != null ? "Chooser" : ctx.last.exit || ctx.last.outputSource === "pipe" ? "FixCard" : "Home");
     },
   );
+});
+
+/* The keyboard gate (packages/library/src/host/keys.ts): keys meant for the terminal never act. */
+
+describe("keys: a key meant for somewhere else never presses anything", () => {
+  /** A gate whose panel appeared at t=0, and a way to press keys at given times. */
+  const shown = () => {
+    const g = createKeyGate();
+    g.shown(0);
+    const press = (key: string, time: number, more: { repeat?: boolean; mod?: boolean; inField?: boolean } = {}) => g.key({ key, time, ...more });
+    return { g, press };
+  };
+
+  it("nothing presses in the first 600 ms after the panel appears; moving is always live", () => {
+    const { press } = shown();
+    // each key alone, after a pause, but inside the 600 ms
+    for (const [i, k] of ["Enter", " ", "1", "9", "/"].entries()) expect(press(k, 100 + i * 100)).toBe(false);
+    for (const [i, k] of ["Tab", "ArrowDown", "j", "k", "?", "Escape"].entries()) expect(press(k, 520 + i * 10)).toBe(true);
+    // A key on its own, after a pause and once the panel has been up for a moment, acts.
+    expect(press("Enter", 1000)).toBe(true);
+    expect(press("1", 1400)).toBe(true);
+  });
+
+  it("typing that began before the panel was ready never presses, however long it goes on", () => {
+    const { press } = shown();
+    // `wat⏎` in the terminal, and the user keeps typing: git status⏎ then 1, 80 ms apart, well past 600 ms.
+    let t = 50;
+    const acted: string[] = [];
+    for (const k of [..."git status", "Enter", "1", " ", "Enter"]) if (press(k, (t += 80)) && ["Enter", " ", "1"].includes(k)) acted.push(k);
+    expect(t).toBeGreaterThan(GATE.shown + 300);
+    // Enter, 1 and Space inside that run were all held back, even after 600 ms: the run began before then.
+    expect(acted).toEqual([]);
+    // and the letters count as typing: Enter after a short pause is still held back
+    expect(press("Enter", t + 300)).toBe(false);
+    expect(press("Enter", t + GATE.stray + 50)).toBe(true);
+  });
+
+  it("a run of panel keys that began before the panel was ready doesn't press either", () => {
+    const { press } = shown();
+    for (let t = 100; t < 1500; t += 150) expect(press("1", t)).toBe(false);
+    // the run is over: a pause, then a press
+    expect(press("1", 2000)).toBe(true);
+  });
+
+  it("a letter typed where it types nothing holds Enter, Space and 1-9 back for a second", () => {
+    const { press } = shown();
+    expect(press("l", 2000)).toBe(true); // letters themselves do nothing in the panel
+    expect(press("s", 2400)).toBe(true);
+    expect(press("Enter", 2800)).toBe(false); // slow typing is typing too
+    expect(press(" ", 3300)).toBe(false);
+    expect(press("Enter", 3400 + GATE.stray)).toBe(true);
+  });
+
+  it("keys typed in a text field are the field's: never held back, and not stray typing", () => {
+    const { press } = shown();
+    expect(press("Enter", 100, { inField: true })).toBe(true);
+    expect(press("h", 2000, { inField: true })).toBe(true);
+    expect(press("i", 2050, { inField: true })).toBe(true);
+    expect(press("Enter", 2100, { inField: true })).toBe(true);
+    // Tabbing out of the field and pressing Enter on a button, after a pause: it acts.
+    expect(press("Tab", 2600)).toBe(true);
+    expect(press("Enter", 2900)).toBe(true);
+  });
+
+  it("a screen arriving or changing holds keys back for 400 ms", () => {
+    const { g, press } = shown();
+    expect(press("Enter", 1000)).toBe(true);
+    g.changed(2000);
+    expect(press("Enter", 2200)).toBe(false);
+    expect(press("Enter", 2000 + GATE.changed + 300)).toBe(true);
+    // pressing j through the change, then Enter in the same run: the run began before the change settled
+    g.changed(4000);
+    for (let t = 3900; t <= 4500; t += 150) press("j", t);
+    expect(press("Enter", 4600)).toBe(false);
+  });
+
+  it("key repeat never presses; shortcuts and modifiers are neither held back nor typing", () => {
+    const { press } = shown();
+    expect(press("Enter", 1000, { repeat: true })).toBe(false);
+    expect(press("z", 2000, { mod: true })).toBe(true);
+    expect(press("Shift", 2500)).toBe(true);
+    expect(press("?", 2520)).toBe(true);
+    expect(press("Enter", 2900)).toBe(true);
+  });
+
+  it("a click in the panel says you're there on purpose: the appear wait and earlier typing stop counting", () => {
+    const { g, press } = shown();
+    press("x", 100);
+    g.engaged(300);
+    expect(press("Enter", 400)).toBe(true);
+    expect(g.readyAt()).toBeLessThanOrEqual(400);
+  });
+});
+
+/* What a button runs decides how a key may press it (shared.tsx), and stopping a process names it (basics.tsx). */
+
+describe("buttons: what they run, and naming what stops", () => {
+  const lang = [
+    'kill = Mutation("process_kill", {pid: owner.pid})',
+    'copy = Mutation("clipboard_copy", {text: "npm run dev"})',
+    '  rerun = Mutation("command_rerun", {command: "npm run dev"})',
+    'owner = Query("port_owner", {port: 3000}, {pid: 0})',
+  ].join("\n");
+  const tools = mutationTools(lang);
+  const run = (...ids: [string, "mutation" | "query"][]) => ({ steps: ids.map(([statementId, refType]) => ({ type: "run", statementId, refType })) });
+
+  it("reads which tool each Mutation statement calls", () => {
+    expect(Object.fromEntries(tools)).toEqual({ kill: "process_kill", copy: "clipboard_copy", rerun: "command_rerun" });
+  });
+
+  it("judges an action by its mutation steps", () => {
+    expect(actionInfo(run(["copy", "mutation"]), tools)).toEqual({ mutates: true, copyOnly: true, destructive: false });
+    expect(actionInfo(run(["kill", "mutation"], ["owner", "query"], ["rerun", "mutation"]), tools)).toEqual({ mutates: true, copyOnly: false, destructive: true });
+    expect(actionInfo(run(["rerun", "mutation"]), tools)).toEqual({ mutates: true, copyOnly: false, destructive: false });
+    expect(actionInfo(run(["owner", "query"]), tools)).toEqual({ mutates: false, copyOnly: false, destructive: false });
+    // a step whose tool can't be read counts as changing something, so a key arms it first
+    expect(actionInfo(run(["mystery", "mutation"]), tools)).toMatchObject({ mutates: true, copyOnly: false });
+    expect(actionInfo(run(["copy", "mutation"]), null)).toMatchObject({ mutates: true, copyOnly: false });
+  });
+
+  it("finds the pid a kill command stops, and only a plain or TERM kill", () => {
+    expect(killedPid("kill 4127 && npm run dev")).toBe(4127);
+    expect(killedPid("kill -TERM 4127")).toBe(4127);
+    expect(killedPid("lsof -i :3000; kill 77")).toBe(77);
+    expect(killedPid("npm run dev")).toBeNull();
+    expect(killedPid("pkill node")).toBeNull();
+    expect(killedPid("skill 12")).toBeNull();
+  });
+
+  it("asks to stop a process by project, with its program and pid underneath", () => {
+    expect(stopQuestion({ pid: 4127, command: "/usr/local/bin/node server.js", project: "old-landing" })).toEqual({ question: "Stop old-landing?", note: "node · pid 4127" });
+    expect(stopQuestion({ pid: 4127, command: "node server.js", project: "old-landing" }, false)).toEqual({ question: "Stop node?", note: "pid 4127" });
+    expect(stopQuestion({ pid: 9, command: "", project: "" })).toEqual({ question: "Stop pid 9?", note: "" });
+  });
 });

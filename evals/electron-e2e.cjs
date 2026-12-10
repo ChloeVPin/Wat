@@ -108,8 +108,9 @@ const portOpen = (port) =>
     const wat = (args, cwd, extra = {}) => spawnSync(process.execPath, [CLI, ...args], { cwd, env: { ...env, ...extra }, encoding: "utf8", timeout: 30000 });
     const shot = (name) => win.screenshot({ path: path.join(SHOTS, `electron-${name}.png`) });
 
-    // 1. Port taken, typed in a real tmux pane: `npm run dev` fails, `wat` shows the fix, one
-    //    click kills the squatter and types the command back into the same pane.
+    // 1. Port taken, typed in a real tmux pane: `npm run dev` fails, `wat` shows the fix; the first
+    //    click asks, naming the squatter, and the second stops it and types the command back into
+    //    the same pane.
     const newApp = path.join(DEMO, "new-app");
     const session = `wat-e2e-${process.pid}`;
     tmuxSession = session;
@@ -126,23 +127,57 @@ const portOpen = (port) =>
     for (let i = 0; i < 40 && !/EADDRINUSE/.test(tmux("capture-pane", "-p", "-t", session).stdout); i++) await sleep(250);
     check("npm run dev fails in the pane", /EADDRINUSE/.test(tmux("capture-pane", "-p", "-t", session).stdout));
     type("wat");
+    // The user is still typing as the panel appears: Enter and digits among letters, 70 ms apart,
+    // until well after the fix is on screen. The panel shows without taking focus, so these keys
+    // would reach the terminal; here they are sent to the panel itself, as a window manager that
+    // focuses new windows (or focus following the mouse) would, to check that none of them acts.
+    const kill = win.getByRole("button", { name: /Kill it and rerun/ });
+    const BURST = ["Enter", "1", ..."ls", "Enter", " ", "1", "2", "Enter", ..."cd"];
+    const burstSent = [];
+    let typing = true;
+    let fixShown = false;
+    const burst = (async () => {
+      for (let i = 0; typing; i++) {
+        const k = BURST[i % BURST.length];
+        if ((await win.keyboard.press(k).then(() => true, () => false)) && fixShown) burstSent.push(k);
+        await sleep(70);
+      }
+    })();
+    await kill.waitFor({ timeout: 25000 }).catch(() => {});
+    fixShown = true;
     await sleep(1500);
+    typing = false;
+    await burst;
     const paneText = () => tmux("capture-pane", "-p", "-t", session).stdout;
     // "wat → panel" is printed only once the app has taken the ask (not "can't reach the panel").
     check("wat reaches the panel", /wat → panel/.test(paneText()), paneText().trim().split("\n").slice(-2).join(" / "));
     check("opening the panel clears the duck's notice", (await duck()) === null);
-    const kill = win.getByRole("button", { name: /Kill it and rerun/ });
-    await kill.waitFor({ timeout: 25000 }).catch(() => {});
-    await sleep(1200);
+    const shown = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), focused: w.isFocused() })));
+    check("the panel shows without taking the keys from the terminal", shown.some((w) => w.visible) && !shown.some((w) => w.focused), JSON.stringify(shown));
     await shot("1-port");
     check("FixCard shows Kill it and rerun", await kill.isVisible().catch(() => false));
     const oldPid = Number(fs.readFileSync(path.join(DEMO, ".pids"), "utf8").split("\n").find((l) => l.includes("old-landing"))?.split("\t")[0] || 0);
+    const running = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    const pressed = await win.evaluate(() => document.querySelectorAll("[data-phase=confirm], [data-phase=running], [data-phase=done]").length);
+    const n = (k) => burstSent.filter((x) => x === k).length;
+    const typedBack = (paneText().match(/npm run dev/g) ?? []).length - 1;
+    check(
+      "Enter and 1 typed on as the panel appears press nothing and stop nothing",
+      n("Enter") >= 2 && n("1") >= 2 && pressed === 0 && running(oldPid) && typedBack === 0,
+      `${n("Enter")}x Enter, ${n("1")}x 1 with the fix on screen; ${pressed} button(s) pressed; old-landing ${running(oldPid) ? "alive" : "gone"}; ${typedBack} rerun(s) typed`,
+    );
+    // The first click only asks, naming what it stops; the second (a moment later) stops it.
     await kill.click().catch(() => {});
+    const ask = win.getByRole("button", { name: /^Stop old-landing\?/ });
+    const askText = await ask.innerText({ timeout: 3000 }).catch(() => "");
+    await sleep(300);
+    await shot("1b-port-ask");
+    check("the port fix asks first, naming the process", /^Stop old-landing\?/.test(askText) && askText.includes(`pid ${oldPid}`) && running(oldPid), askText.replace(/\s+/g, " "));
+    await sleep(300);
+    await ask.click().catch(() => {});
     await sleep(5000);
     await shot("2-port-fixed");
-    let oldAlive = false;
-    try { process.kill(oldPid, 0); oldAlive = true; } catch {}
-    check("old-landing was stopped", oldPid > 0 && !oldAlive, `pid ${oldPid}`);
+    check("the second click stopped old-landing", oldPid > 0 && !running(oldPid), `pid ${oldPid}`);
     let body = "";
     for (let i = 0; i < 20 && !/new-app/.test(body); i++) {
       body = await fetch(`http://127.0.0.1:${demoPort}/`).then((r) => r.text()).catch(() => "");

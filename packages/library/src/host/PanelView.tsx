@@ -6,10 +6,10 @@ import { draw, InkBox, Sketch } from "../ink/ink";
 import { Duck, Eraser, Mascot, type MascotState } from "../ink/art";
 import type { Session } from "./sessions";
 import { isMutation } from "@wat/tools/specs";
-import { Lede, Page, Title, watchTools, type Mood } from "../components/shared";
+import { ActionTools, actionInfo, Lede, mutationTools, Page, Title, watchTools, type ActionInfo, type Mood } from "../components/shared";
 import { ScreenSkeleton } from "../components/Screen";
 import { Settings, type SettingsBridge } from "./Settings";
-import { acts, focusOn, keyboardInUse, NAV_KEYS, reveal, setKeyboardInUse, step, stops, typing, useFocusKeeper, useKeyboardInUse } from "./keys";
+import { acts, focusOn, keyboardInUse, NAV_KEYS, reveal, setKeyboardInUse, step, stops, typing, useFocusKeeper, useKeyboardInUse, useKeyGate } from "./keys";
 import { AskField, bumpLoop, KeyLayer, KeySheet } from "./KeyLayer";
 
 export type PanelProps = {
@@ -286,6 +286,19 @@ export function Ready({ onPickModel }: { onPickModel?: () => void } = {}) {
 
 const NO_KEY = /no api key/i;
 
+/** For each program, what its buttons' actions run (a RunButton asks before it changes the machine from a key). */
+const judged = new Map<string, (action: unknown) => ActionInfo>();
+function judgeFor(lang: string): (action: unknown) => ActionInfo {
+  let j = judged.get(lang);
+  if (!j) {
+    let tools: Map<string, string> | null = null;
+    j = (action) => actionInfo(action, (tools ??= mutationTools(lang)));
+    judged.set(lang, j);
+    if (judged.size > 12) judged.delete(judged.keys().next().value!);
+  }
+  return j;
+}
+
 /** A cog, drawn. Seven teeth, fixed seed, so it never jitters. */
 function Gear({ size = 20 }: { size?: number }) {
   const shapes = useMemo(() => {
@@ -528,6 +541,10 @@ export function PanelView(p: PanelProps) {
   // nearest thing still there, and going back to where it was (keys.ts).
   const showing = sheetOpen ? "keys" : settingsOpen ? "settings" : (session?.id ?? "ready");
   const keeper = useFocusKeeper({ root, main: mainRef, screen: showing, depth: p.depth, streaming: !!session?.streaming });
+  // Keys that press or ask wait until you have come to the panel on purpose (keys.ts, useKeyGate):
+  // typing meant for the terminal, or a key pressed just as a screen lands, does nothing. (The keys
+  // sheet coming and going is not a new screen: the same buttons are back.)
+  const keysLive = useKeyGate({ root, screen: settingsOpen ? "settings" : (session?.id ?? "ready"), streaming: !!session?.streaming });
   // The drawn focus loop and the number badges show while the keyboard is in use, not the mouse.
   const keys = useKeyboardInUse();
   useEffect(() => {
@@ -728,6 +745,7 @@ export function PanelView(p: PanelProps) {
         </p>
       )}
       <Body busy={!!s.streaming} dim={!!s.fixing}>
+      <ActionTools.Provider value={judgeFor(s.lang)}>
       {/* Until the first of the program arrives there is nothing to render: the skeleton above stands in. */}
       {(s.lang || !s.streaming) && <Renderer
         key={s.id}
@@ -746,13 +764,14 @@ export function PanelView(p: PanelProps) {
           else if (event.type === "open_url") void p.toolProvider.open_url?.({ url: String(event.params.url ?? "") }).catch(() => setToast("wat only opens localhost links."));
         }}
       />}
+      </ActionTools.Provider>
       </Body>
       </div>
     );
   }
 
   return (
-    <div className="wat-root wat-panel flex h-full flex-col overflow-hidden text-sm" data-theme={p.theme ?? system} ref={root}>
+    <div className="wat-root wat-panel flex h-full flex-col overflow-hidden text-sm" data-theme={p.theme ?? system} data-wat-keys={keysLive ? "live" : "wait"} ref={root}>
       <svg width="0" height="0" className="absolute" aria-hidden="true">
         <filter id="wat-wobble">
           <feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="2" seed="4" result="n" />

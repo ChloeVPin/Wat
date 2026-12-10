@@ -14,6 +14,33 @@ const mutationRef = z.any().describe("the Mutation(...) reference this button ru
 /** Set by a screen for its first fix, which is the primary one: it is drawn as primary while its kind is still streaming in, so it isn't outlined first and filled a moment later. */
 export const LeadAction = createContext(false);
 
+/** Who holds the port on a FixCard right now (the live port_owner result), so a button that stops it can say exactly what stops. */
+export type Holder = { pid: number; command: string; project: string };
+export const PortHolder = createContext<Holder | null>(null);
+
+/** The pid a button's command stops ("kill 4127 && npm run dev" → 4127); null when it stops nothing. */
+export function killedPid(command: string): number | null {
+  const m = /(?:^|[;&|(]\s*)kill\s+(?:-(?:TERM|15|s\s+TERM)\s+)?(\d+)\b/.exec(command);
+  return m ? Number(m[1]) : null;
+}
+
+/** The process itself, as `ps` would name it: "node" for "/usr/local/bin/node …/next dev". */
+export const processName = (command: string) => (command.trim().split(/\s+/)[0] ?? "").split("/").pop() ?? "";
+
+/**
+ * What a stop button asks before it runs, naming exactly what stops: the question in words
+ * ("Stop old-landing?") and the process itself under it ("node · pid 4127"). Where the row around
+ * the button already names the project, the question names the process instead ("Stop node?").
+ */
+export function stopQuestion(h: Holder, withProject = true): { question: string; note: string } {
+  const name = processName(h.command);
+  const who = (withProject && h.project) || name;
+  return {
+    question: who ? `Stop ${who}?` : `Stop pid ${h.pid}?`,
+    note: who ? [who === name ? "" : name, `pid ${h.pid}`].filter(Boolean).join(" · ") : "",
+  };
+}
+
 export const ActionButton = defineComponent({
   name: "ActionButton",
   description:
@@ -29,18 +56,29 @@ export const ActionButton = defineComponent({
   }),
   component: ({ props }) => {
     const lead = useContext(LeadAction);
+    const holder = useContext(PortHolder);
     const streaming = useIsStreaming();
     const kind = oneOf(props.kind, KINDS, lead && streaming ? "primary" : "secondary");
+    const command = str(props.command);
+    // A button that stops a process always asks first, and its question names that process from the
+    // live data (the pid it will send the signal to), whatever the model wrote. Until that pid is
+    // known ("kill 0" while port_owner is still answering) there is nothing to stop yet.
+    const pid = killedPid(command);
+    const given = str(props.confirm);
+    const named = pid != null && holder && holder.pid === pid ? stopQuestion(holder) : null;
+    const confirm = pid == null ? given : named ? named.question : given.includes(String(pid)) ? given : `Stop pid ${pid}?`;
     return (
       <RunButton
         label={str(props.label, "…")}
-        command={str(props.command)}
+        command={command}
         action={props.action}
         kind={kind}
         result={props.result ? mutation(props.result) : undefined}
-        confirm={str(props.confirm) || undefined}
+        confirm={confirm || undefined}
+        confirmNote={named?.note || undefined}
         doneLabel={str(props.doneLabel) || undefined}
         primaryKey={kind === "primary"}
+        disabled={pid === 0}
       />
     );
   },

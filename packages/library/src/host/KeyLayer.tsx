@@ -188,6 +188,10 @@ export function KeySheet({ hasUndo }: { hasUndo: boolean }) {
         <div className="col-span-2 h-3" aria-hidden="true" />
         {anywhere.map(line)}
       </dl>
+      {/* The rule the keys keep (keys.ts, useKeyGate; RunButton), in one line. */}
+      <p className="text-[15px] leading-snug text-muted-foreground text-pretty" data-wat-key-rule="">
+        Keys wait until you've stopped typing. Anything but a copy takes two presses.
+      </p>
     </Page>
   );
 }

@@ -6,7 +6,7 @@
 // nothing about any of this:
 //   data-wat-act   a button that does something: numbered 1-9 in reading order
 //   data-wat-row   a list row: ↑/↓ and j/k move through rows and acts; focus goes to its first control
-import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 
 /* ---- Is the keyboard driving? ------------------------------------------------------------
  * On with a key that moves or presses something, off as soon as the pointer is used. */
@@ -26,12 +26,155 @@ export function useKeyboardInUse(): boolean {
 /** Keys that mean "I'm using the keyboard to get around" (typing a letter in a field doesn't). */
 export const NAV_KEYS = new Set(["Tab", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Enter", " ", "Escape", "Home", "End", "j", "k", "?", "/", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
 
+/* ---- Keys meant for somewhere else never act -------------------------------------------------
+ * The panel appears while you are typing in a terminal. Keys that press something (Enter, Space,
+ * 1-9) or ask something (/) only do so once you have come to the panel on purpose:
+ *   - not in the first 600 ms after the panel appears, or 400 ms after its screen arrives, finishes
+ *     drawing or changes what can be pressed (or the window takes focus);
+ *   - not as part of a run of keys (each under 250 ms after the last) that began before then;
+ *   - not within a second of a letter typed where it types nothing (you think you're in a terminal);
+ *   - never on key repeat.
+ * Moving (Tab, arrows, j/k), the keys sheet (?) and Esc are always live: they change nothing.
+ * Keys typed into a text field are the field's, and are never held back. */
+export const GATE = { shown: 600, changed: 400, burst: 250, stray: 1000 } as const;
+const ACTION_KEYS = new Set(["Enter", " ", "/", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+/** Printable keys the panel has a use for: anything else typed outside a field is typing meant elsewhere. */
+const PANEL_CHARS = new Set(["j", "k", "?", "/", " ", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+const MODIFIERS = new Set(["Shift", "Control", "Alt", "AltGraph", "Meta", "OS", "CapsLock", "Fn", "FnLock", "Hyper", "Super", "Dead", "Unidentified"]);
+
+export type GateKey = {
+  key: string;
+  /** ms, any clock, as long as every call uses the same one (the panel uses performance.now(): event.timeStamp can run on another clock) */
+  time: number;
+  repeat?: boolean;
+  /** Ctrl, Cmd or Alt held: a shortcut, never a press or a letter */
+  mod?: boolean;
+  /** the key went to a text field: it types there, and is that field's business */
+  inField?: boolean;
+};
+export type KeyGate = {
+  /** the panel came into view */
+  shown(t: number): void;
+  /** the screen arrived, finished drawing or changed what can be pressed; or the window took focus */
+  changed(t: number): void;
+  /** the pointer went down in the panel: you are here on purpose (the appear wait and earlier typing no longer count) */
+  engaged(t: number): void;
+  /** every keydown, in order; false: this key must do nothing */
+  key(k: GateKey): boolean;
+  /** from when an action key pressed on its own would act (later typing can push it back) */
+  readyAt(): number;
+};
+
+export function createKeyGate(): KeyGate {
+  let shownUntil = 0;
+  let changedUntil = 0;
+  let burstStart = -Infinity;
+  let last = -Infinity;
+  let strayAt = -Infinity;
+  const settled = () => Math.max(shownUntil, changedUntil);
+  return {
+    shown: (t) => void (shownUntil = Math.max(shownUntil, t + GATE.shown)),
+    changed: (t) => void (changedUntil = Math.max(changedUntil, t + GATE.changed)),
+    engaged: (t) => {
+      shownUntil = Math.min(shownUntil, t);
+      strayAt = -Infinity;
+      last = -Infinity;
+    },
+    readyAt: () => Math.max(settled(), strayAt + GATE.stray),
+    key(k) {
+      if (MODIFIERS.has(k.key)) return true;
+      if (k.time - last >= GATE.burst) burstStart = k.time;
+      last = k.time;
+      const printable = k.key.length === 1 || k.key === "Backspace" || k.key === "Delete";
+      if (!k.mod && !k.inField && printable && !PANEL_CHARS.has(k.key)) strayAt = k.time;
+      if (k.mod || k.inField || !ACTION_KEYS.has(k.key)) return true;
+      if (k.repeat) return false;
+      const ready = settled();
+      return k.time >= ready && burstStart >= ready && k.time - strayAt >= GATE.stray;
+    },
+  };
+}
+
 const NOT_TEXT = new Set(["checkbox", "radio", "range", "button", "submit", "reset", "color", "file", "image"]);
 /** True where a key types text (so j, 1 and / are letters there, not shortcuts). A checkbox is not a text field. */
 export function typing(el: EventTarget | null): boolean {
   if (!(el instanceof HTMLElement)) return false;
   if (el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
   return el.tagName === "INPUT" && !NOT_TEXT.has((el as HTMLInputElement).type);
+}
+
+/**
+ * The gate, wired to the panel: it hears every key first (capture), and a key it holds back does
+ * nothing at all, the browser's own Enter or Space on a focused button included. Returns whether a
+ * key pressed now would act (the panel marks it as data-wat-keys, for checks).
+ */
+export function useKeyGate(o: { root: RefObject<HTMLElement | null>; screen: string; streaming: boolean }): boolean {
+  const gate = useRef<KeyGate | null>(null);
+  gate.current ??= createKeyGate();
+  const [ready, setReady] = useState(false);
+  const timer = useRef(0);
+  const sync = useRef(() => {});
+  sync.current = () => {
+    window.clearTimeout(timer.current);
+    const wait = gate.current!.readyAt() - performance.now();
+    setReady(wait <= 0);
+    if (wait > 0) timer.current = window.setTimeout(() => sync.current(), Math.ceil(wait) + 5);
+  };
+  const changed = () => (gate.current!.changed(performance.now()), sync.current());
+
+  // A new screen, or the one there finishing its stream.
+  useEffect(changed, [o.screen, o.streaming]);
+
+  useEffect(() => {
+    const g = gate.current!;
+    const r = o.root.current;
+    const now = () => performance.now();
+    g.shown(now());
+    sync.current();
+    const ours = (t: EventTarget | null) => t === document.body || t === document.documentElement || (t instanceof Node && !!r?.contains(t));
+    const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
+      const ok = g.key({ key: e.key, time: now(), repeat: e.repeat, mod: e.ctrlKey || e.metaKey || e.altKey, inField: typing(e.target) });
+      sync.current();
+      if (ok || !ours(e.target)) return;
+      // Held back: no press, no tick, no ask, from the panel or from the browser.
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    const onVisible = () => document.visibilityState === "visible" && (g.shown(now()), sync.current());
+    const onFocus = () => (g.changed(now()), sync.current());
+    const onDown = (e: PointerEvent) => r?.contains(e.target as Node) && (g.engaged(now()), sync.current());
+    // What can be pressed changed under the keys: buttons came, went, or were turned on or off.
+    let raf = 0;
+    let was = "";
+    const look = () => {
+      raf = 0;
+      const screen = r?.querySelector("[data-current]");
+      // The keys sheet over a screen puts it away, it doesn't change it: the same buttons come back.
+      if (screen?.getAttribute("data-screen") === "keys" || screen?.closest("[hidden]")) return;
+      const sig = `${screen?.getAttribute("data-screen") ?? ""}:${[...(screen?.querySelectorAll<HTMLElement>("[data-wat-act]") ?? [])].map((el) => (usable(el) && live(el) ? 1 : 0)).join("")}`;
+      if (sig !== was && was) (g.changed(now()), sync.current());
+      was = sig;
+    };
+    const mo = new MutationObserver(() => void (raf ||= requestAnimationFrame(look)));
+    if (r) mo.observe(r, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled", "aria-disabled", "hidden", "inert", "data-current"] });
+    look();
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      mo.disconnect();
+      cancelAnimationFrame(raf);
+      window.clearTimeout(timer.current);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return ready;
 }
 
 /** Can be focused and seen right now: connected, enabled, not inert, hidden or rubbed out. */
@@ -195,8 +338,9 @@ export function useFocusKeeper(o: {
     wait();
   };
 
-  // A different screen. One that was just asked for takes focus, the way the real window does when
-  // wat opens it. Going back returns to where focus was on that screen.
+  // A different screen. One that was just asked for takes focus while the keys are the panel's;
+  // asked from outside it (`wat` in a terminal, the demo's terminal), the keys stay where they are,
+  // as the real window leaves them in the terminal. Going back returns to where focus was on that screen.
   useEffect(() => {
     const before = prev.current;
     prev.current = { screen, depth: o.depth };
@@ -205,7 +349,7 @@ export function useFocusKeeper(o: {
     const ours = owned.current || !a || a === document.body || !!root.current?.contains(a);
     const revision = !!before && screen === `${before.screen}r`;
     const fresh = !before || (!revision && o.depth >= before.depth && before.screen !== "settings" && before.screen !== "keys");
-    if (!fresh && !ours) return;
+    if (!ours) return;
     const remembered = memory.current.get(screen);
     if (!fresh && usable(remembered)) {
       owned.current = true;

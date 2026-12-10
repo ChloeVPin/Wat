@@ -6,7 +6,7 @@ import { arr, mutation, num, obj, str } from "../util";
 import { draw, seedOf, Sketch, Underline, InkBox, Tick, INK, OK } from "../ink/ink";
 import { Duck } from "../ink/art";
 import { Page, Row, RunButton, Skeleton, Title, useExiting, useSettled } from "./shared";
-import { shortCommand } from "./basics";
+import { shortCommand, stopQuestion } from "./basics";
 
 const wait = () => new Promise((r) => setTimeout(r, 0));
 
@@ -43,7 +43,7 @@ const projectOf = (p: Record<string, unknown>) => str(p.project) || "unknown";
 export const PortMap = defineComponent({
   name: "PortMap",
   description:
-    "The screen for \"what's running\": every listening port grouped by project, each with stop and open. Bind `pid` to a $variable (declared as 0) used as the process_kill argument; the screen sets it when a row's stop button is clicked.",
+    "The screen for \"what's running\": every listening port grouped by project, each with stop and open. Bind `pid` to a $variable (declared as 0) used as the process_kill argument; the screen sets it when a row's stop button is clicked, after asking, by pid, which process to stop.",
   props: z.object({
     ports: z.any().optional().describe('Query("ports_list", {}, {ports: []})'),
     pid: reactive(z.number().optional().describe("$variable declared as 0")),
@@ -107,7 +107,8 @@ export const PortMap = defineComponent({
                   {/* The Stop button's parts sit in this grid (its wrapper is display: contents), so a
                       refusal ("That port belongs to Docker…") reads under the name, full width,
                       instead of squeezing the row from the right. */}
-                  <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-2 py-2 [&>[data-phase]]:contents [&>[data-phase]>[role=status]]:col-span-3 [&>[data-phase]>[role=status]]:col-start-2 [&>[data-phase]>[role=status]]:pt-1">
+                  {/* While Stop asks which process it stops, Open steps aside so the name keeps its room. */}
+                  <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-2 py-2 [&>[data-phase]]:contents [&>[data-phase]>[role=status]]:col-span-3 [&>[data-phase]>[role=status]]:col-start-2 [&>[data-phase]>[role=status]]:pt-1 [&:has(>[data-phase=confirm])]:grid-cols-[auto_minmax(0,1fr)_auto] [&:has(>[data-phase=confirm])>[data-open]]:hidden">
                     <Crate port={port} />
                     <span className="ml-1 flex min-w-0 flex-col">
                       <span className="truncate text-[17px] leading-tight font-bold">{project}</span>
@@ -117,6 +118,7 @@ export const PortMap = defineComponent({
                       type="button"
                       className="inline-flex min-h-8 items-center px-1.5 text-[15px] underline decoration-ink-soft/60 underline-offset-4 hover:decoration-current"
                       aria-label={`Open localhost:${port}`}
+                      data-open=""
                       title={`http://localhost:${port}`}
                       onClick={() => trigger(`Open localhost:${port}`, undefined, { type: "open_url", params: { url: `http://localhost:${port}` } })}
                     >
@@ -131,7 +133,8 @@ export const PortMap = defineComponent({
                         action={props.action}
                         kind="secondary"
                         block={false}
-                        confirm="Stop it?"
+                        // names the process it stops (the row already names the project)
+                        {...(({ question, note }) => ({ confirm: question, confirmNote: note }))(stopQuestion({ pid, command: str(p.command), project }, false))}
                         result={num(pidField.value) === pid ? result : undefined}
                         doneLabel="Stopped"
                         before={async () => {

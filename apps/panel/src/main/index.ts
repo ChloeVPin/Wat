@@ -84,6 +84,9 @@ function createWindow() {
   win = new BrowserWindow({
     width: WIDTH, height: 800, show: false, frame: false, resizable: true, minWidth: 380, maxWidth: 640,
     alwaysOnTop: true, skipTaskbar: true, fullscreenable: false, hasShadow: true, roundedCorners: true,
+    // `wat` leaves the keys in the terminal (see show): the first click on the panel then has to
+    // press what it lands on, not just bring the panel forward (macOS).
+    acceptFirstMouse: true,
     ...(process.platform === "darwin" ? { vibrancy: "sidebar" as const, visualEffectState: "active" as const, backgroundColor: "#00000000" } : { backgroundColor: "#171612" }),
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
@@ -105,7 +108,14 @@ function createWindow() {
 }
 
 let hiding: NodeJS.Timeout | null = null;
-function show() {
+/**
+ * Bring the panel in. `focus: false` (an ask from the terminal) leaves the keys where they were: you
+ * typed `wat` in a terminal and may still be typing there, so the panel shows without taking focus
+ * (macOS keeps the terminal key with showInactive) and nothing you type goes astray into it. You come
+ * to it on purpose: a click (it presses what it lands on), or the hotkey, which then focuses it. The
+ * hotkey, the tray and settings are asks of the panel itself, and focus it.
+ */
+function show({ focus = true }: { focus?: boolean } = {}) {
   clearNotice();
   if (!win) createWindow();
   if (hiding) clearTimeout(hiding), (hiding = null);
@@ -124,7 +134,7 @@ function show() {
     }
     if (roomWanted()) makeRoom(at.x, at.y, at.y + at.height);
   }
-  win!.focus();
+  if (focus) win!.focus();
 }
 function hide() {
   if (!win?.isVisible() || hiding) return;
@@ -139,6 +149,8 @@ function hide() {
   }, 260);
 }
 const toggle = () => (win?.isVisible() && !hiding ? hide() : show());
+/** The hotkey: shows the panel with the keys, hands the keys to a panel that is showing without them, hides one that has them. */
+const summon = () => (win?.isVisible() && !hiding && !win.isFocused() ? win.focus() : toggle());
 
 /** The duck in the menu bar (tray on Linux and Windows): click it to show or hide the panel. */
 let tray: Tray | null = null;
@@ -153,7 +165,7 @@ function createTray() {
   tray.setToolTip(tip);
   watchTray(tray, icon, tip);
   const menu = Menu.buildFromTemplate([
-    { label: "Show wat", accelerator: hotkey, click: show },
+    { label: "Show wat", accelerator: hotkey, click: () => show() },
     { label: "Settings…", click: openSettings },
     { type: "separator" },
     { label: "Quit wat", role: "quit" },
@@ -198,7 +210,7 @@ function startBridge() {
         try {
           const { question, context } = JSON.parse(body) as { question: string | null; context: CliContext };
           lastCli = context;
-          show();
+          show({ focus: false });
           const send = () => win?.webContents.send("wat:ask", { question: typeof question === "string" ? question.slice(0, 500) : null });
           if (win?.webContents.isLoading()) win.webContents.once("did-finish-load", send);
           else send();
@@ -311,14 +323,14 @@ ipcMain.handle("wat:ai:models", (e, t: unknown) => {
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on("second-instance", show);
+  app.on("second-instance", () => show());
   void app.whenReady().then(() => {
     if (process.platform === "darwin") app.dock?.hide();
     createWindow();
     createTray();
     startBridge();
     const hotkey = readConfig().hotkey || "Alt+Space";
-    if (!globalShortcut.register(hotkey, toggle)) console.warn(`wat: could not register ${hotkey}`);
+    if (!globalShortcut.register(hotkey, summon)) console.warn(`wat: could not register ${hotkey}`);
     if (process.argv.includes("--show")) show();
     // The panel is already loading, hidden. Once it has, build what the first ask would otherwise
     // build on its critical path (~40 ms): the screen guard, and Node's fetch (loaded lazily on first

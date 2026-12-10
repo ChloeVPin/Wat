@@ -117,6 +117,14 @@ async function open(browser, url, id, query = "") {
     },
     /** Presses made on a button that was asking "are you sure?". */
     confirmed: 0,
+    /** Keys that press (Enter, Space, 1-9) wait until the panel has been up a moment and typing has stopped: wait for that. */
+    keysLive: () => page.waitForSelector("[data-wat-keys=live]", { timeout: 5000 }),
+    /** An action key pressed on purpose: once keys are live, on its own (not in a run of keys). */
+    async key(k) {
+      await g.keysLive();
+      await page.keyboard.press(k);
+      await page.waitForTimeout(300);
+    },
     text: async () => screen.innerText(),
     sees: (text) => screen.getByText(text, { exact: false }).first().isVisible().catch(() => false),
   };
@@ -144,7 +152,8 @@ const drawFlows = (ids) =>
 /* FixCard: one flow per fix, then the same fix failing. */
 const FIXES = [
   // id, button, [tool, args] in order, done title, machine check
-  ["port", "Kill it and rerun", [["process_kill", { pid: 48211 }], ["command_rerun", { historyId: "h_1765300000000_a1" }]], "Killed and rerunning", (t, m) => t.ok(!m.ports.some((p) => p.pid === 48211), "old-landing (pid 48211) was stopped")],
+  // Stopping a process asks first, naming it: the second press runs the fix.
+  ["port", "Kill it and rerun", [["process_kill", { pid: 48211 }], ["command_rerun", { historyId: "h_1765300000000_a1" }]], "Killed and rerunning", (t, m) => t.ok(!m.ports.some((p) => p.pid === 48211), "old-landing (pid 48211) was stopped"), { asks: ["Stop old-landing?", "node · pid 48211"] }],
   ["port", "Use 3001 instead", [["command_rerun", { historyId: "h_1765300000000_a1", env: { PORT: "3001" } }]], "Rerunning on 3001", (t, m) => t.ok(m.ports.some((p) => p.pid === 48211), "old-landing still running")],
   // Opening the page on the port only looks: the button says so, and the card keeps the problem and its fixes.
   ["port", "Open what's on 3000", [["open_url", { url: "http://localhost:3000" }]], "Opened", null, { looks: true }],
@@ -157,10 +166,21 @@ const FIXES = [
   ["docker", "Run it again", [["command_rerun", { historyId: "h_1765301400000_i9" }]], "Sent to your terminal"],
   ["other", "Copy: start from the example", [["clipboard_copy", { text: "cp .env.example .env.local" }]], "Copied, paste it in your terminal"],
 ];
+/** Press a fix; one that asks first is checked to ask what it says, run nothing, and then confirmed. */
+async function pressFix(t, g, h, asks) {
+  await g.press(h);
+  if (!asks) return;
+  t.eq(await g.phase(h), "confirm", "the first press only asks");
+  const said = (await h.$eval("button", (b) => b.innerText)).replace(/\s+/g, " ");
+  for (const a of asks) t.ok(said.includes(a), `it asks "${a}" (${said})`);
+  t.eq((await g.mutations()).length, 0, "nothing ran yet");
+  await beat(g);
+  await g.press(h);
+}
 for (const [id, label, steps, done, machine, opts = {}] of FIXES) {
   flow(`${id}: ${label}`, [[id, label]], async (t, g) => {
     const h = await g.run(label);
-    await g.press(h);
+    await pressFix(t, g, h, opts.asks);
     await g.waitPhase(h, "done");
     const muts = await g.mutations();
     t.eq(muts.map((c) => c.tool), steps.map((s) => s[0]), "mutations, in order");
@@ -185,7 +205,7 @@ for (const [id, label, steps, done, machine, opts = {}] of FIXES) {
   flow(`${id}: ${label}, ${tool} fails`, [], async (t, g) => {
     const before = await g.machine();
     const h = await g.run(label);
-    await g.press(h);
+    await pressFix(t, g, h, opts.asks);
     await g.waitPhase(h, "error");
     const muts = await g.mutations();
     t.eq(muts.map((c) => c.tool), [tool], "the chain stops at the failure");
@@ -207,14 +227,121 @@ flow("port: Use 3001 instead, command_rerun answers ok:false", [], async (t, g) 
   t.ok(!(await g.sees("Rerunning on 3001")), "never claims it worked");
 }).query = "&fail-tool=command_rerun&fail-as=result&fail-msg=" + encodeURIComponent("Rerun refused: no terminal to type into.");
 
-flow("port: the hero fix needs no confirm because PortOwner names the process", [], async (t, g) => {
-  t.ok(await g.sees("Port 3000 is held by old-landing, pid 48211"), "the process to be stopped is named beside the button");
+flow("port: the hero fix asks first, naming the process it stops; Cancel stops nothing", [], async (t, g) => {
+  t.ok(await g.sees("Port 3000 is held by old-landing, pid 48211"), "the process is named beside the button");
+  const h = await g.run("Kill it and rerun");
+  await g.press(h);
+  const ask = g.screen.getByRole("button", { name: /^Stop old-landing\?/ });
+  t.ok(await ask.isVisible(), "the button now asks to stop old-landing");
+  t.ok(((await ask.innerText()) ?? "").includes("node · pid 48211"), "and names the program and pid underneath");
+  // a double click doesn't sail through the question
+  await (await h.$("button")).click();
+  t.eq(await g.phase(h), "confirm", "a second click straight away still asks");
+  await g.screen.getByRole("button", { name: "Cancel" }).click();
+  t.eq(await g.phase(h), "idle", "Cancel takes the question back");
+  t.ok(await g.button("Kill it and rerun").isVisible(), "the label is back");
+  t.eq((await g.mutations()).length, 0, "nothing ran");
+  t.ok((await g.machine()).ports.some((p) => p.pid === 48211), "old-landing still runs");
 });
 
-flow("node-version: Enter presses the primary fix", [], async (t, g) => {
-  await g.page.keyboard.press("Enter");
+flow("node-version: Enter presses the primary fix (a copy needs no second press)", [], async (t, g) => {
+  await g.key("Enter");
   const c = await g.settled("clipboard_copy");
   t.has(c?.args, { text: "nvm install 22 && nvm use 22 && npm install" }, "clipboard_copy args");
+});
+
+/* Keys meant for the terminal never act: Enter, Space and 1-9 wait until the panel has been up a
+ * moment and typing has stopped; a key that would change something arms first. */
+flow("port: a burst typed on from the terminal as the panel appears presses nothing and stops nothing", [], async (t, g) => {
+  const { page } = g;
+  // The user hit ⏎ on `wat` and kept typing: Enter and digits among the letters, 70 ms apart,
+  // from before the screen was drawn until well after it is.
+  let typing = true;
+  let drawn = false;
+  const sent = [];
+  const keys = [..."git st", "Enter", "1", ..."ls", "Enter", " ", "1", "2", "Enter"];
+  const burst = (async () => {
+    for (let i = 0; typing; i++) {
+      const k = keys[i % keys.length];
+      if ((await page.keyboard.press(k).then(() => true, () => false)) && drawn) sent.push(k);
+      await new Promise((r) => setTimeout(r, 70));
+    }
+  })();
+  await page.reload();
+  await g.button("Kill it and rerun").first().waitFor({ timeout: 8000 });
+  drawn = true;
+  await page.waitForTimeout(1500);
+  typing = false;
+  await burst;
+  const count = (k) => sent.filter((x) => x === k).length;
+  t.ok(count("Enter") >= 2 && count("1") >= 2, `with the fix on screen, Enter ${count("Enter")}x and 1 ${count("1")}x were typed at the panel (${sent.length} keys)`);
+  t.eq(await g.screen.locator("[data-phase=confirm]").count(), 0, "no button is even asking");
+  t.eq((await g.mutations()).map((c) => c.tool), [], "nothing ran");
+  t.ok((await g.machine()).ports.some((p) => p.pid === 48211), "old-landing still runs");
+  // Typing stops; a deliberate Enter now asks (it would stop a process), and only a second one stops it.
+  const h = await g.run("Kill it and rerun");
+  await g.key("Enter");
+  t.eq(await g.phase(h), "confirm", "a deliberate Enter arms the fix");
+  t.ok(await g.screen.getByRole("button", { name: /^Stop old-landing\?/ }).isVisible(), "naming what it stops");
+  t.eq((await g.mutations()).length, 0, "and runs nothing");
+  await beat(g);
+  g.confirmed++;
+  await g.key("Enter");
+  const kill = await g.settled("process_kill");
+  t.eq(kill?.args, { pid: 48211 }, "the second Enter stops old-landing");
+});
+
+flow("port: from the keys, a fix that changes something arms first (press again); a second press runs it", [], async (t, g) => {
+  const h = await g.run("Use 3001 instead");
+  await g.key("2");
+  t.eq(await g.phase(h), "confirm", "2 arms Use 3001 instead");
+  const said = await h.$eval("button", (b) => b.innerText);
+  t.ok(/^Use 3001 instead/.test(said) && said.includes("press again"), `keeping its label, it says press again (${said.replace(/\s+/g, " ")})`);
+  t.eq((await g.mutations()).length, 0, "nothing ran yet");
+  await beat(g);
+  await g.key("2");
+  const c = await g.settled("command_rerun");
+  t.has(c?.args, { env: { PORT: "3001" } }, "the second press reruns on 3001");
+});
+
+flow("port: a letter typed at the panel by mistake holds Enter back for a second", [], async (t, g) => {
+  const { page } = g;
+  await g.keysLive();
+  await page.keyboard.press("l");
+  await page.waitForTimeout(300);
+  await page.keyboard.press("s");
+  await page.waitForTimeout(300);
+  t.eq(await page.locator("[data-wat-keys]").getAttribute("data-wat-keys"), "wait", "the panel holds keys back");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  t.eq(await g.screen.locator("[data-phase=confirm]").count(), 0, "Enter pressed nothing");
+  await g.key("Enter");
+  t.eq(await g.screen.locator("[data-phase=confirm]").count(), 1, "a second later, Enter arms the fix");
+  t.eq((await g.mutations()).length, 0, "nothing ran");
+});
+
+flow("port: moving and the ? sheet are live at once, and the sheet says the key rule in a line", [], async (t, g) => {
+  // straight after the screen appears: ? isn't held back
+  await g.page.keyboard.press("?");
+  const rule = g.page.locator("[data-wat-key-rule]");
+  t.ok(await rule.waitFor({ timeout: 3000 }).then(() => true, () => false), "? opens the keys sheet");
+  t.ok(/stopped typing/.test(await rule.innerText().catch(() => "")) && /two presses/.test(await rule.innerText().catch(() => "")), "it says keys wait for typing to stop, and anything but a copy takes two presses");
+  await g.page.keyboard.press("Escape");
+  t.ok(await rule.waitFor({ state: "hidden", timeout: 3000 }).then(() => true, () => false), "Esc closes it");
+  // The sheet coming and going is not a new screen: keys that were live stay live throughout.
+  await g.keysLive();
+  await g.page.evaluate(() => {
+    const el = document.querySelector("[data-wat-keys]");
+    window.__keysWaited = 0;
+    new MutationObserver(() => el.getAttribute("data-wat-keys") === "wait" && window.__keysWaited++).observe(el, { attributes: true, attributeFilter: ["data-wat-keys"] });
+  });
+  await g.page.keyboard.press("?");
+  await rule.waitFor({ timeout: 3000 }).catch(() => {});
+  await g.page.waitForTimeout(100);
+  await g.page.keyboard.press("Escape");
+  await rule.waitFor({ state: "hidden", timeout: 3000 }).catch(() => {});
+  await g.page.waitForTimeout(500);
+  t.eq(await g.page.evaluate(() => window.__keysWaited), 0, "opening and closing the sheet never holds keys back");
 });
 
 /* CommitUndo */
@@ -327,6 +454,7 @@ flow("disk: from the keys alone: k/j move between rows, Space flips a tick, 1 on
   const key = async (k) => (await g.page.keyboard.press(k), g.page.waitForTimeout(200));
   const at = () => g.page.evaluate(() => ({ name: document.activeElement?.getAttribute("aria-label") ?? "", checked: document.activeElement?.checked ?? null }));
   const free = g.screen.locator("[data-wat-primary]");
+  await g.keysLive();
   // The first key only shows where focus is (the yellow button); the next ones move it.
   await key("k");
   await key("k");
@@ -425,7 +553,10 @@ flow("ports: Stop asks, then stops exactly that process", [["ports", "Stop"]], a
   const row = g.screen.locator("li").filter({ hasText: "old-landing" });
   const h = await row.getByRole("button", { name: "Stop" }).locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
   await g.press(h);
-  t.ok(await row.getByRole("button", { name: "Stop it?" }).isVisible(), "first click asks");
+  const ask = row.getByRole("button", { name: /^Stop node\?/ });
+  t.ok(await ask.isVisible(), "first click asks to stop node");
+  t.ok(((await ask.innerText()) ?? "").includes("pid 48211"), "naming the pid it stops");
+  t.ok(await row.getByText("old-landing", { exact: true }).isVisible(), "the project stays readable beside the question");
   t.eq((await g.calls("process_kill")).length, 0, "nothing stopped yet");
   await beat(g);
   await g.press(h);
@@ -577,14 +708,19 @@ flow("disk: once the model has started, the footer says the screen is being writ
 }).query = "&cut=0.5";
 
 /* The demo page itself: the terminal is what you type into, from the moment it loads. */
-flow("port: the demo terminal has the keys on arrival, and typing wat opens the panel", [], async (t, g) => {
+flow("port: the demo terminal has the keys on arrival, typing wat opens the panel, and the terminal keeps them", [], async (t, g) => {
   const back = g.page.url();
   await g.page.goto(`${new URL(back).origin}/?recorded`);
   await g.page.waitForTimeout(400);
   t.eq(await g.page.evaluate(() => document.activeElement?.id), "demo-input", "focus is in the terminal");
   await g.page.keyboard.type("wat");
   await g.page.keyboard.press("Enter");
+  // and keeps typing, as if still in a terminal: Enter and 1 a moment later
+  for (const k of ["Enter", "1", "Enter", " ", "1"]) await g.page.keyboard.press(k, { delay: 20 }).then(() => g.page.waitForTimeout(70));
   t.ok(await g.page.locator(".demo-side main [data-current]").first().waitFor({ timeout: 8000 }).then(() => true, () => false), "the panel opens with a screen");
+  await g.page.waitForTimeout(800);
+  t.eq(await g.page.evaluate(() => document.activeElement?.id), "demo-input", "the terminal keeps the keys once the panel shows");
+  t.eq(await g.page.locator(".demo-side [data-phase=confirm], .demo-side [data-phase=running], .demo-side [data-phase=done]").count(), 0, "no button in the panel was pressed");
   // back to the gallery page, for the checks every flow ends with
   await g.page.goto(back);
   await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
@@ -624,11 +760,10 @@ flow("port: the demo terminal has the keys on arrival, and typing wat opens the 
             await f.fn(t, g);
             if (g.errors.length) t.ok(false, `page error: ${g.errors[0]}`);
             // Every flow, whatever it is about: no destructive tool ran without a press on a
-            // confirm step. (The port's hero fix is the one exception the guard allows: the
-            // PortOwner beside it names the process.)
+            // confirm step. No exceptions: stopping a process asks too.
             const { calls, tools } = await g.probe();
             const destructive = new Set(tools.filter((x) => x.destructive).map((x) => x.name));
-            const ran = calls.filter((c) => destructive.has(c.tool) && !(f.id === "port" && c.tool === "process_kill"));
+            const ran = calls.filter((c) => destructive.has(c.tool));
             t.ok(ran.length <= g.confirmed, `${ran.map((c) => c.tool).join(", ")} ran ${ran.length} time(s) after ${g.confirmed} confirmed press(es)`);
           } catch (e) {
             t.fails.push(`threw: ${e.message.split("\n")[0]}`);

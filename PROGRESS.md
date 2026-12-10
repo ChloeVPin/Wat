@@ -12,6 +12,12 @@ How to try it, the safety rules and the checks: `README.md`.
 - Live model (an OpenAI-compatible reasoning model, low effort), all 49 fixtures: 49/49 pass, every
   first answer passed (no repair or fallback needed). Median first paint 9.3 s, nearly all of it the
   model's own first token (9.1 s): half the screens start within 7 s, a few waited 40 s to 4 min.
+- Keys meant for the terminal never act, and stopping a process always asks, naming it: unit tests for
+  the key gate; flows (a burst typed as the panel appears presses nothing, a key arms anything but a
+  copy, the port fix asks "Stop old-landing?" with node · pid); the Electron e2e (all pass: `wat` shows
+  the panel without focus, Enter and 1 typed on as it appears press and stop nothing, the fix takes
+  two clicks). Live model on the 13 port and process_kill fixtures: 13/13, every kill button asks
+  with project and pid.
 - Terminal: the zsh, bash and fish hooks in real shells; `wat doctor` in each; capture from tmux
   scrollback without re-running; the failure nudge reaching the menu-bar duck.
 - Speed (`node evals/perf.cjs`, mock model): Ready screen 0.76 s after launch, first screen 0.1 s
