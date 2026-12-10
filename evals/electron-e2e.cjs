@@ -16,7 +16,9 @@ const net = require("node:net");
 const ROOT = path.resolve(__dirname, "..");
 const PANEL = path.join(ROOT, "apps/panel");
 const CLI = path.join(ROOT, "packages/cli/bin/wat.mjs");
-const SHOTS = process.env.WAT_SHOTS_DIR || path.join(__dirname, "screenshots");
+// Screenshots go to a temp folder unless asked: `--shots` refreshes the committed ones in evals/screenshots.
+const SHOTS = process.env.WAT_SHOTS_DIR || (process.argv.includes("--shots") ? path.join(__dirname, "screenshots") : path.join(require("os").tmpdir(), "wat-e2e-shots"));
+require("fs").mkdirSync(SHOTS, { recursive: true });
 const KEEP = process.argv.includes("--keep");
 
 const freePort = () =>
