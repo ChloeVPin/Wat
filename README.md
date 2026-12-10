@@ -48,7 +48,7 @@ wat setup                         # adds the shell hook (zsh, bash or fish): sho
 pnpm --filter @wat/panel start    # the duck appears in the menu bar / tray; Alt+Space shows the panel
 ```
 
-Then break something and type `wat` (or `wat what's eating my disk`). `wat doctor` checks the whole
+Then break something and type `wat` (or ask: `wat why is my disk full`). `wat doctor` checks the whole
 setup and says what to fix. To rehearse on a throwaway playground: `scripts/demo-setup.sh` makes a
 port squatter, a committed `.env`, stale build folders and merged branches; `scripts/demo-reset.sh`
 removes it all.

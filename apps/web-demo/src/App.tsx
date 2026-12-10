@@ -25,15 +25,15 @@ const DEMO_AGENTS: DetectedAgent[] = [
   { id: "goose", name: "goose", installed: false, path: null, login: "unknown", signIn: "Run `goose configure` in a terminal, then try again.", install: "brew install block-goose-cli" },
   { id: "qwen", name: "Qwen Code", installed: false, path: null, login: "unknown", signIn: "Run `qwen` in a terminal and sign in, then try again.", install: "npm i -g @qwen-code/qwen-code" },
 ];
-const DEMO_ONLY = "The demo always draws with its hosted model.";
+const DEMO_ONLY = "The demo machine can't change who draws its screens.";
 // TODO(owner): the public repo's address, once there is one. Every "Install wat" link reads it.
 const REPO_URL = "https://github.com/";
 
 /** Settings on the demo machine: everything can be looked at, nothing can be saved. */
-function demoSettings(model: () => string | null): SettingsBridge {
+function demoSettings(model: () => string | null, recorded: () => boolean): SettingsBridge {
   const state = () => ({
     provider: null,
-    active: { kind: "api" as const, preset: null, label: "The demo's hosted model", baseUrl: "", api: "chat" as const, model: model() ?? "" },
+    active: { kind: "api" as const, preset: null, label: recorded() ? "Recorded screens" : "The demo's hosted model", baseUrl: "", api: "chat" as const, model: recorded() ? "" : (model() ?? "") },
     source: "none" as const, ready: true, problem: null, keySet: false, keySource: null, keyStorage: "keychain" as const,
   });
   return {
@@ -66,7 +66,10 @@ export function App() {
   // The hosted model's name, as the demo server reports it (recorded replays have none).
   const hosted = useRef<string | null>(null);
   if (current?.source === "live" && current.model) hosted.current = current.model;
-  const settings = useMemo(() => demoSettings(() => hosted.current), []);
+  // Whether the screen on show is a replay: then no model drew it, and settings must not say one did.
+  const replaying = useRef(false);
+  replaying.current = current?.source === "recorded";
+  const settings = useMemo(() => demoSettings(() => hosted.current, () => replaying.current), []);
 
   useEffect(() => {
     termEnd.current?.scrollIntoView({ block: "end" });
@@ -221,7 +224,7 @@ export function App() {
             ))}
             <form className="demo-prompt" onSubmit={submit}>
               <label htmlFor="demo-input" className="demo-ps1">%</label>
-              <input id="demo-input" ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} placeholder="wat what's running" autoComplete="off" autoCapitalize="off" spellCheck={false} aria-label="Type a wat command" />
+              <input id="demo-input" ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} placeholder="wat why is my disk full" autoComplete="off" autoCapitalize="off" spellCheck={false} aria-label="Type a wat command" />
             </form>
             <div ref={termEnd} />
           </div>
@@ -242,9 +245,13 @@ export function App() {
                 onUndo={async () => ({ ok: true, message: "Undo works in the app. Reload resets the demo." })}
                 settings={settings}
                 settingsReadOnly={
-                  <>
-                    The demo always draws with {hosted.current ? <b className="font-mono text-[13px]">{hosted.current}</b> : "its own hosted model"}. Below are the choices you get in the app; nothing here is saved.
-                  </>
+                  replaying.current ? (
+                    <>This demo replays recorded screens: no model is drawing them right now. Below are the choices you get in the app; nothing here is saved.</>
+                  ) : (
+                    <>
+                      The demo draws with {hosted.current ? <b className="font-mono text-[13px]">{hosted.current}</b> : "its own hosted model"}. Below are the choices you get in the app; nothing here is saved.
+                    </>
+                  )
                 }
               />
               <InkBox aria-hidden="true" radius={13} weight={1.7} className="demo-side-ink" style={{ position: "absolute", inset: 3, pointerEvents: "none" }} />
