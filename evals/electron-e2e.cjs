@@ -145,7 +145,8 @@ const portOpen = (port) =>
     let noticed = null;
     for (let i = 0; i < 20 && !(noticed = await duck()); i++) await sleep(150);
     const opened = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isVisible()));
-    check("a failed command nudges the duck; the panel stays shut", noticed?.cmd === "ls /no/such/dir-for-the-duck" && noticed.exit === 2 && !opened, JSON.stringify(noticed));
+    const lsExit = spawnSync("ls", ["/no/such/dir-for-the-duck"]).status; // GNU ls 2, macOS's 1
+    check("a failed command nudges the duck; the panel stays shut", noticed?.cmd === "ls /no/such/dir-for-the-duck" && noticed.exit === lsExit && !opened, JSON.stringify(noticed));
 
     const wat = (args, cwd, extra = {}) => spawnSync(process.execPath, [CLI, ...args], { cwd, env: { ...env, ...extra }, encoding: "utf8", timeout: 30000 });
     const shot = (name) => win.screenshot({ path: path.join(SHOTS, `electron-${name}.png`) });
