@@ -237,7 +237,10 @@ export const TOOLS = {
       since: iso, total: z.number(),
       repos: z.array(z.object({
         repo: z.string(), repoName: z.string(),
-        commits: z.array(z.object({ sha: z.string(), short: z.string(), subject: z.string(), at: iso, filesChanged: z.number(), insertions: z.number(), deletions: z.number() })),
+        commits: z.array(z.object({
+          sha: z.string(), short: z.string(), subject: z.string(), at: iso, filesChanged: z.number(), insertions: z.number(), deletions: z.number(),
+          branch: z.string().optional().describe("set when the commit is not on the repo's default branch yet: the branch it is on"),
+        })),
       })),
     }),
   }),

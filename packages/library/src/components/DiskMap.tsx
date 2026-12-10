@@ -336,11 +336,6 @@ export const DiskMap = defineComponent({
     const selectedBytes = items.reduce((s, i) => s + (selected.has(i.path) ? i.bytes : 0), 0);
     const totalBytes = items.reduce((s, i) => s + i.bytes, 0);
     const stale = items.filter(isOld);
-    const repeated = useMemo(() => {
-      const seen = new Map<string, number>();
-      for (const i of raw) if (i.project) seen.set(i.project, (seen.get(i.project) ?? 0) + 1);
-      return new Set([...seen].filter(([, n]) => n > 1).map(([p]) => p));
-    }, [raw]);
 
     // The freed total stays up until you pick again; picking again starts a new round with a
     // fresh button (the last one keeps saying "Moved to Trash" until then).
@@ -535,8 +530,8 @@ export const DiskMap = defineComponent({
                 {rows.map(({ item: i, gone, fresh }, n) => {
                   const on = selected.has(i.path) || gone;
                   const name = nameOf(i);
-                  // Two folders of one project (node_modules and .next) need telling apart.
-                  const kind = repeated.has(i.project) ? kindOf(i) : "";
+                  // Which folder of the project it is (node_modules, .next), on every row.
+                  const kind = kindOf(i);
                   const revealed = showAll && n >= VISIBLE && Date.now() - opened < 700;
                   return (
                     <Row

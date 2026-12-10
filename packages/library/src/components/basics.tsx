@@ -193,6 +193,7 @@ export const PortOwner = defineComponent({
     const pid = num(o.pid);
     const loading = !free && !pid;
     const project = str(o.project);
+    const asleep = useAsleep(pid, str(o.startedAt), num(o.uptimeSec));
     const yours = !free && !!pid && wasFreed.current && pid !== firstPid.current;
     // Asking who holds the port failed: say so, instead of looking for ever.
     const failure = useReadFailure("port_owner");
@@ -209,7 +210,7 @@ export const PortOwner = defineComponent({
         <PortScene
           port={port}
           holder={project || shortCommand(str(o.command)) || "something"}
-          since={num(o.uptimeSec) > 0 ? `asleep ${formatDuration(num(o.uptimeSec))}` : undefined}
+          since={asleep}
           state={loading ? "loading" : free ? "free" : yours ? "yours" : "held"}
           you={yours ? project : undefined}
         />
@@ -220,6 +221,29 @@ export const PortOwner = defineComponent({
     );
   },
 });
+
+/**
+ * How long the holder has been sitting on the port ("asleep 3 days"), kept up to date while it
+ * shows: from when it started (or, without a start time, from its uptime when it was read).
+ * Every second for its first minute, then every 30 s; nothing for a process that just started.
+ */
+function useAsleep(pid: number, startedAt: string, uptimeSec: number): string | undefined {
+  const since = useRef<{ pid: number; at: number } | null>(null);
+  if (!pid) since.current = null;
+  else if (since.current?.pid !== pid) {
+    const at = Date.parse(startedAt);
+    since.current = { pid, at: Number.isFinite(at) ? at : uptimeSec > 0 ? Date.now() - uptimeSec * 1000 : NaN };
+  }
+  const at = since.current?.at ?? NaN;
+  const [, tick] = useState(0);
+  const age = (Date.now() - at) / 1000;
+  useEffect(() => {
+    if (!Number.isFinite(at)) return;
+    const t = setTimeout(() => tick((n) => n + 1), age < 60 ? 1000 : 30_000);
+    return () => clearTimeout(t);
+  });
+  return Number.isFinite(at) && age >= 1 ? `asleep ${formatDuration(age)}` : undefined;
+}
 
 export function shortCommand(c: string): string {
   if (!c) return "";

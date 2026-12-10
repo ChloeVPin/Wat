@@ -329,7 +329,22 @@ export async function commitsSince(args: { since: string; author?: string }, hom
         filesChanged: num(/(\d+) files? changed/), insertions: num(/(\d+) insertions?\(\+\)/), deletions: num(/(\d+) deletions?\(-\)/),
       });
     }
-    return commits.length ? { repo, repoName: path.basename(repo), commits } : null;
+    if (!commits.length) return null;
+    // Commits not on the default branch yet, and the branch each is on (the first that reaches it).
+    const def = await defaultBranch(repo);
+    if (def) {
+      const u = await git(repo, [
+        "log", "--branches", "--source", "--not", `refs/heads/${def}`, "--no-merges", `--since=${since}`, `--author=${author}`, "--fixed-strings",
+        "--format=%H%x1f%S",
+      ], { readonly: true, timeout: 20_000 });
+      const on = new Map<string, string>();
+      for (const line of u.ok ? u.stdout.split("\n") : []) {
+        const [sha, ref] = line.split("\x1f");
+        if (sha && ref) on.set(sha, ref.replace(/^refs\/heads\//, ""));
+      }
+      for (const c of commits) if (on.has(c.sha)) c.branch = on.get(c.sha);
+    }
+    return { repo, repoName: path.basename(repo), commits };
   });
   const repos = perRepo.filter((r): r is NonNullable<typeof r> => r !== null);
   return { since, total: repos.reduce((n, r) => n + r.commits.length, 0), repos };

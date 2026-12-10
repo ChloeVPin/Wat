@@ -441,4 +441,28 @@ describe("repos_scan and commits_since", () => {
       process.env.WAT_ROOTS = saved;
     }
   });
+
+  it("names the branch of each commit that isn't on the default branch yet", async () => {
+    const saved = process.env.WAT_ROOTS;
+    const root = path.join(sb.home, "standup-branches");
+    mkdirSync(root);
+    process.env.WAT_ROOTS = root;
+    try {
+      const repo = makeRepo(root, "app");
+      sh(repo, "git", "switch", "-q", "-c", "feat/limits");
+      commit(repo, "limits.ts", "x\n", "add rate limits");
+      sh(repo, "git", "switch", "-q", "-c", "merged-one", "main");
+      commit(repo, "fix.ts", "y\n", "fix the nav");
+      sh(repo, "git", "switch", "-q", "main");
+      sh(repo, "git", "merge", "-q", "--ff-only", "merged-one");
+      commit(repo, "main.ts", "z\n", "on main");
+
+      const res = await tools.commits_since({ since: "yesterday" });
+      const commits = Object.fromEntries(res.repos[0]!.commits.map((c) => [c.subject, c]));
+      expect(commits["add rate limits"]!.branch).toBe("feat/limits");
+      for (const s of ["first", "fix the nav", "on main"]) expect(commits[s]!.branch).toBeUndefined();
+    } finally {
+      process.env.WAT_ROOTS = saved;
+    }
+  });
 });

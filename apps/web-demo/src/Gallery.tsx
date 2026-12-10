@@ -12,7 +12,7 @@
  *   &fail-msg=<text>        ...with this message
  */
 import { useLayoutEffect, useMemo, useState } from "react";
-import { EXAMPLES, Duck, Mascot, NodeVersionScene, MissingModuleScene, PermissionScene, PushRejectedScene, DockerScene, OtherScene, type DuckMood, type DuckPose } from "@wat/library";
+import { EXAMPLES, Duck, Mascot, PortScene, NodeVersionScene, MissingModuleScene, PermissionScene, PushRejectedScene, DockerScene, OtherScene, type DuckMood, type DuckPose } from "@wat/library";
 import { currentChain, PanelView, type Session } from "@wat/library/host";
 import { asksFirst, isMutation, TOOL_NAMES } from "@wat/tools/specs";
 import { createSim, type Sim } from "./sim";
@@ -92,13 +92,15 @@ function testTools(tools: Tools, q: URLSearchParams): Tools {
 
 /**
  * ?gallery&art&theme=dark[&fixed] : every drawing on one sheet (duck moods and poses, the
- * mascot's states, each failure scene). Click a scene to flip it between before and fixed.
+ * mascot's states, the port and each failure scene). Click a scene to flip it between before and fixed.
  */
 function ArtSheet({ theme, fixed: start }: { theme: "light" | "dark"; fixed: boolean }) {
   const [fixed, setFixed] = useState<Record<string, boolean>>({});
   const moods: DuckMood[] = ["plain", "happy", "wat", "worried", "asleep"];
   const poses: DuckPose[] = ["stand", "point", "pencil", "sweep"];
   const scenes: [string, (f: boolean) => React.ReactNode][] = [
+    // (long names on purpose: they lose their middle, never run off the drawing)
+    ["port", (f) => <PortScene port={5173} holder="@acme/client-dashboard" since="asleep 3 days" state={f ? "yours" : "held"} you={f ? "client-dashboard-v2" : undefined} />],
     ["node-version", (f) => <NodeVersionScene have="v18.19.0" need=">=22" next="v22" fixed={f} />],
     ["missing-module", (f) => <MissingModuleScene name="dotenv" fixed={f} />],
     ["permission", (f) => <PermissionScene target="deploy.sh" fixed={f} />],
@@ -185,10 +187,11 @@ function Screen() {
     id: `g_${id}`, question: example.context.question, context: example.context, raw: lang, lang, streaming: !error && cut < 1, source: "recorded", model: null, error: message, startedAt: 0, firstPaintMs: null, state: undefined,
   };
   return (
+    // (not an aside: the panel's own header and main are the page's landmarks)
     <div className="demo demo--gallery" data-theme={theme}>
-      <aside className="demo-panel is-open">
+      <div className="demo-panel is-open">
         <PanelView session={session} depth={1} toolProvider={tools} theme={theme} onAsk={onAsk} onBack={onBack} onUndo={sim.undo} />
-      </aside>
+      </div>
     </div>
   );
 }

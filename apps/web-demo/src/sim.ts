@@ -172,12 +172,12 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
   const yesterdayWork = () => {
     const wd = new Date(lastWorkday() + "T09:00:00");
     const at = (h: number, m: number) => new Date(wd.getTime() + h * HOUR + m * MIN).toISOString();
-    const c = (subject: string, h: number, m: number, f: number, i: number, d: number) => {
+    const c = (subject: string, h: number, m: number, f: number, i: number, d: number, branch?: string) => {
       const s = sha(rng(subject.length * 31 + h));
-      return { sha: s, short: s.slice(0, 7), subject, at: at(h, m), filesChanged: f, insertions: i, deletions: d };
+      return { sha: s, short: s.slice(0, 7), subject, at: at(h, m), filesChanged: f, insertions: i, deletions: d, ...(branch ? { branch } : {}) };
     };
     return [
-      { repo: `${CODE}/api`, repoName: "api", commits: [c("Add rate limiter to public routes", 7, 12, 2, 96, 4), c("Fix flaky webhook signature test", 5, 40, 1, 14, 9), c("Bump drizzle to 0.44", 1, 5, 2, 31, 31), c("Return 404 for unknown orgs", 0, 30, 1, 8, 2)] },
+      { repo: `${CODE}/api`, repoName: "api", commits: [c("Add rate limiter to public routes", 7, 12, 2, 96, 4, "rate-limits"), c("Fix flaky webhook signature test", 5, 40, 1, 14, 9), c("Bump drizzle to 0.44", 1, 5, 2, 31, 31), c("Return 404 for unknown orgs", 0, 30, 1, 8, 2)] },
       { repo: `${CODE}/new-app`, repoName: "new-app", commits: [c("Pricing page: plan cards and toggle", 6, 2, 5, 212, 18), c("Fix nav overflow on small screens", 3, 48, 2, 11, 6), c("Wire checkout button to api", 2, 20, 3, 54, 3)] },
       { repo: `${CODE}/docs`, repoName: "docs", commits: [c("Rewrite quickstart around wat init", 4, 15, 4, 120, 88), c("Add troubleshooting for port conflicts", 3, 5, 1, 42, 0)] },
     ];

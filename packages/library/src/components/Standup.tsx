@@ -6,9 +6,13 @@ import { draw, InkBox, InkPlaceholder, seedOf, Sketch, Underline } from "../ink/
 import { PencilMark } from "../ink/art";
 import { Lede, Page, ProjectDot, ReadFailed, RunButton, Skeleton, Title, useReadFailure, useSettled } from "./shared";
 
-type Repo = { repo: string; name: string; commits: { short: string; subject: string; at: string; ins: number; del: number }[] };
+type Commit = { short: string; subject: string; at: string; ins: number; del: number; branch: string };
+type Repo = { repo: string; name: string; commits: Commit[] };
 
-function readRepos(v: unknown): Repo[] {
+const when = (c: Commit) => Date.parse(c.at) || 0;
+
+/** The day in the order it happened: each repo's commits oldest first, the repo worked on first on top. */
+export function readRepos(v: unknown): Repo[] {
   return arr(obj(v).repos)
     .map((r) => {
       const o = obj(r);
@@ -18,17 +22,22 @@ function readRepos(v: unknown): Repo[] {
         commits: arr(o.commits)
           .map((c) => {
             const k = obj(c);
-            return { short: str(k.short) || str(k.sha).slice(0, 7), subject: str(k.subject), at: str(k.at), ins: num(k.insertions), del: num(k.deletions) };
+            return { short: str(k.short) || str(k.sha).slice(0, 7), subject: str(k.subject), at: str(k.at), ins: num(k.insertions), del: num(k.deletions), branch: str(k.branch) };
           })
-          .filter((c) => c.subject),
+          .filter((c) => c.subject)
+          .sort((a, b) => when(a) - when(b)),
       };
     })
-    .filter((r) => r.commits.length);
+    .filter((r) => r.commits.length)
+    .sort((a, b) => when(a.commits[0]!) - when(b.commits[0]!));
 }
 
-/** A plain first draft the user can edit; wat never sends commit contents anywhere to write it. */
+/**
+ * A plain first draft the user can edit; wat never sends commit contents anywhere to write it.
+ * A commit that isn't on the repo's default branch yet says which branch it is on.
+ */
 export function draftStandup(repos: Repo[]): string {
-  return repos.map((r) => `${r.name}\n${r.commits.map((c) => `- ${c.subject}`).join("\n")}`).join("\n\n");
+  return repos.map((r) => `${r.name}\n${r.commits.map((c) => `- ${c.subject}${c.branch ? ` (on ${c.branch}, not merged)` : ""}`).join("\n")}`).join("\n\n");
 }
 
 const TALLY_MAX = 25;

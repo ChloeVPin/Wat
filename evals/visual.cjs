@@ -46,11 +46,12 @@ function pinnedChromium() {
   return browsers.find((b) => b.name === "chromium-headless-shell")?.browserVersion ?? browsers.find((b) => b.name === "chromium")?.browserVersion;
 }
 
-// The bundled fonts don't have every glyph a screen uses (the ↵ on a primary button, the ✓ of an
-// ok Notice), so the browser takes those from whatever the OS has, which differs between this
-// machine and CI. For the comparison they come from one pinned font instead (fonts-dejavu-core):
-// the same family names with a unicode-range of just the symbols, declared last, so they win only
-// for characters the bundled faces don't cover (the latin subset's ↑ ↓ stay Shantell's).
+// The symbols the screens use (↵, ✓, ⌘, ≈ and the rest) are drawn in wat's own "wat marks" font,
+// which comes first in every font stack. A symbol outside it (one a command's output or the model
+// brings) would otherwise come from whatever the OS has, which differs between this machine and
+// CI. For the comparison it comes from one pinned font instead (fonts-dejavu-core): the same
+// family names with a unicode-range of just the symbol blocks, so they win only for characters
+// neither the marks nor the bundled faces cover (the latin subset's ↑ ↓ stay Shantell's).
 const SYMBOLS = "U+2190, U+2192, U+2194-21FF, U+2300-23FF, U+25A0-25FF, U+2700-27BF";
 // (Same style and weight range as the bundled faces, or the browser would pick a face by weight
 // before it looks at unicode-range.)
@@ -149,7 +150,7 @@ async function render(browser, url, s) {
       // (the duck in the corner reacts to a press for a moment, 4 s at most: it is back to plain by then)
       await page.waitForTimeout(4500);
     }
-    const target = s.full ? page : page.locator("aside.demo-panel");
+    const target = s.full ? page : page.locator(".demo-panel");
     // Settled means two shots in a row agree. A state that never settles is a bug in itself:
     // something still moves with every animation frozen.
     let prev = null;

@@ -65,6 +65,14 @@ function Trigger({ session, fixed }: { session: Session | null; fixed: boolean }
   );
 }
 
+/** The panel's heading for a screen reader while the screen has none: what was asked, or what failed. */
+function srTitle(session: Session | null): string {
+  const last = session?.context?.last ?? session?.facts?.last;
+  if (session?.question) return `wat ${session.question}`;
+  if (last?.cmd && last.exit) return `${last.cmd} failed, exit ${last.exit}`;
+  return "wat";
+}
+
 /** Tools that look or hand something over: running one fixes nothing. */
 const LOOKS = new Set(["clipboard_copy", "open_url"]);
 /** Changes undo keeps no record of: nothing to take back (a copy, an opened page, Docker started), or typed into a terminal. */
@@ -1297,12 +1305,15 @@ export function PanelView(p: PanelProps) {
       {/* Focus waits on <main> while a screen is being drawn (tabIndex -1: never a Tab stop). Inside
           it the keyboard's focus is the drawn loop (KeyLayer), not the browser's ring. */}
       <main
-        className="relative flex-1 overflow-x-hidden overflow-y-auto px-4 pt-2 pb-4 outline-none [scrollbar-color:color-mix(in_srgb,var(--ink-soft)_45%,transparent)_transparent] [scrollbar-width:thin] [&_:focus-visible]:outline-none"
+        className="relative flex-1 overflow-x-hidden overflow-y-auto px-4 pt-2 pb-4 outline-none [scrollbar-color:color-mix(in_srgb,var(--ink-soft)_45%,transparent)_transparent] [scrollbar-width:thin] [&_:focus-visible]:outline-none [&:has(h1:not(.wat-sr-title,[aria-hidden=true]))_.wat-sr-title]:hidden"
         aria-live="off"
         ref={mainRef}
         tabIndex={-1}
       >
         <KeyLayer main={mainRef} on={keys && !asking} />
+        {/* The page's heading until the screen has one of its own (while it is being drawn, or cut
+            short before its title): what this panel is about. Hidden once there is another h1. */}
+        <h1 className="wat-sr-title sr-only">{srTitle(session)}</h1>
         {sheetOpen && (
           <div data-current="" data-screen="keys" className="animate-[wat-row-open_240ms_both] outline-none" ref={sheetRef} tabIndex={-1} role="region" aria-label="Keyboard shortcuts">
             <KeySheet hasUndo={!!p.onUndo} />

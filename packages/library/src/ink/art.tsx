@@ -8,7 +8,7 @@
 //   re-render (streaming, polling) never re-rolls or jitters a drawing.
 // - Motion is CSS keyframes (styles.css), so reduced motion shows the end state at once.
 //   Loops only run when the user has not asked for less motion.
-import { memo, useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "cn";
 import { draw, roundRect, seedOf, Sketch, useDrawOn, HL, INK, OK, RED, SOFT, type Drawable, type SketchMotion } from "./ink";
 
@@ -171,6 +171,59 @@ export function Ghost({ x = 0, y = 0, seed = 5, asleep = true, className, ...mot
  * ------------------------------------------------------------------------------------- */
 
 const hand = { fontFamily: "var(--font-sans)", fill: INK } as const;
+
+/** "client-…board": the start and the end of a name, with the middle left out. */
+export function middleEllipsis(text: string, chars: number): string {
+  if (text.length <= chars) return text;
+  const keep = Math.max(2, chars - 1);
+  return text.slice(0, Math.ceil(keep / 2)) + "…" + text.slice(text.length - Math.floor(keep / 2));
+}
+
+let measurer: CanvasRenderingContext2D | null | undefined;
+/**
+ * A name written in a drawing, never wider than `max` (in the drawing's units): a long one is
+ * written smaller, down to 5/6 of its size, and past that loses its middle, so its start and end
+ * still say which it is; hovering shows it whole. Measured in the text's own font once it has
+ * loaded; until then, by a typical letter's width.
+ */
+function FitText({ text, max, x, y, anchor, style }: { text: string; max: number; x: number; y: number; anchor?: "start" | "end"; style: CSSProperties }) {
+  const ref = useRef<SVGTextElement>(null);
+  const size = Number(style.fontSize) || 15;
+  const [fit, setFit] = useState(() => ({ shown: middleEllipsis(text, Math.floor(max / (size * 0.6))), at: size }));
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let live = true;
+    const measure = () => {
+      if (!live) return;
+      measurer ??= typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
+      if (!measurer) return;
+      const cs = getComputedStyle(el);
+      measurer.font = `${cs.fontWeight} ${size}px ${cs.fontFamily}`;
+      const width = (t: string) => measurer!.measureText(t).width;
+      const whole = width(text);
+      if (whole <= max) return setFit({ shown: text, at: size });
+      const least = Math.round(size * (5 / 6) * 10) / 10;
+      const at = Math.max(least, Math.floor((size * max * 10) / whole) / 10);
+      if (whole * (at / size) <= max) return setFit({ shown: text, at });
+      let n = text.length;
+      while (n > 3 && width(middleEllipsis(text, n)) * (least / size) > max) n--;
+      setFit({ shown: middleEllipsis(text, n), at: least });
+    };
+    measure();
+    void document.fonts?.ready.then(measure);
+    return () => {
+      live = false;
+    };
+  }, [text, max, size]);
+  return (
+    <text ref={ref} x={x} y={y} textAnchor={anchor} style={{ ...style, fontSize: fit.at }}>
+      {fit.shown !== text && <title>{text}</title>}
+      {fit.shown}
+    </text>
+  );
+}
+
 const mono = { fontFamily: "var(--font-mono)", fill: INK } as const;
 
 /** Hand-lettered words, set a touch off the horizontal like a label written on the spot. */
@@ -250,7 +303,7 @@ export function PortScene({ port, holder, since, state, you }: { port: number; h
     () => ({
       zzz: [draw.path("M232 26h9l-9 10h9", { seed, roughness: 0.4, stroke: SOFT, strokeWidth: 1.3 }), draw.path("M246 12h7l-7 8h7", { seed, roughness: 0.4, stroke: SOFT, strokeWidth: 1.2 })],
       wat: query(seed, 322, 60),
-      arrow: [draw.path("M118 40q14 -2 44 12", { seed, roughness: 0.6, stroke: SOFT, strokeWidth: FINE }), draw.path("M153 45l9 7l-11 2", { seed, roughness: 0.4, stroke: SOFT, strokeWidth: FINE })],
+      arrow: [draw.path("M130 41q10 -1 32 11", { seed, roughness: 0.6, stroke: SOFT, strokeWidth: FINE }), draw.path("M153 45l9 7l-11 2", { seed, roughness: 0.4, stroke: SOFT, strokeWidth: FINE })],
       sparkle: [sparkle(seed, 262, 37), sparkle(seed + 1, 140, 49, 5)],
     }),
     [seed],
@@ -271,8 +324,8 @@ export function PortScene({ port, holder, since, state, you }: { port: number; h
           </g>
           <Sketch shapes={extras.zzz} animate={drawing} delay={760} stagger={160} />
           <Sketch shapes={extras.arrow} animate={drawing} delay={900} stagger={120} />
-          <text x="112" y="36" textAnchor="end" style={{ ...hand, fontSize: 15, fontWeight: 600 }}>{holder}</text>
-          {since && <text x="112" y="54" textAnchor="end" style={{ ...hand, fontSize: 13, fill: SOFT }}>{since}</text>}
+          <FitText x={124} y={36} anchor="end" max={120} text={holder} style={{ ...hand, fontSize: 15, fontWeight: 600 }} />
+          {since && <text x="124" y="54" textAnchor="end" style={{ ...hand, fontSize: 13, fill: SOFT }}>{since}</text>}
           <Duck x={334} y={132} flip mood="wat" seed={seed} animate={drawing} delay={560} stagger={70} />
           <Sketch shapes={extras.wat} animate={drawing} delay={1100} stagger={160} />
         </>
@@ -288,7 +341,7 @@ export function PortScene({ port, holder, since, state, you }: { port: number; h
             <Duck x={200} y={82} flip mood="happy" seed={seed} />
           </g>
           <Sketch shapes={extras.sparkle} animate={drawing} delay={620} stagger={120} />
-          {you && <text x="288" y="62" style={{ ...hand, fontSize: 15, fontWeight: 600 }}>{you}</text>}
+          {you && <FitText x={288} y={62} max={108} text={you} style={{ ...hand, fontSize: 15, fontWeight: 600 }} />}
         </>
       )}
       {state === "free" && (
@@ -743,7 +796,7 @@ export const OtherScene = memo(function OtherScene({ word, fixed }: { word: stri
     </>
   );
   return (
-    <Scene label={fixed ? `${word}: patched up` : `${word}: something broke`}>
+    <Scene label={fixed ? `The note that says ${word}, taped back together` : `A note that says ${word}, its corner torn off`}>
       <defs>
         <clipPath id={`${id}l`}><path d={NOTE} /></clipPath>
         <clipPath id={`${id}r`}><path d={CORNER} /></clipPath>

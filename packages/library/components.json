@@ -4,6 +4,5 @@
   "rsc": false,
   "tsx": true,
   "tailwind": { "config": "", "css": "src/styles.css", "baseColor": "neutral", "cssVariables": true, "prefix": "" },
-  "iconLibrary": "lucide",
   "aliases": { "components": "@/ui-kit", "utils": "@/lib/utils", "ui": "@/ui", "lib": "@/lib", "hooks": "@/hooks" }
 }
