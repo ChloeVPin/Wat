@@ -56,10 +56,17 @@ const duSync = (p) => Number(execFileSync("du", ["-sb", p], { encoding: "utf8" }
   const tmuxEnv = { HOME, PATH: USER_PATH, TERM: "xterm-256color", LANG: "C.UTF-8", TMUX_TMPDIR: tmp, SHELL: "/usr/bin/zsh" };
   const tmux = (...a) => spawnSync("tmux", ["-L", "wat-packaged", ...a], { env: tmuxEnv, encoding: "utf8" });
   const done = (code) => {
-    try { app?.kill("SIGTERM"); } catch {}
+    // The app is its own process group (an AppImage's runtime starts the app as a child): stop the
+    // whole group, and wait for it, so nothing writes into the scratch home once it is removed.
+    const group = app?.pid;
+    try { if (group) process.kill(-group, "SIGTERM"); } catch {}
     try { mock?.kill(); } catch {}
     try { squatter?.kill(); } catch {}
     tmux("kill-server");
+    for (let i = 0; group && i < 50; i++) {
+      try { process.kill(-group, 0); } catch { break; }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
     fs.rmSync(tmp, { recursive: true, force: true });
     const failed = results.filter((r) => !r.ok).length;
     console.log(`\n${results.length - failed}/${results.length} passed; screenshots in ${SHOTS}`);
@@ -117,7 +124,7 @@ const duSync = (p) => Number(execFileSync("du", ["-sb", p], { encoding: "utf8" }
     };
     const scale = process.env.WAT_SHOT_SCALE || "2";
     const t0 = Date.now();
-    app = spawn(exe, [...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), `--remote-debugging-port=${cdp}`, `--force-device-scale-factor=${scale}`], { env: appEnv, stdio: ["ignore", "pipe", "pipe"] });
+    app = spawn(exe, [...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), `--remote-debugging-port=${cdp}`, `--force-device-scale-factor=${scale}`], { env: appEnv, stdio: ["ignore", "pipe", "pipe"], detached: true });
     let appLog = "";
     app.stdout.on("data", (d) => (appLog += d));
     app.stderr.on("data", (d) => (appLog += d));
