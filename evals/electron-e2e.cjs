@@ -154,6 +154,59 @@ const portOpen = (port) =>
     await win.getByText(/All quiet|servers? running/).first().waitFor({ timeout: 25000 }).catch(() => {});
     await sleep(1500);
     await shot("8-home");
+
+    // 5. Settings bridge: a key goes in and never comes back out; at rest it is encrypted, 0600.
+    const KEY = `sk-e2e-${require("node:crypto").randomBytes(16).toString("hex")}`;
+    const ai = await win.evaluate(async (key) => {
+      const w = window.wat;
+      const set = await w.setKey({ preset: "anthropic" }, key);
+      const prov = await w.setProvider({ kind: "api", preset: "anthropic", model: "claude-e2e" });
+      const bad = await w.setProvider({ kind: "acp", agent: "/bin/sh" });
+      return { set, prov, bad, state: await w.getProviderState(), presets: await w.listPresets(), agents: await w.detectAgents(), keys: Object.keys(w) };
+    }, KEY);
+    check(
+      "settings: a key goes in and never comes back to the renderer",
+      ai.set.ok && ai.prov.ok && !ai.bad.ok && ai.presets.find((p) => p.id === "anthropic")?.keySet && !JSON.stringify(ai).includes(KEY.slice(7)) && !ai.keys.some((k) => /getkey|secret/i.test(k)),
+      `${ai.presets.length} presets, ${ai.agents.length} agents known, source ${ai.state.source}`,
+    );
+    const secretsFile = path.join(WAT_HOME, "secrets.json");
+    const secretsMode = fs.existsSync(secretsFile) ? (fs.statSync(secretsFile).mode & 0o777).toString(8) : "missing";
+    check("secrets.json is 0600 and holds no plaintext key", secretsMode === "600" && !fs.readFileSync(secretsFile, "utf8").includes(KEY.slice(7)), secretsMode);
+
+    // 6. An ACP agent instead of an API: the real app starts a (scripted) signed-in agent, which
+    //    gets no fs/terminal capability, has its fs/terminal requests refused, and still draws the screen.
+    await app.close().catch(() => {});
+    const agentBin = path.join(tmp, "agent-bin");
+    fs.mkdirSync(agentBin, { recursive: true });
+    fs.writeFileSync(path.join(agentBin, "claude-agent-acp"), `#!/bin/sh\nexec "${process.execPath}" "${path.join(PANEL, "src/main/ai/test/fake-acp-agent.mjs")}" "$@"\n`, { mode: 0o755 });
+    const agentLog = path.join(tmp, "agent.jsonl");
+    const chooser = [
+      "root = Screen([pick])",
+      'pick = Chooser("Clean up what?", [a, b])',
+      'a = Choice("Disk space", "Find stale build output to move to the Trash.", "what\'s eating my disk")',
+      'b = Choice("Old branches", "List branches already merged into main.", "which branches can I delete")',
+    ].join("\n");
+    const acpEnv = { ...appEnv, PATH: `${agentBin}${path.delimiter}${appEnv.PATH}`, FAKE_ACP_MODE: "fs", FAKE_ACP_LOG: agentLog, FAKE_ACP_PROGRAM: chooser };
+    for (const k of ["WAT_BASE_URL", "WAT_API_KEY", "WAT_MODEL"]) delete acpEnv[k];
+    app = await _electron.launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox"], env: acpEnv });
+    const win2 = await app.firstWindow();
+    for (let i = 0; i < 40 && !fs.existsSync(runtime); i++) await sleep(250);
+    const chosen = await win2.evaluate(() => window.wat.setProvider({ kind: "acp", agent: "claude" }));
+    wat(["clean up"], HOME, { WAT_BASE_URL: "", WAT_API_KEY: "", WAT_MODEL: "" });
+    await win2.getByText("Clean up what?").waitFor({ timeout: 25000 }).catch(() => {});
+    await sleep(800);
+    await win2.screenshot({ path: path.join(SHOTS, "electron-9-acp.png") });
+    check("an ACP agent's screen renders in the real app", chosen.ok && (await win2.getByText("Clean up what?").isVisible().catch(() => false)), chosen.ok ? "" : chosen.message);
+    const agentMsgs = fs.existsSync(agentLog) ? fs.readFileSync(agentLog, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+    const init = agentMsgs.find((m) => m.received?.method === "initialize")?.received.params;
+    const answers = ["fsAnswer", "fsWriteAnswer", "terminalAnswer"].map((k) => agentMsgs.find((m) => m[k])?.[k]);
+    const newSession = agentMsgs.find((m) => m.received?.method === "session/new")?.received.params;
+    check(
+      "the agent got no fs/terminal access, an empty cwd and no MCP servers",
+      !!init && init.clientCapabilities.fs.readTextFile === false && init.clientCapabilities.terminal === false &&
+        answers.every((a) => a && a.error && a.result === undefined) && newSession?.mcpServers.length === 0 && /wat-acp-/.test(newSession?.cwd ?? ""),
+      `${agentMsgs.length} messages logged`,
+    );
   } catch (e) {
     check("no crash", false, e.stack?.split("\n").slice(0, 3).join(" | "));
   } finally {

@@ -21,4 +21,12 @@ contextBridge.exposeInMainWorld("wat", {
     ipcRenderer.send("wat:stream", id, question);
     return () => ipcRenderer.send("wat:cancel", id);
   },
+  // Settings (contract: src/main/ai/README.md). Keys go in through setKey and never come back.
+  getProviderState: () => ipcRenderer.invoke("wat:ai:state"),
+  listPresets: () => ipcRenderer.invoke("wat:ai:presets"),
+  listModels: (target?: unknown) => ipcRenderer.invoke("wat:ai:models", target ?? null),
+  setProvider: (provider: unknown) => ipcRenderer.invoke("wat:ai:set-provider", provider),
+  setKey: (target: unknown, key: string | null) => ipcRenderer.invoke("wat:ai:set-key", target, key),
+  testProvider: () => ipcRenderer.invoke("wat:ai:test"),
+  detectAgents: () => ipcRenderer.invoke("wat:ai:agents"),
 });

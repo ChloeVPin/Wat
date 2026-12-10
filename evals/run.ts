@@ -3,6 +3,9 @@
  * (see checks.ts). Prints a table, writes evals/report.json, exits 1 below the pass threshold.
  *
  *   pnpm eval                      live model if WAT_API_KEY / THESYS_API_KEY / OPENAI_API_KEY (+ WAT_MODEL) are set, else the mock
+ *   WAT_PROVIDER=anthropic         a preset (openai, anthropic, gemini, groq, ollama, …) with its own key variable
+ *   WAT_API=responses|anthropic    the wire format for a WAT_BASE_URL that isn't a known preset
+ *   WAT_ACP_AGENT=claude           an installed ACP agent (claude, codex, gemini, …) instead of an API; WAT_MODEL picks its model
  *   pnpm eval -- --mock            force the offline mock
  *   pnpm eval -- port env-         only fixtures whose id contains one of the words
  *   WAT_EVAL_CONCURRENCY=4         parallel live requests (default 3)
@@ -13,6 +16,8 @@ import { fileURLToPath } from "node:url";
 import { userMessage } from "@wat/library";
 import { systemPrompt } from "@wat/library/prompt";
 import { configFromEnv, streamChat, type ModelConfig } from "@wat/library/model";
+import { streamAcp } from "../apps/panel/src/main/ai/acp.ts";
+import { launchFor } from "../apps/panel/src/main/ai/agents.ts";
 import { answer } from "./mock-model.ts";
 import { CHECKS, checkProgram, type ProgramReport } from "./checks.ts";
 import { loadFixtures, type Fixture } from "./fixture.ts";
@@ -26,9 +31,15 @@ const forceMock = args.includes("--mock");
 const filters = args.filter((a) => !a.startsWith("--"));
 
 const env = process.env;
-const cfg: ModelConfig | null = forceMock ? null : configFromEnv(env);
-const live = !!cfg?.model;
+const agent = forceMock || !env.WAT_ACP_AGENT ? null : launchFor(env.WAT_ACP_AGENT, env);
+if (agent && "error" in agent) {
+  console.error(`wat eval: ${agent.error}`);
+  process.exit(2);
+}
+const cfg: ModelConfig | null = forceMock || agent ? null : configFromEnv(env);
+const live = !!agent || !!cfg?.model;
 if (cfg && !cfg.model) console.warn("wat eval: an API key is set but WAT_MODEL is not; falling back to the mock model.\n");
+const liveName = agent ? `${agent.name}${env.WAT_MODEL ? ` · ${env.WAT_MODEL}` : ""} (ACP)` : cfg ? `${cfg.model} at ${cfg.baseUrl}${cfg.api && cfg.api !== "chat" ? ` (${cfg.api})` : ""}` : "";
 
 let fixtures = loadFixtures();
 if (filters.length) fixtures = fixtures.filter((f) => filters.some((w) => f.id.includes(w)));
@@ -38,7 +49,7 @@ if (!fixtures.length) {
 }
 
 if (live) {
-  console.log(`LIVE MODEL: ${cfg!.model} at ${cfg!.baseUrl} (${fixtures.length} fixtures)\n`);
+  console.log(`LIVE MODEL: ${liveName} (${fixtures.length} fixtures)\n`);
 } else {
   console.log("MOCK MODEL: this checks the pipeline and the recorded examples, not a live model");
   console.log("(set WAT_API_KEY or THESYS_API_KEY or OPENAI_API_KEY, plus WAT_MODEL and optionally WAT_BASE_URL, for a live run)\n");
@@ -52,7 +63,9 @@ async function ask(f: Fixture): Promise<string> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       let text = "";
-      for await (const d of streamChat(cfg!, system, userMessage(f.context), AbortSignal.timeout(TIMEOUT_MS))) text += d;
+      const signal = AbortSignal.timeout(TIMEOUT_MS);
+      const stream = agent ? streamAcp(agent, { system, user: userMessage(f.context), model: env.WAT_MODEL || undefined, signal }) : streamChat(cfg!, system, userMessage(f.context), signal);
+      for await (const d of stream) text += d;
       return text;
     } catch (e) {
       lastErr = e;
@@ -138,13 +151,15 @@ const rate = passed / rows.length;
 const ok = rate >= THRESHOLD;
 const perCheck = Object.fromEntries(CHECKS.map((c) => [c, rows.filter((r) => r.checks[c].ok).length]));
 console.log(
-  `\n${live ? `LIVE ${cfg!.model}` : "MOCK MODEL"}: ${passed}/${rows.length} fixtures fully pass (${(rate * 100).toFixed(1)}%), threshold ${THRESHOLD * 100}% -> ${ok ? "PASS" : "FAIL"}`,
+  `\n${live ? `LIVE ${agent ? agent.name : cfg!.model}` : "MOCK MODEL"}: ${passed}/${rows.length} fixtures fully pass (${(rate * 100).toFixed(1)}%), threshold ${THRESHOLD * 100}% -> ${ok ? "PASS" : "FAIL"}`,
 );
 console.log(`per check: ${CHECKS.map((c) => `${c} ${perCheck[c]}/${rows.length}`).join(", ")}`);
 
 const report = {
   generatedAt: new Date().toISOString(),
-  model: live ? { source: "live", model: cfg!.model, baseUrl: cfg!.baseUrl } : { source: "mock", note: "offline mock: checks the pipeline and the recorded examples, not a live model" },
+  model: agent
+    ? { source: "live", agent: agent.id, model: env.WAT_MODEL || null }
+    : live ? { source: "live", model: cfg!.model, baseUrl: cfg!.baseUrl, api: cfg!.api ?? "chat" } : { source: "mock", note: "offline mock: checks the pipeline and the recorded examples, not a live model" },
   threshold: THRESHOLD,
   total: rows.length,
   passed,

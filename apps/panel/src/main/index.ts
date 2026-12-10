@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, screen, shell, systemPreferences, Tray } from "electron";
+import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, safeStorage, screen, shell, systemPreferences, Tray } from "electron";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -7,14 +7,17 @@ import path from "node:path";
 import { createGuardedNodeTools, createNodeTools } from "@wat/tools/node";
 import { undoLast } from "../../../../packages/tools/src/node/undo";
 import { isMutation, TOOL_NAMES } from "@wat/tools/specs";
-import { configFromEnv, streamChat } from "@wat/library/model";
 import { systemPrompt } from "@wat/library/prompt";
+import { killAllAgents } from "./ai/acp";
+import { Providers, type KeyTarget } from "./ai/providers";
+import { electronCipher, Secrets } from "./ai/secrets";
 import { buildContext, type CliContext } from "./context";
 import { giveBackRoom, makeRoom } from "./room";
 
 const WAT_HOME = process.env.WAT_HOME || path.join(os.homedir(), ".wat");
 const RUNTIME = path.join(WAT_HOME, "runtime.json");
 const CONFIG = path.join(WAT_HOME, "config.json");
+const SECRETS = path.join(WAT_HOME, "secrets.json");
 const WIDTH = 440;
 
 type Config = { hotkey?: string; baseUrl?: string; apiKey?: string; model?: string; roots?: string[]; makeRoom?: boolean };
@@ -57,10 +60,10 @@ function markHandled(historyId: string) {
   }
 }
 
-function modelConfig() {
-  const c = readConfig();
-  return configFromEnv({ ...process.env, ...(c.apiKey ? { WAT_API_KEY: c.apiKey } : {}), ...(c.baseUrl ? { WAT_BASE_URL: c.baseUrl } : {}), ...(c.model ? { WAT_MODEL: c.model } : {}) });
-}
+/** Which model answers (an API provider or a signed-in ACP agent); keys stay in this process. Needs app ready. */
+let providers: Providers | null = null;
+const ai = () =>
+  (providers ??= new Providers({ configFile: CONFIG, secrets: new Secrets(SECRETS, electronCipher(safeStorage)), clientVersion: app.getVersion() }));
 
 /** Where the panel sits: docked to the right edge of the display the pointer is on. */
 function dock() {
@@ -235,11 +238,12 @@ ipcMain.on("wat:stream", async (e, id: string, question: string | null) => {
     // A follow-up asked from inside the panel (a Home tile, a Chooser choice) is a new question about the same moment.
     const context = await buildContext(question, cli, typed);
     send({ type: "context", context });
-    const cfg = modelConfig();
-    if (!cfg) throw new Error("No API key yet. Add {\"apiKey\": \"…\", \"model\": \"…\"} to ~/.wat/config.json and try again, or set WAT_API_KEY and WAT_MODEL and restart wat.");
+    const provider = ai().resolve();
+    if (provider.kind === "none") throw new Error(provider.problem);
     system ||= systemPrompt();
-    send({ type: "source", source: "live", model: cfg.model });
-    for await (const delta of streamChat(cfg, system, JSON.stringify(context), ctl.signal)) send({ type: "text", delta });
+    send({ type: "source", source: "live", model: provider.label });
+    // The same redacted context either way: an API model or an ACP agent sees exactly what "What wat sent" shows.
+    for await (const delta of ai().stream(provider, system, JSON.stringify(context), ctl.signal)) send({ type: "text", delta });
   } catch (err) {
     if (!ctl.signal.aborted) send({ type: "error", message: err instanceof Error ? err.message : String(err) });
   } finally {
@@ -248,6 +252,30 @@ ipcMain.on("wat:stream", async (e, id: string, question: string | null) => {
   }
 });
 ipcMain.on("wat:cancel", (_e, id: string) => streams.get(id)?.abort());
+
+// ── Settings: the renderer chooses a provider and hands over keys, but never gets a key back ──
+const target = (t: unknown): KeyTarget => {
+  const o = (t && typeof t === "object" ? t : {}) as Record<string, unknown>;
+  return { preset: String(o.preset ?? "") as KeyTarget["preset"], ...(typeof o.baseUrl === "string" ? { baseUrl: o.baseUrl.slice(0, 500) } : {}) };
+};
+ipcMain.handle("wat:ai:state", (e) => (fromPanel(e), ai().state()));
+ipcMain.handle("wat:ai:presets", (e) => (fromPanel(e), ai().presets()));
+ipcMain.handle("wat:ai:agents", (e) => (fromPanel(e), ai().agents()));
+ipcMain.handle("wat:ai:set-provider", (e, p: unknown) => (fromPanel(e), ai().setProvider(p)));
+ipcMain.handle("wat:ai:set-key", (e, t: unknown, key: unknown) => {
+  fromPanel(e);
+  if (key !== null && typeof key !== "string") return { ok: false, message: "A key is text." };
+  return ai().setKey(target(t), key);
+});
+ipcMain.handle("wat:ai:test", (e) => (fromPanel(e), ai().test()));
+ipcMain.handle("wat:ai:models", (e, t: unknown) => {
+  fromPanel(e);
+  const o = (t && typeof t === "object" ? t : null) as Record<string, unknown> | null;
+  if (!o) return ai().models();
+  if (typeof o.agent === "string") return ai().models({ agent: o.agent });
+  const api = o.api === "anthropic" || o.api === "responses" || o.api === "chat" ? o.api : undefined;
+  return ai().models({ ...target(o), ...(api ? { api } : {}) });
+});
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
@@ -266,6 +294,9 @@ else {
   app.on("window-all-closed", () => {
     /* keep running in the background; the CLI and hotkey bring the panel back */
   });
-  app.on("will-quit", () => globalShortcut.unregisterAll());
+  app.on("will-quit", () => {
+    globalShortcut.unregisterAll();
+    killAllAgents();
+  });
 }
 void shell; void isMutation;
