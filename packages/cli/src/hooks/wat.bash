@@ -23,7 +23,9 @@ __wat_json_escape() { # $1 -> REPLY (JSON string body, without the quotes)
 }
 
 # Clock without forking: EPOCHREALTIME (bash 5+), printf %(%s)T (4.2+). Older
-# bash (macOS /bin/bash 3.2) needs date(1): once per command, $SECONDS for the rest.
+# bash (macOS /bin/bash 3.2) has $SECONDS, which counts wall-clock seconds
+# (time(2) minus the shell's start): date(1) once gives its distance from the
+# epoch, and every command after that is a sum, to the second.
 if [[ -n ${EPOCHREALTIME-} ]]; then
   __wat_clock='rt'
 elif ((BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 2))); then
@@ -42,7 +44,10 @@ __wat_now_ms() { # -> __wat_now (epoch milliseconds)
       printf -v __wat_now '%(%s)T' -1
       __wat_now=${__wat_now}000
       ;;
-    *) __wat_now=$(command date +%s)000 ;;
+    *)
+      [[ -n ${__wat_epoch-} ]] || __wat_epoch=$(($(command date +%s) - SECONDS))
+      __wat_now=$((__wat_epoch + SECONDS))000
+      ;;
   esac
 }
 
@@ -75,13 +80,8 @@ __wat_begin() { # $1 = command line as typed
   case $1 in '' | ' '* | $'\t'*) return 0 ;; esac
   __wat_cmd=${1:0:4096}
   __wat_cwd=$PWD
-  if [[ $__wat_clock == date ]]; then
-    __wat_start=
-    __wat_seconds=$SECONDS
-  else
-    __wat_now_ms
-    __wat_start=$__wat_now
-  fi
+  __wat_now_ms
+  __wat_start=$__wat_now
   # Lets `cmd 2>&1 | wat` know what was piped into it. Only set for wat lines.
   case $1 in
     *wat*) export WAT_PENDING_CMD=$__wat_cmd ;;
@@ -133,7 +133,6 @@ __wat_write() { # $1 = exit status
     command chmod 700 "$dir" 2>/dev/null
   fi
   __wat_now_ms
-  [[ -n $__wat_start ]] || __wat_start=$((__wat_now - (SECONDS - __wat_seconds) * 1000))
   dur=$((__wat_now - __wat_start))
   ((dur >= 0)) || dur=0
   id=h_${__wat_now}_$RANDOM
@@ -171,7 +170,7 @@ __wat_arm() {
 }
 
 # shellcheck disable=SC2128,SC2178
-__wat_install() { # $1 = output of `trap -p DEBUG` (taken outside any function)
+__wat_install() { # $1 = output of `trap -p DEBUG` (taken outside any function) -> __wat_trap, the DEBUG trap to set
   local t nl=$'\n'
   __wat_writes=99
   __wat_tty=$(command tty 2>/dev/null) || __wat_tty=
@@ -187,12 +186,14 @@ __wat_install() { # $1 = output of `trap -p DEBUG` (taken outside any function)
   __wat_histnum=${t%%[!0-9]*}
   if [[ -n ${1-} ]]; then
     eval "set -- $1" # -> trap -- '<existing command>' DEBUG
-    # shellcheck disable=SC2064
-    trap -- "__wat_preexec \"\$_\"$nl$3" DEBUG
+    __wat_trap="__wat_preexec \"\$_\"$nl$3"
   else
-    trap -- '__wat_preexec "$_"' DEBUG
+    # shellcheck disable=SC2016
+    __wat_trap='__wat_preexec "$_"'
   fi
-  if [[ $(declare -p PROMPT_COMMAND 2>/dev/null) == "declare -a"* ]]; then
+  # bash runs every element of an array PROMPT_COMMAND from 5.1 on; before that, only [0].
+  if ((BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1))) &&
+    [[ $(declare -p PROMPT_COMMAND 2>/dev/null) == "declare -a"* ]]; then
     PROMPT_COMMAND=(__wat_precmd ${PROMPT_COMMAND[@]+"${PROMPT_COMMAND[@]}"} __wat_arm)
   else
     PROMPT_COMMAND="__wat_precmd$nl${PROMPT_COMMAND:+$PROMPT_COMMAND$nl}__wat_arm"
@@ -201,6 +202,20 @@ __wat_install() { # $1 = output of `trap -p DEBUG` (taken outside any function)
 
 if [[ $- == *i* && -z ${__wat_installed-} ]]; then
   __wat_installed=1
-  __wat_install "$(trap -p DEBUG)"
+  __wat_trap=
+  # bash 3 leaves the DEBUG trap out of $(...) unless functrace (-T) is on, and puts
+  # a function's caller's DEBUG trap back when the function returns: so there the
+  # trap is read with -T, and it is set here, outside any function.
+  if ((BASH_VERSINFO[0] < 4)) && [[ $- != *T* ]]; then
+    set -T
+    __wat_trap=$(trap -p DEBUG)
+    set +T
+  else
+    __wat_trap=$(trap -p DEBUG)
+  fi
+  __wat_install "$__wat_trap"
+  # shellcheck disable=SC2064
+  [[ -z $__wat_trap ]] || trap -- "$__wat_trap" DEBUG
+  unset __wat_trap
 fi
 unset -f __wat_install
