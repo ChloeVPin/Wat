@@ -12,13 +12,26 @@ import tls from "node:tls";
  * the first request.
  */
 let done = false;
+
+/** The certificate's own bytes (base64 DER), whatever the PEM's line breaks. */
+export function certKey(pem: string): string {
+  return pem.replace(/-----(BEGIN|END) CERTIFICATE-----|\s/g, "");
+}
+
 export function trustSystemCAs(): void {
   if (done) return;
   done = true;
   try {
     if (typeof tls.setDefaultCACertificates !== "function") return;
-    const all = new Set([...tls.getCACertificates("default"), ...tls.getCACertificates("system")]);
-    tls.setDefaultCACertificates([...all]);
+    // The same CA comes back from the two lists in different PEM layouts (line breaks, a trailing
+    // newline), and the system list repeats CAs (one file per name and per hash), so dedupe by the
+    // certificate itself, not by its text.
+    const all = new Map<string, string>();
+    for (const pem of [...tls.getCACertificates("default"), ...tls.getCACertificates("system")]) {
+      const key = certKey(pem);
+      if (!all.has(key)) all.set(key, pem);
+    }
+    tls.setDefaultCACertificates([...all.values()]);
   } catch {
     /* keep Node's own list */
   }
