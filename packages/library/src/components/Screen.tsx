@@ -71,13 +71,18 @@ function useFirstWords(root: React.RefObject<HTMLDivElement | null>) {
   }, [root]);
 }
 
+/**
+ * The loading lines of a screen on its way. Fixed seeds: the panel draws this while it waits and
+ * the screen draws its own copy once its program starts, and the two must be the same drawing for
+ * the hand-over between them to be invisible.
+ */
 export function ScreenSkeleton() {
   return (
     <div className="flex flex-col gap-4" aria-busy="true" aria-label="Building the screen">
-      <InkSkeleton w="62%" h={24} />
-      <InkSkeleton w="88%" h={10} />
-      <InkPlaceholder className="mt-2 h-28 w-full" />
-      <InkPlaceholder className="h-12 w-full" />
+      <InkSkeleton w="62%" h={24} seed={611} />
+      <InkSkeleton w="88%" h={10} seed={612} />
+      <InkPlaceholder className="mt-2 h-28 w-full" seed={613} />
+      <InkPlaceholder className="h-12 w-full" seed={614} />
     </div>
   );
 }

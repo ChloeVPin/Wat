@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useIsStreaming, useRendererQuery, useTriggerAction } from "@openuidev/react-lang";
 import { cn } from "cn";
-import { InkBox, InkSkeleton, Scribble, Tick, INK, OK, RED } from "../ink/ink";
+import { InkBox, InkSkeleton, ReturnKey, Scribble, Tick, INK, OK, RED } from "../ink/ink";
 import { Duck } from "../ink/art";
 import { projectHue } from "@wat/tools/format";
 import { isDestructive, isMutation } from "@wat/tools/specs";
@@ -570,7 +570,7 @@ export function RunButton(p: RunButtonProps) {
           </span>
           {showKey && (
             <span className="shrink-0 text-sm font-normal whitespace-nowrap opacity-60" aria-hidden="true">
-              {again ? "press again" : "↵"}
+              {again ? "press again" : <ReturnKey />}
             </span>
           )}
         </InkBox>

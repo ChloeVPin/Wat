@@ -294,7 +294,8 @@ export function PortScene({ port, holder, since, state, you }: { port: number; h
       {state === "free" && (
         <>
           <Duck x={334} y={132} flip seed={seed} />
-          <text x="200" y="70" textAnchor="middle" style={{ ...hand, fontSize: 15, fontWeight: 600, fill: SOFT }}>free</text>
+          {/* written once the ghost has gone up in its puff, not over it */}
+          <text x="200" y="70" textAnchor="middle" style={{ ...hand, fontSize: 15, fontWeight: 600, fill: SOFT, opacity: 0, animation: "wat-fade 220ms ease-out 320ms forwards" }}>free</text>
         </>
       )}
       {state === "loading" && <text x="200" y="60" textAnchor="middle" style={{ ...hand, fontSize: 14, fill: SOFT }}>looking…</text>}
@@ -336,7 +337,7 @@ export const NodeVersionScene = memo(function NodeVersionScene({ have, need, nex
       neq: [draw.line(170, 60, 190, 60, { seed, roughness: 0.6, stroke: RED, strokeWidth: MARKER }), draw.line(170, 71, 190, 71, { seed: seed + 1, roughness: 0.6, stroke: RED, strokeWidth: MARKER })],
       slash: [draw.line(186, 50, 174, 81, { seed: seed + 2, roughness: 0.6, stroke: RED, strokeWidth: MARKER })],
       eq: [draw.line(170, 60, 190, 60, { seed: seed + 3, roughness: 0.6, stroke: OK, strokeWidth: MARKER }), draw.line(170, 71, 190, 71, { seed: seed + 4, roughness: 0.6, stroke: OK, strokeWidth: MARKER })],
-      ground: [ground(seed, 300, 376), shadow(seed, 340, 70)],
+      ground: [ground(seed, 318, 394), shadow(seed, 358, 70)],
       ok: [tick(seed + 5, L + 34, 46, 0.8), sparkle(seed + 6, 150, 26, 5), sparkle(seed + 7, 52, 112, 5)],
     }),
     [seed],
@@ -388,7 +389,8 @@ export const NodeVersionScene = memo(function NodeVersionScene({ have, need, nex
         <Sketch key="neq" shapes={[...shapes.neq, ...shapes.slash]} animate={intro} delay={600} stagger={120} duration={220} />
       )}
       {fixed && <Sketch shapes={shapes.ok} animate={drawing} delay={1150} stagger={110} duration={240} />}
-      <SceneDuck x={342} flip fixed={fixed} seed={seed} pose="point" delay={900} />
+      {/* the wing reaches the tag's corner; the head stays clear of it */}
+      <SceneDuck x={360} flip fixed={fixed} seed={seed} pose="point" delay={900} />
     </Scene>
   );
 });
@@ -561,6 +563,8 @@ export const PushRejectedScene = memo(function PushRejectedScene({ ahead, behind
   const remoteEnd = X0 + (b - 1) * step;
   const yourEnd = X0 + (a - 1) * step;
   const tip = remoteEnd + a * step; // where your last commit lands after the rebase
+  // close enough to point at the bounce, clear of where your commits land
+  const duckX = Math.min(350, Math.max(remoteEnd + 38, tip) + 62);
   const shapes = useMemo(() => {
     const dot = (x: number, y: number, fill: string, s: number) => draw.circle(x, y, 16, { seed: s, roughness: 0.5, strokeWidth: PEN, fill, fillStyle: "solid" });
     return {
@@ -573,8 +577,10 @@ export const PushRejectedScene = memo(function PushRejectedScene({ ahead, behind
       link: [draw.line(remoteEnd + 9, TOP, tip, TOP, { seed: seed + 6, roughness: 0.5, strokeWidth: PEN })],
       up: [draw.path(`M${tip} ${TOP - 13}V${TOP - 38}M${tip - 7} ${TOP - 30}L${tip} ${TOP - 39}L${tip + 7} ${TOP - 30}`, { seed: seed + 7, roughness: 0.5, stroke: OK, strokeWidth: MARKER })],
       ok: [sparkle(seed + 8, tip + 20, 22, 5), sparkle(seed + 9, X0 - 30, 30, 4)],
+      // a bit of ground under the duck, so it stands somewhere instead of floating by the graph
+      floor: [ground(seed + 4, duckX - 40, duckX + 38), shadow(seed + 4, duckX, 62)],
     };
-  }, [seed, a, b, step, remoteEnd, yourEnd, tip]);
+  }, [seed, a, b, step, remoteEnd, yourEnd, tip, duckX]);
   const intro = useDrawOn(0, 1800);
   const drawing = useDrawOn(fixed, 1800);
   // The push: up from your last commit, curling at the remote's tip, and refused there.
@@ -608,8 +614,8 @@ export const PushRejectedScene = memo(function PushRejectedScene({ ahead, behind
         );
       })}
       {fixed && <Sketch shapes={[...shapes.up, ...shapes.ok]} animate={drawing} delay={1100} stagger={140} duration={260} />}
-      {/* close enough to point at the bounce, clear of where your commits land */}
-      <SceneDuck x={Math.min(350, Math.max(remoteEnd + 38, tip) + 62)} flip fixed={fixed} seed={seed} scale={0.92} pose="point" delay={1000} />
+      <Sketch shapes={shapes.floor} animate={intro} duration={260} />
+      <SceneDuck x={duckX} flip fixed={fixed} seed={seed} scale={0.92} pose="point" delay={1000} />
     </Scene>
   );
 });
@@ -679,36 +685,51 @@ export const DockerScene = memo(function DockerScene({ fixed }: { fixed: boolean
   );
 });
 
-// A ragged tear down the middle of the note, top to bottom.
-const TEAR: [number, number][] = [[200, 26], [195, 37], [204, 47], [196, 59], [205, 71], [197, 83], [204, 95], [198, 107], [203, 122]];
+// The note's bottom-right corner is torn off: a ragged tear from the right edge, under the line
+// the error is written on, down to the bottom edge. The error itself stays whole on the note.
+const TEAR: [number, number][] = [
+  [272, 70], [270.6, 75.2], [266.1, 76.6], [264.6, 81.7], [259.7, 82.7], [257, 86.4], [251.5, 86.8], [249.1, 90.7], [244.4, 92], [241.7, 95.7],
+  [236.4, 96.2], [234.1, 100.4], [231.3, 103.9], [226.8, 105.5], [225.5, 110.7], [221.8, 113.1], [220.3, 118.1], [216.1, 120], [212, 122],
+];
 const tearPath = TEAR.map(([x, y], i) => `${i ? "L" : "M"}${x} ${y}`).join("");
-const LEFT_HALF = `M128 26${TEAR.map(([x, y]) => `L${x} ${y}`).join("")}L128 122Z`;
-const RIGHT_HALF = `M272 26${TEAR.map(([x, y]) => `L${x} ${y}`).join("")}L272 122Z`;
+const NOTE = `M128 26L272 26${TEAR.map(([x, y]) => `L${x} ${y}`).join("")}L128 122Z`;
+const CORNER = `${TEAR.map(([x, y], i) => `${i ? "L" : "M"}${x} ${y}`).join("")}L272 122Z`;
+/** A strip of tape across the tear at TEAR[i], lying across it. */
+function tapeAt(i: number): string {
+  const [x0, y0] = TEAR[Math.max(0, i - 3)]!;
+  const [x1, y1] = TEAR[Math.min(TEAR.length - 1, i + 3)]!;
+  const [cx, cy] = TEAR[i]!;
+  const len = Math.hypot(x1 - x0, y1 - y0);
+  const t = [(x1 - x0) / len, (y1 - y0) / len];
+  const n = [-t[1]!, t[0]!];
+  const p = (u: number, v: number) => `${(cx + n[0]! * u + t[0]! * v).toFixed(1)} ${(cy + n[1]! * u + t[1]! * v).toFixed(1)}`;
+  return `M${p(-19, -6.5)}L${p(19, -7.5)}L${p(19.5, 6)}L${p(-18.5, 7)}Z`;
+}
 
 /**
- * Anything else: a note with the error on it, torn in two. Fixed: the halves come together
- * and two strips of tape hold them.
+ * Anything else: a note with the error on it, its corner torn off. Fixed: the corner goes back
+ * and two strips of tape hold it.
  */
 export const OtherScene = memo(function OtherScene({ word, fixed }: { word: string; fixed: boolean }) {
   const seed = seedOf(`note${word}`);
   const id = "wat-tear" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const shown = clip(word, 14);
+  // Written across the note between the margin and the edge; a long word is written smaller.
+  const size = Math.min(19, 112 / (shown.length * 0.6));
   const shapes = useMemo(
     () => ({
       floor: [ground(seed, 24, 120)],
-      shadowL: [draw.path(LEFT_HALF, { seed, roughness: 0, stroke: "none", fill: SOFT, fillStyle: "hachure", hachureGap: 3.2, fillWeight: 0.7, hachureAngle: -30 })],
-      shadowR: [draw.path(RIGHT_HALF, { seed: seed + 1, roughness: 0, stroke: "none", fill: SOFT, fillStyle: "hachure", hachureGap: 3.2, fillWeight: 0.7, hachureAngle: -30 })],
-      sheetL: [draw.path(LEFT_HALF, { seed: seed + 2, roughness: 0.5, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" })],
-      sheetR: [draw.path(RIGHT_HALF, { seed: seed + 3, roughness: 0.5, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" })],
+      shadowL: [draw.path(NOTE, { seed, roughness: 0, stroke: "none", fill: SOFT, fillStyle: "hachure", hachureGap: 3.2, fillWeight: 0.7, hachureAngle: -30 })],
+      shadowR: [draw.path(CORNER, { seed: seed + 1, roughness: 0, stroke: "none", fill: SOFT, fillStyle: "hachure", hachureGap: 3.2, fillWeight: 0.7, hachureAngle: -30 })],
+      sheetL: [draw.path(NOTE, { seed: seed + 2, roughness: 0.5, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" })],
+      sheetR: [draw.path(CORNER, { seed: seed + 3, roughness: 0.5, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" })],
       rules: [
         ...[48, 64, 80, 96, 112].map((y, i) => draw.line(130, y, 270, y, { seed: seed + 4 + i, roughness: 0.4, stroke: "color-mix(in srgb, var(--biro) 35%, transparent)", strokeWidth: 1 })),
         draw.line(146, 28, 146, 120, { seed: seed + 10, roughness: 0.4, stroke: "color-mix(in srgb, var(--pen) 45%, transparent)", strokeWidth: 1 }),
-        draw.path("M154 92q6 -5 12 0t12 0t12 0t12 0t12 0t12 0t12 0M154 108q6 -5 12 0t12 0t12 0t12 0t12 0", { seed: seed + 11, roughness: 0.5, stroke: SOFT, strokeWidth: 1.1 }),
+        draw.path("M154 92q6 -5 12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0M154 108q6 -5 12 0t12 0t12 0t12 0t12 0t12 0", { seed: seed + 11, roughness: 0.5, stroke: SOFT, strokeWidth: 1.1 }),
       ],
-      tape: [
-        draw.path("M182 40L220 36L221 49L183 53Z", { seed: seed + 12, roughness: 0.4, strokeWidth: 1, stroke: SOFT, fill: "color-mix(in srgb, var(--hl) 50%, transparent)", fillStyle: "solid" }),
-        draw.path("M181 98L219 103L217 116L179 111Z", { seed: seed + 13, roughness: 0.4, strokeWidth: 1, stroke: SOFT, fill: "color-mix(in srgb, var(--hl) 50%, transparent)", fillStyle: "solid" }),
-      ],
-      ok: [tick(seed + 14, 252, 22), sparkle(seed + 15, 290, 50, 5)],
+      tape: [tapeAt(4), tapeAt(14)].map((d, i) => draw.path(d, { seed: seed + 12 + i, roughness: 0.4, strokeWidth: 1, stroke: SOFT, fill: "color-mix(in srgb, var(--hl) 50%, transparent)", fillStyle: "solid" })),
+      ok: [tick(seed + 14, 278, 14), sparkle(seed + 15, 304, 50, 5)],
     }),
     [seed],
   );
@@ -718,22 +739,22 @@ export const OtherScene = memo(function OtherScene({ word, fixed }: { word: stri
   const writing = (
     <>
       <Sketch shapes={shapes.rules} />
-      <Say x={200} y={76} size={19} weight={700} code color={RED}>{clip(word, 14)}</Say>
+      <Say x={209} y={61} size={size} weight={700} code color={RED}>{shown}</Say>
     </>
   );
   return (
     <Scene label={fixed ? `${word}: patched up` : `${word}: something broke`}>
       <defs>
-        <clipPath id={`${id}l`}><path d={LEFT_HALF} /></clipPath>
-        <clipPath id={`${id}r`}><path d={RIGHT_HALF} /></clipPath>
+        <clipPath id={`${id}l`}><path d={NOTE} /></clipPath>
+        <clipPath id={`${id}r`}><path d={CORNER} /></clipPath>
       </defs>
       <Sketch shapes={shapes.floor} animate={intro} duration={260} />
-      <g style={{ transform: fixed ? "none" : "translate(-10px, 3px) rotate(-6deg)", transformBox: "fill-box", transformOrigin: "0% 100%", transition: ease }}>
+      <g style={{ transform: fixed ? "none" : "translate(-8px, 2px) rotate(-4deg)", transformBox: "fill-box", transformOrigin: "0% 100%", transition: ease }}>
         <g style={{ opacity: 0.4 }} transform="translate(3 4)"><Sketch shapes={shapes.shadowL} /></g>
         <Sketch shapes={shapes.sheetL} animate={intro} delay={100} duration={360} />
         <g clipPath={`url(#${id}l)`}>{writing}</g>
       </g>
-      <g style={{ transform: fixed ? "none" : "translate(10px, -2px) rotate(5deg)", transformBox: "fill-box", transformOrigin: "100% 100%", transition: ease }}>
+      <g style={{ transform: fixed ? "none" : "translate(16px, 7px) rotate(9deg)", transformBox: "fill-box", transformOrigin: "100% 100%", transition: ease }}>
         <g style={{ opacity: 0.4 }} transform="translate(3 4)"><Sketch shapes={shapes.shadowR} /></g>
         <Sketch shapes={shapes.sheetR} animate={intro} delay={220} duration={360} />
         <g clipPath={`url(#${id}r)`}>{writing}</g>
@@ -836,3 +857,72 @@ export function TrashCan({ open, full, className }: { open: boolean; full: boole
     </svg>
   );
 }
+
+/* Two small pictures for the panel's quiet moments: drawn on once, then still. */
+
+/** Nothing asked yet: the duck at an open notebook, pencil on the first line, waiting. */
+export const ReadyScene = memo(function ReadyScene({ className }: { className?: string }) {
+  const seed = 5201;
+  const shapes = useMemo(() => {
+    // The notebook lies open in front of the duck, seen from a little above. A page is four
+    // corners (near outer, near spine, far spine, far outer); at(page, u, v) is the point u of
+    // the way across it and v of the way back.
+    type Pt = readonly [number, number];
+    const left: Pt[] = [[88, 81], [146, 80], [150, 50], [100, 51]];
+    const right: Pt[] = [[204, 79], [146, 80], [150, 50], [200, 50]];
+    const mix = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    const at = (p: Pt[], u: number, v: number) => mix(mix(p[0], p[1], u), mix(p[3], p[2], u), v);
+    const f = (q: Pt) => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`;
+    // the near edge dips a little: paper lying open, not a board
+    const page = (p: Pt[], s: number) => {
+      const dip = mix(p[0], p[1], 0.5);
+      return draw.path(`M${f(p[0])}Q${f([dip[0], dip[1] + 2.5])} ${f(p[1])}L${f(p[2])}L${f(p[3])}Z`, { seed: s, roughness: 0.5, bowing: 0.4, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" });
+    };
+    const rules = (p: Pt[], s: number) =>
+      draw.path([0.36, 0.58, 0.8].map((v) => `M${f(at(p, 0.07, v))}L${f(at(p, 0.93, v))}`).join(""), { seed: s, roughness: 0.3, stroke: WATER, strokeWidth: 1, disableMultiStroke: true });
+    return {
+      shade: [shadow(seed, 46, 62, 73), shadow(seed + 1, 146, 124, 82)],
+      book: [page(left, seed + 2), page(right, seed + 3)],
+      rules: [rules(left, seed + 4), rules(right, seed + 5)],
+      rings: [0.18, 0.42, 0.66, 0.88].map((v, i) => {
+        const [x, y] = mix([146, 80], [150, 50], v);
+        return draw.ellipse(x, y, 6.4, 3.6, { seed: seed + 10 + i, roughness: 0.3, strokeWidth: 1 });
+      }),
+    };
+  }, []);
+  const intro = useDrawOn(0, 1800);
+  return (
+    <svg viewBox="0 0 240 88" className={cn("w-[240px] max-w-full overflow-visible", className)} aria-hidden="true">
+      <Sketch shapes={shapes.shade} animate={intro} duration={300} />
+      <Sketch shapes={shapes.book} animate={intro} delay={80} stagger={140} duration={320} />
+      <g style={{ opacity: 0.6 }}>
+        <Sketch shapes={shapes.rules} animate={intro} delay={380} stagger={120} duration={260} />
+      </g>
+      <Sketch shapes={shapes.rings} animate={intro} delay={520} stagger={50} duration={120} />
+      <Duck x={48} y={73} pose="pencil" seed={seed} animate={intro} delay={700} stagger={70} duration={240} />
+    </svg>
+  );
+});
+
+/** Everything picked went to the Trash: the duck has swept up, and the floor is clean. */
+export const SweptScene = memo(function SweptScene({ className }: { className?: string }) {
+  const seed = 5301;
+  const shapes = useMemo(
+    () => ({
+      floor: [ground(seed, 24, 196, 72), shadow(seed + 1, 96, 88, 72)],
+      // where the broom has been: a couple of strokes behind the duck
+      swish: [draw.path("M36 63q9 -4 19 -2M30 68q10 -3 21 -1", { seed: seed + 2, roughness: 0.4, stroke: SOFT, strokeWidth: FINE, disableMultiStroke: true })],
+      ok: [sparkle(seed + 3, 44, 40, 5), sparkle(seed + 4, 178, 42, 6)],
+    }),
+    [],
+  );
+  const intro = useDrawOn(0, 1800);
+  return (
+    <svg viewBox="0 0 240 80" className={cn("w-[240px] max-w-full overflow-visible", className)} aria-hidden="true">
+      <Sketch shapes={shapes.floor} animate={intro} stagger={120} duration={300} />
+      <Duck x={90} y={72} pose="sweep" mood="happy" seed={seed} animate={intro} delay={200} stagger={70} duration={240} />
+      <Sketch shapes={shapes.swish} animate={intro} delay={900} duration={220} />
+      <Sketch shapes={shapes.ok} animate={intro} delay={1100} stagger={140} duration={220} />
+    </svg>
+  );
+});

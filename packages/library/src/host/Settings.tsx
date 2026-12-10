@@ -10,7 +10,7 @@
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "cn";
-import { draw, InkBox, InkSkeleton, Scribble, Sketch, Tick, Underline, INK, SOFT } from "../ink/ink";
+import { draw, InkBox, InkSkeleton, ReturnKey, Scribble, Sketch, Tick, Underline, INK, SOFT } from "../ink/ink";
 import { Duck, Mascot } from "../ink/art";
 import { Lede, Page, Title, setMood } from "../components/shared";
 import { checkBaseUrl, normalizeBaseUrl, type ApiKind, type ModelInfo } from "../model";
@@ -133,7 +133,7 @@ function Btn({ primary, busy, children, className, keyHint = primary, ...rest }:
         {busy && <Scribble />}
         {children}
       </span>
-      {keyHint && !busy && <span className="text-sm font-normal opacity-60" aria-hidden="true">↵</span>}
+      {keyHint && !busy && <span className="text-sm font-normal opacity-60" aria-hidden="true"><ReturnKey /></span>}
     </InkBox>
   );
 }

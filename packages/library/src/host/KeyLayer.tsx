@@ -2,7 +2,7 @@
 // badges on the buttons 1-9 press (both only while the keyboard is in use), the sheet of keys
 // behind "?", and the one-line ask field behind "/". The logic is in keys.ts.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { FocusLoop, InkBox, KeyBadge } from "../ink/ink";
+import { FocusLoop, InkBox, KeyBadge, ReturnKey } from "../ink/ink";
 import { Duck } from "../ink/art";
 import { Page, Title } from "../components/shared";
 import { acts, usable } from "./keys";
@@ -158,7 +158,7 @@ export function KeySheet({ hasUndo }: { hasUndo: boolean }) {
     [<>{k("1")}<To />{k("9")}</>, "press that button"],
     [<>{k("↑", "↓")}<Or />{k("j", "k")}</>, "move"],
     [k("Space"), "tick or untick"],
-    [k("↵"), "the yellow button"],
+    [<Keycap key="enter" seed={seed++}><ReturnKey label="Enter" /></Keycap>, "the yellow button"],
     [k("Esc"), "cancel, close, tuck away"],
   ];
   const anywhere: Line[] = [
@@ -239,7 +239,7 @@ export function AskField({ onAsk, onClose }: { onAsk: (q: string) => void; onClo
           enterKeyHint="go"
           maxLength={500}
         />
-        <span className="shrink-0 font-sans text-sm text-muted-foreground" aria-hidden="true">↵</span>
+        <span className="shrink-0 font-sans text-sm text-muted-foreground" aria-hidden="true"><ReturnKey /></span>
       </InkBox>
     </form>
   );

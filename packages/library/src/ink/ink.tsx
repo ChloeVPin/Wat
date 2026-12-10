@@ -2,9 +2,11 @@
 // inked by hand. Seeds are fixed per element so nothing jitters between renders.
 //
 // Motion has one idea: things are drawn in front of you. Outlines are inked stroke by stroke,
-// highlighter hatching is scribbled in, a press redraws the box, and anything that changes
-// state (confirm, done, picked) is drawn again rather than faded. Reduced motion shows the
-// finished drawing at once (styles.css shortens every animation to nothing).
+// highlighter hatching is scribbled in, and a press redraws the box. Ink that is already on the
+// page never disappears to be drawn again: a box that changes its look (confirm, done, the
+// yellow moving to the next button) keeps its outline and takes on the new look as the old one
+// fades from on top of it, and new hatching is scribbled in. Reduced motion shows the finished
+// drawing at once (styles.css shortens every animation to nothing).
 //
 // Speed: a seeded rough.js shape is a pure function of its inputs, so each one is generated once
 // and kept (`shape`), and its SVG path strings are built once per shape (`pathsOf`). A screen that
@@ -174,7 +176,24 @@ function watchBox(el: Element, measure: Measure): () => void {
   };
 }
 
-/** Size of an element, plus how far down the screen it sits (later things are drawn later). */
+/**
+ * Things that appear together are drawn top to bottom: the first one measured in a screen starts
+ * a burst, and whatever else appears in it within 300 ms waits by how far below the burst's first
+ * thing it sits. A button that turns up on its own later (a second step offered after the first
+ * worked) is drawn at once, not after a wait set by where it happens to be on the page.
+ */
+const bursts = new WeakMap<Element, { at: number; top: number }>();
+function drawDelay(el: Element): number {
+  const scroller = el.closest("main");
+  const top = el.getBoundingClientRect().top - (scroller?.getBoundingClientRect().top ?? 0);
+  const scope = el.closest("[data-screen]") ?? scroller ?? el.ownerDocument.body;
+  const now = performance.now();
+  let b = bursts.get(scope);
+  if (!b || now - b.at > 300) bursts.set(scope, (b = { at: now, top }));
+  return Math.round(Math.min(320, Math.max(0, top - b.top) * 0.4));
+}
+
+/** Size of an element, plus how long it waits to be drawn (later things in a burst are drawn later). */
 function useBox<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const [box, setBox] = useState({ w: 0, h: 0, delay: 0 });
@@ -188,17 +207,34 @@ function useBox<T extends HTMLElement>() {
       const h = el.offsetHeight;
       if (w === last.w && h === last.h) return null;
       last = { w, h };
-      if (delay < 0 && w) {
-        const scroller = el.closest("main");
-        const top = el.getBoundingClientRect().top - (scroller?.getBoundingClientRect().top ?? 0);
-        delay = Math.round(Math.min(320, Math.max(0, top) * 0.4));
-      }
+      if (delay < 0 && w) delay = drawDelay(el);
       const d = Math.max(0, delay);
       return () => setBox((b) => (b.w === w && b.h === h ? b : { w, h, delay: b.w ? b.delay : d }));
     });
   }, []);
   return [ref, box] as const;
 }
+
+/**
+ * Boxes that just left the page. A box that takes one's place in the same moment, at the same
+ * size (a button remounted with a new key), carries on from its ink instead of being drawn from
+ * nothing. Kept for a few frames only, so a box that comes along later is drawn as new.
+ */
+type Left = { w: number; h: number; radius: number; at: number; shapes: Drawable[] };
+let leftBoxes: Left[] = [];
+const TAKE_OVER_MS = 120;
+function takeOver(w: number, h: number, radius: number): Drawable[] | null {
+  const now = performance.now();
+  leftBoxes = leftBoxes.filter((l) => now - l.at < TAKE_OVER_MS);
+  const i = leftBoxes.findIndex((l) => l.radius === radius && Math.abs(l.w - w) <= 2 && Math.abs(l.h - h) <= 2);
+  if (i < 0) return null;
+  return leftBoxes.splice(i, 1)[0]!.shapes;
+}
+
+/** How long a box's first draw-on can take: the latest delay, three staggered layers, the hatch. */
+const DRAW_ON_MS = 1200;
+/** An old look fading from on top of the new one. */
+const FADE_MS = 240;
 
 export type InkBoxProps = {
   as?: "div" | "button" | "li" | "label" | "section";
@@ -211,36 +247,96 @@ export type InkBoxProps = {
   dashed?: boolean;
   outline?: boolean;
   seed?: number;
-  /** Draw the box on when it appears and whenever its look changes. Default true. */
+  /** Draw the box on when it first appears, and ease from one look to the next. Default true. */
   animate?: boolean;
   className?: string;
   style?: CSSProperties;
   children?: ReactNode;
 } & Record<string, unknown>;
 
-/** A hand-inked box. The outline is an SVG sized to the element, so content lays out normally. */
+/**
+ * A hand-inked box. The outline is an SVG sized to the element, so content lays out normally.
+ *
+ * It is drawn on once, when it first appears (outline, then wash, then hatching). After that its
+ * ink stays: a new look (a button armed, done, or made the yellow one) is drawn under the old one
+ * at once while the old one fades from on top, so the outline is never missing for a frame, and
+ * hatching that wasn't there before is scribbled in. A box that replaces one of the same size in
+ * the same moment (a remount) picks up from the old box's ink the same way.
+ */
 export function InkBox({ as = "div", fill = "none", tone = HL, stroke = INK, weight = 1.6, radius = 10, dashed, outline = true, seed, animate = true, className, style, children, onPointerDown, ...rest }: InkBoxProps) {
   const auto = useSeed();
   // Pressing a drawn button redraws it, so it looks freshly inked under your finger.
   const [press, setPress] = useState(0);
   const s = (seed ?? auto) + press * 7919;
   const [ref, { w, h, delay }] = useBox<HTMLElement>();
-  const look = `${fill}|${tone}|${stroke}|${dashed}|${weight}`;
-  const drawing = useDrawOn(look) && animate;
-  // Outline first so the box is drawn, then scribbled in.
-  const ordered = useMemo(() => {
-    if (!w || !h) return [];
+  const look = `${fill}|${tone}|${stroke}|${dashed}|${weight}|${outline}`;
+  // The outline (and a flat wash) first, so the box is drawn, then scribbled in.
+  const { base, hatch } = useMemo(() => {
+    const base: Drawable[] = [];
+    const hatch: Drawable[] = [];
+    if (!w || !h) return { base, hatch };
     const d = roundRect(1.5, 1.5, w - 3, h - 3, radius);
-    const out: Drawable[] = [];
-    if (outline) out.push(roughPath(d, { seed: s, roughness: 0.9, bowing: 0.8, stroke, strokeWidth: weight, strokeLineDash: dashed ? [5, 5] : undefined }));
-    if (fill === "wash") out.push(roughPath(d, { seed: s, roughness: 0, stroke: "none", fill: tone, fillStyle: "solid" }));
+    if (outline) base.push(roughPath(d, { seed: s, roughness: 0.9, bowing: 0.8, stroke, strokeWidth: weight, strokeLineDash: dashed ? [5, 5] : undefined }));
+    if (fill === "wash") base.push(roughPath(d, { seed: s, roughness: 0, stroke: "none", fill: tone, fillStyle: "solid" }));
     if (fill === "hatch") {
-      out.push(roughPath(d, { seed: s, roughness: 0, stroke: "none", fill: "var(--hl-wash)", fillStyle: "solid" }));
+      hatch.push(roughPath(d, { seed: s, roughness: 0, stroke: "none", fill: "var(--hl-wash)", fillStyle: "solid" }));
       // Highlighter yellow is softened in dark mode (--hl-hatch) so light text on it stays readable.
-      out.push(roughPath(roundRect(5, 5, w - 10, h - 10, radius), { seed: s, roughness: 0.5, stroke: "none", fill: tone === HL ? "var(--hl-hatch)" : tone, fillStyle: "hachure", hachureGap: 5.5, hachureAngle: -52, fillWeight: 2.6 }));
+      hatch.push(roughPath(roundRect(5, 5, w - 10, h - 10, radius), { seed: s, roughness: 0.5, stroke: "none", fill: tone === HL ? "var(--hl-hatch)" : tone, fillStyle: "hachure", hachureGap: 5.5, hachureAngle: -52, fillWeight: 2.6 }));
     }
-    return out;
+    return { base, hatch };
   }, [w, h, fill, tone, stroke, weight, radius, dashed, outline, s]);
+
+  // First appearance: drawn on, for as long as that takes. Measured from the first frame the box
+  // has a size, so a box that stays hidden for a while is still drawn when it shows.
+  const sized = w > 0 && h > 0;
+  const [drawnOn, setDrawnOn] = useState(!animate);
+  // Looks fading out from on top of the current one (oldest first), and whether the current
+  // look's hatching is new (scribbled in) rather than taking over from hatching already there.
+  const [fading, setFading] = useState<{ n: number; shapes: Drawable[] }[]>([]);
+  const [scribble, setScribble] = useState(0);
+  const painted = useRef<{ look: string; shapes: Drawable[] } | null>(null);
+  const fades = useRef(0);
+  useLayoutEffect(() => {
+    if (!sized) return;
+    const shapes = [...base, ...hatch];
+    const was = painted.current;
+    painted.current = { look, shapes };
+    if (!animate) return;
+    if (!was) {
+      // A box that takes the place of one that just left, at its size, carries on from its ink.
+      const from = takeOver(w, h, radius);
+      if (!from) return;
+      setDrawnOn(true);
+      setFading((f) => [...f.slice(-2), { n: ++fades.current, shapes: from }]);
+      if (hatch.length && !from.some((d) => d.options.fillStyle === "hachure")) setScribble((n) => n + 1);
+      return;
+    }
+    if (was.look === look) return;
+    setDrawnOn(true);
+    setFading((f) => [...f.slice(-2), { n: ++fades.current, shapes: was.shapes }]);
+    if (hatch.length && !was.look.startsWith("hatch")) setScribble((n) => n + 1);
+    // (base and hatch follow w, h and look; only a new look starts a fade)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [look, sized, base, hatch]);
+  useEffect(() => {
+    if (!sized || drawnOn) return;
+    const t = setTimeout(() => setDrawnOn(true), DRAW_ON_MS);
+    return () => clearTimeout(t);
+  }, [sized, drawnOn]);
+  // Leaving: the next box to take this one's place (same size, same moment) starts from this ink.
+  const last = useRef({ w, h, radius });
+  last.current = { w, h, radius };
+  useLayoutEffect(
+    () => () => {
+      const p = painted.current;
+      if (!p?.shapes.length) return;
+      leftBoxes.push({ ...last.current, at: performance.now(), shapes: p.shapes });
+      if (leftBoxes.length > 12) leftBoxes.shift();
+    },
+    [],
+  );
+  const drawing = animate && !drawnOn;
+  const scribbling = useDrawOn(scribble, 800) && scribble > 0;
   const Comp = as as "div";
   return (
     <Comp
@@ -255,7 +351,27 @@ export function InkBox({ as = "div", fill = "none", tone = HL, stroke = INK, wei
       {...rest}
     >
       <svg className="pointer-events-none absolute inset-0 -z-10 size-full overflow-visible" aria-hidden="true">
-        <Sketch shapes={ordered} animate={drawing} delay={delay} stagger={120} duration={fill === "hatch" ? 340 : 260} />
+        <Sketch shapes={base} animate={drawing} delay={delay} stagger={120} duration={260} />
+        {hatch.length > 0 && (
+          <Sketch
+            key={scribble}
+            shapes={hatch}
+            animate={drawing || scribbling}
+            delay={drawing ? delay + base.length * 120 : 0}
+            stagger={120}
+            duration={340}
+          />
+        )}
+        {/* the look it had, on top, fading: what's under it is already the new look */}
+        {fading.map((f) => (
+          <g
+            key={f.n}
+            style={{ animation: `wat-fade-out ${FADE_MS}ms ease-out forwards` }}
+            onAnimationEnd={(e) => e.target === e.currentTarget && setFading((all) => all.filter((x) => x.n !== f.n))}
+          >
+            <Sketch shapes={f.shapes} />
+          </g>
+        ))}
       </svg>
       {children}
     </Comp>
@@ -278,7 +394,6 @@ export function Underline({ children, color = HL, className }: { children: React
   );
 }
 
-/** The red-pen ring a reviewer draws around the one thing that matters. */
 /** A pen stroke struck through text, drawn on when it appears. */
 export function Strike({ children, color = RED, delay = 0, className }: { children: ReactNode; color?: string; delay?: number; className?: string }) {
   const s = useSeed();
@@ -294,11 +409,42 @@ export function Strike({ children, color = RED, delay = 0, className }: { childr
   );
 }
 
+/**
+ * The pen's loop around a w×h run of words: an oval squared off just enough (a superellipse)
+ * that it clears the first and last letters, however long the run, gone round a little more
+ * than once so the ends overlap the way a quick pen loop does. A plain ellipse round a long
+ * phrase cuts through the letters at both ends. What has to clear is the ink of the letters,
+ * not the empty corners of their line box, so the loop stays close: off the words beside it
+ * and the line above.
+ */
+export function loopAround(w: number, h: number): [number, number][] {
+  const a = w / 2 + 5;
+  const b = h / 2 + 2.5;
+  // where the letters' ink ends: the run's ends, and a little inside the line's height
+  const gx = w / 2 - 1;
+  const gy = Math.max(3, h / 2 - 5);
+  let n = 2;
+  while (n < 4 && (gx / a) ** n + (gy / b) ** n > 0.95) n += 0.25;
+  const steps = 36;
+  const start = Math.PI * 0.86;
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = start + Math.PI * 2 * 1.08 * (i / steps);
+    const c = Math.cos(t);
+    const s = Math.sin(t);
+    // opens out a few px as it goes round, so the overlap sits just outside where it started
+    const k = i / steps;
+    pts.push([w / 2 + (a + 3 * k) * Math.sign(c) * Math.abs(c) ** (2 / n), h / 2 + (b + 2 * k) * Math.sign(s) * Math.abs(s) ** (2 / n)]);
+  }
+  return pts;
+}
+
+/** The red-pen ring a reviewer draws around the one thing that matters. */
 export function PenCircle({ children, color = RED, className }: { children: ReactNode; color?: string; className?: string }) {
   const s = useSeed();
   const [ref, { w, h, delay }] = useBox<HTMLSpanElement>();
   const drawing = useDrawOn(color, 1600);
-  const shapes = useMemo(() => (w ? [draw.ellipse(w / 2, h / 2, w + 14, h + 9, { seed: s, roughness: 1.3, stroke: color, strokeWidth: 1.8, disableMultiStroke: false })] : []), [w, h, s, color]);
+  const shapes = useMemo(() => (w ? [draw.curve(loopAround(w, h), { seed: s, roughness: 0.7, bowing: 1, stroke: color, strokeWidth: 1.8 })] : []), [w, h, s, color]);
   return (
     <span ref={ref} className={cn("relative inline-block", className)}>
       {children}
@@ -330,14 +476,33 @@ export function InkCheck({ checked, onChange, label, disabled }: { checked: bool
   const toggled = useRef(false);
   if (checked !== mounted.current) toggled.current = true;
   const box = useMemo(() => [roughPath(roundRect(2, 2, 16, 16, 4), { seed: s, roughness: 0.8, stroke: INK, strokeWidth: 1.5, fill: checked ? HL : undefined, fillStyle: "solid" })], [s, checked]);
-  // The tick sits on the yellow fill, so it is dark ink in both themes (light ink on yellow is hard to see).
-  const mark = useMemo(() => (checked ? [draw.linear([[5, 10], [9, 14], [18, 2]], { seed: s, roughness: 0.6, stroke: "#262a33", strokeWidth: 2.2 })] : []), [s, checked]);
+  // One tick, in two inks: dark where it crosses the yellow fill (light ink on yellow is hard to
+  // see), and the page's own ink where its flick runs out past the box (dark ink there vanishes
+  // into the night page). In light mode the two are the same ink.
+  const mark = useMemo(() => {
+    if (!checked) return { page: [], fill: [] };
+    const pts: [number, number][] = [[5, 10], [9, 14], [18, 2]];
+    return {
+      page: [draw.linear(pts, { seed: s, roughness: 0.6, stroke: INK, strokeWidth: 2.2 })],
+      fill: [draw.linear(pts, { seed: s, roughness: 0.6, stroke: "#262a33", strokeWidth: 2.2 })],
+    };
+  }, [s, checked]);
+  const clip = "wat-ck" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const tickOn = ticking && toggled.current;
   return (
     <span className={cn("relative inline-block size-5 shrink-0", disabled && "opacity-40")}>
       <svg viewBox="0 0 20 20" className="size-5 overflow-visible" aria-hidden="true">
+        <defs>
+          <clipPath id={clip}>
+            <path d={roundRect(2.6, 2.6, 14.8, 14.8, 3.6)} />
+          </clipPath>
+        </defs>
         <Sketch shapes={box} />
         {/* only a tick the user just made is drawn on; ticks that were already there just show */}
-        <Sketch shapes={mark} animate={ticking && toggled.current} duration={180} />
+        <Sketch shapes={mark.page} animate={tickOn} duration={180} />
+        <g clipPath={`url(#${clip})`}>
+          <Sketch shapes={mark.fill} animate={tickOn} duration={180} />
+        </g>
       </svg>
       {/* Its focus is the panel's drawn loop (FocusLoop), around the whole row. */}
       <input type="checkbox" className="absolute inset-0 size-full cursor-default opacity-0" checked={checked} onChange={onChange} aria-label={label} disabled={disabled} />
@@ -386,12 +551,20 @@ export function Scribble({ size = 16, color = INK, className }: { size?: number;
   );
 }
 
-/** A pencil line standing in for text that is still being written. */
-export function InkSkeleton({ w = "100%", h = 12, className }: { w?: number | string; h?: number; className?: string }) {
-  const s = useSeed();
+/**
+ * A pencil line standing in for text that is still being written. Its seed comes from its size (or
+ * `seed`), not from where it sits in the tree, so the same loading line looks the same wherever it
+ * is drawn: the panel's skeleton and the screen's own copy of it hand over without a change. One
+ * firm stroke: a doubled sketch line this thin and long splits into two and reads as a loop.
+ */
+export function InkSkeleton({ w = "100%", h = 12, seed, className }: { w?: number | string; h?: number; seed?: number; className?: string }) {
+  const s = seed ?? seedOf(`skeleton${w}x${h}`);
   const [ref, { w: px }] = useBox<HTMLSpanElement>();
   const weight = Math.max(3, Math.min(h * 0.55, 10));
-  const shapes = useMemo(() => (px ? [draw.line(weight / 2, h / 2, px - weight / 2, h / 2 + 1, { seed: s, roughness: 1.6, bowing: 2, stroke: "color-mix(in srgb, var(--ink-soft) 30%, transparent)", strokeWidth: weight })] : []), [px, h, s, weight]);
+  const shapes = useMemo(
+    () => (px ? [draw.line(weight / 2, h / 2, px - weight / 2, h / 2 + 1, { seed: s, roughness: 1.2, bowing: 1.2, stroke: "color-mix(in srgb, var(--ink-soft) 30%, transparent)", strokeWidth: weight, disableMultiStroke: true })] : []),
+    [px, h, s, weight],
+  );
   return (
     <span ref={ref} className={cn("block animate-pulse", className)} style={{ width: w, height: h }} aria-hidden="true">
       <svg className="size-full overflow-visible"><Sketch shapes={shapes} animate duration={420} /></svg>
@@ -400,6 +573,27 @@ export function InkSkeleton({ w = "100%", h = 12, className }: { w?: number | st
 }
 
 /** A dashed pencil box where a button or picture is about to be. */
-export function InkPlaceholder({ className }: { className?: string }) {
-  return <InkBox dashed stroke="color-mix(in srgb, var(--ink-soft) 50%, transparent)" weight={1.2} radius={12} className={cn("animate-pulse", className)} aria-hidden="true" />;
+export function InkPlaceholder({ seed = 404, className }: { seed?: number; className?: string }) {
+  // (a fixed seed, like InkSkeleton's: the same placeholder looks the same wherever it is drawn)
+  return <InkBox dashed stroke="color-mix(in srgb, var(--ink-soft) 50%, transparent)" weight={1.2} radius={12} seed={seed} className={cn("animate-pulse", className)} aria-hidden="true" />;
 }
+
+/**
+ * The return key's arrow, drawn: the bundled fonts don't have "↵", so as text it came from
+ * whatever font the OS had. Sized to the text around it and inked in its colour. `label` gives it
+ * a name for screen readers where it stands for the key (a keycap); otherwise it is decoration.
+ */
+export const ReturnKey = memo(function ReturnKey({ label, className }: { label?: string; className?: string }) {
+  const shapes = useMemo(
+    () => [
+      draw.path("M16 4.5V10.4Q16 13 13.4 13H4.8", { seed: 21, roughness: 0.4, bowing: 0.5, stroke: "currentColor", strokeWidth: 1.6, disableMultiStroke: true }),
+      draw.path("M8.6 9.2L4.6 13L8.6 16.8", { seed: 22, roughness: 0.35, bowing: 0.3, stroke: "currentColor", strokeWidth: 1.6, disableMultiStroke: true }),
+    ],
+    [],
+  );
+  return (
+    <svg viewBox="0 0 20 20" className={cn("inline-block size-[1.15em] shrink-0 overflow-visible align-[-0.22em]", className)} {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}>
+      <Sketch shapes={shapes} />
+    </svg>
+  );
+});

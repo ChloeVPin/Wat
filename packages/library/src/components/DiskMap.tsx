@@ -6,7 +6,7 @@ import { cn } from "cn";
 import { arr, mutation, num, obj, plural, str, strs } from "../util";
 import { squarify } from "../treemap";
 import { draw, InkCheck, InkPlaceholder, seedOf, Sketch, Underline, INK, SOFT } from "../ink/ink";
-import { TrashCan } from "../ink/art";
+import { SweptScene, TrashCan } from "../ink/art";
 import { Check, Lede, Page, ReadFailed, Row, RunButton, Skeleton, Title, useExiting, useReadFailure, useSettled } from "./shared";
 
 type Item = { path: string; kind: string; project: string; bytes: number; staleDays: number };
@@ -465,6 +465,8 @@ export const DiskMap = defineComponent({
           )}
         </header>
 
+        {/* All of it freed: the header, and the duck with its broom on the clean floor. */}
+        {!body && freed > 0 && <SweptScene className="mt-2" />}
         {body && (
           <div className="flex flex-col gap-5">
             <div

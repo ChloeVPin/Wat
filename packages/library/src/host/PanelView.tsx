@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { Renderer } from "@openuidev/react-lang";
 import { cn } from "cn";
 import { watLibrary } from "../library";
-import { draw, InkBox, Sketch, SOFT, Strike } from "../ink/ink";
-import { Duck, Eraser, Mascot, type MascotState } from "../ink/art";
+import { draw, InkBox, ReturnKey, Sketch, SOFT, Strike } from "../ink/ink";
+import { Duck, Eraser, Mascot, ReadyScene, type MascotState } from "../ink/art";
 import type { Session } from "./sessions";
 import { isMutation } from "@wat/tools/specs";
 import { ActionTools, actionInfo, Lede, mutationTools, onToolEvent, Page, ReadScope, Title, watchTools, type ActionInfo, type Mood } from "../components/shared";
@@ -305,10 +305,12 @@ type Swap = { from: Session; dir: 1 | -1; scroll: number; height: number; ms: nu
 const HOTKEY = MOD === "⌘" ? "⌥Space" : "Alt+Space";
 
 /**
- * What the panel shows before anything has been asked: three ways in, and nothing else. Until a
- * model is chosen, picking one comes first.
+ * What the panel shows before anything has been asked: three ways in, the duck at its notebook,
+ * and where the keys are. Until a model is chosen, picking one comes first.
  */
 export function Ready({ onPickModel }: { onPickModel?: () => void } = {}) {
+  // Once the keyboard is in use the footer says where the keys are; one hint is enough.
+  const keys = useKeyboardInUse();
   const rows: [string, string][] = [
     ["wat", "after something breaks"],
     // No apostrophe: typed into zsh or bash as shown, "what's" would leave an open quote.
@@ -323,7 +325,7 @@ export function Ready({ onPickModel }: { onPickModel?: () => void } = {}) {
           <Lede className="-mt-2">wat needs a model to draw with: an agent you're signed into, or your own key.</Lede>
           <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="flex min-h-12 items-center justify-between gap-3 px-5 text-left text-[17px] font-semibold" onClick={onPickModel} data-wat-primary="" data-wat-act="">
             Pick a model
-            <span className="text-sm font-normal opacity-60" aria-hidden="true">↵</span>
+            <span className="text-sm font-normal opacity-60" aria-hidden="true"><ReturnKey /></span>
           </InkBox>
         </>
       ) : (
@@ -340,6 +342,11 @@ export function Ready({ onPickModel }: { onPickModel?: () => void } = {}) {
           </li>
         ))}
       </ul>
+      <ReadyScene className="mt-4" />
+      <p className={cn("flex items-center gap-1.5 text-[13px] text-muted-foreground", keys && "invisible")}>
+        <InkBox radius={4} weight={1.1} seed={78} stroke="var(--ink-soft)" className="px-1.5 font-mono text-[11px] leading-[18px]"><kbd>?</kbd></InkBox>
+        for keys
+      </p>
     </Page>
   );
 }
@@ -380,6 +387,60 @@ function Gear({ size = 20 }: { size?: number }) {
       <Sketch shapes={shapes} />
     </svg>
   );
+}
+
+/**
+ * What the eraser needs when the screen changes, as the page was last laid out: how tall <main>
+ * is, how far it is scrolled, and how tall each screen was when last on show (going back, the
+ * eraser knows where the screen it uncovers ends). Observers keep it current after each layout,
+ * so starting a swap reads nothing from the page. Slots join with ref={seen.slot}.
+ */
+function useSeenLayout(main: RefObject<HTMLElement | null>) {
+  const [seen] = useState(() => {
+    const heights = new Map<string, number>();
+    const ro =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver((entries) => {
+            for (const e of entries) {
+              const h = e.borderBoxSize?.[0]?.blockSize ?? e.contentRect.height;
+              const id = (e.target as HTMLElement).dataset.screen;
+              if (!id) seen.view = h;
+              // a hidden screen measures 0: keep how tall it was when it was showing
+              else if (h > 0) {
+                heights.delete(id);
+                heights.set(id, h);
+                if (heights.size > 24) heights.delete(heights.keys().next().value!);
+              }
+            }
+          });
+    const seen = {
+      view: 0,
+      scroll: 0,
+      heights,
+      ro,
+      slot: (el: HTMLElement | null) => {
+        if (!el || !ro) return;
+        ro.observe(el);
+        return () => ro.unobserve(el);
+      },
+    };
+    return seen;
+  });
+  useEffect(() => {
+    const m = main.current;
+    if (!m) return;
+    seen.ro?.observe(m);
+    const onScroll = () => {
+      seen.scroll = m.scrollTop;
+    };
+    m.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      seen.ro?.unobserve(m);
+      m.removeEventListener("scroll", onScroll);
+    };
+  }, [main, seen]);
+  return seen;
 }
 
 /** Crumbs the eraser leaves behind, along the line it rubs. */
@@ -567,19 +628,17 @@ export function PanelView(p: PanelProps) {
   const [shown, setShown] = useState<Session | null>(session);
   const [swap, setSwap] = useState<Swap | null>(null);
   const lastDepth = useRef(p.depth);
-  // How tall each screen was when it was last on show: going back, the eraser knows where the
-  // screen it uncovers ends.
-  const heights = useRef(new Map<string, number>());
+  const seen = useSeenLayout(mainRef);
   if (session !== shown) {
     if (session && shown && session.id !== shown.id && !reducedMotion()) {
-      const m = mainRef.current;
-      const view = Math.max(240, m?.clientHeight ?? 600);
-      const scroll = m?.scrollTop ?? 0;
-      const old = m?.querySelector<HTMLElement>(`[data-screen="${CSS.escape(shown.id)}"]`)?.offsetHeight ?? view;
-      heights.current.set(shown.id, old);
+      // (read from what the observers last saw, not from the page: reading layout here, mid
+      // render, made the browser lay the old screen out again just as the swap began)
+      const view = Math.max(240, seen.view || 600);
+      const scroll = seen.scroll;
+      const old = seen.heights.get(shown.id) ?? view;
       // The eraser rubs down to the end of the taller screen (as far as can be seen), not on
       // through the empty paper under a short one; a short wipe is a quicker one.
-      const height = Math.round(Math.min(view, Math.max(260, old - scroll, heights.current.get(session.id) ?? 0) + 20));
+      const height = Math.round(Math.min(view, Math.max(260, old - scroll, seen.heights.get(session.id) ?? 0) + 20));
       const ms = Math.round(Math.min(520, Math.max(320, 180 + height * 0.55)));
       setSwap({ from: shown, dir: p.depth < lastDepth.current ? -1 : 1, scroll, height, ms });
     } else if (session?.id !== shown?.id) setSwap(null);
@@ -756,7 +815,7 @@ export function PanelView(p: PanelProps) {
           <Lede className="-mt-2">{who ? "Add one in settings and this screen gets drawn." : "An agent you're signed into, or your own API key."}</Lede>
           <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className="flex min-h-12 items-center justify-between gap-3 px-5 text-left text-[17px] font-semibold" onClick={openSettings} data-wat-primary="" data-wat-act="">
             {who ? "Add a key" : "Pick a model"}
-            <span className="text-sm font-normal opacity-60" aria-hidden="true">↵</span>
+            <span className="text-sm font-normal opacity-60" aria-hidden="true"><ReturnKey /></span>
           </InkBox>
         </Page>
       );
@@ -932,6 +991,7 @@ export function PanelView(p: PanelProps) {
                   aria-hidden={!current || undefined}
                   data-current={(current && !settingsOpen && !sheetOpen) || undefined}
                   data-screen={s.id}
+                  ref={seen.slot}
                 >
                   <div style={leaving ? { marginTop: -swap!.scroll } : undefined}>{screen(current ? session : s)}</div>
                 </div>
