@@ -50,6 +50,8 @@ const portOpen = (port) =>
   const demoPort = await freePort();
   const mockPort = await freePort();
   const live = process.env.WAT_API_KEY && process.env.WAT_BASE_URL;
+  // How long a screen from the model may take: a live reasoning model's first token can take 30 s and more.
+  const MODEL_WAIT = live ? 90000 : 25000;
   const env = {
     ...process.env,
     WAT_HOME, WAT_ROOTS: DEMO, WAT_DEMO_DIR: DEMO, WAT_DEMO_PORT: String(demoPort),
@@ -143,7 +145,7 @@ const portOpen = (port) =>
         await sleep(70);
       }
     })();
-    await kill.waitFor({ timeout: 25000 }).catch(() => {});
+    await kill.waitFor({ timeout: MODEL_WAIT }).catch(() => {});
     fixShown = true;
     await sleep(1500);
     typing = false;
@@ -190,7 +192,7 @@ const portOpen = (port) =>
     const api = path.join(DEMO, "api");
     wat(["undo my last commit"], api);
     const undo = win.getByRole("button", { name: /Undo commit, keep changes/ });
-    await undo.waitFor({ timeout: 25000 }).catch(() => {});
+    await undo.waitFor({ timeout: MODEL_WAIT }).catch(() => {});
     await sleep(1200);
     await shot("3-env");
     await undo.click().catch(() => {});
@@ -205,7 +207,7 @@ const portOpen = (port) =>
     // 3. Disk: two clicks move stale junk to the (sandboxed) Trash.
     wat(["what's eating my disk"], api);
     const free = win.getByRole("button", { name: /^Free / });
-    await free.waitFor({ timeout: 25000 }).catch(() => {});
+    await free.waitFor({ timeout: MODEL_WAIT }).catch(() => {});
     await sleep(1500);
     await shot("5-disk");
     await free.click().catch(() => {});
@@ -220,7 +222,7 @@ const portOpen = (port) =>
 
     // 4. Home: nothing failing.
     wat([], HOME);
-    await win.getByText(/All quiet|servers? running/).first().waitFor({ timeout: 25000 }).catch(() => {});
+    await win.getByText(/All quiet|servers? running/).first().waitFor({ timeout: MODEL_WAIT }).catch(() => {});
     await sleep(1500);
     await shot("8-home");
 
@@ -236,7 +238,7 @@ const portOpen = (port) =>
     await win.keyboard.press("/");
     await win.keyboard.type("which branches can I delete");
     await win.keyboard.press("Enter");
-    await win.getByRole("button", { name: /^Delete \d+ branch/ }).first().waitFor({ timeout: 25000 }).catch(() => {});
+    await win.getByRole("button", { name: /^Delete \d+ branch/ }).first().waitFor({ timeout: MODEL_WAIT }).catch(() => {});
     await sleep(1500);
     const focused = await win.evaluate(() => document.activeElement?.textContent?.trim() ?? "");
     const branchCount = () => spawnSync("git", ["branch", "--format=%(refname:short)"], { cwd: api, encoding: "utf8" }).stdout.trim().split("\n").length;

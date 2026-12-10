@@ -82,6 +82,14 @@ How to try it, the safety rules and the checks: `README.md`.
   the command); only a "discard" undo option may drop a commit; actions never stream before their
   statement is whole; Ctrl/Cmd+Z waits like Enter; the commit subject, branch and package name are
   redacted. Live, 31 port/ports/disk/branches/standup/gif/media/undo/env fixtures: 31/31.
+- Judge pass (Dec 10, 08:40-09:20 UTC): the web demo walked at 1440, 1280, 1024, 768 and 390 px,
+  light and dark, every bad moment, by mouse and keyboard; live asks in the demo (port, push, env, disk,
+  "kill whatever is on 5173", an off-topic question) drew sensible screens, first paint 0.6-23 s. The
+  real Electron app against the live model: 30/30 (the e2e now waits up to 90 s for a live model's
+  screen; with 25 s the .env step timed out). Live eval, 25 port/env/missing/push/home/ambiguous
+  fixtures: 25/25, first words median 8.3 s, p90 30.1 s. Fixed: demo settings no longer say a hosted
+  model drew a recorded screen; README and the demo terminal no longer suggest `wat what's ...`, which
+  a real shell leaves open; the demo has a share card (`og.png`, absolute on a Vercel or SITE_URL build).
 
 **Not verified here**
 - Anything macOS-only: vibrancy, the terminal making room, iTerm2/Terminal.app capture and rerun
