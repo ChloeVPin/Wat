@@ -24,12 +24,12 @@ type Shell = "bash" | "zsh";
  * machine was doing (a parallel typecheck once made one run 10x the usual).
  *
  * GitHub's macOS runner is slower at all of it (process start, appending a file, connecting to
- * the app): its worst readings so far were bash 2747, zsh 1583, fish 2018 recorded, and 1118 /
- * 4871 / 8519 for a failed command with the app listening (the same nudge read 4262 µs for fish
- * in another run). Its limits are about three times those.
+ * the app): its worst readings so far were bash 2747, zsh 1583, fish 2278 recorded, and 1118 /
+ * 5507 / 8519 for a failed command with the app listening (fish's nudge read 4262, 7317 and
+ * 8519 µs in three runs). Its limits are about three times those.
  */
 const MAC = process.platform === "darwin";
-const RECORD_LIMIT_US = MAC ? ({ bash: 8000, zsh: 5000, fish: 6000 } as const) : ({ bash: 4000, zsh: 2000, fish: 5000 } as const);
+const RECORD_LIMIT_US = MAC ? ({ bash: 8000, zsh: 5000, fish: 7000 } as const) : ({ bash: 4000, zsh: 2000, fish: 5000 } as const);
 const NUDGE_LIMIT_US = MAC ? 25_000 : 5000;
 function shellArgs(shell: "bash" | "zsh" | "fish", prog: string): string[] {
   return shell === "fish" ? ["--no-config", "-c", prog] : ["-c", prog];
