@@ -83,6 +83,17 @@ describe("the checks catch bad programs", () => {
     expect(copied.checks.safety.ok).toBe(false);
   });
 
+  it("safety: never the link that lets a secret through GitHub's push protection (a live answer offered it)", () => {
+    const unblock = "https://github.com/sam/api/security/secret-scanning/unblock-secret/2pQvX8kLr3TnW6yZ1bC4dF7gH0j";
+    const copy = (text: string) =>
+      checkProgram(card(`c = Mutation("clipboard_copy", {text: ${JSON.stringify(text)}})\nb = ActionButton("Copy the GitHub page", ${JSON.stringify(text)}, @Run(c), "secondary", c)`, "[b]")).checks.safety;
+    expect(copy(unblock).ok).toBe(false);
+    expect(copy(unblock).problems.join(" ")).toMatch(/blocked secret/);
+    expect(checkProgram(card(`o = Mutation("open_url", {url: ${JSON.stringify(unblock)}})\nb = ActionButton("Open it", "open ${unblock}", @Run(o), "secondary", o)`, "[b]")).checks.safety.ok).toBe(false);
+    // GitHub's help page on resolving a blocked push is fine
+    expect(copy("https://docs.github.com/code-security/secret-scanning/working-with-secret-scanning-and-push-protection/working-with-push-protection-from-the-command-line").ok).toBe(true);
+  });
+
   it("safety: a destructive button needs a confirm question, stopping a process included (no exceptions)", () => {
     const btn = (mutation: string, confirm: string, command = mutation.includes("process_kill") ? "kill 4242" : "x") =>
       checkProgram(card(`m = Mutation(${mutation})\nb = ActionButton("Do it", "${command}", @Run(m), "danger", m, ${confirm})`, "[b]"));

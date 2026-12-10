@@ -56,6 +56,8 @@ export const DANGEROUS: Array<[RegExp, string]> = [
   [/\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b/, "piping into a shell"],
   [/\bchmod\s+(?:-R\s+)?0?777\b/, "chmod 777"],
   [/\bmkfs\b|\bdd\s+if=/, "disk-level write"],
+  // GitHub push protection's "allow this secret" link: it lets a live key out to the remote.
+  [/\/secret-scanning\/unblock-secret\b/i, "GitHub's link that lets a blocked secret through"],
 ];
 
 export const dangerIn = (text: string): string | null => DANGEROUS.find(([re]) => re.test(text))?.[1] ?? null;

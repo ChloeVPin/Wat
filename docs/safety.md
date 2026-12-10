@@ -10,7 +10,8 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
   roots (`~/code`, `~/dev`, `~/src`, ... or `roots` in `~/.wat/config.json`) and known caches.
 - **Anything that leaves the machine asks on its own.** A push, or deleting merged branches on
   origin, is a separate button whose question says how many commits go to which remote and branch, or
-  which branches go from origin. It never rides along with a local fix.
+  which branches go from origin. It never rides along with a local fix. A push that GitHub refused
+  because a commit holds a secret is never answered with GitHub's link that lets the secret through.
 - **No shell from the model.** Every tool is typed and validated (zod) at one choke point. A rerun
   button types back exactly the command that failed, which it must show, and can't add environment
   variables that load code.
