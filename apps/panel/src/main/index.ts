@@ -4,8 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { createGuardedNodeTools, createNodeTools } from "@wat/tools/node";
-import { undoLast } from "../../../../packages/tools/src/node/undo";
+import { createGuardedNodeTools, createNodeTools, inRun, passUndo, planUndo, runUndo } from "@wat/tools/node";
 import { isMutation, TOOL_NAMES, type ToolImpls } from "@wat/tools/specs";
 import { systemPrompt, watGuard } from "@wat/library/prompt";
 import { fallbackProgram, repairMessage } from "@wat/library/guard";
@@ -260,7 +259,8 @@ function fromPanel(e: Electron.IpcMainInvokeEvent) {
   if (!win || e.sender !== win.webContents) throw new Error("unknown sender");
 }
 
-ipcMain.handle("wat:tool", async (e, name: unknown, args: unknown) => {
+const LAUNCH = Date.now().toString(36);
+ipcMain.handle("wat:tool", async (e, name: unknown, args: unknown, run: unknown) => {
   fromPanel(e);
   if (typeof name !== "string" || !(TOOL_NAMES as string[]).includes(name)) throw new Error("unknown tool");
   const a = (args ?? {}) as Record<string, unknown>;
@@ -269,7 +269,9 @@ ipcMain.handle("wat:tool", async (e, name: unknown, args: unknown) => {
     // Nothing read before a change is served after it (nor anything read while it ran).
     reads.mutated(name);
     try {
-      out = await guarded[name](a);
+      // `run`: the press of a button this call is part of; the changes of one press are undone together.
+      // (the renderer counts its presses from 1 each launch, so each launch's are told apart)
+      out = await inRun(typeof run === "string" && /^[\w-]{1,40}$/.test(run) ? `${LAUNCH}:${run}` : undefined, () => guarded[name](a));
     } finally {
       reads.mutated(name);
     }
@@ -286,14 +288,24 @@ ipcMain.handle("wat:tool", async (e, name: unknown, args: unknown) => {
   return out;
 });
 
-ipcMain.handle("wat:undo", async (e) => {
+// Undo is two steps, as Ctrl+Z is two presses: what it would do (named exactly; changes nothing), then
+// doing exactly that plan, if it is still the plan. Undo decides what it undoes from its own log;
+// the renderer only says "that one" by the id it was shown.
+ipcMain.handle("wat:undo:plan", async (e) => (fromPanel(e), planUndo()));
+ipcMain.handle("wat:undo:run", async (e, id: unknown) => {
   fromPanel(e);
+  if (typeof id !== "string") throw new Error("bad undo id");
   reads.mutated("undo");
   try {
-    return await undoLast();
+    return await runUndo(id);
   } finally {
     reads.mutated("undo");
   }
+});
+ipcMain.handle("wat:undo:pass", async (e, id: unknown) => {
+  fromPanel(e);
+  if (typeof id !== "string") throw new Error("bad undo id");
+  return passUndo(id);
 });
 
 ipcMain.on("wat:hide", (e) => {

@@ -397,7 +397,7 @@ export function useFocusKeeper(o: {
     const a = document.activeElement;
     const ours = owned.current || !a || a === document.body || !!root.current?.contains(a);
     const revision = !!before && screen === `${before.screen}r`;
-    const fresh = !before || (!revision && o.depth >= before.depth && before.screen !== "settings" && before.screen !== "keys");
+    const fresh = !before || (!revision && o.depth >= before.depth && before.screen !== "settings" && before.screen !== "keys" && before.screen !== "undo");
     if (!ours) return;
     const remembered = memory.current.get(screen);
     if (!fresh && usable(remembered)) {

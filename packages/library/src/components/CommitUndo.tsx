@@ -8,6 +8,9 @@ import { InkBox, PenCircle, RED, SOFT, Strike } from "../ink/ink";
 import { Check, Cmd, Lede, onToolEvent, Page, ReadFailed, RunButton, RunOutcome, Skeleton, Title, useReadFailure, useReading, useSettled, type Outcome } from "./shared";
 import { Notice } from "./basics";
 
+/** The panel's undo key, as this keyboard has it. */
+const UNDO_KEY = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘Z" : "Ctrl+Z";
+
 /* ---- Motion helpers (BranchCleaner uses them too) ---------------------------------- */
 
 /** No motion: reduced motion asked for, or the gallery's frozen mode (html[data-still]). */
@@ -482,6 +485,12 @@ export const CommitUndo = defineComponent({
               <Lede key={finished ? "lede-done" : "lede-ask"} className={cn("text-balance", alarm && "text-destructive", finished && enter, finished && "[animation-delay:80ms]")}>
                 {lede}
               </Lede>
+            )}
+            {/* What the panel's undo does here (wat kept what it needs: a backup ref, the index entry, the line it added). */}
+            {finished && (gone || doneEffect === "message-only" || doneEffect === "revert") && (
+              <p className={cn("text-[13.5px] leading-snug text-muted-foreground", enter, "[animation-delay:120ms]")} data-wat-undo-hint="">
+                {UNDO_KEY} puts it all back as it was.
+              </p>
             )}
           </header>
         </Glide>

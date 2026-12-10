@@ -9,6 +9,9 @@ import { draw, InkCheck, InkPlaceholder, seedOf, Sketch, Underline, INK, SOFT } 
 import { SweptScene, TrashCan } from "../ink/art";
 import { Check, Lede, MachineOS, Page, ReadFailed, Row, RunButton, Skeleton, Title, trashDir, useExiting, useReadFailure, useSettled } from "./shared";
 
+/** The panel's undo key, as this keyboard has it. */
+const UNDO_KEY = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘Z" : "Ctrl+Z";
+
 type Item = { path: string; kind: string; project: string; bytes: number; staleDays: number };
 type Rect = { item: Item; x: number; y: number; w: number; h: number };
 
@@ -474,7 +477,7 @@ export const DiskMap = defineComponent({
           <h1 className="sr-only" aria-live="polite">{`${formatBytes(target)} ${word}`}</h1>
           <Lede>
             {freed > 0 ? (
-              "It's all in the Trash until you empty it."
+              `It's all in the Trash until you empty it. ${UNDO_KEY} puts it back.`
             ) : stale.length > 0 ? (
               <>
                 {plural(stale.length, only.length === 1 ? `${KIND_LABEL[only[0]!]} folder` : "folder")} you haven't touched in 3 months.{" "}
@@ -610,7 +613,7 @@ export const DiskMap = defineComponent({
                     ) : (
                       <p className="text-foreground">{naming(allPicked)}.</p>
                     )}
-                    <p>Nothing is deleted. You can put it all back from the Trash.</p>
+                    <p>Nothing is deleted: {UNDO_KEY} puts it all back where it was.</p>
                   </div>
                 }
                 doneLabel="Moved to Trash"

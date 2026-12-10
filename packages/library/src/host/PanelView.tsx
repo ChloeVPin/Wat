@@ -15,6 +15,7 @@ import { Settings, type SettingsBridge } from "./Settings";
 import { AskAgain, LookUp } from "../components/FixCard";
 import { acts, focusOn, keyboardInUse, NAV_KEYS, pressByKey, reveal, setKeyboardInUse, step, stops, typing, useFocusKeeper, useKeyboardInUse, useKeyGate } from "./keys";
 import { AskField, bumpLoop, KeyLayer, KeySheet } from "./KeyLayer";
+import { UndoScreen, useUndo, type UndoBridge } from "./UndoScreen";
 
 export type PanelProps = {
   session: Session | null;
@@ -23,7 +24,9 @@ export type PanelProps = {
   onAsk: (question: string) => void;
   onBack: () => void;
   onHide?: () => void;
-  onUndo?: () => Promise<{ ok: boolean; message: string }>;
+  /** Undo what wat changed (Electron: from its log in the main process). Ctrl/Cmd+Z and the footer's Undo show what it would
+   *  put back, then do it: the plan is named in full before anything runs. */
+  onUndo?: UndoBridge;
   onState?: (id: string, state: Record<string, unknown>) => void;
   theme?: "light" | "dark";
   /** Shown when there is no session yet. */
@@ -63,6 +66,8 @@ function Trigger({ session, fixed }: { session: Session | null; fixed: boolean }
 
 /** Tools that look or hand something over: running one fixes nothing. */
 const LOOKS = new Set(["clipboard_copy", "open_url"]);
+/** Changes undo keeps no record of: nothing to take back (a copy, an opened page, Docker started), or typed into a terminal. */
+const NO_UNDO = new Set([...LOOKS, "docker_start", "command_rerun"]);
 
 /**
  * Whether the screen on show has been fixed: a step that changed the machine worked while it was
@@ -161,7 +166,7 @@ const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator
 const TIPS = [
   "Esc tucks me away.",
   `${MOD}[ goes back a screen.`,
-  `${MOD}Z undoes what I just did.`,
+  `${MOD}Z shows what I can put back.`,
   "Enter presses the yellow button.",
   "? shows every key.",
   "/ asks me something, right here.",
@@ -713,6 +718,40 @@ export function PanelView(p: PanelProps) {
     requestAnimationFrame(() => keeper.restore(askFrom.current));
   };
   useEffect(() => setSheetOpen(false), [session?.id]);
+  // Undo sits on top like the keys sheet: what it would put back, then what is back (UndoScreen).
+  // The footer offers it once this panel has changed something undo keeps a record of.
+  const [undoable, setUndoable] = useState(false);
+  useEffect(() => onToolEvent((e) => void (e.ok && !e.note && !NO_UNDO.has(e.tool) && setUndoable(true))), []);
+  const undoFrom = useRef<{ el: Element | null; scroll: number }>({ el: null, scroll: 0 });
+  // A screen whose change was undone is drawn again from its program, reading the machine afresh:
+  // its buttons are as they were before the change, and its lists say what is there now.
+  const [redrawn, setRedrawn] = useState<Record<string, number>>({});
+  const undo = useUndo(p.onUndo, (d, open) => {
+    if (d.ok) {
+      setUndoable(false);
+      const id = session?.id;
+      if (id) setRedrawn((r) => ({ ...r, [id]: (r[id] ?? 0) + 1 }));
+    }
+    // (closed before it finished: the footer says how it went)
+    if (!open) setToast(d.message);
+  });
+  const openUndo = () => {
+    if (!p.onUndo) return;
+    if (!undo.open) {
+      undoFrom.current = { el: document.activeElement, scroll: mainRef.current?.scrollTop ?? 0 };
+      requestAnimationFrame(() => void (mainRef.current && (mainRef.current.scrollTop = 0)));
+    }
+    setSheetOpen(false);
+    setShowSent(false);
+    undo.press();
+  };
+  const closeUndo = () => {
+    undo.close();
+    requestAnimationFrame(() => {
+      if (mainRef.current) mainRef.current.scrollTop = undoFrom.current.scroll;
+      keeper.restore(undoFrom.current.el);
+    });
+  };
   useEffect(() => {
     const on = () => openSettings();
     window.addEventListener("wat:settings", on);
@@ -805,7 +844,8 @@ export function PanelView(p: PanelProps) {
     return () => clearTimeout(t);
   }, [swap]);
   // In settings the duck is about the settings: a failed screen underneath doesn't worry it.
-  const duck = useDuck(settingsOpen || sheetOpen ? null : session, command);
+  const over = sheetOpen || undo.open || settingsOpen;
+  const duck = useDuck(over ? null : session, command);
   // The first frame is up until the screen takes over (Body): meanwhile the footer says what wat
   // is doing, and nothing about where the screen comes from, which there isn't one to say it of.
   const [handed, setHanded] = useState<ReadonlySet<string>>(() => new Set());
@@ -824,7 +864,7 @@ export function PanelView(p: PanelProps) {
 
   // Focus never gets lost: a new screen hands it to its first control, a finished action to the
   // nearest thing still there, and going back to where it was (keys.ts).
-  const showing = sheetOpen ? "keys" : settingsOpen ? "settings" : (session?.id ?? "ready");
+  const showing = sheetOpen ? "keys" : undo.open ? "undo" : settingsOpen ? "settings" : (session?.id ?? "ready");
   const keeper = useFocusKeeper({ root, main: mainRef, screen: showing, depth: p.depth, streaming: !!session?.streaming });
   // Summoned: the keys come back to where they were in the panel, else to the screen's first control.
   const lastIn = useRef<Element | null>(null);
@@ -841,7 +881,8 @@ export function PanelView(p: PanelProps) {
   // Keys that press or ask wait until you have come to the panel on purpose (keys.ts, useKeyGate):
   // typing meant for the terminal, or a key pressed just as a screen lands, does nothing. (The keys
   // sheet coming and going is not a new screen: the same buttons are back.)
-  const keysLive = useKeyGate({ root, screen: settingsOpen ? "settings" : (session?.id ?? "ready"), streaming: !!session?.streaming });
+  // (each step of undo is a new screen for the keys: its second Ctrl+Z waits like any press)
+  const keysLive = useKeyGate({ root, screen: undo.open ? `undo:${undo.view.phase}` : settingsOpen ? "settings" : (session?.id ?? "ready"), streaming: !!session?.streaming });
   // The drawn focus loop and the number badges show while the keyboard is in use, not the mouse.
   const keys = useKeyboardInUse();
   useEffect(() => {
@@ -904,6 +945,7 @@ export function PanelView(p: PanelProps) {
           (armed.find((c) => c.closest("[data-phase]")?.contains(document.activeElement)) ?? armed[0]!).click();
           return;
         }
+        if (undo.open) return closeUndo();
         if (settingsOpen) closeSettings();
         else if (showSent) setShowSent(false);
         else p.onHide?.();
@@ -918,13 +960,16 @@ export function PanelView(p: PanelProps) {
       if (mod && e.key === "[") {
         e.preventDefault();
         if (sheetOpen) closeSheet();
+        else if (undo.open) closeUndo();
         else if (settingsOpen) closeSettings();
         else p.onBack();
         return;
       }
-      if (mod && e.key.toLowerCase() === "z" && !e.shiftKey && !typing(e.target) && p.onUndo) {
+      // Ctrl/Cmd+Z: the first shows what undo would put back, naming each thing; the next does it.
+      if (mod && e.key.toLowerCase() === "z" && !e.shiftKey && !e.altKey && !typing(e.target) && p.onUndo) {
         e.preventDefault();
-        void p.onUndo().then((r) => setToast(r.message));
+        if (e.repeat) return;
+        openUndo();
         return;
       }
       if (mod || e.altKey || !scope || typing(e.target)) return;
@@ -1060,7 +1105,7 @@ export function PanelView(p: PanelProps) {
       <MachineHome.Provider value={s.context?.home ?? ""}>
       {/* Until the first of the program arrives there is nothing to render: the skeleton above stands in. */}
       {/* Each screen counts its own reads, so it knows when its data is in (shared.tsx, useSettled). */}
-      {(s.lang || !s.streaming) && <ReadScope key={s.id} tools={tools} isMutation={isMutation}>{(screenTools) => <Renderer
+      {(s.lang || !s.streaming) && <ReadScope key={`${s.id}:${redrawn[s.id] ?? 0}`} tools={tools} isMutation={isMutation}>{(screenTools) => <Renderer
         library={watLibrary}
         response={s.lang || null}
         isStreaming={s.streaming}
@@ -1101,6 +1146,10 @@ export function PanelView(p: PanelProps) {
           <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_ease-out_both]")} onClick={closeSheet} aria-label="Back to the screen" title="Back  Esc">
             <BackArrow />
           </button>
+        ) : undo.open ? (
+          <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_ease-out_both]")} onClick={closeUndo} aria-label="Back to the screen" title="Back  Esc">
+            <BackArrow />
+          </button>
         ) : settingsOpen ? (
           <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_ease-out_both]")} onClick={() => closeSettings()} aria-label="Back to the screen" title="Back  Esc">
             <BackArrow />
@@ -1119,16 +1168,16 @@ export function PanelView(p: PanelProps) {
           </button>
           {duck.tip && <Bubble text={duck.tip} />}
         </span>
-        {settingsOpen || sheetOpen ? (
+        {over ? (
           <span className="flex min-w-0 flex-1 items-center gap-2 font-mono text-xs">
             <span className="text-muted-foreground select-none">wat</span>
-            <span>{sheetOpen ? "keys" : "settings"}</span>
+            <span>{sheetOpen ? "keys" : undo.open ? "undo" : "settings"}</span>
           </span>
         ) : (
           <Trigger session={session} fixed={fixed} />
         )}
         {/* always there, so what it says next is heard: the wait, then the screen's title, once */}
-        <span className="sr-only" role="status">{firstUp ? waitWords(frame, stage, 0) : session?.streaming ? "Writing the screen" : settingsOpen || sheetOpen ? "" : heard}</span>
+        <span className="sr-only" role="status">{firstUp ? waitWords(frame, stage, 0) : session?.streaming ? "Writing the screen" : over ? "" : heard}</span>
         {p.settings && (
           <button
             ref={gearRef}
@@ -1160,15 +1209,20 @@ export function PanelView(p: PanelProps) {
             <KeySheet hasUndo={!!p.onUndo} />
           </div>
         )}
+        {undo.open && (
+          <div data-current={!sheetOpen || undefined} data-screen="undo" className="animate-[wat-row-open_240ms_both]" hidden={sheetOpen} inert={sheetOpen || undefined}>
+            <UndoScreen view={undo.view} onRun={undo.run} onPass={undo.pass} onClose={closeUndo} copy={copy} mod={MOD} />
+          </div>
+        )}
         {settingsOpen && p.settings && (
-          <div data-current={!sheetOpen || undefined} data-screen="settings" className="animate-[wat-row-open_240ms_both]" hidden={sheetOpen} inert={sheetOpen || undefined}>
+          <div data-current={(!sheetOpen && !undo.open) || undefined} data-screen="settings" className="animate-[wat-row-open_240ms_both]" hidden={sheetOpen || undo.open} inert={sheetOpen || undo.open || undefined}>
             <Settings bridge={p.settings} readOnly={p.settingsReadOnly} copy={copy} onDone={settingsDone} doneLabel={waiting ? "Try again" : "Back to it"} />
           </div>
         )}
         {/* The screen stays mounted under the settings, so it comes back exactly as it was. */}
-        <div hidden={settingsOpen || sheetOpen} inert={settingsOpen || sheetOpen || undefined}>
+        <div hidden={over} inert={over || undefined}>
         {!session ? (
-          <div data-current={(!settingsOpen && !sheetOpen) || undefined} data-screen="ready">{p.idle ?? <Ready onPickModel={p.settings && ready === false ? openSettings : undefined} />}</div>
+          <div data-current={!over || undefined} data-screen="ready">{p.idle ?? <Ready onPickModel={p.settings && ready === false ? openSettings : undefined} />}</div>
         ) : (
           <div className={cn("relative", swap && "wat-swap")} data-dir={swap?.dir === -1 ? "back" : undefined} style={swap ? ({ "--vh": `${swap.height}px` } as CSSProperties) : undefined}>
             {/* One shape for every slot, so a screen keeps its state whether it is showing, being
@@ -1184,7 +1238,7 @@ export function PanelView(p: PanelProps) {
                   hidden={!current && !leaving}
                   inert={!current || undefined}
                   aria-hidden={!current || undefined}
-                  data-current={(current && !settingsOpen && !sheetOpen) || undefined}
+                  data-current={(current && !over) || undefined}
                   data-screen={s.id}
                   ref={seen.slot}
                 >
@@ -1196,10 +1250,10 @@ export function PanelView(p: PanelProps) {
           </div>
         )}
         </div>
-        {showSent && !settingsOpen && !sheetOpen && session?.context && <Sent session={session} main={mainRef} />}
+        {showSent && !over && session?.context && <Sent session={session} main={mainRef} />}
       </main>
 
-      {p.notice && !settingsOpen && !sheetOpen && !asking ? (
+      {p.notice && !over && !asking ? (
         <div className="shrink-0 px-4 pt-1 text-[13.5px] leading-snug animate-[wat-row-open_220ms_both]" data-wat-notice="">
           {p.notice}
         </div>
@@ -1216,7 +1270,7 @@ export function PanelView(p: PanelProps) {
         </footer>
       ) : (
       <footer className="relative flex h-9 shrink-0 items-center gap-2 px-2 text-xs text-muted-foreground">
-        {settingsOpen || sheetOpen ? null : (
+        {over ? null : (
           <>
         {/* The command a button would run, while it is pointed at, the way a browser shows where a
             link goes: a slip just above the footer, so what the footer says stays in view (and Tab
@@ -1231,6 +1285,11 @@ export function PanelView(p: PanelProps) {
         {session?.context && (
           <button type="button" className="shrink-0 rounded-md px-2 py-1 text-muted-foreground decoration-current/40 underline-offset-4 transition-colors hover:text-foreground hover:underline aria-expanded:text-foreground" aria-expanded={showSent} aria-controls="wat-sent" onClick={() => setShowSent((v) => !v)}>
             {showSent ? "Hide what wat sent" : "What wat sent"}
+          </button>
+        )}
+        {p.onUndo && undoable && (
+          <button type="button" className="shrink-0 rounded-md px-2 py-1 text-muted-foreground decoration-current/40 underline-offset-4 transition-colors hover:text-foreground hover:underline" onClick={openUndo} title={`Undo  ${MOD}Z`} aria-keyshortcuts={MOD === "⌘" ? "Meta+Z" : "Control+Z"} data-wat-undo-entry="">
+            Undo
           </button>
         )}
         <span className="flex-1" />

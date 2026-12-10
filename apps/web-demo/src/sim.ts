@@ -5,6 +5,7 @@
  */
 import { FREE_PORT, guard, isMutation, packageName, type Branch, type Commit, type JunkItem, type PortInfo, type ToolImpls } from "@wat/tools/specs";
 import { lastWorkday, localDate, type WatContext } from "@wat/library";
+import type { UndoBridge, UndoDone, UndoPlan, UndoStep } from "@wat/library/host";
 
 const HOME = "/Users/sam";
 const CODE = `${HOME}/code`;
@@ -92,7 +93,11 @@ function makeJunk(): JunkItem[] {
 
 const sha = (r: () => number) => Array.from({ length: 40 }, () => "0123456789abcdef"[Math.floor(r() * 16)]).join("");
 
-export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
+/**
+ * `chain`: the press a change is part of, read as it starts (the panel's currentChain): the changes
+ * of one press are undone together, as in the app.
+ */
+export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, chain: () => string | undefined = () => undefined) {
   const r = rng(42);
   const mk = (subject: string, at: number, pushed: boolean, files: [string, "A" | "M" | "D"][]): Commit => {
     const s = sha(r);
@@ -554,7 +559,278 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
     };
   }
 
-  return { state, tools: guard(impls), record, context, shapeApi, HOME, CODE };
+
+  /* ---- Undo, as the app's (packages/tools/src/node/undo.ts) -----------------------------------
+   * Each change wat makes here is kept with the parts of the machine it touched, as they were
+   * before and after. Undo puts the newest back (with the others of the same press, newest first)
+   * only if those parts are still exactly as wat left them; otherwise it says how to by hand. A
+   * repo's parts are as fine as the app's rules: a commit undo minds the commits and what is staged
+   * (HEAD and the index), a .gitignore line only the ignore list. The demo machine is a Mac, so the
+   * Trash words are Finder's. */
+  type Part = "junk" | "branches" | "projects" | "modes" | `repo:${string}`;
+  type RepoField = "commits" | "staged" | "unstaged" | "ignore" | "incoming";
+  /** `repo`: the whole repo before and after (for the words); `stopped`: the process process_kill stopped, as it was (what started it, and where) */
+  type Done = { id: string; tool: string; args: Record<string, unknown>; out: Record<string, unknown>; at: string; run?: string; parts: Part[]; before: string[]; after: string[]; repo?: [string, string]; stopped?: PortInfo; undone?: boolean };
+  const changes: Done[] = [];
+  let ids = 0;
+  const partsOf = (tool: string, args: Record<string, unknown>): Part[] | null => {
+    const repo = (...fields: RepoField[]): Part[] => fields.map((f) => `repo:${String(args.repo)}:${f}` as const);
+    switch (tool) {
+      case "trash_paths": return ["junk"];
+      case "git_undo_commit": return args.mode === "amend-message" ? repo("commits") : repo("commits", args.mode === "soft" ? "staged" : "unstaged");
+      case "git_discard_last": case "git_revert": return repo("commits");
+      case "git_pull_rebase": return repo("commits", "incoming");
+      case "gitignore_add": return repo("ignore");
+      case "git_untrack": return repo("staged");
+      case "git_delete_branches": return ["branches"];
+      case "package_add": return ["projects"];
+      case "chmod_exec": return ["modes"];
+      // changed, but nothing wat can put back: undo says how
+      case "process_kill": case "git_push": case "docker_remove": case "media_convert": return [];
+      // nothing to take back (a copy, a page, Docker started) or typed into the terminal
+      default: return null;
+    }
+  };
+  type Repo = (typeof state.repos)[keyof typeof state.repos];
+  /** "repo:/Users/sam/code/api:staged" → that repo and field */
+  const field = (p: Part) => {
+    const at = p.lastIndexOf(":");
+    return [state.repos[p.slice(5, at) as keyof typeof state.repos] as Repo, p.slice(at + 1) as RepoField] as const;
+  };
+  const take = (p: Part) => {
+    if (p === "junk") return JSON.stringify({ junk: state.junk, trashed: state.trashed });
+    if (p === "branches") return JSON.stringify({ b: state.branches, o: state.onOrigin });
+    if (p === "projects") return JSON.stringify(state.projects);
+    if (p === "modes") return JSON.stringify(state.modes);
+    const [g, f] = field(p);
+    return JSON.stringify(g[f]);
+  };
+  const put = (p: Part, json: string) => {
+    const v = JSON.parse(json);
+    if (p === "junk") Object.assign(state, { junk: v.junk, trashed: v.trashed });
+    else if (p === "branches") Object.assign(state, { branches: v.b, onOrigin: v.o });
+    else if (p === "projects") state.projects = v;
+    else if (p === "modes") state.modes = v;
+    else {
+      const [g, f] = field(p);
+      (g as Record<RepoField, unknown>)[f] = v;
+    }
+  };
+  for (const name of Object.keys(impls)) {
+    if (!isMutation(name)) continue;
+    const impl = impls[name as keyof ToolImpls] as unknown as (a: Record<string, unknown>) => Promise<Record<string, unknown>>;
+    (impls as Record<string, unknown>)[name] = async (args: Record<string, unknown>) => {
+      const run = chain();
+      const parts = partsOf(name, args ?? {});
+      const before = parts?.map(take) ?? [];
+      const stopped = name === "process_kill" ? state.ports.find((p) => p.pid === args?.pid) : undefined;
+      const whole = () => JSON.stringify(state.repos[String(args?.repo) as keyof typeof state.repos] ?? null);
+      const was = whole();
+      const out = await impl(args);
+      const after = parts?.map(take) ?? [];
+      if (parts && out?.ok === true && (!parts.length || before.some((b, i) => b !== after[i])))
+        changes.push({ id: `c${++ids}`, tool: name, args: args ?? {}, out, at: new Date().toISOString(), run, parts, before, after, repo: [was, whole()], stopped });
+      return out;
+    };
+  }
+
+  const tilde = (p: string) => p.replace(HOME, "~");
+  const base = (p: string) => p.split("/").pop() ?? p;
+  const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+  const octal = (m: number) => m.toString(8).padStart(3, "0");
+  const repoAt = (json: string) => JSON.parse(json) as Repo;
+  const shaOf = (name: string) => sha(rng([...name].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) % 9973)).slice(0, 7);
+  const finderHow = (many: boolean) => `Open the Trash in Finder, select ${many ? "them" : "it"} and choose File → Put Back.`;
+
+  function did(c: Done): string {
+    const a = c.args;
+    switch (c.tool) {
+      case "trash_paths": return `Moved ${plural((c.out.trashed as string[]).length, "folder")} to the Trash`;
+      case "git_undo_commit": return a.mode === "amend-message" ? "Rewrote the last commit's message" : "Undid the last commit";
+      case "git_discard_last": return "Threw away the last commit";
+      case "git_revert": return "Reverted a commit";
+      case "gitignore_add": return `Added ${String(a.pattern)} to .gitignore`;
+      case "git_untrack": return `Stopped tracking ${String(a.path)}`;
+      case "git_delete_branches": return `Deleted ${plural((c.out.deleted as string[]).length, "branch", "branches")}${a.remote ? " on origin" : ""}`;
+      case "git_pull_rebase": return "Pulled and replayed your commits";
+      case "git_push": return "Pushed";
+      case "package_add": return `Added ${list((a.names as string[]) ?? [])}`;
+      case "chmod_exec": return `Made ${base(String(a.path))} runnable`;
+      case "process_kill": return c.stopped?.project ? `Stopped ${c.stopped.project} (pid ${String(a.pid)})` : `Stopped pid ${String(a.pid)}`;
+      case "docker_remove": return "Removed Docker images or volumes";
+      case "media_convert": return "Converted a clip";
+      default: return c.tool;
+    }
+  }
+
+  type Look =
+    | { ok: true; line: string; title: string; items: string[]; note?: string; button: string; done: { title: string; items: string[]; note?: string; message: string }; side?: () => void }
+    | { ok: false; line: string; title: string; items: string[]; steps: UndoStep[] };
+  const how = (c: Done, title: string, steps: UndoStep[], items: string[] = []): Look => ({ ok: false, line: did(c), title, items, steps });
+
+  /** What putting `c` back would do, if its part of the machine is as wat left it (`now`: that part as it would be by then). */
+  function lookAt(c: Done, now: (p: Part) => string): Look {
+    const a = c.args;
+    const moved = c.parts.some((p, i) => now(p) !== c.after[i]);
+    switch (c.tool) {
+      case "trash_paths": {
+        const paths = (c.out.trashed as string[]).map(tilde);
+        const many = paths.length !== 1;
+        if (moved) return how(c, `How to get ${many ? "them" : "it"} back`, [{ text: finderHow(many) }], paths);
+        const what = many ? `${paths.length} folders` : base(paths[0]!);
+        return { ok: true, line: `Put ${plural(paths.length, "folder")} back from the Trash`, title: `Put ${what} back from the Trash?`, items: paths, note: many ? "Each goes back where it was." : "It goes back where it was.", button: many ? "Put them back" : "Put it back", done: { title: many ? `${paths.length} folders are back` : `${what} is back`, items: paths, note: many ? "Each where it was before." : "Where it was before.", message: `Put back ${plural(paths.length, "folder")}.` } };
+      }
+      case "git_undo_commit": case "git_discard_last": case "git_pull_rebase": case "git_revert": {
+        const repo = String(a.repo);
+        const was = repoAt(c.repo![0]), is = repoAt(c.repo![1]);
+        const head = was.commits[0]!;
+        const quoted = `"${head.subject}"`;
+        const on = was.branch;
+        const ref = is.backups[is.backups.length - 1]?.ref ?? "refs/wat/backup/…";
+        const amend = c.tool === "git_undo_commit" && a.mode === "amend-message";
+        if (moved) {
+          const steps: UndoStep[] = [{ text: `${on} in ${base(repo)} has changed since, so wat left it. ${quoted} is kept at ${ref}.` }];
+          if (amend) steps.push({ text: "To give the last commit its old message back:", cmd: `git commit --amend --only -C ${head.short}` });
+          else if (c.tool === "git_pull_rebase") steps.push({ text: "To go back to before the pull, dropping anything committed since:", cmd: `git reset --keep ${ref}` });
+          else if (c.tool === "git_revert") steps.push({ text: "To revert the revert:", cmd: `git revert --no-edit ${is.commits[0]!.short}` });
+          else steps.push({ text: `To put ${quoted} back on top of what you have now:`, cmd: `git cherry-pick ${head.short}` });
+          return how(c, "How to undo it by hand", steps, [`${head.short} ${head.subject}`]);
+        }
+        if (c.tool === "git_pull_rebase") {
+          const pulled = was.incoming.length;
+          return { ok: true, line: "Go back to before the pull", title: "Go back to before the pull?", items: [`${on} back to ${head.short} ${head.subject}`, ...(pulled ? [`the ${plural(pulled, "commit")} it pulled leave ${on} (they stay on ${was.upstream})`] : [])], note: "Your files go back with it.", button: "Go back", done: { title: "Back to before the pull", items: [`${on} is at ${head.short} again`], message: `Back to ${head.short}, as before the pull.` } };
+        }
+        if (c.tool === "git_revert") {
+          const rv = is.commits[0]!;
+          return { ok: true, line: `Take back "${rv.subject}"`, title: "Take back the revert?", items: [`${rv.short} ${rv.subject}`], note: "The revert commit is dropped. A backup of it is kept.", button: "Take it back", done: { title: "The revert is gone", items: [`${rv.short} ${rv.subject}`], note: `A backup is at refs/wat/backup/${Math.floor(Date.now() / 1000)}.`, message: "Undone." } };
+        }
+        if (c.tool === "git_discard_last") return { ok: true, line: `Bring back ${quoted}`, title: "Bring back the commit you threw away?", items: [`${head.short} ${head.subject}`], note: `Its changes come back into your files, on ${on}.`, button: "Bring it back", done: { title: `${quoted} is back`, items: [`${on} is at ${head.short} again`], note: "Its changes are in your files.", message: `Restored commit ${head.short}.` } };
+        if (amend) return { ok: true, line: `Put back the message ${quoted}`, title: "Put the old message back?", items: [`was: ${head.subject}`, `now: ${is.commits[0]!.subject}`], note: "Only the message changes.", button: "Put it back", done: { title: "The old message is back", items: [head.subject], message: `Restored commit ${head.short}.` } };
+        return { ok: true, line: `Bring back ${quoted}`, title: `Bring back ${quoted}?`, items: [`${head.short} ${head.subject}`], note: `It goes back on ${on}, as it was. Your files aren't touched.`, button: "Bring it back", done: { title: `${quoted} is back`, items: [`${on} is at ${head.short} again`], note: a.mode === "mixed" ? "Its changes are committed again." : undefined, message: `Restored commit ${head.short}.` } };
+      }
+      case "gitignore_add": {
+        const pattern = String(a.pattern);
+        const file = `${tilde(String(a.repo))}/.gitignore`;
+        if (moved) return how(c, "How to undo it by hand", [{ text: `You've changed .gitignore since, so wat left it. To undo it by hand, delete the line ${pattern} from ${file}.` }]);
+        return { ok: true, line: `Take ${pattern} out of .gitignore`, title: `Take ${pattern} back out of .gitignore?`, items: [file], note: "Only the line wat added goes.", button: "Take it out", done: { title: `${pattern} is out of .gitignore`, items: [file], message: `Removed ${pattern} from .gitignore.` } };
+      }
+      case "git_untrack": {
+        const file = String(a.path), name = base(String(a.repo));
+        if (moved) return how(c, "How to undo it by hand", [{ text: `What's staged in ${name} has changed since, so wat left it. To track ${file} again:`, cmd: `git add ${file}` }]);
+        return { ok: true, line: `Track ${file} again`, title: `Track ${file} again?`, items: [`${file} in ${name}`], note: "git goes back to tracking it as it was. The file itself isn't touched.", button: "Track it again", done: { title: `git tracks ${file} again`, items: [`${file} in ${name}`], message: `git tracks ${file} again.` } };
+      }
+      case "git_delete_branches": {
+        const names = c.out.deleted as string[];
+        const repo = String(a.repo);
+        if (a.remote) return how(c, "How to undo it by hand", [{ text: `Putting ${names.length === 1 ? "a branch" : "branches"} back on origin is a push, so wat leaves it to you. In ${base(repo)}, run:`, cmd: names.map((n) => `git push origin ${shaOf(n)}:refs/heads/${n}`).join(" && ") }], names);
+        if (moved) return how(c, "How to undo it by hand", [{ text: `The branches in ${base(repo)} have changed since, so wat left them. To bring one back:`, cmd: `git branch ${names[0]} ${shaOf(names[0]!)}` }], names);
+        const many = names.length !== 1;
+        return { ok: true, line: `Bring back ${plural(names.length, "branch", "branches")}`, title: many ? `Bring back ${names.length} branches?` : `Bring back ${names[0]}?`, items: names.map((n) => `${n} at ${shaOf(n)}`), note: `In ${base(repo)}, each where it was.`, button: many ? "Bring them back" : "Bring it back", done: { title: many ? `${names.length} branches are back` : `${names[0]} is back`, items: names, message: `Restored ${list(names)}.` } };
+      }
+      case "package_add": {
+        const names = ((c.out.added as string[]) ?? []).map((n) => n.replace(/@[^@]*$/, ""));
+        const project = String(c.out.project), manager = String(c.out.manager);
+        const command = `${manager} ${manager === "npm" ? "uninstall" : "remove"} ${names.join(" ")}`;
+        if (moved) return how(c, "How to undo it by hand", [{ text: `${project}'s package.json has changed since, so wat left it. To take ${list(names)} out:`, cmd: `cd ~/code/${project} && ${command}` }]);
+        return { ok: true, line: `Remove ${list(names)}`, title: `Remove ${list(names)} from ${project}?`, items: names, note: `wat runs ${command} in ~/code/${project}.`, button: "Remove", done: { title: `${list(names)} ${names.length === 1 ? "is" : "are"} out of ${project}`, items: names, message: `Removed ${list(names)} from ${project} with ${manager}.` }, side: () => onTerminal([{ kind: "dim", text: `(wat ran ${command} in ~/code/${project})` }]) };
+      }
+      case "chmod_exec": {
+        const file = String(a.path);
+        const from = (JSON.parse(c.before[0]!) as Record<string, number>)[file] ?? 0o644;
+        const to = (JSON.parse(c.after[0]!) as Record<string, number>)[file] ?? from;
+        if (moved) return how(c, "How to undo it by hand", [{ text: `${base(file)} has changed since, so wat left it.` }, { text: "To take the bit off yourself:", cmd: `chmod u-x ${tilde(file)}` }]);
+        return { ok: true, line: `Take the run bit off ${base(file)}`, title: `Take the run bit off ${base(file)}?`, items: [`${tilde(file)}  ${octal(to)} → ${octal(from)}`], note: "It goes back to the mode it had.", button: "Take it off", done: { title: `${base(file)} is back to ${octal(from)}`, items: [tilde(file)], message: `${base(file)} is back to mode ${octal(from)}.` } };
+      }
+      case "process_kill": {
+        const p = c.stopped;
+        const who = p?.project || `pid ${String(a.pid)}`;
+        return how(c, `Stopping ${who} can't be undone`, [{ text: `A stopped process can't be brought back as it was.${p ? ` To start ${who} again, run this in ${tilde(p.cwd)}:` : ""}`, ...(p ? { cmd: `cd ${tilde(p.cwd)} && ${p.command}` } : {}) }]);
+      }
+      case "git_push": {
+        const n = Number(c.out.pushed) || 1;
+        return how(c, "A push can't be taken back", [{ text: `A push can't be taken back: others may already have ${n === 1 ? "the commit" : "the commits"}. To undo what ${n === 1 ? "it" : "they"} changed, revert and push again, in ${base(String(a.repo))}:`, cmd: `git revert --no-edit HEAD~${n}..HEAD && git push` }]);
+      }
+      case "docker_remove": return how(c, "How to undo it by hand", [{ text: "Removed Docker images can be pulled or rebuilt again; removed volumes cannot be restored." }]);
+      case "media_convert": return how(c, "How to undo it by hand", [{ text: `The original is untouched. Delete ${tilde(String(c.out.output))} if you don't want the converted file.` }]);
+      default: return how(c, "How to undo it by hand", [{ text: "wat can't undo this one itself." }]);
+    }
+  }
+
+  const NOTHING: UndoPlan = { id: "", can: "none", title: "Nothing to undo", items: [], note: "wat hasn't changed anything that it can put back." };
+  /** The next undo: the newest change not undone, with the others its press made, newest first; each looked at as the ones before it in the group would leave the machine. */
+  function next(): { group: Done[]; looks: Look[]; plan: UndoPlan } {
+    const left = changes.filter((c) => !c.undone);
+    const last = left[left.length - 1];
+    if (!last) return { group: [], looks: [], plan: NOTHING };
+    const group = [last];
+    for (let i = left.length - 2; i >= 0 && last.run && left[i]!.run === last.run; i--) group.push(left[i]!);
+    const virtual = new Map<Part, string>();
+    const looks = group.map((c) => {
+      const l = lookAt(c, (p) => virtual.get(p) ?? take(p));
+      if (l.ok) c.parts.forEach((p, i) => virtual.set(p, c.before[i]!));
+      return l;
+    });
+    // what the press did, oldest first: "Undid the last commit, then stopped tracking .env and added .env to .gitignore"
+    const [first, ...then] = [...group].reverse().map(did);
+    const head = { id: last.id, at: last.at, did: then.length ? `${first}, then ${list(then.map((d) => d.charAt(0).toLowerCase() + d.slice(1)))}` : first! };
+    if (group.length === 1) {
+      const l = looks[0]!;
+      return { group, looks, plan: l.ok ? { ...head, can: "run", title: l.title, items: l.items, note: l.note, button: l.button } : { ...head, can: "how", title: l.title, items: l.items, steps: l.steps } };
+    }
+    const ready = looks.filter((l) => l.ok);
+    const stuck = looks.filter((l): l is Extract<Look, { ok: false }> => !l.ok);
+    const steps = stuck.flatMap((l) => l.steps);
+    if (!ready.length) return { group, looks, plan: { ...head, can: "how", title: "How to undo it by hand", items: group.map(did), steps } };
+    return {
+      group,
+      looks,
+      plan: {
+        ...head,
+        can: "run",
+        title: stuck.length ? `Undo ${ready.length} of those ${group.length} changes?` : `Undo ${group.length === 2 ? "both" : `all ${group.length}`} of those changes?`,
+        items: ready.map((l) => l.line),
+        note: stuck.length ? "The rest of what that press did goes back, newest first." : "They were made together, so they go back together, newest first.",
+        button: "Undo them",
+        blocked: stuck.length ? stuck.map((l) => l.line) : undefined,
+        steps: steps.length ? steps : undefined,
+      },
+    };
+  }
+
+  const undo: UndoBridge = {
+    async plan() {
+      await sleep(120);
+      return next().plan;
+    },
+    async run(id) {
+      await sleep(500);
+      const { group, looks, plan } = next();
+      if (!group.length) return { ok: false, title: "Nothing to undo", items: [], message: "Nothing to undo." };
+      if (plan.id !== id) return { ok: false, title: "That changed", items: [], message: "What undo would do has changed since you looked. Look again before it runs." };
+      if (plan.can !== "run") return { ok: false, title: plan.title, items: plan.items, steps: plan.steps, message: (plan.steps ?? []).map((s) => (s.cmd ? `${s.text} ${s.cmd}` : s.text)).join(" ") };
+      const done: { title: string; items: string[]; note?: string; message: string }[] = [];
+      group.forEach((c, i) => {
+        const l = looks[i]!;
+        if (!l.ok) return;
+        c.parts.forEach((p, j) => put(p, c.before[j]!));
+        c.undone = true;
+        l.side?.();
+        done.push(l.done);
+      });
+      if (group.length === 1) return { ok: true, ...done[0]! } satisfies UndoDone;
+      const all = done.length === group.length;
+      return { ok: true, title: all ? (group.length === 2 ? "Both undone" : `All ${group.length} undone`) : `${done.length} of ${group.length} undone`, items: done.map((d) => d.title), steps: plan.steps, message: done.map((d) => d.message).join(" ") };
+    },
+    async pass(id) {
+      await sleep(80);
+      const { group, plan } = next();
+      if (plan.id === id && plan.can === "how") for (const c of group) c.undone = true;
+      return next().plan;
+    },
+  };
+
+  return { state, tools: guard(impls), record, context, shapeApi, undo, HOME, CODE };
 }
 
 export type Sim = ReturnType<typeof createSim>;

@@ -1,13 +1,13 @@
 import "@wat/library/jitless";
 import { StrictMode, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
-import { PanelView, useSessions, type AskEvent, type AskFn, type SettingsBridge } from "@wat/library/host";
+import { currentChain, PanelView, useSessions, type AskEvent, type AskFn, type SettingsBridge, type UndoBridge } from "@wat/library/host";
 import { TOOL_NAMES } from "@wat/tools/specs";
 import "./panel.css";
 
 type Bridge = SettingsBridge & {
-  tool: (name: string, args: unknown) => Promise<unknown>;
-  undo: () => Promise<{ ok: boolean; message: string }>;
+  tool: (name: string, args: unknown, run?: string) => Promise<unknown>;
+  undo: UndoBridge;
   hide: () => void;
   onAsk: (cb: (req: { question: string | null }) => void) => () => void;
   /** the tray menu's "Settings…" */
@@ -57,7 +57,8 @@ const ask: AskFn = ({ question }, signal) => {
 
 function Panel() {
   const { current, depth, start, back, saveState } = useSessions(ask, { persist: true });
-  const tools = useMemo(() => Object.fromEntries(TOOL_NAMES.map((n) => [n, (args: Record<string, unknown>) => bridge.tool(n, args)])), []);
+  // (with the press each call is part of: the changes of one press are undone together)
+  const tools = useMemo(() => Object.fromEntries(TOOL_NAMES.map((n) => [n, (args: Record<string, unknown>) => bridge.tool(n, args, currentChain())])), []);
   useEffect(() => bridge.onAsk(({ question }) => void start(question)), [start]);
   useEffect(() => bridge.onSettings?.(() => window.dispatchEvent(new CustomEvent("wat:settings"))), []);
   return <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void start(q || null)} onBack={back} onHide={bridge.hide} onUndo={bridge.undo} onState={saveState} settings={settings} />;

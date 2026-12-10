@@ -51,6 +51,8 @@ export function callingAs<T>(chain: string, fn: () => T): T {
     calling = was;
   }
 }
+/** The press a tool call being made right now is part of (read it synchronously, as watchTools does). */
+export const currentChain = () => calling;
 let runs = 0;
 /** Whether tool calls are watched at all (a host wrapped its tools with watchTools): only then is silence news. */
 let watched = false;

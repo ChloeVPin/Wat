@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Duck, InkBox } from "@wat/library";
-import { PanelView, useSessions, type AskFn, type DetectedAgent, type SettingsBridge } from "@wat/library/host";
+import { currentChain, PanelView, useSessions, type AskFn, type DetectedAgent, type SettingsBridge } from "@wat/library/host";
 import { PRESETS } from "@wat/library/model";
 import { createSim, type TermLine } from "./sim";
 import { makeAsk } from "./ask";
@@ -88,7 +88,7 @@ export function App() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const print = useCallback((more: TermLine[]) => setLines((l) => [...l, ...more].slice(-200)), []);
-  const sim = useMemo(() => createSim(print), [print]);
+  const sim = useMemo(() => createSim(print, currentChain), [print]);
   // Recorded from the start with ?recorded, or from the moment someone tired of a slow model asks
   // for the recorded screen instead (below): from then on, every ask replays.
   const recorded = useRef(params.has("recorded"));
@@ -323,7 +323,7 @@ export function App() {
                 onBack={back}
                 onHide={hide}
                 onState={saveState}
-                onUndo={async () => ({ ok: true, message: "Undo works in the app. Reload resets the demo." })}
+                onUndo={sim.undo}
                 summoned={summoned}
                 notice={
                   slow ? (

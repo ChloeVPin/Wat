@@ -3,8 +3,12 @@ import { contextBridge, ipcRenderer } from "electron";
 type StreamEvent = { type: string; [k: string]: unknown };
 
 contextBridge.exposeInMainWorld("wat", {
-  tool: (name: string, args: unknown) => ipcRenderer.invoke("wat:tool", name, args),
-  undo: () => ipcRenderer.invoke("wat:undo"),
+  tool: (name: string, args: unknown, run?: string) => ipcRenderer.invoke("wat:tool", name, args, run),
+  undo: {
+    plan: () => ipcRenderer.invoke("wat:undo:plan"),
+    run: (id: string) => ipcRenderer.invoke("wat:undo:run", id),
+    pass: (id: string) => ipcRenderer.invoke("wat:undo:pass", id),
+  },
   hide: () => ipcRenderer.send("wat:hide"),
   onAsk: (cb: (req: { question: string | null }) => void) => {
     const f = (_e: unknown, req: { question: string | null }) => cb(req);

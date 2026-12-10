@@ -13,7 +13,7 @@
  */
 import { useLayoutEffect, useMemo, useState } from "react";
 import { EXAMPLES, Duck, Mascot, NodeVersionScene, MissingModuleScene, PermissionScene, PushRejectedScene, DockerScene, OtherScene, type DuckMood, type DuckPose } from "@wat/library";
-import { PanelView, type Session } from "@wat/library/host";
+import { currentChain, PanelView, type Session } from "@wat/library/host";
 import { asksFirst, isMutation, TOOL_NAMES } from "@wat/tools/specs";
 import { createSim, type Sim } from "./sim";
 import { SCENARIOS, SCENE_EXAMPLES } from "./scenarios";
@@ -152,7 +152,7 @@ function Screen() {
   const cut = Number(q.get("cut") ?? "1"); // 0..1 fraction of the program, to inspect mid-stream states
   const example = EXAMPLES.find((e) => e.id === id) ?? SCENE_EXAMPLES.find((e) => e.id === id) ?? EXAMPLES[0]!;
   const sim = useMemo(() => {
-    const s = createSim();
+    const s = createSim(undefined, currentChain);
     SCENARIOS.find((x) => x.id === id)?.setup(s);
     // A failure screen can rerun its command, so the demo machine needs it in its history.
     const last = example.context.last;
@@ -187,7 +187,7 @@ function Screen() {
   return (
     <div className="demo demo--gallery" data-theme={theme}>
       <aside className="demo-panel is-open">
-        <PanelView session={session} depth={1} toolProvider={tools} theme={theme} onAsk={onAsk} onBack={onBack} />
+        <PanelView session={session} depth={1} toolProvider={tools} theme={theme} onAsk={onAsk} onBack={onBack} onUndo={sim.undo} />
       </aside>
     </div>
   );
