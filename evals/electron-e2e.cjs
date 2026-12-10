@@ -34,6 +34,21 @@ const check = (name, ok, detail = "") => {
   results.push({ name, ok });
   console.log(`${ok ? "pass" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
 };
+// Playwright gives each Electron app a scratch folder (os.tmpdir()/playwright-artifacts-*) and
+// removes it once the app has exited, asynchronously, after app.close() has already returned: a
+// script that exits at once leaves it behind (one empty folder per run). Each launch notes the
+// folder it got, and the script waits for those to go before it exits.
+const artifacts = new Set();
+const artifactDirs = () => fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith("playwright-artifacts-"));
+async function launch(opts) {
+  const before = new Set(artifactDirs());
+  const a = await _electron.launch(opts);
+  for (const d of artifactDirs()) if (!before.has(d)) artifacts.add(path.join(os.tmpdir(), d));
+  return a;
+}
+async function artifactsGone() {
+  for (let i = 0; i < 60 && [...artifacts].some((d) => fs.existsSync(d)); i++) await sleep(50);
+}
 const portOpen = (port) =>
   new Promise((res) => {
     const c = net.connect(port, "127.0.0.1");
@@ -42,7 +57,9 @@ const portOpen = (port) =>
   });
 
 (async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "wat-e2e-"));
+  // Its real path: on macOS the temp dir is under /var, a link to /private/var, and the demo's
+  // scripts and wat's tools see the resolved one.
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "wat-e2e-")));
   const DEMO = path.join(tmp, "wat-demo");
   const HOME = path.join(tmp, "home");
   const WAT_HOME = path.join(tmp, "wathome");
@@ -65,7 +82,7 @@ const portOpen = (port) =>
   // A run takes about two minutes. One that hangs (seen once: the script waited on, its Electron app
   // gone) fails with what it had, instead of holding the e2e lock and CI until their own timeouts.
   const LIMIT_MIN = Number(process.env.WAT_E2E_TIMEOUT_MIN) || 10;
-  setTimeout(() => {
+  setTimeout(async () => {
     check(`finished within ${LIMIT_MIN} minutes`, false, `stuck after "${results.at(-1)?.name ?? "start"}"`);
     try { app?.process().kill(); } catch {}
     if (tmuxSession) spawnSync("tmux", ["kill-session", "-t", tmuxSession]);
@@ -73,6 +90,7 @@ const portOpen = (port) =>
     spawnSync("bash", [path.join(ROOT, "scripts/demo-reset.sh")], { env });
     if (!KEEP) fs.rmSync(tmp, { recursive: true, force: true });
     console.log(`\n${results.filter((r) => r.ok).length}/${results.length} passed`);
+    await artifactsGone();
     process.exit(1);
   }, LIMIT_MIN * 60_000).unref();
   try {
@@ -86,7 +104,7 @@ const portOpen = (port) =>
       for (let i = 0; i < 40 && !(await portOpen(mockPort)); i++) await sleep(250);
     }
 
-    app = await _electron.launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox"], env: appEnv });
+    app = await launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox"], env: appEnv });
     if (process.env.WAT_DEBUG) app.process().stdout.on("data", (d) => process.stdout.write(String(d).split("\n").map((l) => (l ? `  main: ${l}` : l)).join("\n")));
     const win = await app.firstWindow();
     win.on("console", (m) => m.type() === "error" && console.log("  renderer:", m.text().replace(/\s+/g, " ").slice(0, 400)));
@@ -326,7 +344,7 @@ const portOpen = (port) =>
     await win.getByRole("button", { name: /to the Trash\?/ }).click().catch(() => {});
     await sleep(3500);
     await shot("7-disk-freed");
-    const trash = path.join(HOME, ".local/share/Trash/files");
+    const trash = process.platform === "darwin" ? path.join(HOME, ".Trash") : path.join(HOME, ".local/share/Trash/files");
     const trashed = fs.existsSync(trash) ? fs.readdirSync(trash).length : 0;
     check("stale folders are in the Trash, nothing deleted", trashed > 0, `${trashed} in Trash`);
 
@@ -503,7 +521,7 @@ const portOpen = (port) =>
     fs.mkdirSync(SH, { recursive: true });
     const sEnv = { ...appEnv, WAT_HOME: S, HOME: SH, XDG_DATA_HOME: path.join(SH, ".local/share"), XDG_CONFIG_HOME: path.join(SH, ".config") };
     for (const k of ["WAT_BASE_URL", "WAT_API_KEY", "WAT_MODEL", "WAT_PROVIDER"]) delete sEnv[k];
-    app = await _electron.launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox"], env: sEnv });
+    app = await launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox"], env: sEnv });
     const ws = await app.firstWindow();
     ws.on("console", (m) => m.type() === "error" && console.log("  renderer:", m.text().replace(/\s+/g, " ").slice(0, 400)));
     for (let i = 0; i < 40 && !fs.existsSync(path.join(S, "runtime.json")); i++) await sleep(250);
@@ -575,7 +593,7 @@ const portOpen = (port) =>
     );
     const acpEnv = { ...appEnv, PATH: `${agentBin}${path.delimiter}${appEnv.PATH}`, FAKE_ACP_SECRET: "must-not-reach-the-agent" };
     for (const k of ["WAT_BASE_URL", "WAT_API_KEY", "WAT_MODEL"]) delete acpEnv[k];
-    app = await _electron.launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox"], env: acpEnv });
+    app = await launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox"], env: acpEnv });
     const win2 = await app.firstWindow();
     for (let i = 0; i < 40 && !fs.existsSync(runtime); i++) await sleep(250);
     const chosen = await win2.evaluate(() => window.wat.setProvider({ kind: "acp", agent: "claude" }));
@@ -611,7 +629,7 @@ const portOpen = (port) =>
       const rEnv = { ...appEnv, PATH: process.env.PATH, HOME: process.env.WAT_E2E_ACP_HOME || os.homedir() };
       for (const k of ["WAT_BASE_URL", "WAT_API_KEY", "WAT_MODEL", "XDG_DATA_HOME"]) delete rEnv[k];
       if (process.env.XDG_DATA_HOME) rEnv.XDG_DATA_HOME = process.env.XDG_DATA_HOME;
-      app = await _electron.launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox"], env: rEnv });
+      app = await launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox"], env: rEnv });
       const w = await app.firstWindow();
       for (let i = 0; i < 40 && !fs.existsSync(runtime); i++) await sleep(250);
       const set = await w.evaluate((agent) => window.wat.setProvider({ kind: "acp", agent }), realAgent);
@@ -674,7 +692,7 @@ const portOpen = (port) =>
     const H = path.join(tmp, "wathome-harness");
     const hEnv = { WAT_HOME: H, WAT_BASE_URL: `http://127.0.0.1:${modelPort}/v1`, WAT_API_KEY: "mock", WAT_MODEL: "scripted" };
     try {
-      app = await _electron.launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox"], env: { ...appEnv, ...hEnv } });
+      app = await launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox"], env: { ...appEnv, ...hEnv } });
       const win3 = await app.firstWindow();
       for (let i = 0; i < 40 && !fs.existsSync(path.join(H, "runtime.json")); i++) await sleep(250);
       // Everything the page ever shows, recorded as it changes: the unsafe text must never be in it.
@@ -741,6 +759,7 @@ const portOpen = (port) =>
     if (!KEEP) fs.rmSync(tmp, { recursive: true, force: true });
     const failed = results.filter((r) => !r.ok).length;
     console.log(`\n${results.length - failed}/${results.length} passed${KEEP ? `, kept ${tmp}` : ""}`);
+    await artifactsGone();
     process.exit(failed ? 1 : 0);
   }
 })();
