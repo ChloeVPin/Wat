@@ -29,6 +29,17 @@ const freePort = () =>
     });
   });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/**
+ * macOS finds the login keychain through HOME (~/Library/Keychains). Electron's safe storage (the
+ * saved API key) and a packaged app's cookie encryption use it; a fresh temp HOME has none, and
+ * macOS then asks for one in a dialog nobody answers on a runner. The temp HOME borrows the user's
+ * keychains, as a real HOME has them. (Removing the temp dir removes the link, not the keychains.)
+ */
+const lendKeychains = (home) => {
+  if (process.platform !== "darwin") return;
+  fs.mkdirSync(path.join(home, "Library"), { recursive: true });
+  fs.symlinkSync(path.join(os.homedir(), "Library/Keychains"), path.join(home, "Library/Keychains"));
+};
 const results = [];
 const check = (name, ok, detail = "") => {
   results.push({ name, ok });
@@ -64,6 +75,7 @@ const portOpen = (port) =>
   const HOME = path.join(tmp, "home");
   const WAT_HOME = path.join(tmp, "wathome");
   fs.mkdirSync(HOME, { recursive: true });
+  lendKeychains(HOME);
   const demoPort = await freePort();
   const mockPort = await freePort();
   const live = process.env.WAT_API_KEY && process.env.WAT_BASE_URL;
@@ -524,6 +536,7 @@ const portOpen = (port) =>
     // Its own HOME too, so this app's saved screens (localStorage) don't join the next app's back stack.
     const SH = path.join(tmp, "home-settings");
     fs.mkdirSync(SH, { recursive: true });
+    lendKeychains(SH);
     const sEnv = { ...appEnv, WAT_HOME: S, HOME: SH, XDG_DATA_HOME: path.join(SH, ".local/share"), XDG_CONFIG_HOME: path.join(SH, ".config") };
     for (const k of ["WAT_BASE_URL", "WAT_API_KEY", "WAT_MODEL", "WAT_PROVIDER"]) delete sEnv[k];
     app = await launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox"], env: sEnv });
