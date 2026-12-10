@@ -1,30 +1,80 @@
+import { useMemo } from "react";
 import { defineComponent, useIsStreaming, useTriggerAction } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { formatBytes } from "@wat/tools/format";
 import { cn } from "cn";
 import { GitBranchIcon, HardDriveIcon, HistoryIcon, ServerIcon, type LucideIcon } from "lucide-react";
-import { arr, num, obj, plural, str } from "../util";
-import { InkBox } from "../ink/ink";
+import { arr, num, obj, str } from "../util";
+import { draw, InkBox, Sketch, SOFT } from "../ink/ink";
 import { Duck } from "../ink/art";
 import { Page, Skeleton, Title, useSettled } from "./shared";
 
-type RowProps = { icon: LucideIcon; big: string; label: string; ask: string; loading: boolean; quiet?: boolean; children?: React.ReactNode };
+/** A small pencil arrow at the end of anything that opens another screen. It leans in on hover. */
+function Go() {
+  const shapes = useMemo(() => [draw.line(1, 7, 15, 7, { seed: 41, roughness: 0.7, stroke: SOFT, strokeWidth: 1.6 }), draw.linear([[10, 2.5], [15.5, 7], [10, 11.5]], { seed: 42, roughness: 0.6, stroke: SOFT, strokeWidth: 1.6 })], []);
+  return (
+    <svg viewBox="0 0 17 14" width={17} height={14} className="wat-go shrink-0 overflow-visible" aria-hidden="true">
+      <Sketch shapes={shapes} />
+    </svg>
+  );
+}
+
+type RowProps = { icon: LucideIcon; big: string; label: string; ask: string; loading: boolean; quiet?: boolean };
 
 /** One line of the machine's state. The whole row is the button that opens its screen. */
 function Row({ icon: Icon, big, label, ask, loading, quiet }: RowProps) {
   const trigger = useTriggerAction();
   return (
-    <InkBox as="button" type="button" radius={12} weight={quiet ? 1.1 : 1.6} stroke={quiet ? "var(--ink-soft)" : undefined} className={cn("flex w-full items-center gap-4 px-4 py-3 text-left transition-transform duration-100 active:translate-y-px", quiet && "text-muted-foreground")} onClick={() => trigger(ask)} disabled={loading} data-wat-act="">
+    <InkBox
+      as="button"
+      type="button"
+      radius={12}
+      weight={quiet ? 1.1 : 1.6}
+      stroke={quiet ? "var(--ink-soft)" : undefined}
+      className={cn("group flex h-[54px] w-full items-center gap-4 pr-4 pl-4 text-left transition-transform duration-100 active:translate-y-px", quiet && "text-muted-foreground")}
+      onClick={() => trigger(ask)}
+      disabled={loading}
+      aria-busy={loading || undefined}
+      data-wat-act=""
+    >
       <Icon className="wat-wobble size-7 shrink-0" strokeWidth={1.6} aria-hidden="true" />
       {loading ? (
-        <Skeleton w={150} h={22} />
+        <span className="flex h-7 flex-1 items-center">
+          <Skeleton w={150} h={20} />
+        </span>
       ) : (
-        <span className="flex min-w-0 flex-1 items-baseline gap-2">
-          {big && <span className="text-[28px] leading-none font-extrabold tabular-nums">{big}</span>}
-          <span className="truncate text-[17px] font-semibold">{label}</span>
+        // Keyed on what it says, so a value that arrives settles in (arrow and all) instead of popping over the pencil line.
+        <span key={big + label} className="wat-settle flex min-w-0 flex-1 items-center gap-4">
+          <span className="flex min-w-0 flex-1 items-baseline gap-2">
+            {big && <span className="text-[28px] leading-none font-extrabold tabular-nums">{big}</span>}
+            <span className="truncate text-[17px] font-semibold">{label}</span>
+          </span>
+          <Go />
         </span>
       )}
     </InkBox>
+  );
+}
+
+/** "All quiet": the duck sitting on still water, a ripple under it. */
+function Afloat() {
+  const water = useMemo(
+    () => [
+      draw.curve([[-50, -3], [-44, -5], [-37, -2.6], [-29, -4.2]], { seed: 51, roughness: 0.5, stroke: SOFT, strokeWidth: 1.4 }),
+      draw.curve([[27, -4.2], [34, -2.6], [41, -5], [48, -3], [54, -4.4]], { seed: 53, roughness: 0.5, stroke: SOFT, strokeWidth: 1.4 }),
+      draw.curve([[-13, 6.2], [-4, 4.8], [5, 6.2], [13, 5]], { seed: 54, roughness: 0.4, stroke: SOFT, strokeWidth: 1.1 }),
+    ],
+    [],
+  );
+  return (
+    <svg viewBox="-53 -54 110 64" className="h-[58px] w-[100px] shrink-0 overflow-visible" aria-hidden="true">
+      <g className="wat-ripple">
+        <Sketch shapes={water} />
+      </g>
+      <g className="wat-afloat">
+        <Duck mood="happy" seed={21} />
+      </g>
+    </svg>
   );
 }
 
@@ -41,30 +91,32 @@ export const Home = defineComponent({
   component: ({ props }) => {
     const settled = useSettled();
     const ports = arr(obj(props.ports).ports).map(obj).filter((p) => num(p.port) > 0);
-    const junk = arr(obj(props.junk).items).map(obj);
+    const junkAnswer = obj(props.junk);
+    const junk = arr(junkAnswer.items).map(obj);
     const staleBytes = junk.filter((i) => num(i.staleDays) >= 90).reduce((s, i) => s + num(i.bytes), 0);
     const totalBytes = junk.reduce((s, i) => s + num(i.bytes), 0);
     const merged = arr(obj(props.branches).branches).map(obj).filter((b) => b.merged === true && b.current !== true && b.isDefault !== true);
     const work = obj(props.work);
     const repos = arr(work.repos).map(obj);
     const commits = num(work.total) || repos.reduce((s, r) => s + arr(r.commits).length, 0);
-    const mergedRepos = new Set(merged.map((b) => str(b.repoName)));
-    // A query that has not answered yet looks exactly like "zero", so zero rows wait for it.
-    const loading = !settled;
-    const staleCount = junk.filter((i) => num(i.staleDays) >= 90).length;
+    // A query that has not answered yet looks exactly like "zero", so zero rows wait for it. Two of
+    // the answers say so themselves (a scan time, the day counted from); the Query defaults don't.
+    const waiting = !settled;
+    const junkWaiting = waiting && !junk.length && !str(junkAnswer.scannedAt);
+    const workWaiting = waiting && !commits && !str(work.since);
     return (
       <Page data-tone="info">
         <header className="flex items-end justify-between gap-3">
-          <Title>All quiet.</Title>
-          <svg viewBox="-40 -60 90 64" className="h-14 w-20 shrink-0" aria-hidden="true">
-            <Duck mood="happy" seed={21} />
-          </svg>
+          <Title className="pb-1">All quiet.</Title>
+          <Afloat />
         </header>
         <div className="flex flex-col gap-3">
-          <Row icon={ServerIcon} ask="what's running" big={ports.length ? String(ports.length) : ""} label={ports.length ? (ports.length === 1 ? "server running" : "servers running") : "Nothing running"} loading={loading && !ports.length} quiet={!ports.length} />
-          <Row icon={HardDriveIcon} ask="what's eating my disk" big={totalBytes ? formatBytes(staleBytes || totalBytes) : ""} label={totalBytes ? (staleBytes ? "of old junk" : "of build junk") : "Disk is clean"} loading={loading && !junk.length} quiet={!totalBytes} />
-          <Row icon={GitBranchIcon} ask="which branches can I delete" big={merged.length ? String(merged.length) : ""} label={merged.length ? (merged.length === 1 ? "merged branch to tidy" : "merged branches to tidy") : "Branches are tidy"} loading={loading && !merged.length} quiet={!merged.length} />
-          <Row icon={HistoryIcon} ask="what did I do yesterday" big={commits ? String(commits) : ""} label={commits ? (commits === 1 ? "commit yesterday" : "commits yesterday") : "No commits yesterday"} loading={loading && !commits} quiet={!commits} />
+          {/* Quiet (soft pencil) only once a row is known to be empty: a box drawn soft while it waits
+              would be drawn over again in ink the moment its answer came in. */}
+          <Row icon={ServerIcon} ask="what's running" big={ports.length ? String(ports.length) : ""} label={ports.length ? (ports.length === 1 ? "server running" : "servers running") : "Nothing running"} loading={waiting && !ports.length} quiet={!waiting && !ports.length} />
+          <Row icon={HardDriveIcon} ask="what's eating my disk" big={totalBytes ? formatBytes(staleBytes || totalBytes) : ""} label={totalBytes ? (staleBytes ? "of old junk" : "of build junk") : "Disk is clean"} loading={junkWaiting} quiet={!junkWaiting && !totalBytes} />
+          <Row icon={GitBranchIcon} ask="which branches can I delete" big={merged.length ? String(merged.length) : ""} label={merged.length ? (merged.length === 1 ? "merged branch to tidy" : "merged branches to tidy") : "Branches are tidy"} loading={waiting && !merged.length} quiet={!waiting && !merged.length} />
+          <Row icon={HistoryIcon} ask="what did I do yesterday" big={commits ? String(commits) : ""} label={commits ? (commits === 1 ? "commit yesterday" : "commits yesterday") : "No commits yesterday"} loading={workWaiting} quiet={!workWaiting && !commits} />
         </div>
       </Page>
     );
@@ -82,11 +134,23 @@ export const Choice = defineComponent({
   component: ({ props }) => {
     const trigger = useTriggerAction();
     const streaming = useIsStreaming();
+    const detail = str(props.detail);
     return (
       <li>
-        <InkBox as="button" type="button" radius={12} className="flex w-full flex-col gap-0.5 px-4 py-3 text-left transition-transform duration-100 active:translate-y-px disabled:opacity-50" disabled={streaming || !str(props.ask)} onClick={() => trigger(str(props.ask))} data-wat-act="">
-          <span className="text-[17px] font-bold">{str(props.label, "…")}</span>
-          <span className="text-sm text-muted-foreground">{str(props.detail)}</span>
+        <InkBox
+          as="button"
+          type="button"
+          radius={12}
+          className="group flex min-h-[54px] w-full flex-col justify-center gap-0.5 px-4 py-3 text-left transition-[translate,opacity] duration-200 active:translate-y-px disabled:opacity-50"
+          disabled={streaming || !str(props.ask)}
+          onClick={() => trigger(str(props.ask))}
+          data-wat-act=""
+        >
+          <span className="flex items-center justify-between gap-4">
+            <span className="min-w-0 text-[17px] leading-snug font-bold">{str(props.label, "…")}</span>
+            <Go />
+          </span>
+          {detail && <span className="text-sm leading-snug text-pretty text-muted-foreground">{detail}</span>}
         </InkBox>
       </li>
     );

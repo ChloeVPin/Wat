@@ -1,9 +1,9 @@
-import { useEffect, useId, useMemo, useRef } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { action, defineComponent, reactive, useIsStreaming, useStateField } from "@openuidev/react-lang";
 import { z } from "zod/v4";
+import { PencilIcon } from "lucide-react";
 import { arr, mutation, num, obj, plural, str } from "../util";
-import { draw, InkBox, seedOf, Sketch, Underline } from "../ink/ink";
-import { InkPlaceholder } from "../ink/ink";
+import { draw, InkBox, InkPlaceholder, seedOf, Sketch, Underline } from "../ink/ink";
 import { Lede, Page, ProjectDot, RunButton, Skeleton, Title, useSettled } from "./shared";
 
 type Repo = { repo: string; name: string; commits: { short: string; subject: string; at: string; ins: number; del: number }[] };
@@ -32,23 +32,32 @@ export function draftStandup(repos: Repo[]): string {
 }
 
 const TALLY_MAX = 25;
+const PITCH = 6; // between strokes
+const GROUP = 31; // from one five to the next
+const TALLY_H = 18;
 
 /** Commits counted the way you would on paper: four strokes and a slash. */
 function Tally({ n, seed }: { n: number; seed: number }) {
   const shown = Math.min(n, TALLY_MAX);
-  const groups = Math.ceil(shown / 5);
-  const width = groups * 38;
+  const full = Math.floor(shown / 5);
+  const rest = shown % 5;
+  // As wide as the strokes, so the next repo follows a word-space after them.
+  const width = rest ? full * GROUP + (rest - 1) * PITCH + 6 : full * GROUP - 4;
   const shapes = useMemo(() => {
     const out = [];
     for (let i = 0; i < shown; i++) {
-      const g = Math.floor(i / 5), k = i % 5, x0 = g * 38 + 4;
-      out.push(k < 4 ? draw.line(x0 + k * 7, 4, x0 + k * 7 - 1, 22, { seed: seed + i, roughness: 0.7, strokeWidth: 1.7 }) : draw.line(x0 - 4, 19, x0 + 25, 7, { seed: seed + i, roughness: 0.7, strokeWidth: 1.7 }));
+      const g = Math.floor(i / 5), k = i % 5, x0 = g * GROUP + 3;
+      out.push(
+        k < 4
+          ? draw.line(x0 + k * PITCH, 2, x0 + k * PITCH - 1, TALLY_H - 2, { seed: seed + i, roughness: 0.6, strokeWidth: 1.6 })
+          : draw.line(x0 - 3, TALLY_H - 5, x0 + 4 * PITCH - 1, 5, { seed: seed + i, roughness: 0.6, strokeWidth: 1.6 }),
+      );
     }
     return out;
   }, [shown, seed]);
   return (
     <span className="flex shrink-0 items-center gap-1.5" role="img" aria-label={plural(n, "commit")}>
-      <svg viewBox={`0 0 ${width} 26`} width={width} height={26} className="overflow-visible" aria-hidden="true">
+      <svg viewBox={`0 0 ${width} ${TALLY_H}`} width={width} height={TALLY_H} className="overflow-visible" aria-hidden="true">
         <Sketch shapes={shapes} />
       </svg>
       {n > TALLY_MAX && <span className="text-sm text-muted-foreground tabular-nums">+{n - TALLY_MAX}</span>}
@@ -92,22 +101,33 @@ export const Standup = defineComponent({
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [repos.length, streaming]);
 
+    // A copy is of the text as it was then. Edit it afterwards and the button is ready to copy again
+    // (a fresh button, so "Copied" never sits under words that weren't copied).
+    const [copied, setCopied] = useState<string | null>(null);
+    const [round, setRound] = useState(0);
+    useEffect(() => {
+      if (copied === null || text === copied) return;
+      setCopied(null);
+      setRound((r) => r + 1);
+    }, [text, copied]);
+
     if (!settled && !repos.length) {
       return (
         <Page aria-busy="true">
-          <header className="flex flex-col gap-2">
-            <Skeleton w="50%" h={22} />
-            <Skeleton w="65%" />
+          <header className="flex flex-col gap-3">
+            <Skeleton w="64%" h={30} />
+            <Skeleton w="50%" h={18} />
           </header>
-          <InkPlaceholder className="h-24 w-full" />
+          <InkPlaceholder className="h-[198px] w-full" />
           <InkPlaceholder className="h-12 w-full" />
         </Page>
       );
     }
 
+    const lines = text.split("\n").length;
     return (
       <Page>
-        <header className="flex flex-col gap-1.5">
+        <header className="flex flex-col gap-3">
           <Title>
             {total ? (
               <>
@@ -117,35 +137,48 @@ export const Standup = defineComponent({
               `No commits since ${dayLabel(since)}`
             )}
           </Title>
-          {total === 0 && <Lede>A quiet day is allowed.</Lede>}
-        </header>
-        {total > 0 && (
-          <>
-            <div className="flex flex-col gap-4">
-              <label className="sr-only" htmlFor={id}>
-                Standup summary
-              </label>
-              <InkBox fill="wash" tone="var(--hl-wash)" radius={6} className="px-4 py-3">
-                <textarea
-                  id={id}
-                  className="block max-h-96 w-full resize-none border-0 bg-transparent text-[15px] leading-relaxed text-foreground outline-none"
-                  rows={Math.min(16, Math.max(4, text.split("\n").length + 1))}
-                  value={text}
-                  onChange={(e) => field.setValue(e.target.value)}
-                  spellCheck
-                />
-              </InkBox>
-              <RunButton label="Copy standup" action={props.action} kind="primary" primaryKey result={props.result ? mutation(props.result) : undefined} doneLabel="Copied" disabled={!text.trim()} />
-            </div>
-            <ul className="flex flex-col gap-2" aria-label="Commits by repo">
+          {total > 0 ? (
+            <ul className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[15px]" aria-label="Commits by repo">
               {repos.map((r) => (
-                <li key={r.repo || r.name} className="flex items-center gap-2.5 text-[15px]" title={r.commits.map((c) => c.subject).join("\n")}>
+                <li key={r.repo || r.name} className="flex min-w-0 items-center gap-2" title={r.commits.map((c) => c.subject).join("\n")}>
                   <ProjectDot name={r.name} />
-                  <span className="min-w-0 flex-1 truncate font-semibold">{r.name}</span>
+                  <span className="truncate font-semibold">{r.name}</span>
                   <Tally n={r.commits.length} seed={seedOf(r.repo || r.name)} />
                 </li>
               ))}
             </ul>
+          ) : (
+            <Lede>A quiet day is allowed.</Lede>
+          )}
+        </header>
+        {total > 0 && (
+          <>
+            <label className="sr-only" htmlFor={id}>
+              Standup summary
+            </label>
+            {/* A ruled note: one rule per line of text, so what you type sits on the lines. */}
+            <InkBox fill="wash" tone="var(--hl-wash)" radius={6} className="group px-4 py-[11px]">
+              <textarea
+                id={id}
+                className="wat-note block max-h-[440px] min-h-[110px] w-full resize-none border-0 bg-transparent pr-6 text-[15px] leading-[22px] text-foreground outline-none [field-sizing:content]"
+                rows={Math.min(20, Math.max(5, lines))}
+                value={text}
+                onChange={(e) => field.setValue(e.target.value)}
+                spellCheck
+              />
+              <PencilIcon className="wat-wobble pointer-events-none absolute top-3 right-3 size-4 text-muted-foreground transition-opacity duration-200 group-focus-within:opacity-0" strokeWidth={1.7} aria-hidden="true" />
+            </InkBox>
+            <RunButton
+              key={round}
+              label="Copy standup"
+              action={props.action}
+              kind="primary"
+              primaryKey
+              result={props.result ? mutation(props.result) : undefined}
+              doneLabel="Copied"
+              disabled={!text.trim()}
+              before={() => setCopied(text)}
+            />
           </>
         )}
       </Page>
