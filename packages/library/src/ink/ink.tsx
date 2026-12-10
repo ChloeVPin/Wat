@@ -5,13 +5,42 @@
 // highlighter hatching is scribbled in, a press redraws the box, and anything that changes
 // state (confirm, done, picked) is drawn again rather than faded. Reduced motion shows the
 // finished drawing at once (styles.css shortens every animation to nothing).
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+//
+// Speed: a seeded rough.js shape is a pure function of its inputs, so each one is generated once
+// and kept (`shape`), and its SVG path strings are built once per shape (`pathsOf`). A screen that
+// re-renders on every streamed token reuses both, and `Sketch` skips rendering when its shapes are
+// the same. Boxes are measured by one shared ResizeObserver after the browser's own layout,
+// never by reading geometry in the middle of a React commit (which forces an extra layout).
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import rough from "roughjs";
 import { cn } from "cn";
 
 const gen = rough.generator();
 type Options = NonNullable<Parameters<typeof gen.path>[1]>;
 export type Drawable = ReturnType<typeof gen.path>;
+type PathInfo = ReturnType<typeof gen.toPaths>[number];
+
+/** Seeded shapes by their inputs, least recently used dropped first. Unseeded ones are random by design and never kept. */
+const shapes = new Map<string, Drawable>();
+const SHAPES_MAX = 3000;
+function shape(kind: string, args: unknown[], o: Options, make: () => Drawable): Drawable {
+  if (!o.seed) return make();
+  const key = JSON.stringify([kind, args, o]);
+  let d = shapes.get(key);
+  if (d) shapes.delete(key);
+  else d = make();
+  shapes.set(key, d);
+  if (shapes.size > SHAPES_MAX) shapes.delete(shapes.keys().next().value!);
+  return d;
+}
+const paths = new WeakMap<Drawable, PathInfo[]>();
+function pathsOf(d: Drawable): PathInfo[] {
+  let p = paths.get(d);
+  if (!p) paths.set(d, (p = gen.toPaths(d)));
+  return p;
+}
+const roughPath = (d: string, o: Options) => shape("path", [d], o, () => gen.path(d, o));
 
 export const INK = "var(--ink)";
 export const HL = "var(--hl)";
@@ -48,11 +77,15 @@ export type SketchMotion = { animate?: boolean; delay?: number; stagger?: number
  * Turn rough.js drawables into <path>s. Colours are CSS variables, so they go in style.
  * With `animate`, strokes are drawn on in order and solid fills fade in behind them.
  */
-export function Sketch({ shapes, className, style, animate, delay = 0, stagger = 50, duration = 260 }: { shapes: Drawable[]; className?: string; style?: CSSProperties } & SketchMotion) {
+type SketchProps = { shapes: Drawable[]; className?: string; style?: CSSProperties } & SketchMotion;
+const sameSketch = (a: SketchProps, b: SketchProps) =>
+  a.className === b.className && a.style === b.style && a.animate === b.animate && a.delay === b.delay && a.stagger === b.stagger && a.duration === b.duration &&
+  (a.shapes === b.shapes || (a.shapes.length === b.shapes.length && a.shapes.every((s, i) => s === b.shapes[i])));
+export const Sketch = memo(function Sketch({ shapes, className, style, animate, delay = 0, stagger = 50, duration = 260 }: SketchProps) {
   return (
     <g className={className} style={style}>
       {shapes.flatMap((s, i) =>
-        gen.toPaths(s).map((p, j) => {
+        pathsOf(s).map((p, j) => {
           const filled = !!p.fill && p.fill !== "none";
           const at = delay + i * stagger;
           const motion: CSSProperties = !animate
@@ -74,21 +107,69 @@ export function Sketch({ shapes, className, style, animate, delay = 0, stagger =
       )}
     </g>
   );
-}
+}, sameSketch);
 
+const opts = (base: Options, o: Options): Options => ({ ...base, ...o });
+const LINE: Options = { stroke: INK, strokeWidth: 1.6, roughness: 0.9 };
+const ROUND: Options = { stroke: INK, strokeWidth: 1.6, roughness: 0.8 };
 export const draw = {
-  path: (d: string, o: Options = {}) => gen.path(d, { stroke: INK, strokeWidth: 1.6, roughness: 0.9, bowing: 1, ...o }),
-  line: (x1: number, y1: number, x2: number, y2: number, o: Options = {}) => gen.line(x1, y1, x2, y2, { stroke: INK, strokeWidth: 1.6, roughness: 0.9, ...o }),
-  rect: (x: number, y: number, w: number, h: number, o: Options = {}) => gen.rectangle(x, y, w, h, { stroke: INK, strokeWidth: 1.6, roughness: 0.9, ...o }),
-  ellipse: (x: number, y: number, w: number, h: number, o: Options = {}) => gen.ellipse(x, y, w, h, { stroke: INK, strokeWidth: 1.6, roughness: 0.8, ...o }),
-  circle: (x: number, y: number, d: number, o: Options = {}) => gen.circle(x, y, d, { stroke: INK, strokeWidth: 1.6, roughness: 0.8, ...o }),
-  curve: (pts: [number, number][], o: Options = {}) => gen.curve(pts, { stroke: INK, strokeWidth: 1.6, roughness: 0.8, ...o }),
-  linear: (pts: [number, number][], o: Options = {}) => gen.linearPath(pts, { stroke: INK, strokeWidth: 1.6, roughness: 0.8, ...o }),
+  path: (d: string, o: Options = {}) => roughPath(d, opts({ ...LINE, bowing: 1 }, o)),
+  line: (x1: number, y1: number, x2: number, y2: number, o: Options = {}) => {
+    const p = opts(LINE, o);
+    return shape("line", [x1, y1, x2, y2], p, () => gen.line(x1, y1, x2, y2, p));
+  },
+  rect: (x: number, y: number, w: number, h: number, o: Options = {}) => {
+    const p = opts(LINE, o);
+    return shape("rect", [x, y, w, h], p, () => gen.rectangle(x, y, w, h, p));
+  },
+  ellipse: (x: number, y: number, w: number, h: number, o: Options = {}) => {
+    const p = opts(ROUND, o);
+    return shape("ellipse", [x, y, w, h], p, () => gen.ellipse(x, y, w, h, p));
+  },
+  circle: (x: number, y: number, d: number, o: Options = {}) => {
+    const p = opts(ROUND, o);
+    return shape("circle", [x, y, d], p, () => gen.circle(x, y, d, p));
+  },
+  curve: (pts: [number, number][], o: Options = {}) => {
+    const p = opts(ROUND, o);
+    return shape("curve", [pts], p, () => gen.curve(pts, p));
+  },
+  linear: (pts: [number, number][], o: Options = {}) => {
+    const p = opts(ROUND, o);
+    return shape("linear", [pts], p, () => gen.linearPath(pts, p));
+  },
 };
 
 export function roundRect(x: number, y: number, w: number, h: number, r: number): string {
   r = Math.max(0, Math.min(r, w / 2, h / 2));
   return `M${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + h - r}Q${x + w} ${y + h} ${x + w - r} ${y + h}H${x + r}Q${x} ${y + h} ${x} ${y + h - r}V${y + r}Q${x} ${y} ${x + r} ${y}Z`;
+}
+
+/**
+ * Every measured element, watched by one ResizeObserver. Its callback runs once per frame after the
+ * browser's own layout and before paint: all sizes are read first (layout is already clean, so
+ * reading costs nothing), then every changed box is set in one synchronous React commit, so the
+ * outlines are in the same frame as what they outline.
+ */
+type Measure = () => (() => void) | null;
+const measured = new Map<Element, Measure>();
+let observer: ResizeObserver | null = null;
+function watchBox(el: Element, measure: Measure): () => void {
+  observer ??= new ResizeObserver((entries) => {
+    const updates: (() => void)[] = [];
+    for (const e of entries) {
+      const u = measured.get(e.target)?.();
+      if (u) updates.push(u);
+    }
+    if (updates.length) flushSync(() => updates.forEach((u) => u()));
+  });
+  measured.set(el, measure);
+  // offsetWidth/offsetHeight are the border box, so watch that, not the content box.
+  observer.observe(el, { box: "border-box" });
+  return () => {
+    measured.delete(el);
+    observer?.unobserve(el);
+  };
 }
 
 /** Size of an element, plus how far down the screen it sits (later things are drawn later). */
@@ -98,14 +179,21 @@ function useBox<T extends HTMLElement>() {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const scroller = el.closest("main");
-    const top = el.getBoundingClientRect().top - (scroller?.getBoundingClientRect().top ?? 0);
-    const delay = Math.round(Math.min(320, Math.max(0, top) * 0.4));
-    const measure = () => setBox((b) => (b.w === el.offsetWidth && b.h === el.offsetHeight ? b : { w: el.offsetWidth, h: el.offsetHeight, delay: b.w ? b.delay : delay }));
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
+    let last = { w: 0, h: 0 };
+    let delay = -1;
+    return watchBox(el, () => {
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      if (w === last.w && h === last.h) return null;
+      last = { w, h };
+      if (delay < 0 && w) {
+        const scroller = el.closest("main");
+        const top = el.getBoundingClientRect().top - (scroller?.getBoundingClientRect().top ?? 0);
+        delay = Math.round(Math.min(320, Math.max(0, top) * 0.4));
+      }
+      const d = Math.max(0, delay);
+      return () => setBox((b) => (b.w === w && b.h === h ? b : { w, h, delay: b.w ? b.delay : d }));
+    });
   }, []);
   return [ref, box] as const;
 }
@@ -137,17 +225,18 @@ export function InkBox({ as = "div", fill = "none", tone = HL, stroke = INK, wei
   const [ref, { w, h, delay }] = useBox<HTMLElement>();
   const look = `${fill}|${tone}|${stroke}|${dashed}|${weight}`;
   const drawing = useDrawOn(look) && animate;
-  const shapes = useMemo(() => {
+  // Outline first so the box is drawn, then scribbled in.
+  const ordered = useMemo(() => {
     if (!w || !h) return [];
     const d = roundRect(1.5, 1.5, w - 3, h - 3, radius);
     const out: Drawable[] = [];
-    if (fill === "wash") out.push(gen.path(d, { seed: s, roughness: 0, stroke: "none", fill: tone, fillStyle: "solid" }));
+    if (outline) out.push(roughPath(d, { seed: s, roughness: 0.9, bowing: 0.8, stroke, strokeWidth: weight, strokeLineDash: dashed ? [5, 5] : undefined }));
+    if (fill === "wash") out.push(roughPath(d, { seed: s, roughness: 0, stroke: "none", fill: tone, fillStyle: "solid" }));
     if (fill === "hatch") {
-      out.push(gen.path(d, { seed: s, roughness: 0, stroke: "none", fill: "var(--hl-wash)", fillStyle: "solid" }));
+      out.push(roughPath(d, { seed: s, roughness: 0, stroke: "none", fill: "var(--hl-wash)", fillStyle: "solid" }));
       // Highlighter yellow is softened in dark mode (--hl-hatch) so light text on it stays readable.
-      out.push(gen.path(roundRect(5, 5, w - 10, h - 10, radius), { seed: s, roughness: 0.5, stroke: "none", fill: tone === HL ? "var(--hl-hatch)" : tone, fillStyle: "hachure", hachureGap: 5.5, hachureAngle: -52, fillWeight: 2.6 }));
+      out.push(roughPath(roundRect(5, 5, w - 10, h - 10, radius), { seed: s, roughness: 0.5, stroke: "none", fill: tone === HL ? "var(--hl-hatch)" : tone, fillStyle: "hachure", hachureGap: 5.5, hachureAngle: -52, fillWeight: 2.6 }));
     }
-    if (outline) out.push(gen.path(d, { seed: s, roughness: 0.9, bowing: 0.8, stroke, strokeWidth: weight, strokeLineDash: dashed ? [5, 5] : undefined }));
     return out;
   }, [w, h, fill, tone, stroke, weight, radius, dashed, outline, s]);
   const Comp = as as "div";
@@ -164,8 +253,7 @@ export function InkBox({ as = "div", fill = "none", tone = HL, stroke = INK, wei
       {...rest}
     >
       <svg className="pointer-events-none absolute inset-0 -z-10 size-full overflow-visible" aria-hidden="true">
-        {/* outline first so the box is drawn, then scribbled in */}
-        <Sketch shapes={outline ? [shapes[shapes.length - 1]!, ...shapes.slice(0, -1)].filter(Boolean) : shapes} animate={drawing} delay={delay} stagger={120} duration={fill === "hatch" ? 340 : 260} />
+        <Sketch shapes={ordered} animate={drawing} delay={delay} stagger={120} duration={fill === "hatch" ? 340 : 260} />
       </svg>
       {children}
     </Comp>
@@ -177,7 +265,7 @@ export function Underline({ children, color = HL, className }: { children: React
   const s = useSeed();
   const [ref, { w, h, delay }] = useBox<HTMLSpanElement>();
   const drawing = useDrawOn(color);
-  const shapes = useMemo(() => (w ? [gen.line(0, h - 3, w, h - 4, { seed: s, roughness: 1.4, stroke: color, strokeWidth: 5 })] : []), [w, h, s, color]);
+  const shapes = useMemo(() => (w ? [draw.line(0, h - 3, w, h - 4, { seed: s, roughness: 1.4, stroke: color, strokeWidth: 5 })] : []), [w, h, s, color]);
   return (
     <span ref={ref} className={cn("relative isolate inline-block", className)}>
       <svg className="pointer-events-none absolute inset-0 -z-10 size-full overflow-visible" aria-hidden="true">
@@ -193,7 +281,7 @@ export function Underline({ children, color = HL, className }: { children: React
 export function Strike({ children, color = RED, delay = 0, className }: { children: ReactNode; color?: string; delay?: number; className?: string }) {
   const s = useSeed();
   const [ref, { w, h }] = useBox<HTMLSpanElement>();
-  const shapes = useMemo(() => (w ? [gen.line(-4, h * 0.58, w + 4, h * 0.48, { seed: s, roughness: 1.1, bowing: 2, stroke: color, strokeWidth: 2.6 })] : []), [w, h, s, color]);
+  const shapes = useMemo(() => (w ? [draw.line(-4, h * 0.58, w + 4, h * 0.48, { seed: s, roughness: 1.1, bowing: 2, stroke: color, strokeWidth: 2.6 })] : []), [w, h, s, color]);
   return (
     <span ref={ref} className={cn("relative inline-block max-w-full", className)}>
       {children}
@@ -208,7 +296,7 @@ export function PenCircle({ children, color = RED, className }: { children: Reac
   const s = useSeed();
   const [ref, { w, h, delay }] = useBox<HTMLSpanElement>();
   const drawing = useDrawOn(color, 1600);
-  const shapes = useMemo(() => (w ? [gen.ellipse(w / 2, h / 2, w + 14, h + 9, { seed: s, roughness: 1.3, stroke: color, strokeWidth: 1.8, disableMultiStroke: false })] : []), [w, h, s, color]);
+  const shapes = useMemo(() => (w ? [draw.ellipse(w / 2, h / 2, w + 14, h + 9, { seed: s, roughness: 1.3, stroke: color, strokeWidth: 1.8, disableMultiStroke: false })] : []), [w, h, s, color]);
   return (
     <span ref={ref} className={cn("relative inline-block", className)}>
       {children}
@@ -222,7 +310,7 @@ export function PenCircle({ children, color = RED, className }: { children: Reac
 export function Tick({ size = 18, color = OK, className }: { size?: number; color?: string; className?: string }) {
   const s = useSeed();
   const drawing = useDrawOn(color);
-  const shapes = useMemo(() => [gen.linearPath([[3, 11], [8, 16], [17, 4]], { seed: s, roughness: 0.8, stroke: color, strokeWidth: 2.6 })], [s, color]);
+  const shapes = useMemo(() => [draw.linear([[3, 11], [8, 16], [17, 4]], { seed: s, roughness: 0.8, stroke: color, strokeWidth: 2.6 })], [s, color]);
   return (
     <svg viewBox="0 0 20 20" width={size} height={size} className={cn("inline-block shrink-0 overflow-visible", className)} aria-hidden="true">
       <Sketch shapes={shapes} animate={drawing} duration={240} />
@@ -236,8 +324,8 @@ export function InkCheck({ checked, onChange, label, disabled }: { checked: bool
   const ticking = useDrawOn(checked, 600);
   const first = useRef(true);
   useEffect(() => void (first.current = false), []);
-  const box = useMemo(() => [gen.path(roundRect(2, 2, 16, 16, 4), { seed: s, roughness: 0.8, stroke: INK, strokeWidth: 1.5, fill: checked ? HL : undefined, fillStyle: "solid" })], [s, checked]);
-  const mark = useMemo(() => (checked ? [gen.linearPath([[5, 10], [9, 14], [18, 2]], { seed: s, roughness: 0.6, stroke: INK, strokeWidth: 2.2 })] : []), [s, checked]);
+  const box = useMemo(() => [roughPath(roundRect(2, 2, 16, 16, 4), { seed: s, roughness: 0.8, stroke: INK, strokeWidth: 1.5, fill: checked ? HL : undefined, fillStyle: "solid" })], [s, checked]);
+  const mark = useMemo(() => (checked ? [draw.linear([[5, 10], [9, 14], [18, 2]], { seed: s, roughness: 0.6, stroke: INK, strokeWidth: 2.2 })] : []), [s, checked]);
   return (
     <span className={cn("relative inline-block size-5 shrink-0", disabled && "opacity-40")}>
       <svg viewBox="0 0 20 20" className="size-5 overflow-visible" aria-hidden="true">
@@ -253,7 +341,10 @@ export function InkCheck({ checked, onChange, label, disabled }: { checked: bool
 
 /** A pencil going round and round: the drawn spinner. */
 export function Scribble({ size = 16, color = INK, className }: { size?: number; color?: string; className?: string }) {
-  const shapes = useMemo(() => [gen.arc(10, 10, 14, 14, 0.3, Math.PI * 1.6, false, { seed: 3, roughness: 0.9, stroke: color, strokeWidth: 2.2 })], [color]);
+  const shapes = useMemo(() => {
+    const o: Options = { seed: 3, roughness: 0.9, stroke: color, strokeWidth: 2.2 };
+    return [shape("arc", [10, 10, 14, 14, 0.3, Math.PI * 1.6, false], o, () => gen.arc(10, 10, 14, 14, 0.3, Math.PI * 1.6, false, o))];
+  }, [color]);
   return (
     <svg viewBox="0 0 20 20" width={size} height={size} className={cn("inline-block shrink-0 animate-spin overflow-visible [animation-duration:700ms]", className)} aria-hidden="true">
       <Sketch shapes={shapes} />
@@ -266,7 +357,7 @@ export function InkSkeleton({ w = "100%", h = 12, className }: { w?: number | st
   const s = useSeed();
   const [ref, { w: px }] = useBox<HTMLSpanElement>();
   const weight = Math.max(3, Math.min(h * 0.55, 10));
-  const shapes = useMemo(() => (px ? [gen.line(weight / 2, h / 2, px - weight / 2, h / 2 + 1, { seed: s, roughness: 1.6, bowing: 2, stroke: "color-mix(in srgb, var(--ink-soft) 30%, transparent)", strokeWidth: weight })] : []), [px, h, s, weight]);
+  const shapes = useMemo(() => (px ? [draw.line(weight / 2, h / 2, px - weight / 2, h / 2 + 1, { seed: s, roughness: 1.6, bowing: 2, stroke: "color-mix(in srgb, var(--ink-soft) 30%, transparent)", strokeWidth: weight })] : []), [px, h, s, weight]);
   return (
     <span ref={ref} className={cn("block animate-pulse", className)} style={{ width: w, height: h }} aria-hidden="true">
       <svg className="size-full overflow-visible"><Sketch shapes={shapes} animate duration={420} /></svg>

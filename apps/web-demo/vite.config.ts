@@ -27,7 +27,38 @@ function devApi(env: Record<string, string>): Plugin {
   };
 }
 
+/**
+ * Start the two fonts every screen is written in (Latin subsets of Shantell Sans and Geist Mono)
+ * with the HTML, instead of after the CSS is parsed and the app has rendered text. The other
+ * subsets stay on demand: a browser only fetches them for text that needs them.
+ */
+function preloadFonts(): Plugin {
+  let base = "/";
+  return {
+    name: "wat-preload-fonts",
+    apply: "build",
+    configResolved(c) {
+      base = c.base;
+    },
+    transformIndexHtml(_html, ctx) {
+      return Object.keys(ctx.bundle ?? {})
+        .filter((f) => /\/(shantell-sans|geist-mono)-latin-wght-normal-[\w-]+\.woff2$/.test(f))
+        .map((f) => ({ tag: "link", injectTo: "head" as const, attrs: { rel: "preload", as: "font", type: "font/woff2", crossorigin: "", href: base + f } }));
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), tailwindcss(), devApi(loadEnv(mode, process.cwd(), ""))],
+  plugins: [react(), tailwindcss(), devApi(loadEnv(mode, process.cwd(), "")), preloadFonts()],
   server: { port: 5199, host: "127.0.0.1" },
+  build: {
+    rollupOptions: {
+      output: {
+        // Libraries in chunks of their own: fetched in parallel with the app, and still cached
+        // after a deploy that only changes wat's own code.
+        manualChunks: (id) =>
+          /node_modules\/\.pnpm\/(react|react-dom|scheduler)@/.test(id) ? "react" : /node_modules\/\.pnpm\/(@openuidev|zod)/.test(id) ? "openui" : undefined,
+      },
+    },
+  },
 }));

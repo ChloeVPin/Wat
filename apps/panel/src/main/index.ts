@@ -93,6 +93,14 @@ function createWindow() {
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   void win.loadFile(path.join(__dirname, "renderer", "index.html"));
+  // Stay warm: if the renderer ever dies, load it again now rather than when `wat` next needs it
+  // (at most once every 10 s, so a renderer that dies on load can't spin).
+  let revived = 0;
+  win.webContents.on("render-process-gone", (_e, d) => {
+    if (d.reason === "clean-exit" || !win || win.isDestroyed() || Date.now() - revived < 10_000) return;
+    revived = Date.now();
+    win.webContents.reload();
+  });
   win.on("closed", () => (win = null));
 }
 
@@ -312,6 +320,15 @@ else {
     const hotkey = readConfig().hotkey || "Alt+Space";
     if (!globalShortcut.register(hotkey, toggle)) console.warn(`wat: could not register ${hotkey}`);
     if (process.argv.includes("--show")) show();
+    // The panel is already loading, hidden. Once it has, build what the first ask would otherwise
+    // build on its critical path (~40 ms): the screen guard, and Node's fetch (loaded lazily on first
+    // use; a data: URL exercises it without touching the network).
+    win?.webContents.once("did-finish-load", () =>
+      setTimeout(() => {
+        watGuard();
+        void fetch("data:,").then((r) => r.text()).catch(() => {});
+      }, 500),
+    );
     // Debug aid for headless checks: WAT_DEBUG_SHOT=/path.png captures the panel a few seconds after each ask.
     if (process.env.WAT_DEBUG_SHOT) setInterval(() => void win?.webContents.capturePage().then((img) => fs.writeFileSync(process.env.WAT_DEBUG_SHOT!, img.toPNG())), 2500);
   });

@@ -156,8 +156,9 @@
 /* ---- One screen erased, the next drawn in ----
    --wipe runs from the top of the panel to the bottom of what you can see. Above it is the new
    screen, below it the old one, and the eraser rides the line between them. */
-@property --wipe { syntax: "<length>"; inherits: true; initial-value: 0px; }
-.wat-swap { animation: wat-wipe 520ms cubic-bezier(0.45, 0.05, 0.4, 1) forwards; }
+@property --wipe { syntax: "<length>"; inherits: false; initial-value: 0px; }
+/* Each part animates its own --wipe (not inherited), so a frame of the wipe restyles three elements, not both screens. */
+.wat-swap > .wat-leaving, .wat-swap > .wat-arriving, .wat-swap > .wat-eraser { animation: wat-wipe 520ms cubic-bezier(0.45, 0.05, 0.4, 1) forwards; }
 .wat-swap > .wat-leaving { clip-path: inset(var(--wipe) 0 0 0); height: var(--vh); overflow: hidden; }
 .wat-swap > .wat-arriving { clip-path: inset(0 0 max(0px, calc(100% - var(--wipe))) 0); }
 .wat-swap[data-dir="back"] > .wat-leaving { clip-path: inset(0 0 var(--wipe) 0); }
