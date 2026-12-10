@@ -58,6 +58,19 @@ const portOpen = (port) =>
   const appEnv = { ...env, HOME, XDG_DATA_HOME: path.join(HOME, ".local/share") };
 
   let mock, app, tmuxSession;
+  // A run takes about two minutes. One that hangs (seen once: the script waited on, its Electron app
+  // gone) fails with what it had, instead of holding the e2e lock and CI until their own timeouts.
+  const LIMIT_MIN = Number(process.env.WAT_E2E_TIMEOUT_MIN) || 10;
+  setTimeout(() => {
+    check(`finished within ${LIMIT_MIN} minutes`, false, `stuck after "${results.at(-1)?.name ?? "start"}"`);
+    try { app?.process().kill(); } catch {}
+    if (tmuxSession) spawnSync("tmux", ["kill-session", "-t", tmuxSession]);
+    mock?.kill();
+    spawnSync("bash", [path.join(ROOT, "scripts/demo-reset.sh")], { env });
+    if (!KEEP) fs.rmSync(tmp, { recursive: true, force: true });
+    console.log(`\n${results.filter((r) => r.ok).length}/${results.length} passed`);
+    process.exit(1);
+  }, LIMIT_MIN * 60_000).unref();
   try {
     const setup = spawnSync("bash", [path.join(ROOT, "scripts/demo-setup.sh")], { env, encoding: "utf8" });
     check("demo playground builds", setup.status === 0, setup.status ? setup.stderr.slice(-300) : `port ${demoPort}`);
@@ -99,7 +112,11 @@ const portOpen = (port) =>
     const session = `wat-e2e-${process.pid}`;
     tmuxSession = session;
     const tmux = (...a) => spawnSync("tmux", a, { env, encoding: "utf8" });
-    tmux("new-session", "-d", "-s", session, "-x", "160", "-y", "48", "-c", newApp, "bash --norc --noprofile");
+    // The default tmux server, as a user's would be: the app's rerun looks for the pane there. A new
+    // session on a server that is already running gets that server's environment, not this script's
+    // (another WAT_HOME: `wat` would ask some other app), so the pane is handed its own explicitly.
+    const paneEnv = ["WAT_HOME", "WAT_ROOTS", "WAT_DEMO_DIR", "WAT_DEMO_PORT"].flatMap((k) => ["-e", `${k}=${env[k]}`]);
+    tmux("new-session", "-d", ...paneEnv, "-s", session, "-x", "160", "-y", "48", "-c", newApp, "bash --norc --noprofile");
     const type = (line) => tmux("send-keys", "-t", session, "-l", "--", line).status === 0 && tmux("send-keys", "-t", session, "Enter");
     type(`export PORT=${demoPort}; wat() { "${process.execPath}" "${CLI}" "$@"; }; clear`);
     await sleep(400);
@@ -109,7 +126,8 @@ const portOpen = (port) =>
     type("wat");
     await sleep(1500);
     const paneText = () => tmux("capture-pane", "-p", "-t", session).stdout;
-    check("wat reaches the panel", /panel/.test(paneText()), paneText().trim().split("\n").pop());
+    // "wat → panel" is printed only once the app has taken the ask (not "can't reach the panel").
+    check("wat reaches the panel", /wat → panel/.test(paneText()), paneText().trim().split("\n").slice(-2).join(" / "));
     check("opening the panel clears the duck's notice", (await duck()) === null);
     const kill = win.getByRole("button", { name: /Kill it and rerun/ });
     await kill.waitFor({ timeout: 25000 }).catch(() => {});

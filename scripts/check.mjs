@@ -150,7 +150,8 @@ if (want("e2e")) {
   const missing = ["tmux", "git"].filter((b) => !has(b));
   if (missing.length) report({ name: "e2e", ok: false, ms: 0 }, `needs ${missing.join(" and ")}`);
   else {
-    let cmd = `pnpm --filter @wat/panel build && node evals/electron-e2e.cjs`;
+    // The e2e types the real `wat` (packages/cli/dist, not committed) into a terminal: build both.
+    let cmd = `pnpm --filter @wat/cli build && pnpm --filter @wat/panel build && node evals/electron-e2e.cjs`;
     if (!process.env.DISPLAY && process.platform === "linux") {
       if (has("xvfb-run")) cmd = `xvfb-run -a -s "-screen 0 1280x900x24" sh -c '${cmd}'`;
       else console.log(paint(33, "      no DISPLAY and no xvfb-run: the e2e will likely fail to open a window"));

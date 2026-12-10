@@ -212,7 +212,7 @@ async function once(n, live) {
       const frames = { n: gaps.length, worst: gaps.length ? Math.max(...gaps) : null, dropped: gaps.filter((g) => g > 34).length };
       return { ok: cli.status === 0, cliMs, slot: rel("slot"), screen: rel("screen"), content: rel("content"), data: rel("data"), done: rel("done"), cost: delta(m0, m1), longtasks: n, longMs, frames, model: { firstToken: h.firstToken ?? null, firstPaint: h.firstPaint ?? null } };
     };
-    r.disk = await ask(["what's eating my disk"], '[aria-label="Folders by size"]', `All ${JUNK} folders`);
+    r.disk = await ask(["what's eating my disk"], '[aria-label="Folders by size"]', `Show all ${JUNK}`);
     await sleep(1000); // let the draw-on finish
 
     // ── render cost: DiskMap with 70 folders ──
@@ -232,7 +232,7 @@ async function once(n, live) {
       return { wall, rows, ...delta(m0, m1) };
     };
     r.render = {
-      showAll: await press(`^All ${JUNK} folders$`),
+      showAll: await press(`^Show all ${JUNK}$`),
       none: await press("^Nothing$"),
       everything: await press("^Everything$"),
     };

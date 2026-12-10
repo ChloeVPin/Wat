@@ -79,11 +79,12 @@ describe("open_url and clipboard_copy", () => {
   });
 
   it("clipboard_copy reports honestly and never logs the text", async () => {
-    const res = await tools.clipboard_copy({ text: "API_TOKEN=supersecretvalue123" });
+    const text = "API_TOKEN=supersecretvalue123";
+    const res = await tools.clipboard_copy({ text });
     expect(typeof res.ok).toBe("boolean");
     const log = existsSync(path.join(sb.watHome, "actions.jsonl")) ? readFileSync(path.join(sb.watHome, "actions.jsonl"), "utf8") : "";
     expect(log).not.toContain("supersecretvalue123");
-    if (res.ok) expect((await listActions()).at(-1)).toMatchObject({ tool: "clipboard_copy", args: { chars: 28 } });
+    if (res.ok) expect((await listActions()).at(-1)).toMatchObject({ tool: "clipboard_copy", args: { chars: text.length } });
   });
 });
 

@@ -322,6 +322,46 @@ flow("disk: trash fails", [], async (t, g) => {
   t.ok(!(await g.sees("freed")), "never claims space was freed");
   t.eq((await g.machine()).junk.length, before.junk.length, "every folder is still there");
 }).query = "&fail-tool=trash_paths";
+flow("disk: from the keys alone: k/j move between rows, Space flips a tick, 1 only arms, Esc disarms, Enter twice frees the pick", [], async (t, g) => {
+  const before = await g.machine();
+  const key = async (k) => (await g.page.keyboard.press(k), g.page.waitForTimeout(200));
+  const at = () => g.page.evaluate(() => ({ name: document.activeElement?.getAttribute("aria-label") ?? "", checked: document.activeElement?.checked ?? null }));
+  const free = g.screen.locator("[data-wat-primary]");
+  // The first key only shows where focus is (the yellow button); the next ones move it.
+  await key("k");
+  await key("k");
+  const a = await at();
+  await key("k");
+  const b = await at();
+  await key("j");
+  t.ok(/, [\d.]+ [KMG]B$/.test(a.name) && b.name !== a.name && (await at()).name === a.name, `k and j move between folder rows and back (${a.name} / ${b.name})`);
+  await key(" ");
+  t.eq((await at()).checked, !a.checked, "Space flips the focused row's tick");
+  t.ok(!/41\.2 GB/.test((await free.textContent()) ?? ""), "the yellow button's amount follows the tick");
+  const h = await free.locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
+  await key("1");
+  t.eq(await g.phase(h), "confirm", "1 presses the numbered button, which only asks");
+  await key("Escape");
+  t.eq(await g.phase(h), "idle", "Esc takes the question back");
+  t.eq((await g.mutations()).length, 0, "nothing ran on the way");
+  await key("Enter");
+  t.eq(await g.phase(h), "confirm", "Enter asks again");
+  await beat(g);
+  if ((await g.phase(h)) === "confirm") g.confirmed++; // a confirm given from the keyboard counts like a click
+  await key("Enter");
+  const call = await g.settled("trash_paths");
+  const sent = [...(call?.args.paths ?? [])].sort();
+  const stale = STALE(before);
+  // The row's label starts with its folder's project ("tauri-notes target, 2.4 GB").
+  const row = (p) => before.junk.find((j) => j.path === p);
+  if (a.checked) {
+    const left = stale.filter((p) => !sent.includes(p));
+    t.ok(sent.every((p) => stale.includes(p)) && left.length === 1 && a.name.startsWith(row(left[0])?.project ?? "\0"), `exactly the old folders but the unticked one go (kept: ${left.join(", ")})`);
+  } else {
+    const added = sent.filter((p) => !stale.includes(p));
+    t.ok(stale.every((p) => sent.includes(p)) && added.length === 1 && a.name.startsWith(row(added[0])?.project ?? "\0"), `the old folders and the ticked one go (added: ${added.join(", ")})`);
+  }
+});
 
 /* BranchCleaner */
 const MERGED_API = ["fix/webhook-retry", "feat/rate-limit", "chore/drizzle-bump"];

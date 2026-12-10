@@ -11,7 +11,7 @@
     "visual": "node evals/visual.cjs",
     "visual:update": "node evals/visual.cjs --update",
     "flows": "node evals/flows.cjs",
-    "e2e": "pnpm --filter @wat/panel build && node evals/electron-e2e.cjs",
+    "e2e": "pnpm --filter @wat/cli build && pnpm --filter @wat/panel build && node evals/electron-e2e.cjs",
     "eval": "pnpm --filter @wat/evals eval",
     "eval:gate": "pnpm --filter @wat/evals gate"
   },

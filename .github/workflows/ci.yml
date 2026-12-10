@@ -43,10 +43,11 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      # A virtual display and a terminal for the e2e, lsof for its port lookups, and the one font
-      # the visual check pins for symbols the bundled fonts don't have (evals/visual.cjs).
+      # A virtual display and a terminal for the e2e, lsof for its port lookups, zsh and fish so the
+      # CLI's hook tests run in every shell wat supports (each is skipped when its shell is missing),
+      # and the one font the visual check pins for symbols the bundled fonts don't have (evals/visual.cjs).
       - name: System tools
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb tmux lsof fonts-dejavu-core
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb tmux lsof zsh fish fonts-dejavu-core
 
       - name: Electron and Playwright downloads cache
         uses: actions/cache@v4
