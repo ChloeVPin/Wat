@@ -10,8 +10,20 @@ How to try it, the safety rules and the checks: `README.md`.
   gate, 156 visual states, every flow on the demo machine (keyboard-only included), and the real
   Electron app end to end in tmux (25 checks).
 - Live model (an OpenAI-compatible reasoning model, low effort), all 49 fixtures: 49/49 pass, every
-  first answer passed (no repair or fallback needed). Median first paint 9.3 s, nearly all of it the
-  model's own first token (9.1 s): half the screens start within 7 s, a few waited 40 s to 4 min.
+  first answer passed (no repair or fallback needed). "First paint" (the panel's footer, the eval)
+  now means the screen's first real words were on show, not its first line of program: median 5.0 s,
+  p90 21.3 s (first token 4.0 / 17.3 s, whole answer 6.3 / 22.5 s, one run at 07:18 UTC). Nearly all
+  of it is the provider's reasoning (3.2 / 16.7 s); wat held words back 0.0 s on every fixture. A
+  screen built from live data (undo, disk, ports...) has words only once its program is whole and its
+  reads run, so the wait line keeps counting while it is written. The live eval (`cd evals && npx tsx
+  run.ts`) prints where the time goes, median / p90 per stage.
+- Early text: the words of a statement still streaming (title, cause, evidence, a question) show
+  before the statement is complete, cut just before its first button, Query or Mutation, so nothing
+  that acts reaches the renderer before the guard has passed its whole statement (unit tests in
+  `harness.test.ts`, including an unsafe inline button whose words show but which never does).
+- Reasoning effort, same time, same 49 fixtures: low 49/49 first answers right; minimal no faster
+  (median first token 4.9 vs 4.8 s, p90 18.7 vs 19.1 s) and two first answers needed a repair. The
+  provider ignores reasoning budgets and refuses "none". Low stays the default.
 - Keys meant for the terminal never act, and stopping a process always asks, naming it: unit tests for
   the key gate; flows (a burst typed as the panel appears presses nothing, a key arms anything but a
   copy, the port fix asks "Stop old-landing?" with node · pid); the Electron e2e (all pass: `wat` shows
@@ -42,7 +54,8 @@ How to try it, the safety rules and the checks: `README.md`.
 **Known gaps**
 - No packaged app (.dmg, signing, start at login): the desktop app runs from a clone.
 - A slow model is the slowest part: the panel counts the wait, but a reasoning model's first token
-  can take tens of seconds. No faster default model or provider was chosen or measured here.
+  can take tens of seconds (p90 17 s on the tested provider, from long reasoning on a few fixtures;
+  lower effort did not help). No faster default model or provider was chosen or measured here.
 - The GIF screen shows the film strip and the size, not a frame of the clip itself.
 - `command_rerun` types into tmux (default server), iTerm2 and Terminal.app. In kitty, WezTerm,
   Zellij, Ghostty, VS Code, or tmux on a custom socket, it copies the command to the clipboard

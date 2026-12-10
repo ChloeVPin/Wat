@@ -202,10 +202,14 @@ function screenDrawn(lang: string): boolean {
  * How long a screen has been on its way with nothing of it on show, in whole seconds, once that
  * is long enough to wonder whether anything is happening: a reasoning model can think for half a
  * minute before it writes a word. `writing`: the model has started (wat is waiting for the first
- * whole piece of the screen). 0 otherwise.
+ * real words of the screen: a screen built from live data has none until its program is whole and
+ * its Queries have run). 0 otherwise.
  */
 function useWaited(session: Session | null): { secs: number; writing: boolean } {
-  const waiting = !!session?.streaming && !session.error && !screenDrawn(session.lang);
+  // Until the screen's first words are on show (sessions.ts times that); a session nothing times
+  // (the gallery's) counts until its screen component is in the program.
+  const shown = session?.firstPaintMs != null || (!session?.startedAt && screenDrawn(session?.lang ?? ""));
+  const waiting = !!session?.streaming && !session.error && !shown;
   const id = session?.id;
   const [secs, setSecs] = useState(0);
   useEffect(() => {
