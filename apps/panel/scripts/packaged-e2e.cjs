@@ -350,7 +350,7 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
       // (counted, not matched: `clear` leaves tmux's scrollback on macOS, where the last run's
       // lines would answer at once)
       type("clear");
-      tmux("clear-history", "-t", "proof");
+      await until(() => (tmux("clear-history", "-t", "proof"), !/Address already in use|wat → panel/.test(pane())), 5000);
       const busy = count(/Address already in use/g), handed = count(/wat → panel|can't reach/g);
       type(serve);
       await until(() => count(/Address already in use/g) > busy, 15000);
