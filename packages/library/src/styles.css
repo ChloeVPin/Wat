@@ -274,3 +274,26 @@ html[data-still] path[pathLength] { stroke-dasharray: none !important; }
 @keyframes wat-film-run { to { transform: translateX(-24px); } }
 /* Standup: the summary is a ruled note; each 22px line of text sits on its rule, and the rules scroll with it. */
 .wat-note { background-image: repeating-linear-gradient(to bottom, transparent 0 21px, color-mix(in srgb, var(--ink) 11%, transparent) 21px 22px); background-attachment: local; }
+
+/* ---- Git (CommitUndo, BranchCleaner) ---- */
+/* An undone commit is lifted off the stack by its corner and flies off the page; the sheets that
+   were under it go with it, so the note that was below is what is left. */
+.wat-git-peel { transform-origin: 0 0; animation: wat-git-peel 600ms cubic-bezier(0.45, 0, 0.7, 0.35) 300ms both; }
+@keyframes wat-git-peel {
+  0% { transform: none; }
+  24% { transform: rotate(-2.5deg) translate(-2px, -8px); filter: drop-shadow(0 8px 6px rgb(0 0 0 / 0.14)); }
+  /* Paper stays opaque while it flies; it only fades once it is almost off the page. */
+  80% { opacity: 1; }
+  100% { transform: rotate(14deg) translate(125%, -18px); filter: drop-shadow(0 8px 6px rgb(0 0 0 / 0.1)); opacity: 0; }
+}
+.wat-git-sheet-out { animation: wat-fade-out 200ms ease-in 360ms forwards; }
+/* A revert is a new note slapped on top of the old one. */
+.wat-git-drop { animation: wat-git-drop 460ms cubic-bezier(0.3, 0.7, 0.3, 1) both; }
+@keyframes wat-git-drop {
+  0% { opacity: 0; transform: translate(10px, -22px) rotate(-4deg) scale(1.03); }
+  55% { opacity: 1; transform: translate(0, 1px) rotate(0.5deg) scale(1); }
+  100% { transform: none; }
+}
+/* An amended message is written in, left to right, under the struck-out one. */
+.wat-git-write { animation: wat-git-write 520ms cubic-bezier(0.4, 0.1, 0.4, 1) 300ms both; }
+@keyframes wat-git-write { from { clip-path: inset(-0.3em 100% -0.3em -0.3em); } to { clip-path: inset(-0.3em -0.3em -0.3em -0.3em); } }

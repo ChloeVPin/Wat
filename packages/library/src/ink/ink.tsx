@@ -330,7 +330,8 @@ export function InkCheck({ checked, onChange, label, disabled }: { checked: bool
   const toggled = useRef(false);
   if (checked !== mounted.current) toggled.current = true;
   const box = useMemo(() => [roughPath(roundRect(2, 2, 16, 16, 4), { seed: s, roughness: 0.8, stroke: INK, strokeWidth: 1.5, fill: checked ? HL : undefined, fillStyle: "solid" })], [s, checked]);
-  const mark = useMemo(() => (checked ? [draw.linear([[5, 10], [9, 14], [18, 2]], { seed: s, roughness: 0.6, stroke: INK, strokeWidth: 2.2 })] : []), [s, checked]);
+  // The tick sits on the yellow fill, so it is dark ink in both themes (light ink on yellow is hard to see).
+  const mark = useMemo(() => (checked ? [draw.linear([[5, 10], [9, 14], [18, 2]], { seed: s, roughness: 0.6, stroke: "#262a33", strokeWidth: 2.2 })] : []), [s, checked]);
   return (
     <span className={cn("relative inline-block size-5 shrink-0", disabled && "opacity-40")}>
       <svg viewBox="0 0 20 20" className="size-5 overflow-visible" aria-hidden="true">

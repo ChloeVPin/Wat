@@ -1,13 +1,95 @@
-import { useEffect, useRef, useState } from "react";
-import { action, defineComponent, useIsStreaming } from "@openuidev/react-lang";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { action, defineComponent, useIsQueryLoading, useIsStreaming } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { timeAgo } from "@wat/tools/format";
 import { cn } from "cn";
 import { arr, bool, mutation, nodes, obj, oneOf, str } from "../util";
-import { InkBox, PenCircle, RED, Strike } from "../ink/ink";
-import { InkPlaceholder } from "../ink/ink";
-import { Check, Lede, Page, RunButton, RunOutcome, Skeleton, Title, type Outcome } from "./shared";
+import { InkBox, PenCircle, RED, SOFT, Strike } from "../ink/ink";
+import { Check, Cmd, Lede, Page, RunButton, RunOutcome, Skeleton, Title, useSettled, type Outcome } from "./shared";
 import { Notice } from "./basics";
+
+/* ---- Motion helpers (BranchCleaner uses them too) ---------------------------------- */
+
+/** No motion: reduced motion asked for, or the gallery's frozen mode (html[data-still]). */
+export const still = () =>
+  typeof window === "undefined" || !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || document.documentElement.hasAttribute("data-still");
+
+/** Runs `fn` after `ms`, or at once when nothing moves. Returns the cancel. */
+export function later(fn: () => void, ms: number): () => void {
+  if (still()) {
+    fn();
+    return () => {};
+  }
+  const t = setTimeout(fn, ms);
+  return () => clearTimeout(t);
+}
+
+/**
+ * True once `on` has held for `ms`. Screens use it to stop waiting for a query that looks
+ * unanswered: the Query's empty default and an empty answer look the same.
+ */
+export function useAfter(on: boolean, ms: number): boolean {
+  const [past, setPast] = useState(false);
+  useEffect(() => {
+    if (!on || past) return;
+    const t = setTimeout(() => setPast(true), ms);
+    return () => clearTimeout(t);
+  }, [on, past, ms]);
+  return past;
+}
+
+/**
+ * Animates its own height whenever what is inside grows or shrinks, so the page below glides
+ * instead of jumping (a title that loses a line, a stack of notes that gets shorter, a button
+ * that becomes a one-line receipt). Only while `on`: the first draw of a screen is not animated.
+ * `clip` hides what sticks out above or below; "moving" only while the height is changing, so
+ * blocks that grow don't spill over the ones below and drawn strokes aren't cut once it is still.
+ */
+export function Glide({ on, clip, children, className }: { on: boolean; clip?: boolean | "moving"; children: ReactNode; className?: string }) {
+  const outer = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const live = useRef(on);
+  live.current = on;
+  useLayoutEffect(() => {
+    const o = outer.current;
+    const i = inner.current;
+    if (!o || !i || typeof ResizeObserver === "undefined") return;
+    let last = i.offsetHeight;
+    let anim: Animation | null = null;
+    const ro = new ResizeObserver(() => {
+      const h = i.offsetHeight;
+      if (h === last) return;
+      // Layout is clean inside a ResizeObserver callback, so reading the animated height is free.
+      const from = anim ? o.getBoundingClientRect().height : last;
+      last = h;
+      anim?.cancel();
+      anim = null;
+      o.style.overflowY = "";
+      if (!live.current || still() || typeof o.animate !== "function") return;
+      if (clip === "moving") o.style.overflowY = "clip";
+      anim = o.animate([{ height: `${from}px` }, { height: `${h}px` }], { duration: 320, easing: "cubic-bezier(0.3, 0.7, 0.3, 1)" });
+      anim.onfinish = () => {
+        anim = null;
+        o.style.overflowY = "";
+      };
+    });
+    ro.observe(i);
+    return () => {
+      ro.disconnect();
+      anim?.cancel();
+    };
+  }, [clip]);
+  return (
+    <div ref={outer} className={cn(clip === true && "[overflow-y:clip]", className)}>
+      {/* flow-root keeps the children's margins inside, so the measured height is the drawn one */}
+      <div ref={inner} className="flow-root">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/* ---- The commit ---------------------------------------------------------------------- */
 
 const EFFECTS = ["keep-staged", "keep-unstaged", "message-only", "discard", "revert"] as const;
 type Effect = (typeof EFFECTS)[number];
@@ -20,6 +102,13 @@ const FATE: Record<Effect, string> = {
   discard: "Commit and its changes leave your files. A backup ref keeps them recoverable.",
   revert: "History is kept. A new commit reverses this one, safe for a branch others pulled.",
 };
+
+type CommitRow = { sha: string; short: string; subject: string; at: string; pushed: boolean; files: { path: string; status: string; secret: boolean }[] };
+
+/** The commit the screen is about, for the options' confirm step. */
+const Target = createContext<CommitRow | null>(null);
+
+const shorten = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
 
 export const UndoOption = defineComponent({
   name: "UndoOption",
@@ -38,6 +127,9 @@ export const UndoOption = defineComponent({
   component: ({ props }) => {
     const effect = oneOf(props.effect, EFFECTS, "keep-staged");
     const recommended = bool(props.recommended);
+    const target = useContext(Target);
+    const discard = effect === "discard";
+    const files = target?.files.length ?? 0;
     return (
       <li className="flex flex-col gap-1">
         <span className="sr-only">{FATE[effect]}</span>
@@ -45,9 +137,17 @@ export const UndoOption = defineComponent({
           label={str(props.label, "…")}
           command={str(props.command)}
           action={props.action}
-          kind={effect === "discard" ? "danger" : recommended ? "primary" : "secondary"}
+          kind={discard ? "danger" : recommended ? "primary" : "secondary"}
           result={props.result ? mutation(props.result) : undefined}
-          confirm={str(props.confirm) || (effect === "discard" ? "Discard these changes? A backup ref is saved first." : undefined)}
+          confirm={str(props.confirm) || (discard ? "Discard it and its changes?" : undefined)}
+          // Exactly what the second click touches: this commit and the changes in its files.
+          confirmDetail={
+            discard && target ? (
+              <>
+                Drops “{shorten(target.subject, 40)}” and its changes{files ? ` to ${files} ${files === 1 ? "file" : "files"}` : ""}. A backup ref keeps a copy.
+              </>
+            ) : undefined
+          }
           doneLabel={str(props.doneLabel) || undefined}
           primaryKey={recommended}
         />
@@ -55,8 +155,6 @@ export const UndoOption = defineComponent({
     );
   },
 });
-
-type CommitRow = { sha: string; short: string; subject: string; at: string; pushed: boolean; files: { path: string; status: string; secret: boolean }[] };
 
 function readCommits(v: unknown): CommitRow[] {
   return arr(obj(v).commits)
@@ -79,6 +177,102 @@ function readCommits(v: unknown): CommitRow[] {
 const list = (names: string[]) =>
   names.length <= 1 ? names[0] ?? "" : names.length === 2 ? names.join(" and ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
 
+const statusWord = (s: string) => (s === "A" ? "added" : s === "D" ? "deleted" : s === "R" ? "renamed" : "modified");
+
+/** A red rubber stamp in the corner of a note. */
+function Stamp({ children }: { children: ReactNode }) {
+  return (
+    <InkBox stroke={RED} weight={1.4} radius={4} className="mt-1 shrink-0 rotate-[5deg] px-1.5 text-[12px] leading-[20px] font-bold tracking-[0.08em] text-pen uppercase">
+      {children}
+    </InkBox>
+  );
+}
+
+/** The sheets underneath a note: the commits before it, peeking out. Paper-filled so they hide each other's edges. */
+function Sheets({ commits, className, animate = true }: { commits: CommitRow[]; className?: string; animate?: boolean }) {
+  return (
+    <>
+      {commits.slice(0, 2).map((c, i) => (
+        <InkBox
+          key={c.sha}
+          fill="wash"
+          tone="var(--paper)"
+          stroke={SOFT}
+          weight={1.1}
+          radius={6}
+          animate={animate}
+          className={cn("absolute inset-0", className)}
+          style={{ transform: `translate(${(i + 1) * 7}px, ${(i + 1) * 6}px) rotate(${i ? 1 : -0.4}deg)`, zIndex: -1 - i }}
+          aria-hidden="true"
+        />
+      ))}
+    </>
+  );
+}
+
+/** One commit as a note stuck on the page: its message, when, and (on the top note) its files. */
+function Note({
+  c, files, secrets, struck, reworded, pushed, className, style, animate = true,
+}: {
+  c: CommitRow; files?: boolean; secrets?: boolean; struck?: boolean; reworded?: string; pushed?: boolean; className?: string; style?: CSSProperties; animate?: boolean;
+}) {
+  const when = c.at ? timeAgo(c.at) : "";
+  return (
+    <InkBox fill="wash" tone="var(--hl-wash)" radius={6} animate={animate} className={cn("px-5 py-4", className)} style={style}>
+      <div className="flex items-start justify-between gap-3">
+        <p className="min-w-0 text-xl leading-snug font-bold [overflow-wrap:anywhere]">
+          {struck ? <Strike>{c.subject}</Strike> : c.subject}
+          {reworded && (
+            // The new message, written in under the struck one.
+            <span className="wat-git-write block text-foreground">
+              {reworded}
+            </span>
+          )}
+        </p>
+        {pushed && <Stamp>pushed</Stamp>}
+      </div>
+      <p className="mt-1 font-mono text-xs text-foreground/55">
+        {c.short}
+        {when && <span> · {when}</span>}
+      </p>
+      {files && c.files.length > 0 && (
+        <ul className="mt-2.5 flex flex-col gap-1" aria-label="Files in this commit">
+          {c.files.slice(0, 5).map((f) => (
+            <li key={f.path} className="flex min-h-[22px] items-center gap-3 font-mono text-[13px]">
+              {f.secret && secrets ? (
+                <>
+                  {/* margin as wide as the ring is drawn outside the word */}
+                  <PenCircle className="ml-[7px] font-bold text-foreground">{f.path}</PenCircle>
+                  <span className="ml-1 font-sans text-[15px] font-semibold text-pen">secrets!</span>
+                </>
+              ) : (
+                <span className="truncate text-foreground/70">{f.path}</span>
+              )}
+              <span className="sr-only">, {statusWord(f.status)}</span>
+            </li>
+          ))}
+          {c.files.length > 5 && <li className="font-sans text-sm text-foreground/60">and {c.files.length - 5} more</li>}
+        </ul>
+      )}
+    </InkBox>
+  );
+}
+
+/** A small tab pinned above the stack naming the branch: it stays put when the top note leaves. */
+function BranchTag({ name }: { name: string }) {
+  return (
+    <span className="absolute -top-3 left-3.5 z-[3]" aria-hidden="true">
+      <InkBox fill="wash" tone="var(--paper)" stroke={SOFT} weight={1.1} radius={4} className="px-1.5 font-mono text-[11px] leading-[20px] text-muted-foreground">
+        {name}
+      </InkBox>
+    </span>
+  );
+}
+
+/* Timings (ms) of an undone commit leaving: struck through, then peeled off the stack (styles.css). */
+const PEEL_END = 900;
+const PEEL_SWAP = PEEL_END + 20;
+
 export const CommitUndo = defineComponent({
   name: "CommitUndo",
   description:
@@ -90,8 +284,14 @@ export const CommitUndo = defineComponent({
   }),
   component: ({ props, renderNode }) => {
     const streaming = useIsStreaming();
+    const loading = useIsQueryLoading();
+    const settled = useSettled();
     const log = obj(props.log);
     const commits = readCommits(props.log);
+    // git_log always answers with the branch; the Query's default ({commits: []}) has none, and
+    // is not an answer. (Queries can still be in flight once the screen counts as settled.)
+    const answered = commits.length > 0 || !!str(log.branch) || props.log === undefined;
+    const gaveUp = useAfter(settled, 5000);
     const options = nodes(props.options, "UndoOption");
     const notes = nodes(props.notes, "Notice");
 
@@ -103,146 +303,190 @@ export const CommitUndo = defineComponent({
 
     const [outcome, setOutcome] = useState<Outcome | null>(null);
     const doneOption = outcome?.phase === "done" ? options.find((o) => str(o.props.label) === outcome.label) : undefined;
-    const stillThere = !!target && commits.some((c) => c.sha === target.sha);
     const doneEffect = doneOption ? oneOf(doneOption.props.effect, EFFECTS, "keep-staged") : null;
-    const undone = !!doneOption && (doneEffect === "message-only" || doneEffect === "revert" || !stillThere);
+    const stillThere = !!target && commits.some((c) => c.sha === target.sha);
+    const rewrites = doneEffect === "message-only" || doneEffect === "revert";
 
-    // An undone commit is struck through, then peeled off the stack, leaving the one before it
-    // on top: which is exactly where the branch now points.
-    const leaving = undone && doneEffect !== "message-only" && doneEffect !== "revert";
-    const [peeled, setPeeled] = useState(false);
+    // An option that worked but left the commit where it was (it only untracked a file, or
+    // the log was never read again) still finishes the screen, once the log has had its chance.
+    const [waited, setWaited] = useState(false);
     useEffect(() => {
-      if (!leaving) return;
-      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-      const t = setTimeout(() => setPeeled(true), reduced ? 0 : 1500);
-      return () => clearTimeout(t);
-    }, [leaving]);
+      if (!doneOption || loading || waited) return;
+      return later(() => setWaited(true), 600);
+    }, [!!doneOption, loading, waited]); // eslint-disable-line react-hooks/exhaustive-deps
+    const finished = !!doneOption && (rewrites || !stillThere || waited);
+    // The commit left the branch: it is struck through and peeled off the stack, leaving the
+    // one before it on top, which is exactly where the branch now points.
+    const gone = finished && !rewrites && !stillThere;
+    const [peeled, setPeeled] = useState(false);
+    useEffect(() => (gone ? later(() => setPeeled(true), PEEL_SWAP) : undefined), [gone]);
 
     if (!target) {
+      if (settled && !streaming && (answered || gaveUp)) {
+        return (
+          <Page>
+            <header className="flex flex-col gap-1.5">
+              <Title>Nothing to undo</Title>
+              <Lede>wat found no commits here.</Lede>
+            </header>
+          </Page>
+        );
+      }
+      // Pencil lines where the title and the note will be, shaped like them.
       return (
         <Page aria-busy="true">
-          <header className="flex flex-col gap-2">
+          <header className="flex flex-col gap-2.5 pt-1">
             <Skeleton w="70%" h={22} />
             <Skeleton w="50%" />
           </header>
-          <InkPlaceholder className="h-28 w-full" />
-          <InkPlaceholder className="h-12 w-full" />
+          <InkBox dashed stroke="color-mix(in srgb, var(--ink-soft) 50%, transparent)" weight={1.2} radius={6} className="mx-3 mt-1 mb-3 flex -rotate-1 animate-pulse flex-col gap-3 px-5 py-5" aria-hidden="true">
+            <Skeleton w="38%" h={16} />
+            <Skeleton w="56%" h={8} />
+            <Skeleton w="44%" h={8} />
+          </InkBox>
+          <InkBox dashed stroke="color-mix(in srgb, var(--ink-soft) 50%, transparent)" weight={1.2} radius={12} className="h-12 animate-pulse" aria-hidden="true" />
           <span className="sr-only">{streaming ? "Building the screen" : "Reading the last commits"}</span>
         </Page>
       );
     }
 
     const secrets = target.files.filter((f) => f.secret).map((f) => f.path);
-    const upstream = str(log.upstream);
+    const upstream = str(log.upstream) || "the remote";
     const branch = str(log.branch);
+    const rest = commits.filter((c) => c.sha !== target.sha);
+    // After a revert or an amend the log's top is the new commit.
+    const head = commits[0];
+    const revertNote = finished && doneEffect === "revert" && head && head.sha !== target.sha ? head : null;
+    const reworded = finished && doneEffect === "message-only" && head && head.subject !== target.subject ? head.subject : "";
+    // Below the note: the commits before it (or, after a revert, the ones before the reverted one).
+    const under = rest.filter((c) => c.sha !== revertNote?.sha);
 
-    let title: string;
-    let lede: string;
-    if (undone) {
+    let title: ReactNode;
+    let lede: ReactNode = "";
+    let alarm = false;
+    if (finished) {
       title =
-        doneEffect === "message-only" ? "Message fixed." : doneEffect === "revert" ? "Reverted with a new commit." : doneEffect === "discard" ? "Commit discarded." : "Commit undone.";
-      lede =
-        doneEffect === "discard"
-          ? "A backup ref holds the old commit if you want it back."
-          : doneEffect === "keep-staged"
-            ? "Every change is still here, staged."
-            : doneEffect === "keep-unstaged"
-              ? "Every change is still in your files."
-              : "";
+        str(doneOption!.props.doneLabel) ||
+        (doneEffect === "message-only" ? "Message fixed" : doneEffect === "revert" ? "Reverted" : doneEffect === "discard" ? "Commit discarded" : gone ? "Commit undone" : "Done");
+      const backup = str(mutation(doneOption!.props.result).data.backupRef);
+      if (gone && doneEffect === "discard")
+        lede = backup ? (
+          <>
+            A copy is kept at <Cmd prompt={false} className="text-[13px] text-foreground/80">{backup}</Cmd> if you want it back.
+          </>
+        ) : (
+          "A backup ref keeps a copy if you want it back."
+        );
+      else if (gone) lede = doneEffect === "keep-staged" ? "Every change is still here, staged." : "Every change is still in your files.";
+      else if (doneEffect === "message-only") lede = "Same changes, new message.";
+      else if (doneEffect === "revert") lede = "A new commit reverses it. Push it when you're ready.";
+      else if (secrets.length && target.pushed) {
+        lede = `The keys are still in its history on ${upstream}, so rotate them.`;
+        alarm = true;
+      }
     } else if (secrets.length) {
-      title = `Your last commit includes ${list(secrets)}.`;
-      lede = target.pushed
-        ? `It was pushed to ${upstream || "the remote"}, so treat those keys as leaked and rotate them. Then stop tracking the files; they stay on your disk.`
-        : "Not pushed yet, so nothing has left this machine.";
+      title = `Your last commit includes ${list(secrets)}`;
+      lede = target.pushed ? `It's on ${upstream}, so treat the keys as leaked and rotate them.` : "Not pushed yet, so nothing has left this machine.";
+      alarm = target.pushed;
     } else {
       title = "Undo your last commit";
-      lede = target.pushed
-        ? `It's already on ${upstream || "the remote"}, so rewriting it would break anyone who pulled. Reverting is the safe way.`
-        : "It hasn't been pushed, so it can be undone without anyone noticing.";
+      lede = target.pushed ? `It's on ${upstream}, so rewriting it would break anyone who pulled.` : "Not pushed yet, so nobody else has it.";
     }
 
-    const rest = commits.filter((c) => c.sha !== target.sha).slice(0, 5);
+    const enter = "motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_both]";
+    // Notes explain the choice; once it is made only warnings still matter.
+    const keptNotes = finished ? notes.filter((n) => str(n.props.kind) === "warning") : notes;
+    const foldedNotes = finished ? notes.filter((n) => str(n.props.kind) !== "warning") : [];
 
-    const gone = undone && doneEffect !== "message-only" && doneEffect !== "revert";
     return (
       <RunOutcome.Provider value={setOutcome}>
-      <Page data-tone={undone ? "ok" : secrets.length ? "bad" : "info"}>
-        <header className="flex flex-col gap-1.5">
-          <Title aria-live="polite" className="flex items-start gap-2">
-            {undone && <Check className="mt-1 size-6 shrink-0" />}
-            {title}
-          </Title>
-          {lede && <Lede className={cn(!undone && secrets.length > 0 && target.pushed && "text-destructive")}>{lede}</Lede>}
-        </header>
-
-        {/* The commit as a note stuck on the page, with the ones before it peeking out behind. */}
-        {gone && peeled ? (
-          <div className="relative isolate mx-3 mt-1 mb-3" aria-label={`Now on top of ${branch || "this branch"}`}>
-            {rest.slice(1, 3).map((c, i) => (
-              <InkBox key={c.sha} stroke="var(--ink-soft)" weight={1.1} radius={6} className="absolute inset-0" style={{ transform: `translate(${(i + 1) * 7}px, ${(i + 1) * 7}px) rotate(${i ? 1.2 : -0.6}deg)`, zIndex: -1 - i }} aria-hidden="true" />
-            ))}
-            {rest[0] ? (
-              <InkBox fill="wash" tone="var(--hl-wash)" radius={6} className="wat-row-in rotate-[-0.6deg] px-5 py-4">
-                <p className="flex items-baseline justify-between gap-3">
-                  <span className="truncate text-xl font-bold">{rest[0].subject}</span>
-                  <span className="shrink-0 font-mono text-xs text-muted-foreground">{rest[0].short}</span>
-                </p>
-              </InkBox>
+      <Target.Provider value={target}>
+      <Page data-tone={finished ? "ok" : secrets.length ? "bad" : "info"}>
+        <Glide on={finished} clip>
+          <header className="flex flex-col gap-1.5">
+            {finished ? (
+              <Title key="done" role="status" className={cn("flex items-start gap-2", enter)}>
+                <Check className="mt-1 size-6 shrink-0" />
+                <span>{title}</span>
+              </Title>
             ) : (
-              <InkBox dashed stroke="var(--ink-soft)" radius={6} className="h-16" aria-label="No commits left on this branch" />
+              <Title key="ask">{title}</Title>
+            )}
+            {lede && (
+              <Lede key={finished ? "lede-done" : "lede-ask"} className={cn("text-balance", alarm && "text-destructive", finished && enter, finished && "[animation-delay:80ms]")}>
+                {lede}
+              </Lede>
+            )}
+          </header>
+        </Glide>
+
+        <Glide on={finished}>
+          {/* The commit as a note stuck on the page, with the ones before it peeking out behind. */}
+          <div className="relative isolate mx-3 mt-2 mb-3" aria-label={gone ? `Now on top of ${branch || "this branch"}` : `Last commit on ${branch || "this branch"}`}>
+            {branch && <BranchTag name={branch} />}
+            {!peeled && <Sheets commits={under} className={gone ? "wat-git-sheet-out" : undefined} />}
+            {gone && (
+              // What the branch points at now: under the leaving note from the start, so it is
+              // uncovered as the note lifts away, then it is the stack.
+              <div key="next" className={peeled ? "relative" : "absolute inset-x-0 top-0"} style={{ zIndex: 0 }}>
+                {rest[0] ? (
+                  <div className="relative isolate">
+                    <Sheets commits={rest.slice(1)} animate={false} />
+                    <Note c={rest[0]} animate={false} className="rotate-[-0.6deg]" />
+                  </div>
+                ) : (
+                  <InkBox dashed stroke={SOFT} radius={6} animate={false} className="flex h-16 items-center px-5 text-[15px] text-muted-foreground">
+                    No commits left on this branch
+                  </InkBox>
+                )}
+              </div>
+            )}
+            {!peeled && (
+              <Note
+                key="top"
+                c={target}
+                files
+                secrets={!gone}
+                struck={gone || !!reworded}
+                reworded={reworded}
+                pushed={target.pushed && !gone}
+                className={cn("-rotate-1", gone && "wat-git-peel")}
+                style={{ zIndex: 1 }}
+              />
+            )}
+            {revertNote && (
+              // The revert is a new commit, stuck on top of the one it reverses.
+              <div className="absolute -top-1.5 right-24 -left-1.5" style={{ zIndex: 2 }}>
+                <Note c={revertNote} className="wat-git-drop rotate-[1.2deg]" />
+              </div>
             )}
           </div>
-        ) : (
-        <div className="relative isolate mx-3 mt-1 mb-3" aria-label={`Last commit on ${branch || "this branch"}`}>
-          {rest.slice(0, 2).map((c, i) => (
-            <InkBox key={c.sha} stroke="var(--ink-soft)" weight={1.1} radius={6} className="absolute inset-0" style={{ transform: `translate(${(i + 1) * 7}px, ${(i + 1) * 7}px) rotate(${i ? 1.2 : -0.6}deg)`, zIndex: -1 - i }} aria-hidden="true" />
-          ))}
-          <InkBox fill="wash" tone="var(--hl-wash)" radius={6} className={cn("-rotate-1 px-5 py-4", gone && "wat-peel")} style={{ zIndex: 1 }}>
-            <p className="flex items-baseline justify-between gap-3">
-              {gone ? (
-                <Strike className="truncate text-xl font-bold">{target.subject}</Strike>
-              ) : (
-                <span className="truncate text-xl font-bold">{target.subject}</span>
-              )}
-              {(gone || target.pushed) && <span className={cn("shrink-0 text-sm font-semibold", gone ? "text-muted-foreground" : "text-pen")}>{gone ? "undone" : "pushed"}</span>}
-            </p>
-            {target.files.length > 0 && (
-              <ul className="mt-3 flex flex-col gap-2" aria-label="Files in this commit">
-                {target.files.slice(0, 5).map((f) => (
-                  <li key={f.path} className="flex items-center gap-3 font-mono text-[13px]">
-                    {f.secret && !undone ? (
-                      <>
-                        <PenCircle className="font-bold">{f.path}</PenCircle>
-                        <span className="ml-2 font-sans text-[15px] font-semibold text-pen">secrets!</span>
-                      </>
-                    ) : (
-                      <span className="truncate text-muted-foreground">{f.path}</span>
-                    )}
-                  </li>
-                ))}
-                {target.files.length > 5 && <li className="text-sm text-muted-foreground">and {target.files.length - 5} more</li>}
-              </ul>
-            )}
-          </InkBox>
-        </div>
-        )}
+        </Glide>
 
-        {notes.length > 0 && <div className="flex flex-col gap-2">{renderNode(notes)}</div>}
+        {(keptNotes.length > 0 || foldedNotes.length > 0) && (
+          <div className="flex flex-col gap-2">
+            {keptNotes.length > 0 && renderNode(keptNotes)}
+            {foldedNotes.length > 0 && (
+              <div className="wat-row-out" aria-hidden="true" inert>
+                <div className="flex flex-col gap-2">{renderNode(foldedNotes)}</div>
+              </div>
+            )}
+          </div>
+        )}
 
         {options.length > 0 ? (
           // Once it worked, the choices are rubbed out and the page closes up.
-          <div className={undone ? "wat-row-out" : undefined} aria-hidden={undone || undefined} inert={undone || undefined}>
+          <div className={finished ? "wat-row-out" : undefined} aria-hidden={finished || undefined} inert={finished || undefined}>
             <ul className="flex flex-col gap-3" aria-label="Ways to undo">
               {renderNode(options)}
             </ul>
           </div>
         ) : streaming ? (
-          <InkPlaceholder className="h-12 w-full" />
+          <InkBox dashed stroke="color-mix(in srgb, var(--ink-soft) 50%, transparent)" weight={1.2} radius={12} className="h-12 animate-pulse" aria-hidden="true" />
         ) : null}
       </Page>
+      </Target.Provider>
       </RunOutcome.Provider>
     );
   },
 });
-
-const statusWord = (s: string) => (s === "A" ? "added" : s === "D" ? "deleted" : s === "R" ? "renamed" : "modified");

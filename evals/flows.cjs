@@ -331,7 +331,8 @@ flow("branches: delete merged branches locally, then on origin, each asked first
   const b = api.getByRole("button", { name: /^Delete 3 branches/ });
   const h = await b.locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
   await g.press(h);
-  t.ok(await g.sees("Delete 3 local branches in api?"), "asks, naming the count and the repo");
+  t.ok(await g.sees("Delete 3 local branches?"), "asks, naming the count");
+  t.ok(await g.sees("chore/drizzle-bump in api, on this machine only."), "and lists each branch and the repo");
   t.eq((await g.calls("git_delete_branches")).length, 0, "nothing deleted yet");
   await beat(g);
   await g.press(h);
@@ -345,7 +346,8 @@ flow("branches: delete merged branches locally, then on origin, each asked first
   // The remote is a separate, explicit, asked-for step, offered only for branches that had one.
   const r = await g.run(/Also delete 2 branches on origin/);
   await g.press(r);
-  t.ok(await g.sees("Delete fix/webhook-retry, feat/rate-limit on the remote for everyone?"), "the remote step names each branch");
+  t.ok(await g.sees("Delete 2 branches on origin?"), "the remote step asks first");
+  t.ok(await g.sees("Removes fix/webhook-retry and feat/rate-limit from origin, for everyone."), "the remote step names each branch");
   await beat(g);
   await g.press(r);
   const remote = await g.settled("git_delete_branches", 2);

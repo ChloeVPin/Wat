@@ -333,7 +333,7 @@ export function RunButton(p: RunButtonProps) {
             "flex items-center justify-between gap-2 text-left font-semibold transition-transform duration-100 active:translate-y-px disabled:opacity-45",
             small ? "min-h-8 px-3 py-1 text-sm" : "min-h-12 flex-1 px-4 py-2.5 text-[17px]",
             done && "text-ok",
-            danger && !filled && "text-pen",
+            danger && !filled && !done && "text-pen",
           )}
           onClick={onClick}
           disabled={inactive && phase === "idle"}
