@@ -154,9 +154,11 @@ Import the repository in Vercel and deploy: [`vercel.json`](vercel.json) does th
 
 ## Status
 
-Everything above runs and is checked on Linux. macOS-only paths (vibrancy, iTerm2 and Terminal.app
-capture, the macOS Trash and packages) are written but have not run, and the ACP agents were run
-without a signed-in session. What is verified, with dates: [`PROGRESS.md`](PROGRESS.md).
+Everything above runs and was checked on Linux on Dec 10, 2026: `pnpm check` (all 12 steps), all 53
+eval fixtures against a live model (53/53), and the packaged app from its tar.gz and AppImage.
+macOS-only paths (vibrancy, iTerm2 and Terminal.app capture, the macOS Trash and packages) are
+written but have not run, and the ACP agents were run without a signed-in session. What is
+verified, with times: [`PROGRESS.md`](PROGRESS.md).
 
 ## Layout
 
