@@ -314,6 +314,15 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
     await page.waitForTimeout(live ? 4000 : 1500); // the rest of the screen, and its drawing
     await shot(`5-port-${live ? "live" : "mock"}-light`);
     screenShot("5-port-light");
+    // The status line shows the command of the button that is pointed at or focused. Which button
+    // a screen leaves focus on is the panel's business, so the check points at Stop itself.
+    const focused = await page.evaluate(() => {
+      const a = document.activeElement;
+      return a instanceof HTMLElement && a.closest("[data-screen]") ? `${a.hasAttribute("data-wat-primary") ? "the primary" : "not the primary"}: ${a.innerText.trim().split("\n")[0]}` : "";
+    });
+    if (focused && !focused.startsWith("the primary")) note(`focus was on ${focused}`);
+    await page.getByRole("button", { name: /Stop it/ }).first().hover({ timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(300);
     const text = await body();
     const killPid = /\bkill (\d+)/.exec(text)?.[1];
     check("it offers to stop that server, by its pid", killPid !== undefined && Number(killPid) === squatter.pid, `kill ${killPid ?? "(none shown)"}, squatter pid ${squatter.pid}`);
