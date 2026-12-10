@@ -133,6 +133,8 @@ describe.skipIf(!has("tmux"))("tmux for real", () => {
       expect(started.status).toBe(0);
       const info = tmux("display-message", "-p", "-t", "cap", "#{socket_path},#{pid},0 #{pane_id}").stdout.trim();
       const [tmuxEnv, pane] = info.split(" ") as [string, string];
+      // Typed before the shell is ready, the line is echoed ahead of the prompt (slow on macOS).
+      for (let i = 0; i < 100 && !/^\$\s*$/m.test(tmux("capture-pane", "-p", "-t", "cap").stdout); i++) await new Promise((res) => setTimeout(res, 50));
       tmux("send-keys", "-t", "cap", "-l", "ls /definitely/not/here");
       tmux("send-keys", "-t", "cap", "Enter");
       tmux("send-keys", "-t", "cap", "-l", "wat why");

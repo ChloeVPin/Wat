@@ -205,7 +205,13 @@ describe("wat setup (the CLI)", () => {
   it.skipIf(!has("tmux"))("bare `wat init` in a terminal prints exactly what to add", async () => {
     const { home: h, env } = home();
     const sock = `wat-init-${process.pid}`;
-    const tmux = (...a: string[]) => spawnSync("tmux", ["-L", sock, "-f", "/dev/null", ...a], { encoding: "utf8", env: { ...env, SHELL: "/usr/bin/fish" } });
+    // tmux hands its panes SHELL only if that names a program that exists (else the account's
+    // shell, or /bin/sh), and fish isn't always in /usr/bin (Homebrew's on macOS): a stand-in,
+    // which passes the pane's command (`fish -c <command>`) to sh.
+    const fish = join(h, "shells", "fish");
+    mkdirSync(join(h, "shells"));
+    writeFileSync(fish, '#!/bin/sh\nexec /bin/sh "$@"\n', { mode: 0o755 });
+    const tmux = (...a: string[]) => spawnSync("tmux", ["-L", sock, "-f", "/dev/null", ...a], { encoding: "utf8", env: { ...env, SHELL: fish } });
     try {
       // Typed in a shell wat has no hook for, so $SHELL decides. Not `sh`: on macOS that is bash.
       tmux("new-session", "-d", "-s", "s", "-x", "160", "-y", "20", "-c", h, existsSync("/bin/dash") ? "/bin/dash" : "sh");
