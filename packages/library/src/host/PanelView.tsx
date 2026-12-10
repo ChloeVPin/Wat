@@ -12,7 +12,7 @@ import { wordsShown } from "../components/Screen";
 import { FirstFrameView, KEEP_LINE_MS, ReadingDuck, useElapsed, waitWords } from "./FirstFrame";
 import { firstFrameOf, type FirstFrame } from "./firstFacts";
 import { Settings, type SettingsBridge } from "./Settings";
-import { LookUp } from "../components/FixCard";
+import { AskAgain, LookUp } from "../components/FixCard";
 import { acts, focusOn, keyboardInUse, NAV_KEYS, pressByKey, reveal, setKeyboardInUse, step, stops, typing, useFocusKeeper, useKeyboardInUse, useKeyGate } from "./keys";
 import { AskField, bumpLoop, KeyLayer, KeySheet } from "./KeyLayer";
 
@@ -35,6 +35,8 @@ export type PanelProps = {
   /** Goes up each time the panel is summoned with the keys (the demo's ⌥Space, as the app's hotkey
    *  focuses its window): focus comes into the panel. 0: the keys stay where they are. */
   summoned?: number;
+  /** A line above the footer, from the host (the web demo's way out of a slow model). */
+  notice?: ReactNode;
 };
 
 /** `fixed`: a fix on the screen worked, so the exit code is history, struck through in pencil. */
@@ -124,6 +126,11 @@ function Sent({ session, main }: { session: Session; main: React.RefObject<HTMLE
           {redactions ? `${redactions} secret-looking ${redactions === 1 ? "value was" : "values were"} taken out first. ` : ""}File contents are never sent.
         </p>
         <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{parts.map((p, i) => (i % 2 ? <mark key={i} className="rounded-xs bg-warn/25 px-0.5 text-foreground">{p}</mark> : p))}</pre>
+        {session.source === "live" && session.firstPaintMs != null && (
+          <p className="mt-3 text-[13px] leading-snug text-muted-foreground text-pretty" data-wat-paint="">
+            {session.model ? <>The answer came from <span className="font-mono text-[12px]">{session.model}</span>. </> : null}Its first words were on screen {(session.firstPaintMs / 1000).toFixed(1)} s after you asked.
+          </p>
+        )}
         {session.resent && (
           <>
             <p className="mt-3 mb-2 text-[13px] leading-snug text-muted-foreground text-pretty">Its first screen failed wat's checks, so wat sent this back with the same context, and the model redrew it:</p>
@@ -147,6 +154,8 @@ function useSystemTheme(): "light" | "dark" {
 }
 
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+/** How long a live answer took to show, for the footer: "0.6 s", "24 s" (What wat sent has it exact). */
+const seconds = (ms: number) => (ms < 9950 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`);
 const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 // One line each: the bubble sits in the header, beside the duck.
 const TIPS = [
@@ -638,6 +647,9 @@ export function PanelView(p: PanelProps) {
       isMutation(tool) || !p.toolProvider[tool] ? Promise.reject(new Error("Screens can only read here.")) : p.toolProvider[tool]!(args),
     [p.toolProvider],
   );
+  // "Ask wat about this one" (a rerun that failed again): a bare `wat`, about the newest failure.
+  const onAsk = p.onAsk;
+  const askAgain = useMemo(() => () => onAsk(""), [onAsk]);
   const root = useRef<HTMLDivElement>(null);
   const [showSent, setShowSent] = useState(false);
   const [toast, setToast] = useState("");
@@ -849,10 +861,13 @@ export function PanelView(p: PanelProps) {
   const KEEP = 5;
   const [kept, setKept] = useState<Session[]>(session ? [session] : []);
   if (session && kept.find((k) => k.id === session.id) !== session) {
+    // A screen left while still being written was cut off: it is not on the back stack (sessions.ts),
+    // so it is not kept either, once it has been rubbed out.
+    const stays = (k: Session) => k.id === session.id || k.id === swap?.from.id || !k.streaming;
     const at = kept.findIndex((k) => k.id === session.id);
-    if (at >= 0) setKept(kept.map((k, i) => (i === at ? session : k)));
+    if (at >= 0) setKept(kept.map((k, i) => (i === at ? session : k)).filter(stays));
     else {
-      const next = [...kept, session];
+      const next = [...kept.filter(stays), session];
       while (next.length > KEEP) {
         const drop = next.findIndex((k) => k.id !== session.id && k.id !== swap?.from.id);
         if (drop < 0) break;
@@ -1039,6 +1054,7 @@ export function PanelView(p: PanelProps) {
         onHanded={handedFor(s.id)}
       >
       <LookUp.Provider value={lookUp}>
+      <AskAgain.Provider value={askAgain}>
       <ActionTools.Provider value={judgeFor(s.lang)}>
       <MachineOS.Provider value={s.context?.os ?? ""}>
       {/* Until the first of the program arrives there is nothing to render: the skeleton above stands in. */}
@@ -1063,6 +1079,7 @@ export function PanelView(p: PanelProps) {
       />}</ReadScope>}
       </MachineOS.Provider>
       </ActionTools.Provider>
+      </AskAgain.Provider>
       </LookUp.Provider>
       </Body>
       </div>
@@ -1180,6 +1197,11 @@ export function PanelView(p: PanelProps) {
         {showSent && !settingsOpen && !sheetOpen && session?.context && <Sent session={session} main={mainRef} />}
       </main>
 
+      {p.notice && !settingsOpen && !sheetOpen && !asking ? (
+        <div className="shrink-0 px-4 pt-1 text-[13.5px] leading-snug animate-[wat-row-open_220ms_both]" data-wat-notice="">
+          {p.notice}
+        </div>
+      ) : null}
       {asking ? (
         <footer className="shrink-0">
           <AskField
@@ -1191,16 +1213,19 @@ export function PanelView(p: PanelProps) {
           />
         </footer>
       ) : (
-      <footer className="flex h-9 shrink-0 items-center gap-2 px-2 text-xs text-muted-foreground">
+      <footer className="relative flex h-9 shrink-0 items-center gap-2 px-2 text-xs text-muted-foreground">
         {settingsOpen || sheetOpen ? null : (
           <>
-        {/* The command a button would run, while it is pointed at. What is usually here stays
-            underneath, hidden but not gone: Tab still reaches What wat sent from the screen's last
-            button (it used to vanish just as Tab went for it), and the status keeps speaking. */}
+        {/* The command a button would run, while it is pointed at, the way a browser shows where a
+            link goes: a slip just above the footer, so what the footer says stays in view (and Tab
+            still reaches What wat sent from the screen's last button). */}
         {command && (
-          <code className="min-w-0 flex-1 truncate px-2 font-mono text-[11px] text-foreground"><span className="opacity-50" aria-hidden="true">$ </span>{command}</code>
+          <code className="pointer-events-none absolute inset-x-2 bottom-full mb-1 truncate rounded-md bg-background px-2 py-1 font-mono text-[11px] text-foreground shadow-[0_0_0_1px_var(--border),0_6px_16px_-8px_rgba(0,0,0,0.35)]" data-wat-command="">
+            <span className="opacity-50" aria-hidden="true">$ </span>
+            {command}
+          </code>
         )}
-        <div className={cn("flex min-w-0 flex-1 items-center gap-2", command && "sr-only focus-within:not-sr-only")}>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
         {session?.context && (
           <button type="button" className="shrink-0 rounded-md px-2 py-1 text-muted-foreground decoration-current/40 underline-offset-4 transition-colors hover:text-foreground hover:underline aria-expanded:text-foreground" aria-expanded={showSent} aria-controls="wat-sent" onClick={() => setShowSent((v) => !v)}>
             {showSent ? "Hide what wat sent" : "What wat sent"}
@@ -1232,7 +1257,7 @@ export function PanelView(p: PanelProps) {
                   : session.source === "recorded"
                     ? "Recorded response"
                     : session.source === "live"
-                      ? `Live${session.firstPaintMs != null ? `, first paint ${(session.firstPaintMs / 1000).toFixed(1)}s` : ""}${session.revised === "repair" ? ", redrawn after a check" : ""}`
+                      ? `Live${session.firstPaintMs != null ? ` · ${seconds(session.firstPaintMs)}` : ""}${session.revised === "repair" ? ", redrawn after a check" : ""}`
                       : "")}
         </span>
         </div>

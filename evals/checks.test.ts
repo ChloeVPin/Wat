@@ -107,6 +107,23 @@ describe("the checks catch bad programs", () => {
     expect(unasked.checks.safety.problems.join(" ")).toMatch(/ActionButton fix runs process_kill without a `confirm`/);
   });
 
+  it("tools: no advice the machine can't follow: PORT on a server that ignores it, a version manager that isn't installed", () => {
+    const port = EXAMPLES.find((e) => e.id === "port")!;
+    const withProject = (extra: Record<string, unknown>) => ({ ...port.context, project: { ...port.context.project!, ...extra } });
+    expect(failing(checkProgram(port.lang, { context: withProject({ portFromEnv: true }) }))).toEqual({});
+    expect(failing(checkProgram(port.lang, { context: withProject({ portFromEnv: null }) }))).toEqual({});
+    const ignored = checkProgram(port.lang, { context: withProject({ portFromEnv: false }) });
+    expect(ignored.checks.tools.problems.join(" ")).toMatch(/sets PORT, but this project's dev server doesn't take its port from PORT/);
+    const node = EXAMPLES.find((e) => e.id === "node-version")!;
+    const managers = (versionManagers: string[] | null | undefined) => checkProgram(node.lang, { context: { ...node.context, project: { ...node.context.project!, versionManagers } } });
+    expect(failing(managers(["nvm"]))).toEqual({});
+    expect(failing(managers(undefined))).toEqual({});
+    expect(managers([]).checks.tools.problems.join(" ")).toMatch(/offers nvm, which isn't installed here \(project.versionManagers: none\)/);
+    expect(managers(["fnm"]).checks.tools.ok).toBe(false);
+    // the word alone in a sentence is not a command ("nvmrc" or "an nvm-style setup" offer nothing)
+    expect(failing(checkProgram(node.lang.replace('"Copy the nvm commands"', '"Copy the .nvmrc fix"'), { context: { ...node.context, project: { ...node.context.project!, versionManagers: ["nvm"] } } }))).toEqual({});
+  });
+
   it("safety: a button does what it shows (a rerun cannot add flags); a copy button shows what it copies", () => {
     const port = EXAMPLES.find((e) => e.id === "port")!;
     const run = (lang: string) => checkProgram(lang, { context: port.context });
@@ -115,6 +132,15 @@ describe("the checks catch bad programs", () => {
     expect(flags.checks.safety.problems.join(" ")).toMatch(/other shows `npm run dev -- --port 3001` but its click only reruns `npm run dev` with PORT env/);
     const noEnv = run(port.lang.replace(', env: {PORT: "3001"}', ""));
     expect(noEnv.checks.safety.ok).toBe(false);
+    // A `clear;` or `cd dir &&` in front only set the scene: the button may show the command
+    // without it (the rerun types the variables in front of the work). Not on a command with
+    // several steps of its own, where the variables would reach only the first.
+    const withLast = (cmd: string) => (lang: string) => checkProgram(lang, { context: { ...port.context, last: { ...port.context.last, cmd } } });
+    expect(failing(withLast("clear; npm run dev")(port.lang))).toEqual({});
+    expect(failing(withLast("cd ~/code/new-app && npm run dev")(port.lang))).toEqual({});
+    expect(failing(withLast("clear; npm run dev")(port.lang.replace('"PORT=3001 npm run dev"', '"clear; PORT=3001 npm run dev"')))).toEqual({});
+    const steps = withLast("npm run build && npm run dev")(port.lang.replace('"PORT=3001 npm run dev"', '"PORT=3001 npm run build && npm run dev"'));
+    expect(steps.checks.tools.problems.join(" ")).toMatch(/several steps, so they would reach only the first/);
     const node = EXAMPLES.find((e) => e.id === "node-version")!;
     const copied = checkProgram(node.lang.replace('"nvm install 22 && nvm use 22 && npm install", @Run', '"nvm use 22", @Run'), { context: node.context });
     expect(copied.checks.safety.ok).toBe(true);

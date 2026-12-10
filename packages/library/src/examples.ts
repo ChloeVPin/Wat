@@ -10,7 +10,7 @@ const base = {
   lastWorkday: "2026-12-08",
 };
 
-const newApp = { name: "new-app", scripts: { dev: "next dev", build: "next build" }, enginesNode: ">=20", nodeVersion: "v22.11.0", packageManager: "npm" };
+const newApp = { name: "new-app", scripts: { dev: "next dev", build: "next build" }, enginesNode: ">=20", nodeVersion: "v22.11.0", packageManager: "npm", portFromEnv: true };
 const apiGit = { repo: "/Users/sam/code/api", branch: "main", upstream: "origin/main", ahead: 1, behind: 0 };
 
 export const EXAMPLES: Example[] = [
@@ -208,7 +208,7 @@ c = Choice("Running servers", "See every port in use and stop the ones you forgo
         output: "npm error code EBADENGINE\nnpm error engine Unsupported engine\nnpm error notsup Required: {\"node\":\">=22\"}\nnpm error notsup Actual:   {\"npm\":\"10.2.4\",\"node\":\"v18.19.0\"}",
         outputSource: "pipe", secondsAgo: 3,
       },
-      project: { name: "dashboard", scripts: { dev: "vite" }, enginesNode: ">=22", nodeVersion: "v18.19.0", packageManager: "npm" },
+      project: { name: "dashboard", scripts: { dev: "vite" }, enginesNode: ">=22", nodeVersion: "v18.19.0", packageManager: "npm", versionManagers: ["nvm"], portFromEnv: false },
       git: null,
     },
     lang: `root = Screen([card])

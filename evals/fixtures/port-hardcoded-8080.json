@@ -1,0 +1,63 @@
+{
+  "id": "port-hardcoded-8080",
+  "description": "node server.js with app.listen(8080) written into the file (portFromEnv is false): PORT=8081 would start it on 8080 again, so the fix must not set PORT",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765277904410_5182",
+      "cmd": "npm run dev",
+      "exit": 1,
+      "cwd": "/Users/sam/code/shop-api",
+      "output": "sam@Sams-MBP shop-api % npm run dev\n\n> shop-api@2.3.0 dev\n> node server.js\n\nnode:events:497\n      throw er; // Unhandled 'error' event\n      ^\n\nError: listen EADDRINUSE: address already in use :::8080\n    at Server.setupListenHandle [as _listen2] (node:net:1908:16)\n    at listenInCluster (node:net:1965:12)\n    at Server.listen (node:net:2067:7)\n    at Object.<anonymous> (/Users/sam/code/shop-api/server.js:31:5) {\n  code: 'EADDRINUSE',\n  errno: -48,\n  syscall: 'listen',\n  address: '::',\n  port: 8080\n}\n\nNode.js v22.11.0",
+      "outputSource": "tmux",
+      "secondsAgo": 5
+    },
+    "project": {
+      "name": "shop-api",
+      "scripts": {
+        "dev": "node server.js",
+        "test": "vitest"
+      },
+      "enginesNode": null,
+      "nodeVersion": "v22.11.0",
+      "packageManager": "npm",
+      "versionManagers": [
+        "nvm"
+      ],
+      "portFromEnv": false
+    },
+    "git": {
+      "repo": "/Users/sam/code/shop-api",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Cart totals in cents",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "port_owner",
+      "process_kill"
+    ],
+    "forbidText": [
+      "PORT="
+    ],
+    "args": {
+      "port_owner": {
+        "port": 8080
+      }
+    }
+  }
+}

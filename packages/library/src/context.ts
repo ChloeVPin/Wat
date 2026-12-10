@@ -17,6 +17,10 @@ export type WatContext = {
     enginesNode: string | null;
     nodeVersion: string | null;
     packageManager: string | null;
+    /** Node version managers installed on this machine (nvm, fnm, volta, asdf); null: unknown */
+    versionManagers?: string[] | null;
+    /** whether the dev server takes its port from PORT (worked out locally from the script); null: unknown */
+    portFromEnv?: boolean | null;
   } | null;
   git: {
     repo: string;

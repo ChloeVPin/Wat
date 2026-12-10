@@ -21,7 +21,8 @@
       },
       "enginesNode": null,
       "nodeVersion": "v16.20.2",
-      "packageManager": "npm"
+      "packageManager": "npm",
+      "versionManagers": ["nvm"]
     },
     "git": {
       "repo": "/Users/sam/code/marketing",

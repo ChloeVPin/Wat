@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Duck, InkBox } from "@wat/library";
 import { PanelView, useSessions, type AskFn, type DetectedAgent, type SettingsBridge } from "@wat/library/host";
 import { PRESETS } from "@wat/library/model";
@@ -53,6 +53,8 @@ function demoSettings(model: () => string | null, recorded: () => boolean): Sett
  * first frame can be watched for that long.
  */
 const THINK = Math.max(0, Number(params.get("slow")) || 0);
+/** How long the hosted model may go without a word before the demo offers its recorded screen. */
+const SLOW_MS = 6000;
 function thinking(ask: AskFn): AskFn {
   if (!THINK) return ask;
   return async function* (req, signal) {
@@ -87,8 +89,30 @@ export function App() {
 
   const print = useCallback((more: TermLine[]) => setLines((l) => [...l, ...more].slice(-200)), []);
   const sim = useMemo(() => createSim(print), [print]);
-  const ask = useMemo(() => thinking(makeAsk(sim, { forceRecorded: params.has("recorded") })), [sim]);
+  // Recorded from the start with ?recorded, or from the moment someone tired of a slow model asks
+  // for the recorded screen instead (below): from then on, every ask replays.
+  const recorded = useRef(params.has("recorded"));
+  const ask = useMemo<AskFn>(() => {
+    const live = thinking(makeAsk(sim));
+    const replay = thinking(makeAsk(sim, { forceRecorded: true }));
+    return (req, signal) => (recorded.current ? replay : live)(req, signal);
+  }, [sim]);
   const { current, depth, start, back, saveState } = useSessions(ask);
+  // No words after a while from the hosted model: offer the recorded screen for the same ask.
+  const [slow, setSlow] = useState(false);
+  const waiting = !!current?.streaming && current.firstPaintMs == null && current.source !== "recorded";
+  useEffect(() => {
+    setSlow(false);
+    if (!waiting || recorded.current) return;
+    const t = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(t);
+  }, [waiting, current?.id]);
+  const showRecorded = useCallback(() => {
+    recorded.current = true;
+    setSlow(false);
+    print([{ kind: "dim", text: "Recorded screens from here on. Reload the page for the live model." }]);
+    void start(current?.question ?? null);
+  }, [current?.question, print, start]);
   // The hosted model's name, as the demo server reports it (recorded replays have none).
   const hosted = useRef<string | null>(null);
   if (current?.source === "live" && current.model) hosted.current = current.model;
@@ -100,6 +124,19 @@ export function App() {
   useEffect(() => {
     termEnd.current?.scrollIntoView({ block: "end" });
   }, [lines]);
+
+  // Arriving (not on a deep link), the terminal already has a bad moment in it, before the first
+  // paint: `npm run dev` just failed, so `wat` on its own has something to fix.
+  const landing = useRef(!params.has("play") && !params.has("ask"));
+  const [hello] = useState(landing.current);
+  const [asked, setAsked] = useState(false);
+  useLayoutEffect(() => {
+    if (!landing.current) return;
+    landing.current = false;
+    const { cwd: dir, lines: l } = SCENARIOS.find((x) => x.id === "port")!.setup(sim);
+    setCwd(dir.replace(sim.HOME, "~"));
+    setLines(l);
+  }, [sim]);
 
   // The terminal has the keys from the start, as a real one would: typing `wat` on arrival just
   // works. Not on touch screens, where focusing would throw the keyboard up over the page.
@@ -162,6 +199,7 @@ export function App() {
 
   const runWat = useCallback(
     (question: string | null) => {
+      setAsked(true);
       print([{ kind: "cmd", text: question ? `wat ${question}` : "wat" }]);
       setOpen(true);
       void start(question);
@@ -169,13 +207,17 @@ export function App() {
     [print, start],
   );
 
+  // The pause between a scenario's lines and its `wat`: one at a time, so a second chip picked
+  // inside it cancels the first one's ask instead of landing after (or before) its own.
+  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const play = useCallback(
     (s: Scenario) => {
+      clearTimeout(pending.current);
       const { cwd: dir, lines: l } = s.setup(sim);
       setActive(s.id);
       setCwd(dir.replace(sim.HOME, "~"));
       setLines((cur) => [...cur, { kind: "cmd", text: `cd ${dir.replace(sim.HOME, "~")}` }, ...l]);
-      setTimeout(() => runWat(s.question), l.length ? 650 : 150);
+      pending.current = setTimeout(() => runWat(s.question), l.length ? 650 : 150);
     },
     [sim, runWat],
   );
@@ -197,6 +239,7 @@ export function App() {
     if (!text) return;
     const m = /^wat(?:\s+(.*))?$/.exec(text);
     if (m) {
+      clearTimeout(pending.current);
       setActive(null);
       runWat(m[1]?.trim() || null);
     } else print([{ kind: "cmd", text }, { kind: "dim", text: "This is a demo machine: only `wat` runs here. Try: wat why is my disk full" }]);
@@ -246,10 +289,10 @@ export function App() {
             </button>
           </div>
           <div ref={termBody} className="demo-term-body">
-            {lines.length === 0 && (
+            {hello && (
               <div className="demo-hello">
                 <h1 className="demo-hello-title">The terminal was the first chat window.</h1>
-                <p>When something breaks, type <b>wat</b>. Or pick a bad moment below.</p>
+                <p>When something breaks, type <b>wat</b>. Something just did:</p>
               </div>
             )}
             {lines.map((l, i) => (
@@ -260,7 +303,7 @@ export function App() {
             ))}
             <form className="demo-prompt" onSubmit={submit}>
               <label htmlFor="demo-input" className="demo-ps1">%</label>
-              <input id="demo-input" ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} placeholder="wat why is my disk full" autoComplete="off" autoCapitalize="off" spellCheck={false} aria-label="Type a wat command" />
+              <input id="demo-input" ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} placeholder={hello && !asked ? "wat" : "wat why is my disk full"} autoComplete="off" autoCapitalize="off" spellCheck={false} aria-label="Type a wat command" />
             </form>
             <div ref={termEnd} />
           </div>
@@ -282,6 +325,13 @@ export function App() {
                 onState={saveState}
                 onUndo={async () => ({ ok: true, message: "Undo works in the app. Reload resets the demo." })}
                 summoned={summoned}
+                notice={
+                  slow ? (
+                    <button type="button" className="demo-slow" onClick={showRecorded}>
+                      Slow model right now: see the recorded screen
+                    </button>
+                  ) : null
+                }
                 settings={settings}
                 settingsReadOnly={
                   replaying.current ? (

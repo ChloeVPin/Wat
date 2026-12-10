@@ -33,6 +33,8 @@ export const WatContextSchema = z.strictObject({
       enginesNode: z.string().nullable(),
       nodeVersion: z.string().nullable(),
       packageManager: z.string().nullable(),
+      versionManagers: z.array(z.string()).nullable().optional(),
+      portFromEnv: z.boolean().nullable().optional(),
     })
     .nullable(),
   git: z

@@ -86,7 +86,7 @@ setup (once)
 notes
   wat never re-runs your command. Output comes from the pipe, from wat run, or
   from tmux, Zellij, kitty, WezTerm, iTerm2 or Terminal.app scrollback.
-  A failed command nudges the menu-bar duck (WAT_NUDGE=0 turns that off).
+  A failed command nudges the duck in the menu bar or tray (WAT_NUDGE=0: off).
   Quote questions containing ' or shell characters:  wat "what's eating my disk"
   Files live in $WAT_HOME (default ~/.wat).
 `;

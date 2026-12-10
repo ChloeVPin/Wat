@@ -171,7 +171,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
     },
     async ports_list() {
       await read(300);
-      return { ports: state.ports.map((p) => portInfo(p.port)) };
+      return { ports: state.ports.map((p) => portInfo(p.port)), hidden: 0 };
     },
     async process_top({ sort, limit }) {
       await read(200);
@@ -238,9 +238,16 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
       const command = prefix + h.cmd;
       const port = Number(env?.PORT ?? 3000);
       const lines: TermLine[] = [{ kind: "cmd", text: command }];
+      // Nothing on the demo machine changed what the command needs: it fails the same way again,
+      // and the shell hook records that a moment later, as a real terminal's would.
+      const failsAgain = (output: string) => {
+        lines.push(...output.split("\n").map((text) => ({ kind: "err" as const, text })));
+        const again = `h_${now()}_r${Math.floor(Math.random() * 99)}`;
+        setTimeout(() => record(again, command, h.cwd, h.exit || 1, output), 500);
+      };
       if (/npm run dev|next dev/.test(h.cmd)) {
         if (state.ports.some((p) => p.port === port)) {
-          lines.push({ kind: "err", text: `Error: listen EADDRINUSE: address already in use :::${port}` });
+          failsAgain(`Error: listen EADDRINUSE: address already in use :::${port}`);
         } else {
           lines.push({ kind: "dim", text: "> new-app@0.1.0 dev" }, { kind: "dim", text: "> next dev" }, { kind: "out", text: "" });
           // Like the real thing: the command is sent, and the server takes a moment to come up.
@@ -249,7 +256,8 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
             onTerminal([{ kind: "ok", text: `  ▲ Next.js 16.1.0` }, { kind: "out", text: `  - Local:  http://localhost:${port}` }, { kind: "ok", text: "  ✓ Ready in 1.2s" }]);
           }, 1300);
         }
-      } else lines.push({ kind: "dim", text: "(rerun on the demo machine)" });
+      } else if (h.exit) failsAgain(h.output);
+      else lines.push({ kind: "dim", text: "(rerun on the demo machine)" });
       onTerminal(lines);
       return { ok: true, method: "terminal" as const, command, message: "Sent to your terminal." };
     },
@@ -359,9 +367,9 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
     const repo = state.repos[cwd as keyof typeof state.repos];
     const name = cwd.split("/").pop() ?? "";
     const projects: Record<string, WatContext["project"]> = {
-      "new-app": { name: "new-app", scripts: { dev: "next dev", build: "next build" }, enginesNode: ">=20", nodeVersion: "v22.11.0", packageManager: "npm" },
-      api: { name: "api", scripts: { dev: "tsx watch src/server.ts", test: "vitest" }, enginesNode: null, nodeVersion: "v22.11.0", packageManager: "pnpm" },
-      dashboard: { name: "dashboard", scripts: { dev: "vite" }, enginesNode: ">=22", nodeVersion: "v18.19.0", packageManager: "npm" },
+      "new-app": { name: "new-app", scripts: { dev: "next dev", build: "next build" }, enginesNode: ">=20", nodeVersion: "v22.11.0", packageManager: "npm", versionManagers: ["nvm"], portFromEnv: true },
+      api: { name: "api", scripts: { dev: "tsx watch src/server.ts", test: "vitest" }, enginesNode: null, nodeVersion: "v22.11.0", packageManager: "pnpm", versionManagers: ["nvm"], portFromEnv: true },
+      dashboard: { name: "dashboard", scripts: { dev: "vite" }, enginesNode: ">=22", nodeVersion: "v18.19.0", packageManager: "npm", versionManagers: ["nvm"], portFromEnv: false },
     };
     return {
       question,

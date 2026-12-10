@@ -2,8 +2,8 @@
  * POST /api/ask, the hosted demo's model route, as every host runs it: Vercel ships it as an edge
  * function and `pnpm demo:serve` imports it on Node, both from the one bundle scripts/build-route.mjs
  * makes (`pnpm demo` serves server/ask.ts straight from source instead). The model comes from the
- * host's environment: WAT_API_KEY, WAT_BASE_URL, WAT_MODEL. Without them the route answers 503 and
- * the page replays recorded screens, and says so.
+ * host's environment: WAT_API_KEY, WAT_BASE_URL, WAT_MODEL. Without them the route answers
+ * {"recorded": true} and the page replays recorded screens, and says so.
  */
 import { handleAsk } from "../server/ask";
 

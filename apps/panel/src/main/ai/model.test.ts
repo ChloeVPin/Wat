@@ -172,6 +172,16 @@ test("a chat model that only speaks Responses is switched over, and remembered",
   assert.match(m.calls[2]!.url, /\/responses$/);
 });
 
+test("a 404 after the switch to /responses names that endpoint", async () => {
+  const m = mock((c) =>
+    c.url.endsWith("/chat/completions")
+      ? new Response(JSON.stringify({ error: { message: "This model is only supported in v1/responses and not in v1/chat/completions." } }), { status: 404 })
+      : new Response(JSON.stringify({ error: { message: "Not Found" } }), { status: 404 }),
+  );
+  const r = await run(cfg({ fetch: m.fetch, model: "only-responses" }));
+  assert.match(r.error?.message ?? "", /doesn't know the model "only-responses", or has no \/v1\/responses \(404\)/);
+});
+
 test("quirks: temperature and max_tokens 400s are adapted to once", async () => {
   const m = mock((c) => {
     if ("temperature" in c.body) return new Response(JSON.stringify({ error: { message: "Unsupported value: 'temperature' does not support 0.2 with this model." } }), { status: 400 });

@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { appImageScript, install, plan } from "./command";
+import { appImageScript, defaultShell, install, plan } from "./command";
 
 const CLI = path.join(__dirname, "../../cli");
 
@@ -195,4 +195,12 @@ test("through an AppImage, the CLI gets your PATH back and its own arguments", (
   assert.equal(env.PATH, "/usr/bin:/bin");
   for (const k of ["LD_LIBRARY_PATH", "APPDIR", "APPIMAGE", "WAT_APPIMAGE_CLI", "ELECTRON_RUN_AS_NODE"]) assert.equal(env[k], undefined, k);
   assert.equal(env.WAT_APP, "/home/me/wat.AppImage");
+});
+
+test("the shell to set up is $SHELL first (the one this session runs), then the account's", () => {
+  assert.equal(defaultShell({ SHELL: "/usr/bin/fish" }, "linux", () => "/bin/bash"), "fish");
+  assert.equal(defaultShell({}, "linux", () => "/bin/zsh"), "zsh");
+  assert.equal(defaultShell({ SHELL: "/bin/tcsh" }, "linux", () => "/bin/bash"), "bash", "a shell wat has no hook for is passed over");
+  assert.equal(defaultShell({}, "darwin", () => null), "zsh");
+  assert.equal(defaultShell({}, "linux", () => { throw new Error("no passwd entry"); }), "bash");
 });

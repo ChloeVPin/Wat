@@ -530,6 +530,20 @@ export function Tick({ size = 18, color = OK, className }: { size?: number; colo
   );
 }
 
+/** A tip's mark: three quick pen strokes, in the text's own colour. */
+export function Asterisk({ size = 14, className }: { size?: number; className?: string }) {
+  const s = seedOf(`asterisk|${size}`);
+  const shapes = useMemo(() => {
+    const o = { seed: s, roughness: 0.7, stroke: "currentColor", strokeWidth: 2 };
+    return [draw.linear([[10, 3], [10, 17]], o), draw.linear([[4, 6.5], [16, 13.5]], { ...o, seed: s + 1 }), draw.linear([[4, 13.5], [16, 6.5]], { ...o, seed: s + 2 })];
+  }, [s]);
+  return (
+    <svg viewBox="0 0 20 20" width={size} height={size} className={cn("inline-block shrink-0 overflow-visible", className)} aria-hidden="true">
+      <Sketch shapes={shapes} />
+    </svg>
+  );
+}
+
 /** A hand-drawn checkbox mark; the real <input> sits on top for keyboard and screen readers. */
 export function InkCheck({ checked, onChange, label, disabled }: { checked: boolean; onChange: () => void; label: string; disabled?: boolean }) {
   const s = useKeptSeed("check", () => label);

@@ -210,12 +210,13 @@ const portOpen = (port) =>
     check("npm run dev was typed back into the pane", /npm run dev[\s\S]*npm run dev/.test(paneText()));
     check("new-app now serves the port", /new-app/.test(body));
     // After the rerun was typed, the card says where the app now runs, once a read of the port says
-    // so (new-app, not the old-landing it stopped), with an Open button (not pressed here).
+    // so (new-app has it; old-landing is only named as the one stopped), with an Open button (not
+    // pressed here).
     const runs = win.locator(`[data-wat-running="${demoPort}"]`);
     await runs.waitFor({ timeout: 8000 }).catch(() => {});
     const runsText = (await runs.innerText().catch(() => "")).replace(/\s+/g, " ").trim();
     const openBtn = await runs.getByRole("button", { name: `Open localhost:${demoPort}` }).count().catch(() => 0);
-    check(`after the rerun the card says "Running on :${demoPort}", new-app, with Open`, runsText.startsWith(`Running on :${demoPort}`) && /new-app/.test(runsText) && !/old-landing/.test(runsText) && openBtn === 1, runsText || "(no line)");
+    check(`after the rerun the card says "Running on :${demoPort}", new-app, with Open`, runsText.startsWith(`Running on :${demoPort}`) && /new-app has the port now/.test(runsText) && !/old-landing has/.test(runsText) && openBtn === 1, runsText || "(no line)");
     // Reads started while the model thought: the port in the error was read early and the screen
     // took that answer. Nothing read before a change is ever served after it: every read the card
     // made of the port after the kill went to the machine.

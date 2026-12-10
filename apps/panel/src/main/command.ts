@@ -68,8 +68,9 @@ function hooksIn(resources: string): Partial<Record<Shell, string>> {
   return out;
 }
 
-function defaultShell(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): Shell {
-  for (const s of [safe(() => os.userInfo().shell), env.SHELL]) {
+/** The shell to set up: $SHELL (the one the session runs, after a chsh too), then the account's. */
+export function defaultShell(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, account: () => string | null = () => os.userInfo().shell): Shell {
+  for (const s of [env.SHELL, safe(account)]) {
     const name = path.basename(s ?? "");
     if (isShell(name)) return name;
   }

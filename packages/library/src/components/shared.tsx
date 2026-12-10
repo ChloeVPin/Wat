@@ -17,7 +17,15 @@ export type Kind = "primary" | "secondary" | "danger";
  * A fallback that worked differently from what was asked (the command went to the clipboard
  * instead of the terminal) is announced as a note. */
 /** `args`: what the mutation was called with, so a screen can say exactly what it changed (or what failed). */
-export type ToolEvent = { tool: string; ok: boolean; message: string; note?: boolean; args?: Record<string, unknown> };
+export type ToolEvent = {
+  tool: string;
+  ok: boolean;
+  message: string;
+  note?: boolean;
+  args?: Record<string, unknown>;
+  /** the command a tool typed or ran, as it says (command_rerun: with any variables in front) */
+  command?: string;
+};
 const bus = typeof EventTarget !== "undefined" ? new EventTarget() : null;
 const emit = (e: ToolEvent) => bus?.dispatchEvent(new CustomEvent("tool", { detail: e }));
 export function onToolEvent(fn: (e: ToolEvent) => void): () => void {
@@ -39,7 +47,7 @@ export function watchTools(tools: Tools, isMutation: (name: string) => boolean):
           if (isMutation(name)) emit({ tool: name, ok: false, message, args });
           throw e;
         }
-        const o = (out && typeof out === "object" ? out : {}) as { ok?: unknown; message?: unknown; method?: unknown };
+        const o = (out && typeof out === "object" ? out : {}) as { ok?: unknown; message?: unknown; method?: unknown; command?: unknown };
         if (o.ok === false) {
           const message = typeof o.message === "string" && o.message ? o.message : "That didn't work.";
           if (isMutation(name)) emit({ tool: name, ok: false, message, args });
@@ -47,7 +55,8 @@ export function watchTools(tools: Tools, isMutation: (name: string) => boolean):
         }
         // Every mutation that worked is announced too, so a screen can tell a fix that changed
         // the machine from one that only copied or opened something.
-        if (isMutation(name)) emit(o.method === "clipboard" && typeof o.message === "string" ? { tool: name, ok: true, message: o.message, note: true, args } : { tool: name, ok: true, message: "", args });
+        const command = typeof o.command === "string" && o.command ? o.command : undefined;
+        if (isMutation(name)) emit(o.method === "clipboard" && typeof o.message === "string" ? { tool: name, ok: true, message: o.message, note: true, args, command } : { tool: name, ok: true, message: "", args, command });
         return out;
       },
     ]),
@@ -233,7 +242,14 @@ export const setMood = (m: Mood) => typeof window !== "undefined" && window.disp
  * a step changed the machine (not just a copy, a page opened, or a command put on the clipboard
  * instead of being run). On "error" it means the chain stopped part way, after changing something.
  */
-export type Outcome = { label: string; phase: "done" | "error"; note: string; changed?: boolean };
+export type Outcome = {
+  label: string;
+  phase: "done" | "error";
+  note: string;
+  changed?: boolean;
+  /** the only change was a command typed back into the terminal: sent, not yet known to have worked */
+  typedOnly?: boolean;
+};
 /** Tools that look or hand something over; they don't change the machine. */
 const ONLY_LOOKS = new Set(["clipboard_copy", "open_url"]);
 export const RunOutcome = createContext<((o: Outcome) => void) | null>(null);
@@ -606,8 +622,11 @@ export function RunButton(p: RunButtonProps) {
     const n = mine.filter((e) => e.note).map((e) => e.message).pop() ?? "";
     setNote(n);
     setPhase((cur) => (cur === "running" ? "done" : cur));
-    report?.({ label: as, phase: "done", note: n, changed: !!p.reportAs || mine.some((e) => e.ok && !e.note && !ONLY_LOOKS.has(e.tool)) });
-    setMood("happy");
+    const changes = mine.filter((e) => e.ok && !e.note && !ONLY_LOOKS.has(e.tool));
+    // (a rerun typed into the terminal is sent, not a fix: how it went is the terminal's to say)
+    const typedOnly = !p.reportAs && changes.length > 0 && changes.every((e) => e.tool === "command_rerun");
+    report?.({ label: as, phase: "done", note: n, changed: !!p.reportAs || changes.length > 0, typedOnly });
+    setMood(typedOnly ? "look" : "happy");
   };
 
   const onClick = (e: React.MouseEvent) => {

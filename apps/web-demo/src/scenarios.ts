@@ -139,11 +139,20 @@ export const SCENARIOS: Scenario[] = [
   { id: "gif", chip: "Make demo.mov a GIF under 10 MB", question: "make demo.mov a gif under 10mb", setup: (sim) => ({ cwd: `${sim.HOME}/Desktop`, lines: [{ kind: "cmd", text: "ls" }, { kind: "out", text: "demo.mov   Screenshot 2026-12-08.png" }] }) },
 ];
 
-const FALLBACK_CHOOSER = (q: string) => `root = Screen([pick])
-pick = Chooser("wat isn't sure what \\"${q.replace(/["\\]/g, "").slice(0, 40)}\\" means here", [a, b, c])
-a = Choice("Fix the last error", "Look at the last command that failed and build the screen that fixes it.", "what just went wrong")
-b = Choice("Free up disk space", "Find stale node_modules, build output and caches.", "what's eating my disk")
-c = Choice("See what's running", "Every port in use, grouped by project.", "what's running")`;
+/** A question no recording answers: say so (this is the replay, no model is reading it), and offer
+ *  the closest recorded screens. "Fix the last error" only when there is one. */
+const FALLBACK_CHOOSER = (q: string, failed: boolean) => {
+  const choices = [
+    failed && `Choice("Fix the last error", "Look at the last command that failed and build the screen that fixes it.", "what just went wrong")`,
+    `Choice("Free up disk space", "Find stale node_modules, build output and caches.", "what's eating my disk")`,
+    `Choice("See what's running", "Every port in use, grouped by project.", "what's running")`,
+    !failed && `Choice("What did I do yesterday", "Commits and branches since the last workday.", "what did I do yesterday")`,
+  ].filter(Boolean) as string[];
+  const names = choices.map((_, i) => "abc"[i]);
+  return `root = Screen([pick])
+pick = Chooser("This demo only replays recorded screens. Closest to \\"${q.replace(/["\\]/g, "").slice(0, 40)}\\":", [${names.join(", ")}])
+${choices.map((c, i) => `${names[i]} = ${c}`).join("\n")}`;
+};
 
 /** Pick the recording to replay when the live model is unavailable. */
 export function recordingFor(question: string | null, sim: Sim): { example: Example | null; lang: string } {
@@ -171,11 +180,12 @@ export function recordingFor(question: string | null, sim: Sim): { example: Exam
   if (/branch/.test(q)) return pick("branches");
   if (/yesterday|standup|did i do|worked on/.test(q)) return pick("standup");
   if (/gif|\.mov|\.mp4|video|convert/.test(q)) return pick("gif");
-  if (/running|port|listening|server/.test(q)) return pick("ports");
+  if (/running|port|listening|server|\bkill\b|\bstop\b|localhost|\b\d{4,5}\b/.test(q)) return pick("ports");
   if (/went wrong|error|fix|why/.test(q)) {
     const f = failure();
     if (f) return pick(f);
   }
   if (/clean/.test(q)) return pick("ambiguous");
-  return { example: null, lang: FALLBACK_CHOOSER(question) };
+  if (/slow|build/.test(q)) return pick("home");
+  return { example: null, lang: FALLBACK_CHOOSER(question, !!failure()) };
 }

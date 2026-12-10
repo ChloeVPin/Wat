@@ -42,6 +42,8 @@ export const PortMap = defineComponent({
     const result = mutation(props.result);
     const settled = useSettled();
     const listed = arr(obj(props.ports).ports).map(obj).filter((p) => num(p.port) > 0 && num(p.pid) > 0);
+    // Listeners that aren't dev servers (system services, apps) are left out of the list, and counted.
+    const hidden = num(obj(props.ports).hidden);
     // Grouped by project: a project's servers sit together, in the order the projects first appear.
     const ports = useMemo(() => {
       const order = new Map<string, number>();
@@ -131,6 +133,11 @@ export const PortMap = defineComponent({
               );
             })}
           </ul>
+        )}
+        {!waiting && hidden > 0 && (
+          <p className="-mt-2 text-sm text-muted-foreground">
+            Not shown: {hidden} other {hidden === 1 ? "listener" : "listeners"}, system services and apps.
+          </p>
         )}
       </Page>
     );

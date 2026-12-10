@@ -103,6 +103,10 @@ body { background: #ececec; }
 @starting-style { .demo-stage.is-open .demo-side-sheet { transform: translateX(calc(var(--gap) + 32px)); } }
 .demo-side .wat-panel { border-radius: 13px; background-attachment: fixed; }
 
+/* The way out of a slow hosted model, above the panel's footer. */
+.demo-slow { font: inherit; font-weight: 600; color: var(--ink); background: none; border: 0; padding: 4px 0; cursor: pointer; text-align: left; text-decoration: underline; text-decoration-color: var(--hl); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.demo-slow:hover { text-decoration-thickness: 4px; }
+
 /* Scenario chips: small inked buttons on the page. */
 /* inline-blocks in a balanced block, so a second row (if any) is as long as the first */
 .demo-chips { padding: 10px 20px 14px; text-wrap: balance; line-height: 0; scroll-padding-inline: 12px; }
@@ -125,8 +129,13 @@ body { background: #ececec; }
   @starting-style { .demo-stage.is-open .demo-side { flex-grow: 0; margin-top: 0; } }
   .demo-side-sheet, .demo-stage.is-open .demo-side-sheet { inset: -3px; width: auto; transform: none; transition: none; animation: demo-rise var(--slide) var(--ease) both; }
   @starting-style { .demo-stage.is-open .demo-side-sheet { transform: none; } }
-  /* one row that scrolls sideways, fading out at the edges so it's clear there's more */
-  .demo-chips { white-space: nowrap; overflow-x: auto; padding: 6px 8px 10px; scrollbar-width: none; mask-image: linear-gradient(to right, transparent, #000 8px, #000 calc(100% - 28px), transparent); }
+  /* Closed, the terminal is as tall as what is in it, and every chip shows below it. */
+  .demo-stage:not(.is-open) { flex: 0 1 auto; }
+  .demo-stage:not(.is-open) .demo-term { flex: 0 1 auto; }
+  .demo-stage:not(.is-open) + .demo-chips { padding: 8px 8px 14px; text-wrap: wrap; }
+  /* Open, the panel needs the room: one row that scrolls sideways, fading out at the edges so
+     it's clear there's more */
+  .demo-stage.is-open + .demo-chips { white-space: nowrap; overflow-x: auto; padding: 6px 8px 10px; scrollbar-width: none; mask-image: linear-gradient(to right, transparent, #000 8px, #000 calc(100% - 28px), transparent); }
 }
 @keyframes demo-rise { from { opacity: 0; transform: translateY(24px); } }
 

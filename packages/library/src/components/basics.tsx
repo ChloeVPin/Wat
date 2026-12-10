@@ -6,7 +6,7 @@ import { cn } from "cn";
 import { bool, mutation, num, obj, oneOf, str } from "../util";
 import { ActionTools, actionInfo, Cmd, RetryButton, RunButton, useReadFailure } from "./shared";
 import { PortScene } from "../ink/art";
-import { Tick } from "../ink/ink";
+import { Asterisk, Tick } from "../ink/ink";
 
 const KINDS = ["primary", "secondary", "danger"] as const;
 const mutationRef = z.any().describe("the Mutation(...) reference this button runs, so it can show success or the error");
@@ -111,8 +111,10 @@ export const Notice = defineComponent({
       <p role={kind === "warning" ? "alert" : "note"} className={cn("flex gap-2 text-[15px] leading-snug", kind === "warning" ? "text-pen" : kind === "ok" ? "text-ok" : "text-muted-foreground")}>
         {kind === "ok" ? (
           <Tick size={16} className="mt-[3px]" />
+        ) : kind === "tip" ? (
+          <span aria-hidden="true" className="flex w-4 shrink-0 justify-center pt-[4px]"><Asterisk size={13} /></span>
         ) : (
-          <span aria-hidden="true" className="w-4 shrink-0 text-center font-bold">{kind === "warning" ? "!" : kind === "missing" ? "?" : "*"}</span>
+          <span aria-hidden="true" className="w-4 shrink-0 text-center font-bold">{kind === "warning" ? "!" : "?"}</span>
         )}
         <span>
           {str(props.text)}

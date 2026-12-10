@@ -242,6 +242,10 @@ export async function reposScan(args: { roots?: string[] }, home?: string): Prom
 
 async function resolveSince(since: string): Promise<string> {
   const s = since.trim();
+  // A bare date is that day from local midnight (Date.parse would read it as midnight UTC, the day
+  // before for anyone west of Greenwich).
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (day) return new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])).toISOString();
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
     const t = Date.parse(s);
     if (!Number.isNaN(t)) return new Date(t).toISOString();

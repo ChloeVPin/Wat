@@ -114,7 +114,10 @@ export function useSessions(ask: AskFn, opts: { persist?: boolean } = {}) {
         startedAt: performance.now(), firstPaintMs: null, state: undefined,
       };
       awaiting.current = { id, startedAt: session.startedAt };
-      setSessions((list) => [...list.filter((s) => s.lang || s.error).slice(-(MAX - 1)), session]);
+      // A screen still being written when a new ask comes in was cut off (its stream is aborted
+      // above and never finishes): it would wait on the back stack as a skeleton forever. Only
+      // finished screens stay to go back to.
+      setSessions((list) => [...list.filter((s) => (s.lang || s.error) && !s.streaming).slice(-(MAX - 1)), session]);
       try {
         for await (const ev of ask({ question, context }, ctl.signal)) {
           if (ctl.signal.aborted) return;

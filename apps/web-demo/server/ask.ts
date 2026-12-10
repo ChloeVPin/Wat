@@ -28,7 +28,9 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 export async function handleAsk(req: Request, env: Record<string, string | undefined>): Promise<Response> {
   if (req.method !== "POST") return json(405, { error: "method" });
   const cfg = configFromEnv(env);
-  if (!cfg || !cfg.model) return json(503, { error: "no-model" });
+  // No model on this deployment: not a failure, the page replays recorded screens (and says so).
+  // A plain answer, so a visitor's console shows no error for it.
+  if (!cfg || !cfg.model) return json(200, { recorded: true });
   const ip = (req.headers.get("x-forwarded-for") ?? "local").split(",")[0].trim();
   if (await (limiter ??= limiterFromEnv(env))(ip)) return json(429, { error: "rate-limited" });
 

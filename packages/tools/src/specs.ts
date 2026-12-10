@@ -73,13 +73,35 @@ export type JunkItem = z.infer<typeof JunkItem>;
  * is what env is for. NODE_OPTIONS only with flags that load nothing (the heap size, legacy OpenSSL).
  * A list can't be complete: the guard also makes every button show each KEY=value it sets.
  */
-const CODE_ENV = /^(?:LD_\w+|DYLD_\w+|BASH_ENV|ENV|BASH_FUNC_\w*|PROMPT_COMMAND|PS[0-4]|SHELLOPTS|BASHOPTS|IFS|CDPATH|PATH|HOME|ZDOTDIR|GIT_\w+|SSH_ASKPASS|EDITOR|VISUAL|PAGER|MANPAGER|BROWSER|NODE_PATH|NPM_CONFIG_\w+|YARN_\w+|PYTHON\w+|PERL5\w+|PERLLIB|RUBYOPT|RUBYLIB|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|RUSTC\w*|RUSTFLAGS|CARGO_\w+|GOFLAGS|MAKEFLAGS|CC|CXX|SHELL|GCONV_PATH)$/;
+const CODE_ENV = /^(?:LD_\w+|DYLD_\w+|BASH_ENV|ENV|BASH_FUNC_\w*|PROMPT_COMMAND|PS[0-4]|SHELLOPTS|BASHOPTS|IFS|CDPATH|PATH|HOME|ZDOTDIR|GIT_\w+|SSH_ASKPASS|EDITOR|VISUAL|PAGER|MANPAGER|BROWSER|NODE_PATH|NPM_CONFIG_\w+|YARN_\w+|PYTHON\w+|PERL5\w+|PERLLIB|RUBYOPT|RUBYLIB|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|RUSTC\w*|RUSTFLAGS|CARGO_\w+|GOFLAGS|MAKEFLAGS|CC|CXX|SHELL|GCONV_PATH)$/i;
 const SAFE_NODE_FLAG = /^--(?:max-old-space-size=\d+|openssl-legacy-provider|enable-source-maps|no-deprecation|no-warnings|trace-warnings|trace-deprecation|stack-trace-limit=\d+)$/;
 
-/** Why command_rerun must not set `key=value`, or null when it may. */
+/** Why command_rerun must not set `key=value`, or null when it may. (Either case: npm reads npm_config_* too.) */
 export function rerunEnvProblem(key: string, value: string): string | null {
-  if (key === "NODE_OPTIONS") return value.trim().split(/\s+/).filter(Boolean).every((f) => SAFE_NODE_FLAG.test(f)) ? null : "NODE_OPTIONS with flags that can load code";
+  if (key.toUpperCase() === "NODE_OPTIONS") return value.trim().split(/\s+/).filter(Boolean).every((f) => SAFE_NODE_FLAG.test(f)) ? null : "NODE_OPTIONS with flags that can load code";
   return CODE_ENV.test(key) ? `${key}, which can make the command run other code` : null;
+}
+
+/**
+ * A recorded command split into what only set the scene and its own work: a leading `clear;` or
+ * `cd dir &&` (as in `clear; npm run dev`, `cd ~/code/api && npm start`), kept exactly as typed,
+ * and the rest. `cd` is the folder the last such `cd` went to, as written ("~" for a bare cd).
+ * A rerun's variables go in front of the work (`clear; PORT=3001 npm run dev`), where they reach it.
+ */
+export function splitRerun(cmd: string): { prelude: string; main: string; cd: string | null } {
+  const STEP = /^\s*(clear|cd(?:\s+("[^"]*"|'[^']*'|[^\s;&|"'`$()]+))?)\s*(?:;|&&)\s*/;
+  let rest = cmd;
+  let cd: string | null = null;
+  for (let m = STEP.exec(rest); m && m[0].length < rest.length; m = STEP.exec(rest)) {
+    if (m[1]!.startsWith("cd")) cd = m[2] ? m[2].replace(/^(["'])(.*)\1$/, "$2") : "~";
+    rest = rest.slice(m[0].length);
+  }
+  return { prelude: cmd.slice(0, cmd.length - rest.length).trimStart(), main: rest.trim(), cd };
+}
+
+/** A command with several steps (`a && b`, `a; b`, `a | b`): variables set in front of it reach only the first. */
+export function isCompound(cmd: string): boolean {
+  return /;|&&|\|\||\||\n/.test(cmd.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, ""));
 }
 
 // ───────────────────────── tool table ─────────────────────────
@@ -109,9 +131,9 @@ export const TOOLS = {
     output: PortInfo,
   }),
   ports_list: def({
-    description: "Every listening TCP port owned by the user, with process and project.",
+    description: "Dev servers listening on TCP ports (the user's own, started from a project folder, and Docker's), with process and project. `hidden` counts the other listeners left out: system services and apps.",
     input: z.object({}),
-    output: z.object({ ports: z.array(PortInfo) }),
+    output: z.object({ ports: z.array(PortInfo), hidden: z.number().default(0) }),
   }),
   process_top: def({
     description: "Top processes by CPU or memory.",

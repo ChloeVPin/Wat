@@ -2,7 +2,8 @@
 
 The demo is one static page and one route, `POST /api/ask`, which streams a screen from a model
 through the same guard and harness as the desktop app. With no model configured the route answers
-503, and the page replays recorded screens and says so in its footer ("Recorded response").
+`{"recorded": true}` (200, so the browser logs no error), and the page replays recorded screens and
+says so in its footer ("Recorded response").
 
 ## Vercel
 

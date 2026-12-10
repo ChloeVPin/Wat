@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseDockerDate, parseDockerDf, parseDockerSize } from "../src/node/docker.ts";
 import { ffmpegArgs } from "../src/node/media.ts";
 import { buildCommand, localUrl, shellQuote } from "../src/node/misc.ts";
+import { isCompound, splitRerun } from "../src/specs.ts";
 import { isDockerCommand, parseLsof, parsePs, protectedReason } from "../src/node/ports.ts";
 import { satisfiesNode } from "../src/node/toolchain.ts";
 
@@ -101,6 +102,20 @@ describe("command building", () => {
     expect(buildCommand("npm run dev")).toBe("npm run dev");
     expect(buildCommand(" npm run dev ", { PORT: "3001", MSG: "hello world" })).toBe("PORT=3001 MSG='hello world' npm run dev");
   });
+  it("puts variables in front of the work, after a clear; or cd dir && that only set the scene", () => {
+    expect(buildCommand("clear; npm run dev")).toBe("clear; npm run dev");
+    expect(buildCommand("clear; npm run dev", { PORT: "3001" })).toBe("clear; PORT=3001 npm run dev");
+    expect(buildCommand("cd ~/code/api && npm start", { PORT: "3001" })).toBe("cd ~/code/api && PORT=3001 npm start");
+    expect(buildCommand("clear && cd 'my app' && npm run dev", { PORT: "3001" })).toBe("clear && cd 'my app' && PORT=3001 npm run dev");
+    expect(() => buildCommand("npm run build && npm start", { PORT: "3001" })).toThrow(/several steps/);
+    expect(() => buildCommand("cd api; npm i | tee log", { PORT: "3001" })).toThrow(/several steps/);
+    expect(splitRerun("cd ~/code/api && npm start")).toEqual({ prelude: "cd ~/code/api && ", main: "npm start", cd: "~/code/api" });
+    expect(splitRerun("clear;npm run dev")).toEqual({ prelude: "clear;", main: "npm run dev", cd: null });
+    expect(splitRerun("npm run dev")).toEqual({ prelude: "", main: "npm run dev", cd: null });
+    expect(splitRerun("cd $(evil) && x").prelude).toBe("");
+    expect(isCompound("echo 'a; b' && c")).toBe(true);
+    expect(isCompound("echo 'a; b'")).toBe(false);
+  });
   it("rejects hostile variable names and values", () => {
     expect(() => buildCommand("x", { "A=1;rm": "1" })).toThrow(/invalid/);
     expect(() => buildCommand("x", { lower: "1" })).toThrow(/invalid/);
@@ -113,6 +128,8 @@ describe("command building", () => {
     expect(() => buildCommand("npm run dev", { NODE_OPTIONS: "--max-old-space-size=4096 -r ./x.js" })).toThrow(/refusing/);
     for (const k of ["LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "BASH_ENV", "ENV", "PATH", "GIT_SSH_COMMAND", "GIT_PAGER", "PAGER", "EDITOR", "PYTHONPATH", "PERL5OPT", "RUBYOPT", "NPM_CONFIG_SCRIPT_SHELL", "JAVA_TOOL_OPTIONS", "SHELLOPTS", "PS4", "GCONV_PATH", "RUSTFLAGS", "MAKEFLAGS"])
       expect(() => buildCommand("x", { [k]: "/tmp/x" }), k).toThrow(/refusing/);
+    // npm reads its settings in either case: lower-case names are refused too.
+    expect(() => buildCommand("npm run dev", { npm_config_script_shell: "/tmp/x" })).toThrow();
     // What env is for still works.
     expect(buildCommand("npm run dev", { PORT: "3001", NODE_ENV: "development", HOST: "0.0.0.0" })).toBe("PORT=3001 NODE_ENV=development HOST=0.0.0.0 npm run dev");
     expect(buildCommand("npm run build", { NODE_OPTIONS: "--max-old-space-size=4096" })).toBe("NODE_OPTIONS=--max-old-space-size=4096 npm run build");

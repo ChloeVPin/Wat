@@ -234,6 +234,21 @@ function Flight({ rects, tx, ty }: { rects: Rect[]; tx: number; ty: number }) {
   );
 }
 
+/** The Free button's dock, asking: styles.css unsticks it (it names what it moves, and would cover
+ *  the list), so bring it into view where it now sits, under the list. */
+function followConfirm(d: HTMLDivElement | null) {
+  if (!d) return;
+  const mo = new MutationObserver(() => {
+    if (!d.querySelector('[data-phase="confirm"]')) return;
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    d.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
+  });
+  mo.observe(d, { attributes: true, attributeFilter: ["data-phase"], subtree: true });
+  return () => mo.disconnect();
+}
+
+/** Up to this many folders, the confirm step lists every path it is about to move. */
+const NAME_ALL = 8;
 /** "DerivedData, wasm-audio target and 61 more": what the confirm step is about to move, biggest first. */
 function naming(picked: Item[]): string {
   const label = (i: Item) => [nameOf(i), kindOf(i)].filter(Boolean).join(" ");
@@ -261,6 +276,7 @@ export const DiskMap = defineComponent({
     selected: reactive(z.array(z.string()).optional().describe("$variable holding the selected paths; declare it as []")),
     action: action().optional().describe("Action([@Run(trashMutation), @Run(junkQuery)])"),
     result: z.any().optional().describe("the trash_paths Mutation reference"),
+    only: z.array(z.string()).optional().describe('the kinds the user named ("rm -rf my node_modules" -> ["node_modules"]): only those start selected; omit otherwise'),
   }),
   component: ({ props }) => {
     const streaming = useIsStreaming();
@@ -297,15 +313,18 @@ export const DiskMap = defineComponent({
     // the answer is in, an empty list means "not measured yet", never "nothing to clean".
     const answered = !!scannedAt || raw.length > 0;
 
-    // "Already set": the first time data arrives, select what hasn't been touched in 90+ days.
-    // Shown that way from the very first frame; the effect writes it into the $variable.
+    // "Already set": the first time data arrives, select what hasn't been touched in 90+ days
+    // (of the kinds they named, when they named some). Shown that way from the very first frame;
+    // the effect writes it into the $variable.
+    const only = strs(props.only).filter((k) => k in KIND_LABEL);
+    const isOld = (i: Item) => i.staleDays >= OLD && (only.length === 0 || only.includes(i.kind));
     const seeded = useRef(false);
     const seedNow = !seeded.current && !streaming && items.length > 0 && stored.length === 0;
-    const picked = seedNow ? items.filter((i) => i.staleDays >= OLD).map((i) => i.path) : stored;
+    const picked = seedNow ? items.filter(isOld).map((i) => i.path) : stored;
     useEffect(() => {
       if (seeded.current || streaming || items.length === 0) return;
       seeded.current = true;
-      if (stored.length === 0) field.setValue(items.filter((i) => i.staleDays >= OLD).map((i) => i.path));
+      if (stored.length === 0) field.setValue(items.filter(isOld).map((i) => i.path));
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [items.length, streaming]);
 
@@ -313,7 +332,7 @@ export const DiskMap = defineComponent({
     const selected = new Set(picked.filter((p) => present.has(p)));
     const selectedBytes = items.reduce((s, i) => s + (selected.has(i.path) ? i.bytes : 0), 0);
     const totalBytes = items.reduce((s, i) => s + i.bytes, 0);
-    const stale = items.filter((i) => i.staleDays >= OLD);
+    const stale = items.filter(isOld);
     const repeated = useMemo(() => {
       const seen = new Map<string, number>();
       for (const i of raw) if (i.project) seen.set(i.project, (seen.get(i.project) ?? 0) + 1);
@@ -340,7 +359,11 @@ export const DiskMap = defineComponent({
 
     const [showAll, setShowAll] = useState(false);
     const [opened, setOpened] = useState(0);
-    const allRows = useExiting(items, (i) => i.path);
+    // The kinds they named come first in the list, so what starts selected is what they see.
+    const listed = useMemo(() => (only.length ? [...items.filter((i) => only.includes(i.kind)), ...items.filter((i) => !only.includes(i.kind))] : items),
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [items, only.join()]);
+    const allRows = useExiting(listed, (i) => i.path);
     // Show fewer is instant (rubbing out 60 rows is noise). Folders that leave for the Trash are
     // rubbed out where they were, if they were in view, and the rows below close up. A row that
     // just left sits at its old place in allRows, so the first VISIBLE places are what was in view.
@@ -454,8 +477,8 @@ export const DiskMap = defineComponent({
               "It's all in the Trash until you empty it."
             ) : stale.length > 0 ? (
               <>
-                {plural(stale.length, "folder")} you haven't touched in 3 months.{" "}
-                <span className="inline-block">All of it rebuilds itself.</span>
+                {plural(stale.length, only.length === 1 ? `${KIND_LABEL[only[0]!]} folder` : "folder")} you haven't touched in 3 months.{" "}
+                <span className="inline-block">{only.length ? "They go to the Trash, not deleted, so any can come back." : "All of it rebuilds itself."}</span>
               </>
             ) : (
               "Nothing here is older than 3 months."
@@ -552,7 +575,7 @@ export const DiskMap = defineComponent({
                 )}
                 <span className="flex-1" />
                 {stale.length > 0 && stale.length < items.length && (
-                  <button type="button" className={link} aria-pressed={preset === "old"} onClick={() => setAll((i) => i.staleDays >= OLD)}>Old only</button>
+                  <button type="button" className={link} aria-pressed={preset === "old"} onClick={() => setAll(isOld)}>Old only</button>
                 )}
                 <button type="button" className={link} aria-pressed={preset === "all"} onClick={() => setAll(() => true)}>Everything</button>
                 <button type="button" className={link} aria-pressed={preset === "none"} onClick={() => setAll(() => false)}>Nothing</button>
@@ -560,7 +583,7 @@ export const DiskMap = defineComponent({
             </div>
 
             {/* Paper behind the button only while the list is scrolling under it (wat-disk-dock in styles.css). */}
-            <div className="wat-disk-dock sticky -bottom-4 -mx-4 -mb-4 px-4 pt-2 pb-4">
+            <div ref={followConfirm} className="wat-disk-dock sticky -bottom-4 -mx-4 -mb-4 px-4 pt-2 pb-4">
               <div className={cn(items.length === 0 && "wat-disk-away")}>
               <RunButton
                 key={`round-${round}`}
@@ -577,6 +600,13 @@ export const DiskMap = defineComponent({
                   <div className="flex flex-col gap-0.5">
                     {allPicked.length === 1 ? (
                       <p className="font-mono text-xs [overflow-wrap:anywhere] text-foreground">{tildify(allPicked[0]!.path)}</p>
+                    ) : allPicked.length <= NAME_ALL ? (
+                      // few enough to name every one, exactly
+                      <ul className="flex flex-col gap-0.5 pb-1 font-mono text-xs [overflow-wrap:anywhere] text-foreground" data-wat-moving="">
+                        {allPicked.map((i) => (
+                          <li key={i.path}>{tildify(i.path)}</li>
+                        ))}
+                      </ul>
                     ) : (
                       <p className="text-foreground">{naming(allPicked)}.</p>
                     )}

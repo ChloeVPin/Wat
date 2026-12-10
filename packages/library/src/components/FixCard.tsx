@@ -5,7 +5,7 @@ import { bool, nodes, num, obj, str, strs, type Node } from "../util";
 import { InkBox, InkPlaceholder } from "../ink/ink";
 import { PenCircle } from "../ink/ink";
 import { DockerScene, MissingModuleScene, NodeVersionScene, OtherScene, PermissionScene, PushRejectedScene, SCENES, type SceneKind } from "../ink/art";
-import { RunOutcome, type Outcome, Check, Lede, onToolEvent, Page, Skeleton, Title } from "./shared";
+import { RunOutcome, type Outcome, Check, Lede, onToolEvent, Page, setMood, Skeleton, Title } from "./shared";
 import { ActionButton, Fact, LeadAction, Notice, PortHolder, PortOwner, type Holder } from "./basics";
 
 /** A port already taken, said any of the usual ways. */
@@ -240,29 +240,78 @@ function FailureScene({ d, fixed }: { d: SceneData; fixed: boolean }) {
 }
 
 /**
- * A read the card makes outside its program: whether a server it reran has come up. The host hands
- * over reads only (PanelView refuses anything that changes the machine); without one, the card
- * says what it did and nothing it can't know.
+ * A read the card makes outside its program: whether a server it reran has come up, and how a
+ * command it typed back into the terminal ended. The host hands over reads only (PanelView refuses
+ * anything that changes the machine); without one, the card says what it did and nothing it can't know.
  */
 export const LookUp = createContext<((tool: string, args: Record<string, unknown>) => Promise<unknown>) | null>(null);
+/** Ask wat again about whatever failed last (a bare `wat`). From the host; without it, not offered. */
+export const AskAgain = createContext<(() => void) | null>(null);
 
-/** How long to watch a reran server's port for it to come up. */
+/** How long to watch a reran server's port for it to come up, and a rerun for how it ends. */
 const WATCH_MS = 60_000;
+/** A rerun that hasn't ended after this long is said to be still going. */
+const GOING_MS = 8_000;
+
+/** The output line that says what went wrong: the first that reads as an error, else the last. */
+const ERROR_LINE = /\berror\b|cannot|can't|not found|denied|refused|failed|fatal|rejected|missing|\bE[A-Z]{4,}\b/i;
+export function errorLine(output: string): string {
+  const lines = output.split("\n").map(tidy).filter((l) => l && !/^at\s/.test(l) && !/^[\^~\s]+$/.test(l));
+  return lines.find((l) => ERROR_LINE.test(l)) ?? lines[lines.length - 1] ?? "";
+}
+
+/** A command the card typed back into the terminal: when, which recorded command, the port it should come up on. */
+type Rerun = { at: number; historyId: string; command: string; port: number };
+/** What wat has seen of that rerun: still waiting, going a while with no end, ended well, or failed again. */
+type Ending = "watching" | "going" | "ok" | "blind" | { exit: number; line: string };
 
 /**
- * Where the app runs now, after a fix typed its command back into the terminal: "Running on :3001"
- * and a way to open it, once a read of the port finds something listening there. Until then, only
- * what wat knows: it typed the command and is watching the port. `held`: who the card's own
- * PortOwner (reading this same port) sees holding it now, if it is someone new; undefined when the
- * card doesn't watch this port, and the line reads it itself.
+ * How a rerun ended. The shell hook records a command once it ends, so a newer entry in the
+ * history for the command typed is its ending. A dev server that comes up never ends: its port
+ * says so instead (usePortUp).
  */
-function RunningOn({ port, held }: { port: number; held: Holder | null | undefined }) {
+function useRerunEnding(rerun: Rerun | null): Ending | null {
   const lookUp = useContext(LookUp);
-  const trigger = useTriggerAction();
+  const [ending, setEnding] = useState<Ending | null>(null);
+  useEffect(() => {
+    if (!rerun) return setEnding(null);
+    if (!lookUp) return setEnding("blind");
+    setEnding("watching");
+    let stop = false;
+    let t = 0;
+    const look = async () => {
+      const o = obj(await lookUp("last_context", {}).catch(() => null));
+      if (stop) return;
+      const id = str(o.historyId);
+      const at = Date.parse(str(o.at));
+      const same = !rerun.command || str(o.cmd).trim() === rerun.command.trim();
+      if (id && id !== rerun.historyId && same && !(at < rerun.at - 5000)) {
+        const exit = num(o.exit);
+        return setEnding(exit === 0 ? "ok" : { exit, line: errorLine(str(o.output)) });
+      }
+      const waited = Date.now() - rerun.at;
+      if (waited > GOING_MS) setEnding((s) => (s === "watching" ? "going" : s));
+      if (waited < WATCH_MS) t = window.setTimeout(look, waited < 6000 ? 700 : 2000);
+    };
+    t = window.setTimeout(look, 400);
+    return () => {
+      stop = true;
+      window.clearTimeout(t);
+    };
+  }, [rerun, lookUp]);
+  return ending;
+}
+
+/**
+ * Whether a server came up on `port` after a rerun. `held`: who the card's own PortOwner (reading
+ * this same port) sees holding it now, if it is someone new; undefined when the card doesn't watch
+ * this port, and this reads it itself.
+ */
+function usePortUp(port: number, held: Holder | null | undefined): { up: Holder | null; gaveUp: boolean; looking: boolean } {
+  const lookUp = useContext(LookUp);
   const [seen, setSeen] = useState<Holder | null>(null);
   const [gaveUp, setGaveUp] = useState(false);
-  const up = held ?? seen;
-  const watching = held === undefined && !!lookUp;
+  const watching = port > 0 && held === undefined && !!lookUp;
   useEffect(() => {
     if (!watching || seen) return;
     let stop = false;
@@ -281,38 +330,73 @@ function RunningOn({ port, held }: { port: number; held: Holder | null | undefin
       window.clearTimeout(t);
     };
   }, [watching, seen, lookUp, port]);
-  const url = `http://localhost:${port}`;
-  // The line rewritten and the Open button arriving, as one slide.
-  const box = useEasedHeight<HTMLDivElement>(!!up);
+  return { up: port > 0 ? (held ?? seen) : null, gaveUp, looking: port > 0 && (held !== undefined || !!lookUp) };
+}
+
+/** Where things stand after a rerun was typed, until wat has seen how it went. */
+function RerunLine({ port, ending, looking, gaveUp }: { port: number; ending: Ending | null; looking: boolean; gaveUp: boolean }) {
+  const text =
+    ending === "blind" && !looking
+      ? "Typed into your terminal: it will say how it went."
+      : port > 0
+        ? gaveUp
+          ? `Typed into your terminal. Nothing is listening on :${port} yet: your terminal says why.`
+          : `Typed into your terminal. Watching :${port} for it to come up…`
+        : ending === "going"
+          ? "Typed into your terminal. Still going, no error so far."
+          : "Typed into your terminal. Watching for how it ends…";
   return (
-    <div ref={box} className="flex flex-col gap-3 pt-3 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_200ms_both]" data-wat-running={up ? port : undefined}>
+    <p className="pt-3 text-[15px] leading-snug text-pretty text-muted-foreground motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_200ms_both]" role="status" aria-live="polite" data-wat-rerun={typeof ending === "string" ? ending : "failed"}>
+      {text}
+    </p>
+  );
+}
+
+/** The rerun failed again: the line that says how, and a way to ask wat about it. */
+function StillFailing({ line, exit, primary }: { line: string; exit: number; primary: boolean }) {
+  const again = useContext(AskAgain);
+  return (
+    <div className="flex flex-col gap-3 pt-3" data-wat-rerun="failed">
       <p className="text-[15px] leading-snug text-pretty text-muted-foreground" role="status" aria-live="polite">
-        {up ? (
-          <>
-            <span className="font-semibold text-foreground">Running on :{port}</span>
-            {up.project ? `, ${up.project}` : ""} (pid {up.pid}).
-          </>
-        ) : gaveUp || (held === undefined && !lookUp) ? (
-          `Typed into your terminal. Nothing is listening on :${port} yet: your terminal says why.`
-        ) : (
-          `Typed into your terminal. Watching :${port} for it to come up…`
-        )}
+        It ran again and exited {exit}{line ? ":" : "."}
+        {line && <span className="mt-1.5 block font-mono text-xs leading-[20px] text-foreground [overflow-wrap:anywhere]">{line}</span>}
       </p>
-      {up && (
+      {again && (
         <InkBox
           as="button"
           type="button"
           radius={12}
-          weight={1.5}
+          weight={primary ? 2 : 1.5}
+          fill={primary ? "hatch" : "none"}
           className="flex min-h-12 items-center justify-between gap-2 px-4 py-2.5 text-left text-[17px] font-semibold transition-transform duration-100 active:translate-y-px"
-          title={url}
-          onClick={() => trigger(`Open localhost:${port}`, undefined, { type: "open_url", params: { url } })}
+          onClick={again}
+          title="wat"
           data-wat-act=""
         >
-          Open localhost:{port}
+          Ask wat about this one
         </InkBox>
       )}
     </div>
+  );
+}
+
+/** "Open localhost:3000", once a server is up there. */
+function OpenPort({ port }: { port: number }) {
+  const trigger = useTriggerAction();
+  const url = `http://localhost:${port}`;
+  return (
+    <InkBox
+      as="button"
+      type="button"
+      radius={12}
+      weight={1.5}
+      className="flex min-h-12 items-center justify-between gap-2 px-4 py-2.5 text-left text-[17px] font-semibold transition-transform duration-100 active:translate-y-px"
+      title={url}
+      onClick={() => trigger(`Open localhost:${port}`, undefined, { type: "open_url", params: { url } })}
+      data-wat-act=""
+    >
+      Open localhost:{port}
+    </InkBox>
   );
 }
 
@@ -371,11 +455,63 @@ export const FixCard = defineComponent({
     // Only a fix that changed the machine is a fix. Copying it, opening the page on the port, or a
     // rerun that could only go to the clipboard leaves the problem where it was: the card and its
     // fixes stay, and the button itself says what it did ("Copied").
-    const worked = done && outcome?.changed && !LOOK.test(str(done.props.command).trim()) ? done : null;
+    const acted = done && outcome?.changed && !LOOK.test(str(done.props.command).trim()) ? done : null;
+    // A fix whose only change was typing the command back into the terminal is sent, not done: it
+    // is a fix once wat sees it work (the port comes up, or it ends with exit 0), and the problem
+    // stays the title until then.
+    const typedOnly = !!acted && !!outcome?.typedOnly;
     // A fix that stopped part way after changing something (the process stopped, then the rerun
     // failed): the problem as first written may no longer be true, and the other fixes were for it.
     // The card says it stopped, and only that fix stays, offering what is left of it.
-    const halted = !worked && outcome?.phase === "error" && outcome.changed ? outcome.label : "";
+    const halted = !acted && outcome?.phase === "error" && outcome.changed ? outcome.label : "";
+    // The port's picture is the problem's while the same process holds the port. A fix that
+    // left it there (rerun on another port) puts the picture away with the problem; a kill
+    // keeps it, since the port coming free and the new server arriving are the good news.
+    const holder = useRef({ pid: 0, moved: false, name: "" });
+    const owner = obj(facts.find((f) => f.typeName === "PortOwner")?.props.owner);
+    if (!holder.current.pid && !bool(owner.free) && num(owner.pid)) holder.current = { ...holder.current, pid: num(owner.pid), name: str(owner.project) };
+    if (bool(owner.free) || (holder.current.pid && num(owner.pid) && num(owner.pid) !== holder.current.pid)) holder.current.moved = true;
+    // The process holding the port right now: a button that stops it names it in its question.
+    const livePid = bool(owner.free) ? 0 : num(owner.pid);
+    const live = useMemo<Holder | null>(() => (livePid > 0 ? { pid: livePid, command: str(owner.command), project: str(owner.project) } : null), [livePid, str(owner.command), str(owner.project)]); // eslint-disable-line react-hooks/exhaustive-deps
+    const quiet = pictured || portToCome;
+    // A fix that typed the command back into the terminal (a rerun that went to the clipboard is a
+    // note, and only copied it): which port the app should now come up on (the rerun's own PORT,
+    // else the port the card is about), and the command, to know its ending when the history has it.
+    const lastRerun = useRef<Rerun | null>(null);
+    useEffect(
+      () =>
+        onToolEvent((e) => {
+          if (e.tool !== "command_rerun" || !e.ok || e.note) return;
+          const env = obj(e.args?.env);
+          lastRerun.current = { at: Date.now(), port: Number(str(env.PORT)) || 0, historyId: str(e.args?.historyId), command: e.command ?? "" };
+        }),
+      [],
+    );
+    const [reran, setReran] = useState<Rerun | null>(null);
+    const ownerPort = num(facts.find((f) => f.typeName === "PortOwner")?.props.port) || num(owner.port);
+    useEffect(() => {
+      const r = lastRerun.current;
+      // (heard during this fix's own run: the button reports right after its last step)
+      if (!acted || !r || Date.now() - r.at > 10_000) return setReran(null);
+      setReran({ ...r, port: r.port || ownerPort });
+    }, [outcome]); // eslint-disable-line react-hooks/exhaustive-deps
+    // The card's PortOwner reads that same port: someone new holding it is the app, back up.
+    const heldNow = reran && reran.port > 0 && reran.port === ownerPort ? (holder.current.moved && live && live.pid !== holder.current.pid ? live : null) : undefined;
+    const { up, gaveUp, looking } = usePortUp(reran?.port ?? 0, heldNow);
+    const ending = useRerunEnding(reran);
+    const failedAgain = !up && ending && typeof ending === "object" ? ending : null;
+    // Each time a typed rerun fails again its buttons start over, so it can be run again once
+    // the fix it needed is in (the count only grows: a new failure, a fresh set of buttons).
+    const fails = useRef({ n: 0, last: null as Ending | null });
+    if (failedAgain && typedOnly && failedAgain !== fails.current.last) fails.current = { n: fails.current.n + 1, last: failedAgain };
+    // Fixed: the fix changed the machine and nothing says it failed, or (typed only) wat saw it work.
+    const worked = acted && !failedAgain && (!typedOnly || !!up || ending === "ok") ? acted : null;
+    // (the duck looks on while a typed rerun runs, and says how it went)
+    useEffect(() => {
+      if (!typedOnly) return;
+      setMood(worked ? "happy" : failedAgain ? "worried" : "look");
+    }, [typedOnly, !!worked, !!failedAgain]); // eslint-disable-line react-hooks/exhaustive-deps
     // The picture changes to its fixed state once the problem has been rubbed out above it.
     const [drawnFixed, setDrawnFixed] = useState(false);
     useEffect(() => {
@@ -383,62 +519,54 @@ export const FixCard = defineComponent({
       const t = setTimeout(() => setDrawnFixed(true), reducedMotion() ? 0 : 380);
       return () => clearTimeout(t);
     }, [!!worked]); // eslint-disable-line react-hooks/exhaustive-deps
-    // The port's picture is the problem's while the same process holds the port. A fix that
-    // left it there (rerun on another port) puts the picture away with the problem; a kill
-    // keeps it, since the port coming free and the new server arriving are the good news.
-    const holder = useRef({ pid: 0, moved: false });
-    const owner = obj(facts.find((f) => f.typeName === "PortOwner")?.props.owner);
-    if (!holder.current.pid && !bool(owner.free) && num(owner.pid)) holder.current.pid = num(owner.pid);
-    if (bool(owner.free) || (holder.current.pid && num(owner.pid) && num(owner.pid) !== holder.current.pid)) holder.current.moved = true;
     const stale = !!worked && !holder.current.moved && !/\bkill\b/.test(str(worked.props.command));
-    // The process holding the port right now: a button that stops it names it in its question.
-    const livePid = bool(owner.free) ? 0 : num(owner.pid);
-    const live = useMemo<Holder | null>(() => (livePid > 0 ? { pid: livePid, command: str(owner.command), project: str(owner.project) } : null), [livePid, str(owner.command), str(owner.project)]); // eslint-disable-line react-hooks/exhaustive-deps
-    const quiet = pictured || portToCome;
-    // A fix that typed the command back into the terminal (a rerun that went to the clipboard is a
-    // note, and only copied it): which port the app should now come up on. The rerun's own PORT,
-    // else the port the card is about.
-    const lastRerun = useRef<{ at: number; port: number; typed: boolean } | null>(null);
-    useEffect(
-      () =>
-        onToolEvent((e) => {
-          if (e.tool !== "command_rerun" || !e.ok) return;
-          const env = obj(e.args?.env);
-          lastRerun.current = { at: Date.now(), port: Number(str(env.PORT)) || 0, typed: !e.note };
-        }),
-      [],
-    );
-    const [reran, setReran] = useState<{ port: number } | null>(null);
-    const ownerPort = num(facts.find((f) => f.typeName === "PortOwner")?.props.port) || num(owner.port);
-    useEffect(() => {
-      const r = lastRerun.current;
-      // (heard during this fix's own run: the button reports right after its last step)
-      if (!worked || !r || !r.typed || Date.now() - r.at > 10_000) return setReran(null);
-      const port = r.port || ownerPort;
-      setReran(port > 0 ? { port } : null);
-    }, [!!worked]); // eslint-disable-line react-hooks/exhaustive-deps
-    // The card's PortOwner reads that same port: someone new holding it is the app, back up.
-    const heldNow = reran && reran.port === ownerPort ? (holder.current.moved && live && live.pid !== holder.current.pid ? live : null) : undefined;
+    // The line that slides the panel's content once: what is true now that the fix ran.
+    const box = useEasedHeight<HTMLDivElement>(`${!!up}${!!failedAgain}`);
+    // A typed rerun that wat hasn't seen end keeps the problem as the title, and every fix in reach.
+    const waiting = typedOnly && !worked && !failedAgain;
+    const doneTitle = str(acted?.props.doneLabel) || "Fixed";
+    const stopped = holder.current.moved && holder.current.name && holder.current.name !== up?.project ? holder.current.name : "";
     return (
       <RunOutcome.Provider value={setOutcome}>
       <Page data-tone={worked ? "ok" : "bad"}>
-        <header className="flex flex-col">
-          {worked ? (
+        <header ref={box} className="flex flex-col" data-wat-running={worked && up ? reran?.port : undefined}>
+          {worked && up && reran ? (
+            <>
+              <Title key="up" className="flex items-start gap-2 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_both]">
+                <Check className="mt-1 size-6 shrink-0" />
+                Running on :{reran.port}
+              </Title>
+              <Lede className="pt-1.5" role="status" aria-live="polite">
+                {stopped ? `Stopped ${stopped}. ` : ""}
+                {up.project || "It"} has the port now (pid {up.pid}).
+              </Lede>
+              <div className="flex flex-col pt-3">
+                <OpenPort port={reran.port} />
+              </div>
+            </>
+          ) : worked ? (
             <>
               <Title key="done" className="flex items-start gap-2 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_both]">
                 <Check className="mt-1 size-6 shrink-0" />
-                {str(worked.props.doneLabel) || "Fixed"}
+                {typedOnly ? "It ran without errors" : doneTitle}
               </Title>
               {outcome?.note && (
                 <Unfold>
                   <Lede className="pt-1.5 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_120ms_both]">{outcome.note}</Lede>
                 </Unfold>
               )}
-              {reran && (
+              {typedOnly ? (
+                <Lede className="pt-1.5">Typed into your terminal, and it ended with exit 0.</Lede>
+              ) : reran ? (
                 <Unfold>
-                  <RunningOn port={reran.port} held={heldNow} />
+                  <RerunLine port={reran.port} ending={ending} looking={looking} gaveUp={gaveUp} />
                 </Unfold>
-              )}
+              ) : null}
+            </>
+          ) : failedAgain ? (
+            <>
+              <Title key="again">Still failing</Title>
+              <StillFailing line={failedAgain.line} exit={failedAgain.exit} primary={!typedOnly} />
             </>
           ) : halted ? (
             <Title key="halted">It stopped part way</Title>
@@ -447,16 +575,16 @@ export const FixCard = defineComponent({
           )}
           {/* What the fix did, said once from a region that was there before it (the title stays a
               heading; the button that said it folds away with the problem). */}
-          <p role="status" className="sr-only">{worked ? str(worked.props.doneLabel) || "Fixed" : ""}</p>
+          <p role="status" className="sr-only">{worked ? (typedOnly ? "It ran without errors" : doneTitle) : failedAgain ? "Still failing" : ""}</p>
           {cause && !quiet ? (
-            <Fold gone={!!worked || !!halted}>
+            <Fold gone={!!worked || !!halted || !!failedAgain}>
               <Lede className="pt-1.5">{cause}</Lede>
             </Fold>
           ) : streaming && !quiet ? (
             <Skeleton w="90%" className="mt-2.5" />
           ) : null}
           {evidence.length > 0 && (
-            <Fold gone={!!worked || !!halted}>
+            <Fold gone={!!worked || !!halted || !!failedAgain}>
               <pre className="pt-4 font-mono text-xs leading-[22px] whitespace-pre-wrap text-balance [overflow-wrap:anywhere] text-muted-foreground" aria-label="Relevant output">
                 {evidence.map((line, i) => (
                   <span key={i}>
@@ -487,18 +615,21 @@ export const FixCard = defineComponent({
           </div>
         )}
         {actions.length > 0 ? (
-          <Fold gone={!!worked}>
+          // A rerun that failed again leaves the fixes for the same problem in reach (a typed rerun
+          // changed nothing else); after a change that ran, the problem they were for is gone.
+          <Fold gone={!!worked || (!!failedAgain && !typedOnly)}>
             <PortHolder.Provider value={live}>
               <div className="flex flex-col gap-3">
                 {actions.map((a, i) =>
                   halted && str(a.props.label) !== halted ? null : (
                     // The first fix is the primary one; it is drawn that way before its kind has streamed in.
-                    <LeadAction.Provider key={a.statementId ?? i} value={i === 0}>
+                    <LeadAction.Provider key={`${a.statementId ?? i}.${fails.current.n}`} value={i === 0}>
                       {renderNode(a)}
                     </LeadAction.Provider>
                   ),
                 )}
               </div>
+              {waiting && reran && <RerunLine port={reran.port} ending={ending} looking={looking} gaveUp={gaveUp} />}
             </PortHolder.Provider>
           </Fold>
         ) : streaming ? (

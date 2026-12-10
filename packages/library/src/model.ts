@@ -206,7 +206,7 @@ function adapt(api: ApiKind, q: Quirks, status: number, body: string, limit: num
 }
 
 /** An error message a person can act on, with any key-shaped text removed. */
-function describe(status: number, body: string, cfg: Pick<ModelConfig, "baseUrl" | "apiKey" | "model">, what: "answer" | "models" = "answer"): string {
+function describe(status: number, body: string, cfg: Pick<ModelConfig, "baseUrl" | "apiKey" | "model">, what: "answer" | "models" = "answer", url = ""): string {
   let detail = body;
   try {
     const j = JSON.parse(body);
@@ -220,10 +220,18 @@ function describe(status: number, body: string, cfg: Pick<ModelConfig, "baseUrl"
   const tail = detail ? ` ${detail}` : "";
   if (status === 401 || status === 403) return `${at} turned the key down (${status}). Check the key and try again.${tail}`;
   if (what === "models") return `${at} has no models list wat can read (${status}).${tail}`;
-  if (status === 404) return `${at} doesn't know the model "${cfg.model}" (404).${tail}`;
+  // Name the endpoint: after a switch to /responses, a 404 there is often the endpoint, not the model.
+  let path = "";
+  try {
+    path = url ? new URL(url).pathname : "";
+  } catch {
+    /* no path */
+  }
+  const from = path ? ` from ${path}` : "";
+  if (status === 404) return `${at} doesn't know the model "${cfg.model}", or has no ${path || "such endpoint"} (404).${tail}`;
   if (status === 429) return `${at} is rate limiting (429). Wait a moment and try again.${tail}`;
   if (status >= 500) return `${at} had a server error (${status}). Try again shortly.${tail}`;
-  return `Model request failed (${status}).${tail}`;
+  return `Model request failed (${status}${from}).${tail}`;
 }
 
 export function scrub(text: string, apiKey?: string): string {
@@ -336,7 +344,7 @@ export async function* streamChat(cfg: ModelConfig, system: string, user: string
           await waitFor(backoff(++retries, res), signal);
           continue;
         }
-        throw new Error(describe(res.status, text, cfg));
+        throw new Error(describe(res.status, text, cfg, "answer", url));
       }
 
       // It answered. Reasoning models may now think for a while before the first byte of the body.

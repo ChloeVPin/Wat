@@ -65,6 +65,8 @@ const ContextShape = z.object({
       enginesNode: s(100).nullable(),
       nodeVersion: s(40).nullable(),
       packageManager: s(40).nullable(),
+      versionManagers: z.array(s(20)).max(8).nullable().optional(),
+      portFromEnv: z.boolean().nullable().optional(),
     })
     .nullable(),
   git: z

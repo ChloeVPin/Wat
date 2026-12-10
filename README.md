@@ -126,7 +126,7 @@ Both go through the same guard and harness. Details: [`apps/panel/src/main/ai/RE
 | FixCard | any failed command, with a drawing of the failure (port taken, Node too old, missing module, permission, push rejected, Docker down, anything else) | stop what holds the port and rerun, copy the fix (showing exactly what is copied), rerun |
 | CommitUndo | "undo that commit", a committed `.env` | undo and keep the changes, untrack and ignore a secret, reword, revert a pushed commit; dropping a commit keeps a backup ref |
 | DiskMap | "what's eating my disk" | move stale build output and caches to the Trash |
-| BranchCleaner | merged branches across your repos | `git branch -d` (never `-D`), then the remote, each asked separately |
+| BranchCleaner | merged local branches across your repos | `git branch -d` (never `-D`); then their copies on origin, if any, asked separately. Branches only on origin aren't listed |
 | PortMap | dev servers left running | stop one (SIGTERM first) |
 | Standup | "what did I do yesterday" | copy an editable summary of your commits |
 | MediaPanel | a screen recording to share | ffmpeg to a GIF under a size budget |
@@ -154,8 +154,9 @@ Import the repository in Vercel and deploy: [`vercel.json`](vercel.json) does th
 
 ## Status
 
-Everything above runs and was checked on Linux on Dec 10, 2026: `pnpm check` (all 12 steps), all 53
-eval fixtures against a live model (53/53), and the packaged app from its tar.gz and AppImage.
+Everything above runs and was checked on Linux on Dec 10, 2026: `pnpm check` (all 12 steps), the
+eval fixtures against a live model (53/53 at noon, then the 31 the afternoon's fixes touch), and
+the packaged app from its tar.gz and AppImage.
 macOS-only paths (vibrancy, iTerm2 and Terminal.app capture, the macOS Trash and packages) are
 written but have not run, and the ACP agents were run without a signed-in session. What is
 verified, with times: [`PROGRESS.md`](PROGRESS.md).

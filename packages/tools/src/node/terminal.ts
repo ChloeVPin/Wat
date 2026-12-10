@@ -131,6 +131,9 @@ async function osa(script: string, argv: string[], timeout = 5_000): Promise<str
   return r.ok ? r.stdout.replace(/\n$/, "") : null;
 }
 
+/** Puts text on the clipboard; false when it couldn't. The app passes Electron's own, so no helper process outlives it. */
+export type Copy = (text: string) => boolean | Promise<boolean>;
+
 /** Copy text to the system clipboard. False when no clipboard tool is available. */
 export async function copyToClipboard(text: string): Promise<boolean> {
   const candidates: Array<[string, string[]]> =
@@ -153,7 +156,7 @@ export async function copyToClipboard(text: string): Promise<boolean> {
  * Type `cmd` + Enter into the user's terminal. Falls back to copying it to the clipboard;
  * the result always says which method was used.
  */
-export async function sendToTerminal(cmd: string, opts: { tty?: string } = {}): Promise<SendResult> {
+export async function sendToTerminal(cmd: string, opts: { tty?: string; copy?: Copy } = {}): Promise<SendResult> {
   if (!cmd.trim() || /[\0\r\n]/.test(cmd)) {
     return { ok: false, method: "clipboard", message: "Refusing to send an empty or multi-line command." };
   }
@@ -180,7 +183,7 @@ export async function sendToTerminal(cmd: string, opts: { tty?: string } = {}): 
     }
   }
 
-  if (await copyToClipboard(cmd)) {
+  if (await (opts.copy ?? copyToClipboard)(cmd)) {
     return { ok: true, method: "clipboard", message: "Couldn't reach your terminal, so the command is on your clipboard. Paste it to run." };
   }
   return { ok: false, method: "clipboard", message: "Couldn't reach your terminal and no clipboard tool is available. Copy the command manually." };

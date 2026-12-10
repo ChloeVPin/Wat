@@ -29,7 +29,10 @@ export function makeAsk(sim: Sim, opts: { forceRecorded?: boolean } = {}): AskFn
     if (!opts.forceRecorded && !liveDown) {
       try {
         const res = await fetch("/api/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ context }), signal });
-        if (res.ok && res.body) {
+        // {"recorded": true}: no model on this deployment, so every ask replays (an answer, not an
+        // error; older routes said 503)
+        if (res.headers.get("content-type")?.includes("application/json")) liveDown = res.ok || res.status === 503;
+        else if (res.ok && res.body) {
           yield { type: "source", source: "live", model: res.headers.get("x-wat-model") ?? undefined };
           const reader = res.body.getReader();
           const dec = new TextDecoder();
@@ -61,7 +64,7 @@ export function makeAsk(sim: Sim, opts: { forceRecorded?: boolean } = {}): AskFn
             }
           }
           if (got) return;
-        } else if (res.status === 503) liveDown = true; // no model configured on this deployment
+        }
       } catch (e) {
         if (signal.aborted) return;
         console.warn("live model unavailable, replaying a recording", e);

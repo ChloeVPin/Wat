@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { redact, redactDeep } from "@wat/tools/redact";
 import { lastWorkday, localDate, type WatContext } from "@wat/library";
-import type { ToolImpls } from "@wat/tools/specs";
+import { splitRerun, type ToolImpls } from "@wat/tools/specs";
 
 export type CliContext = {
   historyId: string | null; cmd: string | null; exit: number | null; cwd: string; output: string | null;
@@ -30,8 +30,55 @@ function nearestPackage(cwd: string): { dir: string; json: Record<string, unknow
 const tail = (s: string, lines = 80, bytes = 6000) => s.split("\n").slice(-lines).join("\n").slice(-bytes);
 const quiet = async <T>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
 
+/**
+ * Where the failed command did its work: the shell records the folder it was typed in, and a
+ * `cd ~/code/api && npm start` worked in ~/code/api (its project and repo are the ones to read).
+ */
+export function workDir(cmd: string | null, typedIn: string, home = os.homedir()): string {
+  const to = cmd ? splitRerun(cmd).cd : null;
+  if (!to) return typedIn;
+  const dir = to === "~" ? home : to.startsWith("~/") ? path.join(home, to.slice(2)) : path.resolve(typedIn, to);
+  try {
+    return fs.statSync(dir).isDirectory() ? dir : typedIn;
+  } catch {
+    return typedIn;
+  }
+}
+
+/** Dev servers that take their port from PORT when the script names none, and ones that never do. */
+const READS_PORT = /(?:^|[\s/])(?:next|react-scripts|nuxt|nuxi|rails|remix-serve)(?:\s|$)/;
+const IGNORES_PORT = /(?:^|[\s/])(?:vite|astro|ng|parcel|webpack-dev-server|gatsby|django-admin|manage\.py)(?:\s|$)/;
+/** A script that starts a file with Node (or Bun, tsx, nodemon): the file it starts. */
+const RUNS_FILE = /(?:^|\s)(?:node|bun|tsx|ts-node|nodemon)\s+(?:\S+\s+)*?([\w./-]+\.(?:[cm]?js|[cm]?ts))(?:\s|$)/;
+
+/**
+ * Whether the project's dev server takes its port from PORT, so `PORT=3001 npm run dev` moves it.
+ * Worked out here, from the dev (or start) script and, for a script that starts a file, that file:
+ * only the yes or no is sent, never the file. null: can't tell.
+ */
+export function portFromEnv(dir: string, scripts: Record<string, string> | null): boolean | null {
+  const run = scripts?.dev ?? scripts?.start;
+  if (!run) return null;
+  // a port written into the script, or PORT set by the script itself: PORT from outside is lost
+  if (/(?:^|\s)(?:--port|-p)(?:\s+|=)\d+/.test(run) || /(?:^|\s)PORT=\S/.test(run)) return false;
+  if (READS_PORT.test(run)) return true;
+  if (IGNORES_PORT.test(run)) return false;
+  const file = RUNS_FILE.exec(run)?.[1];
+  if (!file) return null;
+  try {
+    const at = path.resolve(dir, file);
+    if (!at.startsWith(dir + path.sep) || fs.statSync(at).size > 512_000) return null;
+    const src = fs.readFileSync(at, "utf8");
+    if (/\benv\.PORT\b|\benv\[["']PORT["']\]/.test(src)) return true;
+    if (/\.listen\(\s*\d{2,5}\b/.test(src)) return false;
+  } catch {
+    /* unreadable: can't tell */
+  }
+  return null;
+}
+
 export async function buildContext(question: string | null, cli: CliContext, tools: ToolImpls): Promise<WatContext> {
-  const cwd = cli.cwd || os.homedir();
+  const cwd = workDir(cli.cmd, cli.cwd || os.homedir());
   const pkg = nearestPackage(cwd);
   const [tc, status] = await Promise.all([pkg ? quiet(tools.toolchain({ cwd })) : null, quiet(tools.git_status({ repo: cwd }))]);
   const log = status ? await quiet(tools.git_log({ repo: status.repo, n: 1 })) : null;
@@ -63,6 +110,9 @@ export async function buildContext(question: string | null, cli: CliContext, too
           enginesNode: (pkg.json.engines as { node?: string } | undefined)?.node ?? null,
           nodeVersion: tc?.node.installed || null,
           packageManager: tc?.packageManager.name || null,
+          // the version managers installed here (nvm, fnm, volta, asdf): only those can be offered
+          versionManagers: tc ? tc.versionManagers.slice(0, 6) : null,
+          portFromEnv: portFromEnv(pkg.dir, scripts),
         }
       : null,
     git: status

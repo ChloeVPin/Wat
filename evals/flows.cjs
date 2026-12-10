@@ -156,18 +156,20 @@ const FIXES = [
   ["port", "Stop it and rerun", [["process_kill", { pid: 48211 }], ["command_rerun", { historyId: "h_1765300000000_a1" }]], "Stopped and rerunning", (t, m) => t.ok(!m.ports.some((p) => p.pid === 48211), "old-landing (pid 48211) was stopped"), { asks: ["Stop old-landing?", "node · pid 48211"] }],
   // One port named in a question ("kill whatever is on 5173"): a stop for that port alone.
   ["stop-port", "Stop it", [["process_kill", { pid: 61904 }]], "Stopped", (t, m) => t.ok(!m.ports.some((p) => p.pid === 61904), "docs (pid 61904) was stopped"), { asks: ["Stop docs?", "node · pid 61904"] }],
-  ["port", "Use 3001 instead", [["command_rerun", { historyId: "h_1765300000000_a1", env: { PORT: "3001" } }]], "Rerunning on 3001", (t, m) => t.ok(m.ports.some((p) => p.pid === 48211), "old-landing still running")],
+  // A fix that only types the command back is sent, not done: the problem stays the title until
+  // wat sees it work (the port comes up) or fail again (the shell hook records a new exit code).
+  ["port", "Use 3001 instead", [["command_rerun", { historyId: "h_1765300000000_a1", env: { PORT: "3001" } }]], "Running on :3001", (t, m) => t.ok(m.ports.some((p) => p.pid === 48211), "old-landing still running"), { sent: "up" }],
   // Opening the page on the port only looks, and a copy only hands the fix over (nothing has run
   // yet): the button says what it did, and the card keeps the problem and its fixes. Only a fix
   // that changed the machine turns the page "fixed".
   ["port", "Open what's on 3000", [["open_url", { url: "http://localhost:3000" }]], "Opened", null, { looks: true }],
   ["node-version", "Copy the nvm commands", [["clipboard_copy", { text: "nvm install 22 && nvm use 22 && npm install" }]], "Copied, paste it in your terminal", (t, m) => t.eq(m.clipboard, "nvm install 22 && nvm use 22 && npm install", "clipboard"), { looks: true }],
   ["missing-module", "Copy the install", [["clipboard_copy", { text: "pnpm add dotenv && node scripts/seed.js" }]], "Copied, paste it in your terminal", null, { looks: true }],
-  ["missing-module", "Run it again", [["command_rerun", { historyId: "h_1765301100000_f6" }]], "Sent to your terminal"],
+  ["missing-module", "Run it again", [["command_rerun", { historyId: "h_1765301100000_f6" }]], "Error: Cannot find module 'dotenv'", null, { sent: "fails" }],
   ["permission", "Copy the chmod fix", [["clipboard_copy", { text: "chmod +x scripts/deploy.sh && ./scripts/deploy.sh" }]], "Copied, paste it in your terminal", null, { looks: true }],
   ["push-rejected", "Copy rebase and push", [["clipboard_copy", { text: "git pull --rebase && git push" }]], "Copied, paste it in your terminal", null, { looks: true }],
   ["docker", "Copy the start command", [["clipboard_copy", { text: "open -a Docker" }]], "Copied, paste it in your terminal", null, { looks: true }],
-  ["docker", "Run it again", [["command_rerun", { historyId: "h_1765301400000_i9" }]], "Sent to your terminal"],
+  ["docker", "Run it again", [["command_rerun", { historyId: "h_1765301400000_i9" }]], "Cannot connect to the Docker daemon", null, { sent: "fails" }],
   ["other", "Copy: start from the example", [["clipboard_copy", { text: "cp .env.example .env.local" }]], "Copied, paste it in your terminal", null, { looks: true }],
 ];
 /** Press a fix; one that asks first is checked to ask what it says, run nothing, and then confirmed. */
@@ -194,7 +196,35 @@ for (const [id, label, steps, done, machine, opts = {}] of FIXES) {
     steps.forEach(([tool, args], i) => muts[i] && t.has(muts[i].args, args, `${tool} args`));
     t.ok(muts.every((c) => c.ok), `every step worked: ${muts.filter((c) => !c.ok).map((c) => c.error).join("; ")}`);
     const others = FIXES.filter((f) => f[0] === id && f[1] !== label).map((f) => f[1]);
-    if (opts.looks) {
+    const tone = () => g.screen.locator("article").first().getAttribute("data-tone");
+    const exit = () => g.page.locator("header [data-wat-exit]").first().getAttribute("data-wat-exit");
+    if (opts.sent) {
+      // Sent: the problem is still the title, the exit code still red, every fix still offered,
+      // and the card says only what it did.
+      t.eq(await tone(), "bad", "sent is not fixed: the problem is still the title");
+      t.eq(await exit(), "", "the exit code is still red");
+      t.ok(await g.sees("Typed into your terminal"), "the card says it typed the command");
+      for (const o of others) t.ok(await g.button(o).isVisible().catch(() => false), `"${o}" is still offered`);
+      if (opts.sent === "up") {
+        await g.screen.locator('[data-wat-running="3001"]').waitFor({ timeout: 8000 }).catch(() => {});
+        t.ok(await g.screen.getByRole("heading", { name: done }).isVisible().catch(() => false), `once a read finds it listening the title is "${done}"`);
+        t.eq(await tone(), "ok", "and the page turns ok");
+        await g.page.waitForFunction(() => document.querySelector("header [data-wat-exit]")?.getAttribute("data-wat-exit") === "fixed", null, { timeout: 3000 }).catch(() => {});
+        t.eq(await exit(), "fixed", "the exit code is struck out only now");
+      } else {
+        // The demo machine's rerun fails the same way: the card says so, with the line, and offers to ask again.
+        await g.screen.locator('[data-wat-rerun="failed"]').waitFor({ timeout: 6000 }).catch(() => {});
+        t.ok(await g.screen.getByRole("heading", { name: "Still failing" }).isVisible().catch(() => false), "the title says it is still failing");
+        t.ok(await g.sees(done), `with the line that says how (${done})`);
+        t.eq(await tone(), "bad", "the page is not ok");
+        t.eq(await exit(), "", "the exit code is still red");
+        t.eq(await scene(), drawn, "the drawing still shows the problem");
+        t.ok(await g.button(label).isVisible().catch(() => false), `"${label}" can be pressed again`);
+        await g.button("Ask wat about this one").click();
+        await g.page.waitForTimeout(200);
+        t.eq(await g.asks(), [""], "Ask wat about this one asks a bare wat");
+      }
+    } else if (opts.looks) {
       t.ok(await g.button(done).first().isVisible(), `the button says "${done}"`);
       // give a "fixed" a chance to (wrongly) play before checking it didn't
       await g.page.waitForTimeout(500);
@@ -242,7 +272,7 @@ flow("port: after Use 3001 instead, the panel says where the app runs, once a re
   await running.waitFor({ timeout: 8000 }).catch(() => {});
   const said = ((await running.textContent().catch(() => "")) ?? "").replace(/\s+/g, " ");
   const owner = (await g.machine()).ports.find((p) => p.port === 3001);
-  t.ok(owner && said.includes(`Running on :3001, new-app (pid ${owner.pid})`), `then where it runs, as the read found it (${said})`);
+  t.ok(owner && said.includes("Running on :3001") && said.includes(`new-app has the port now (pid ${owner.pid})`), `then where it runs, as the read found it (${said})`);
   t.ok((await g.calls("port_owner")).some((c) => c.args?.port === 3001), "found by reading port 3001");
   await g.button("Open localhost:3001").click();
   await g.page.waitForTimeout(300);
@@ -595,6 +625,23 @@ flow("disk: pick one folder by hand", [], async (t, g) => {
   const call = await g.settled("trash_paths");
   t.eq(call?.args.paths, ["/Users/sam/Library/pnpm/store"], "only that folder");
 });
+flow("disk: with 8 or fewer picked, the confirm names every folder, and sits under the list instead of over it", [], async (t, g) => {
+  await g.button("Nothing").click();
+  const boxes = g.screen.getByRole("checkbox");
+  for (const i of [0, 1, 2]) await boxes.nth(i).click();
+  const h = await g.run(/^Free /);
+  await g.press(h);
+  t.ok(await g.sees("Move 3 folders to the Trash?"), "the question names how many");
+  const listed = await g.screen.locator("[data-wat-moving] li").allTextContents();
+  t.eq(listed.length, 3, "and lists each one");
+  t.ok(listed.every((x) => x.startsWith("~/")), `by its path (${listed.join(", ")})`);
+  const dock = g.screen.locator(".wat-disk-dock");
+  t.eq(await dock.evaluate((el) => getComputedStyle(el).position), "relative", "asking, the dock no longer floats over the list");
+  await beat(g);
+  await g.press(h);
+  const call = await g.settled("trash_paths");
+  t.eq((call?.args.paths ?? []).map((p) => p.replace(/^\/Users\/sam/, "~")).sort(), [...listed].sort(), "exactly the folders it named");
+});
 flow("disk: trash fails", [], async (t, g) => {
   const before = await g.machine();
   const h = await g.run(/^Free 41\.2 GB/);
@@ -822,12 +869,12 @@ flow("standup: copy fails", [], async (t, g) => {
 }).query = "&fail-tool=clipboard_copy";
 
 /* Home and Chooser: their buttons ask wat the next question. */
-const HOME = [["what's running", /servers running/], ["what's eating my disk", /of old junk/], ["which branches can I delete", /merged branches to tidy/], ["what did I do yesterday", /commits yesterday/]];
+const HOME = [["what's running", /servers running/], ["what's eating my disk", /of old junk/], ["which branches can I delete", /merged branches to tidy/], ["what did I do yesterday", /commits since yesterday/]];
 flow("home: each row opens its screen", HOME.map(([, n]) => ["home", n]), async (t, g) => {
   for (const [, name] of HOME) await g.button(name).click();
   t.eq(await g.asks(), HOME.map(([q]) => q), "asks, in order");
   const text = (await g.text()).replace(/\s+/g, " ");
-  for (const s of [/4 ?servers running/, /6 ?merged branches to tidy/, /9 ?commits yesterday/, /41\.2 GB ?of old junk/]) t.ok(s.test(text), `shows ${s} in ${JSON.stringify(text.slice(0, 160))}`);
+  for (const s of [/4 ?servers running/, /6 ?merged branches to tidy/, /9 ?commits since yesterday/, /41\.2 GB ?of old junk/]) t.ok(s.test(text), `shows ${s} in ${JSON.stringify(text.slice(0, 160))}`);
 });
 const CHOICES = [["Disk space", "what's eating my disk"], ["Old branches", "which branches can I delete"], ["Running servers", "what's running"]];
 flow("ambiguous: each choice asks its question", CHOICES.map(([l]) => ["ambiguous", new RegExp(`^${l}`)]), async (t, g) => {
@@ -977,7 +1024,7 @@ const READS = [
   ["standup", "commits_since", /9 ?commits since/, ["No commits"]],
   ["env", "git_log", /Your last commit includes/, ["Nothing to undo"]],
   ["gif", "media_probe", /demo\.mov ?to GIF/, ["Can't find that file"]],
-  ["home", "disk_junk", /41\.2 GB ?of old junk/, ["Nothing running", "Disk is clean", "Branches are tidy", "No commits yesterday"]],
+  ["home", "disk_junk", /41\.2 GB ?of old junk/, ["Nothing running", "Disk is clean", "Branches are tidy", "No commits since yesterday"]],
   ["port", "port_owner", /held by old-landing/, ["is free"]],
 ];
 for (const [id, tool, answer, claims] of READS) {
@@ -1028,7 +1075,7 @@ flow("home: a row whose read failed says so; the others fill in", [], async (t, 
   const text = (await g.text()).replace(/\s+/g, " ");
   t.ok(text.includes("Couldn't measure the disk"), "the disk row owns up");
   t.ok(!text.includes("Disk is clean"), "never \"Disk is clean\"");
-  for (const s of [/4 ?servers running/, /6 ?merged branches to tidy/, /9 ?commits yesterday/]) t.ok(s.test(text), `still shows ${s}`);
+  for (const s of [/4 ?servers running/, /6 ?merged branches to tidy/, /9 ?commits since yesterday/]) t.ok(s.test(text), `still shows ${s}`);
 }).query = "&fail-tool=disk_junk";
 flow("home: a program cut off inside a Query's arguments runs it as if they weren't given", [], async (t, g) => {
   const call = await g.settled("git_branches");
@@ -1100,6 +1147,56 @@ flow("port: Alt+Space summons the panel with the keys in it, as the app's hotkey
   await g.page.keyboard.press("Alt+Space");
   t.ok(await g.page.waitForFunction(() => document.activeElement?.id === "demo-input", null, { timeout: 3000 }).then(() => true, () => false), "Alt+Space again puts it away, and the terminal has the keys");
   t.ok(await g.page.waitForFunction(() => document.getElementById("demo-side")?.getAttribute("aria-hidden") === "true", null, { timeout: 3000 }).then(() => true, () => false), "the panel is away");
+  await g.page.goto(back);
+  await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
+});
+
+/* A second ask while the first is still being written cuts the first off: it must not wait on the
+   back stack as a skeleton (the bug: Back showed "Writing the screen" forever). */
+flow("app: an ask cut off by a second one is not kept to go back to; picking chips fast asks only the last", [], async (t, g) => {
+  const back = g.page.url();
+  // (the model takes 2.5 s to start: plenty of time to pick the second chip while the first is
+  // still being written)
+  await g.page.goto(`${new URL(back).origin}/?recorded&slow=2500&theme=light`);
+  await g.page.waitForTimeout(300);
+  const side = g.page.locator("#demo-side");
+  const writing = () => side.locator("main [data-current] [data-streaming], main [data-current] [data-wat-first]").count();
+  // fast: two chips inside the first one's pause, so only the second asks
+  await g.page.getByRole("button", { name: "Disk is full" }).click();
+  await g.page.waitForTimeout(80);
+  await g.page.getByRole("button", { name: "Which branches can I delete" }).click();
+  const settle = () => g.page.waitForFunction(() => {
+    const s = document.querySelector("#demo-side main [data-current]");
+    return !!s && !s.querySelector("[data-streaming], [data-wat-first]");
+  }, null, { timeout: 25_000 }).then(() => true, () => false);
+  t.ok(await settle(), "a screen is written");
+  const asked = await g.page.locator(".demo-line.is-cmd", { hasText: /^% wat/ }).allTextContents();
+  t.eq(asked.map((x) => x.replace(/^%\s*/, "")), ["wat which branches can I delete"], "only the last chip asked");
+  t.eq(await side.locator('button[aria-label^="Back ("]').count(), 0, "nothing to go back to yet");
+  // slow: the second ask comes while the first is being written (picked in the same frame its
+  // words start to come, as a recorded screen takes only a second to write)
+  await g.page.getByRole("button", { name: "Disk is full" }).click();
+  t.ok(await g.page.evaluate(() => new Promise((done) => {
+    const until = performance.now() + 10_000;
+    const tick = () => {
+      if (document.querySelector("#demo-side main [data-current] [data-streaming]")) {
+        [...document.querySelectorAll(".demo-chip")].find((b) => b.textContent.includes("Which branches"))?.click();
+        return done(true);
+      }
+      if (performance.now() > until) return done(false);
+      requestAnimationFrame(tick);
+    };
+    tick();
+  })), "the next screen is being written when the second ask comes");
+  t.ok(await settle(), "the last one is written");
+  const backBtn = side.locator('button[aria-label^="Back ("]');
+  t.eq(await backBtn.count(), 1, "Back is there (to the first finished screen)");
+  await backBtn.click();
+  await g.page.waitForTimeout(1500);
+  t.eq(await writing(), 0, "Back shows a finished screen, not one still being written");
+  t.ok(await side.locator("main [data-current]").first().isVisible(), "and it shows");
+  t.eq(await side.locator('button[aria-label^="Back ("]').count(), 0, "the cut-off one is not on the stack");
+  t.eq(await side.locator("main [data-screen] [data-wat-first]").count(), 0, "nor kept out of sight");
   await g.page.goto(back);
   await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
 });

@@ -1,12 +1,12 @@
 /** Small tools: clipboard, opening localhost URLs, re-running a recorded command. */
-import { rerunEnvProblem, type ToolOutput } from "../specs.ts";
+import { isCompound, rerunEnvProblem, splitRerun, type ToolOutput } from "../specs.ts";
 import { run, which } from "./exec.ts";
 import { findHistory } from "./history.ts";
 import { withInverse } from "./inverse.ts";
-import { copyToClipboard, sendToTerminal } from "./terminal.ts";
+import { copyToClipboard, sendToTerminal, type Copy } from "./terminal.ts";
 
-export async function clipboardCopy(args: { text: string }): Promise<ToolOutput<"clipboard_copy">> {
-  return { ok: await copyToClipboard(args.text) };
+export async function clipboardCopy(args: { text: string }, copy: Copy = copyToClipboard): Promise<ToolOutput<"clipboard_copy">> {
+  return { ok: await copy(args.text) };
 }
 
 /** Parsed URL when it is http(s) on this machine, else a reason. */
@@ -41,6 +41,7 @@ export function shellQuote(value: string): string {
 
 /** `KEY=val KEY2='v 2' cmd`. Throws on an invalid variable name or value. */
 export function buildCommand(cmd: string, env?: Record<string, string>): string {
+  if (!env || !Object.keys(env).length) return cmd.trim();
   const parts: string[] = [];
   for (const [k, v] of Object.entries(env ?? {})) {
     if (!ENV_KEY_RE.test(k)) throw new Error(`invalid environment variable name: ${k}`);
@@ -49,18 +50,21 @@ export function buildCommand(cmd: string, env?: Record<string, string>): string 
     if (risk) throw new Error(`refusing to rerun with ${risk}`);
     parts.push(`${k}=${shellQuote(v)}`);
   }
-  parts.push(cmd.trim());
-  return parts.join(" ");
+  // In front of the command's own work, after a `clear;` or `cd dir &&` that only set the scene.
+  const { prelude, main } = splitRerun(cmd);
+  if (isCompound(main)) throw new Error("variables in front of a command with several steps reach only the first: copy the command instead");
+  parts.push(main);
+  return prelude + parts.join(" ");
 }
 
-export async function commandRerun(args: { historyId: string; env?: Record<string, string> }, home?: string): Promise<ToolOutput<"command_rerun">> {
+export async function commandRerun(args: { historyId: string; env?: Record<string, string> }, home?: string, copy?: Copy): Promise<ToolOutput<"command_rerun">> {
   const entry = await findHistory(args.historyId, home);
   if (!entry) return { ok: false, method: "clipboard", command: "", message: "That command is no longer in the history." };
   let command: string;
   try { command = buildCommand(entry.cmd, args.env); } catch (e) {
     return { ok: false, method: "clipboard", command: "", message: (e as Error).message };
   }
-  const sent = await sendToTerminal(command, { tty: entry.tty || undefined });
+  const sent = await sendToTerminal(command, { tty: entry.tty || undefined, copy });
   const result = { ok: sent.ok, method: sent.method, command, message: sent.message };
   return sent.ok ? withInverse(result, { kind: "guidance", message: "A command that already ran can't be undone." }) : result;
 }

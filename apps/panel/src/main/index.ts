@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, safeStorage, screen, shell, systemPreferences, Tray } from "electron";
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, safeStorage, screen, shell, systemPreferences, Tray } from "electron";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -36,8 +36,14 @@ const readConfig = (): Config => {
   }
 };
 
-const typed = createNodeTools();
-const guarded = createGuardedNodeTools();
+// (wat itself and everything it started are never listed as servers, or stopped)
+// Copies go through Electron's own clipboard: no xsel or xclip process left holding it after wat quits.
+const copy = (text: string) => {
+  clipboard.writeText(text);
+  return clipboard.readText() === text;
+};
+const typed = createNodeTools({ own: process.pid, clipboard: copy });
+const guarded = createGuardedNodeTools({ own: process.pid, clipboard: copy });
 /** Reads started while the model thinks, for the screen to take (prefetch.ts). WAT_PREFETCH=0 turns it off. */
 const reads = new ReadCache();
 const PREFETCH = process.env.WAT_PREFETCH !== "0";

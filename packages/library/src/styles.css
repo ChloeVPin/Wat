@@ -273,6 +273,11 @@ html[data-still] path[pathLength] { stroke-dasharray: none !important; }
    inactive when nothing scrolls, so then (and at the very end) the graph paper shows through. */
 .wat-disk-dock { animation: wat-dock linear both; animation-timeline: scroll(nearest block); }
 @keyframes wat-dock { 0%, 97% { background-color: var(--paper); } 100% { background-color: transparent; } }
+/* Asking, it is taller (it names what it moves): it stops floating over the list and its controls,
+   and sits under them, where the list ends. */
+.wat-disk-dock:has([data-phase="confirm"]) { position: relative; bottom: auto; animation: none; }
+/* Its last line stays clear of the command slip that shows above the footer while its button has focus. */
+.wat-disk-dock:has([data-phase="confirm"]) { padding-bottom: 2.75rem; }
 
 /* ---- Everyday screens (Home, Chooser, Standup, MediaPanel) ---- */
 /* A value that arrives settles in where its pencil line was. */

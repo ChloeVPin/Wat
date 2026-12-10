@@ -32,6 +32,7 @@ export const watLibrary = createLibrary({
         "- Port held by Docker (the daemon says \"port is already allocated\", or port_owner says isDocker): never process_kill, that pid is Docker itself. Offer to copy `docker ps --filter publish=PORT` to find the container, and the same run on another host port.",
         "- One port named in a question (\"kill whatever is on 5173\"): a FixCard for that port alone, not PortMap. Title \"What's on port 5173\", no evidence (nothing failed), a PortOwner from port_owner, and one primary ActionButton that stops it: process_kill with the confirm naming the process, then @Run the Query.",
         "- Exactly one ActionButton is \"primary\" and it comes first. At most three actions.",
+        "- A Fact tells them something their terminal doesn't already show (what the project needs, what holds the port). Never one that restates the folder they're in or the command they ran.",
       ],
     },
     {
@@ -45,7 +46,13 @@ export const watLibrary = createLibrary({
         "- BranchCleaner's arguments, in order: branches, $repo, $selected, the delete Action, the delete Mutation itself (never an Action), then the optional remote step: BranchCleaner(branches, $repo, $names, Action([@Run(del), @Run(branches)]), del, Action([@Run(delRemote)])).",
       ],
     },
-    { name: "Disk", components: ["DiskMap"] },
+    {
+      name: "Disk",
+      components: ["DiskMap"],
+      notes: [
+        '- Asked to delete one kind of folder ("rm -rf every node_modules"): pass that kind last, DiskMap(junk, $picked, Action([@Run(trash), @Run(junk)]), trash, ["node_modules"]), so only those start selected. DiskMap itself says they go to the Trash instead.',
+      ],
+    },
     { name: "Everyday", components: ["Home", "Standup", "PortMap", "MediaPanel"] },
     {
       name: "Ambiguity",

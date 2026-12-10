@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { FREE_PORT, type PortInfo, type ToolOutput } from "../specs.ts";
+import { getRoots } from "./allowlist.ts";
 import { mapLimit, run, sleep } from "./exec.ts";
 
 export type LsofListener = { pid: number; command: string; uid: number; user: string; port: number; address: string };
@@ -127,19 +128,73 @@ export async function portOwner(port: number, home: string = os.homedir()): Prom
   return describe(listeners[0]!, home);
 }
 
-export async function portsList(home: string = os.homedir()): Promise<ToolOutput<"ports_list">> {
-  const r = await run("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pcnuL"], { timeout: 8_000 });
+/** Parse `ps -axo pid=,ppid=`: each pid's children. */
+export function parseTree(text: string): Map<number, number[]> {
+  const kids = new Map<number, number[]>();
+  for (const line of text.split("\n")) {
+    const m = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
+    if (!m) continue;
+    const pid = Number(m[1]), ppid = Number(m[2]);
+    if (!kids.has(ppid)) kids.set(ppid, []);
+    kids.get(ppid)!.push(pid);
+  }
+  return kids;
+}
+
+/** `root` and every process below it. */
+export function descendants(kids: Map<number, number[]>, root: number): Set<number> {
+  const out = new Set<number>([root]);
+  const stack = [root];
+  while (stack.length) for (const c of kids.get(stack.pop()!) ?? []) if (!out.has(c)) (out.add(c), stack.push(c));
+  return out;
+}
+
+/**
+ * wat's own processes: `own` (the app's main process) and everything it started (Electron's
+ * helpers, its bridge and DevTools listeners, a clipboard helper). wat never lists or stops these.
+ * Without `own`, only this process.
+ */
+export async function ownProcesses(own?: number): Promise<Set<number>> {
+  if (!own) return new Set([process.pid]);
+  const r = await run("ps", ["-axo", "pid=,ppid="], { timeout: 4_000 });
+  return descendants(r.ok ? parseTree(r.stdout) : new Map(), own);
+}
+
+/** Programs a dev server runs as (the first word of its command, without its folder). */
+const DEV_EXE = /^(?:node|nodejs|bun|bunx|deno|tsx|ts-node|nodemon|npm|npx|pnpm|yarn|vite|next|next-server|nuxt|astro|webpack|esbuild|parcel|turbo|wrangler|workerd|python[\d.]*|uvicorn|gunicorn|hypercorn|flask|ruby|rails|puma|unicorn|php|go|air|cargo|java|dotnet|mix|beam\.smp|hugo|jekyll|caddy)$/i;
+const SYSTEM_DIR = /^\/(?:usr|bin|sbin|System|Library|opt|private|var|snap|etc|proc|Applications|tmp)(?:\/|$)/;
+
+/**
+ * Whether a listener is a dev server worth showing: Docker's published ports, anything started
+ * inside a code root, or a dev runtime (node, vite, python, go…) started from a project folder.
+ * Not: system services, desktop apps, tools started from / or from a dot folder in home.
+ */
+export function isDevServer(p: Pick<PortInfo, "command" | "cwd" | "isDocker">, home: string, roots: string[]): boolean {
+  if (p.isDocker) return true;
+  const cwd = p.cwd.replace(/\/+$/, "");
+  if (cwd && roots.some((r) => cwd === r || cwd.startsWith(r.replace(/\/+$/, "") + "/"))) return true;
+  const exe = path.basename(p.command.trim().split(/\s+/)[0] ?? "");
+  if (!DEV_EXE.test(exe)) return false;
+  if (!cwd || cwd === "/" || cwd === home) return false;
+  if (cwd.startsWith(home + "/")) return !cwd.slice(home.length + 1).startsWith(".");
+  return !SYSTEM_DIR.test(cwd);
+}
+
+export async function portsList(home: string = os.homedir(), self?: number): Promise<ToolOutput<"ports_list">> {
+  const [r, own] = await Promise.all([run("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pcnuL"], { timeout: 8_000 }), ownProcesses(self)]);
   if (r.missing) throw new Error("lsof is not installed, so ports can't be inspected");
   const uid = myUid();
   const byPort = new Map<number, LsofListener>();
   for (const l of parseLsof(r.stdout)) {
     if (uid >= 0 && l.uid !== uid) continue;
+    if (own.has(l.pid)) continue;
     const prev = byPort.get(l.port);
     if (!prev || l.pid < prev.pid) byPort.set(l.port, l);
   }
-  const ports = await mapLimit([...byPort.values()], 6, (l) => describe(l, home));
-  ports.sort((a, b) => a.port - b.port);
-  return { ports };
+  const all = await mapLimit([...byPort.values()], 6, (l) => describe(l, home));
+  const roots = getRoots(home);
+  const ports = all.filter((p) => isDevServer(p, home, roots)).sort((a, b) => a.port - b.port);
+  return { ports, hidden: all.length - ports.length };
 }
 
 export async function processTop(args: { sort: "cpu" | "mem"; limit: number }, home: string = os.homedir()): Promise<ToolOutput<"process_top">> {
@@ -196,13 +251,13 @@ async function isZombieOrGone(pid: number): Promise<boolean> {
   return !r.ok || stat === "" || stat.startsWith("Z");
 }
 
-export async function processKill(args: { pid: number; signal?: "SIGTERM" | "SIGKILL" }): Promise<ToolOutput<"process_kill">> {
+export async function processKill(args: { pid: number; signal?: "SIGTERM" | "SIGKILL" }, self?: number): Promise<ToolOutput<"process_kill">> {
   const { pid } = args;
   const signal = args.signal === "SIGKILL" ? "SIGKILL" : "SIGTERM";
   const no = (message: string, stillRunning = true) => ({ ok: false, pid, signal, stillRunning, message });
 
   if (!Number.isInteger(pid) || pid <= 1) return no("Refusing to stop pid 0 or 1.");
-  if (pid === process.pid || pid === process.ppid) return no("Refusing to stop wat itself.");
+  if (pid === process.pid || pid === process.ppid || (await ownProcesses(self)).has(pid)) return no("Refusing to stop wat itself.");
   const uid = myUid();
   if (uid < 0) return no("Stopping processes is not supported on this platform.");
 

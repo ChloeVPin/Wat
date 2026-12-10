@@ -13,6 +13,7 @@ import {
   commitsSince, gitBranches, gitDeleteBranches, gitDiscardLast, gitignoreAdd, gitLog, gitRevert, gitStatus, gitUndoCommit, gitUntrack, reposScan,
 } from "./git.ts";
 import { lastContext } from "./history.ts";
+import type { Copy } from "./terminal.ts";
 import { inverseOf, type Inverse } from "./inverse.ts";
 import { mediaConvert, mediaProbe } from "./media.ts";
 import { clipboardCopy, commandRerun, openUrl } from "./misc.ts";
@@ -23,6 +24,14 @@ import { logAction } from "./undo.ts";
 export type NodeToolsOptions = {
   /** Home directory to act on. Defaults to the current user's. (`WAT_HOME` / `WAT_ROOTS` still apply.) */
   home?: string;
+  /**
+   * wat's own process (the app sets it to its main process): it and everything it started (helpers,
+   * its bridge and DevTools listeners, a clipboard helper) are never listed as servers or stopped.
+   * Without it only the calling process itself is protected (tests run servers as their children).
+   */
+  own?: number;
+  /** How to put text on the clipboard. The app passes Electron's clipboard; without it, pbcopy/xclip/xsel/wl-copy/clip. */
+  clipboard?: Copy;
 };
 
 /** `media_convert` additionally accepts a progress listener as a second argument. */
@@ -38,7 +47,7 @@ export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
   return {
     last_context: () => lastContext(home()),
     port_owner: (a) => portOwner(a.port, home()),
-    ports_list: () => portsList(home()),
+    ports_list: () => portsList(home(), opts.own),
     process_top: (a) => processTop(a, home()),
     git_log: (a) => gitLog(a, home()),
     git_status: (a) => gitStatus(a, home()),
@@ -50,8 +59,8 @@ export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
     commits_since: (a) => commitsSince(a, home()),
     toolchain: (a) => toolchain(a, home()),
 
-    process_kill: (a) => processKill(a),
-    command_rerun: (a) => commandRerun(a, home()),
+    process_kill: (a) => processKill(a, opts.own),
+    command_rerun: (a) => commandRerun(a, home(), opts.clipboard),
     git_undo_commit: (a) => gitUndoCommit(a, home()),
     git_discard_last: (a) => gitDiscardLast(a, home()),
     git_revert: (a) => gitRevert(a, home()),
@@ -61,7 +70,7 @@ export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
     trash_paths: (a) => trashPaths(a, home()),
     docker_remove: (a) => dockerRemove(a),
     media_convert: (a, onProgress) => mediaConvert(a, onProgress, home()),
-    clipboard_copy: (a) => clipboardCopy(a),
+    clipboard_copy: (a) => clipboardCopy(a, opts.clipboard),
     open_url: (a) => openUrl(a),
   };
 }

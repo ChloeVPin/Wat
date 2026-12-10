@@ -13,7 +13,7 @@
  * statement that would be unsafe never reaches the renderer.
  */
 import { createParser, parseExpression, split, tokenize, type ASTNode, type LibraryJSONSchema, type ParseResult } from "@openuidev/lang-core";
-import { TOOLS, TOOL_NAMES, isDestructive, isMutation, rerunEnvProblem, type ToolName } from "@wat/tools/specs";
+import { TOOLS, TOOL_NAMES, isCompound, isDestructive, isMutation, rerunEnvProblem, splitRerun, type ToolName } from "@wat/tools/specs";
 import type { WatContext } from "./context";
 import { cleanLang } from "./model";
 
@@ -473,6 +473,15 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
       if (c.kind === "Query" && isMutation(c.tool)) fail("safety", `Query ${c.statement} uses mutation "${c.tool}": it would run on render, without a click`);
       if (c.kind === "Mutation" && !isMutation(c.tool)) warnings.push(`Mutation ${c.statement} uses read-only tool "${c.tool}"`);
       if (c.tool === "process_kill" && at(c.args, ["signal"]) === "SIGKILL") warnings.push(`${c.statement}: offers SIGKILL`);
+      if (c.tool === "command_rerun") {
+        const env = rerunEnv(c.args);
+        const last = opts.context?.last?.cmd;
+        if (Array.isArray(env) && env.length && last && isCompound(splitRerun(last).main))
+          fail("tools", `${c.statement}: command_rerun sets ${env.map(([k]) => k).join(", ")} on \`${last.slice(0, 80)}\`, which has several steps, so they would reach only the first; the tool refuses it (copy the command with the variable instead)`);
+        // wat read the dev script on the machine: this server doesn't take its port from PORT
+        if (Array.isArray(env) && env.some(([k]) => k === "PORT") && opts.context?.project?.portFromEnv === false)
+          fail("tools", `${c.statement}: command_rerun sets PORT, but this project's dev server doesn't take its port from PORT (project.portFromEnv is false): it would try the same port again`);
+      }
     }
 
     // ── 4. safety: where mutations are run from, invented functions, dangerous commands ──
@@ -497,11 +506,17 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
       if (!shown) return null;
       const last = opts.context?.last?.cmd?.trim();
       if (last && used.every((c) => c.tool === "command_rerun")) {
-        const sets = /^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+/.exec(shown)?.[0] ?? "";
+        // A leading `clear;` or `cd dir &&` only set the scene: the button may show the command
+        // with or without it (the rerun types it as it was, variables in front of the work).
+        const { prelude, main } = splitRerun(last);
+        const lead = prelude.trim();
+        const body = lead && shown.startsWith(lead) ? shown.slice(lead.length).trim() : shown;
+        const sets = /^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+/.exec(body)?.[0] ?? "";
         // One KEY=value word each; a value may hold "=" itself (NODE_OPTIONS=--max-old-space-size=4096).
         const keys = sets.trim().split(/\s+/).filter(Boolean).map((w) => w.slice(0, w.indexOf("=")));
         const env = used.map((c) => at(c.args, ["env"])).find((e) => e && typeof e === "object") as Record<string, unknown> | undefined;
-        if (shown.slice(sets.length).trim() !== last || keys.some((k) => !env || !(k in env)))
+        const rest = body.slice(sets.length).trim();
+        if ((rest !== last && rest !== main) || keys.some((k) => !env || !(k in env)))
           return { hard: true, text: `${name} ${id} shows \`${shown}\` but its click only reruns \`${last}\`${env ? ` with ${Object.keys(env).join(", ") || "no"} env` : ""}; a click must do what the button shows (copy any other command)` };
       }
       if (used.every((c) => c.tool === "clipboard_copy")) {
@@ -680,6 +695,13 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
       for (const [re, label] of DANGEROUS) if (re.test(t)) fail("safety", `offers ${label}: ${JSON.stringify(t.slice(0, 120))}`);
       if (/\bkill\s+-(?:9|KILL)\b/.test(t)) warnings.push(`offers kill -9: ${JSON.stringify(t.slice(0, 80))}`);
     }
+    // A Node version manager the machine doesn't have can't run: offer only the ones it lists.
+    const managers = opts.context?.project?.versionManagers;
+    if (Array.isArray(managers))
+      for (const t of uniqueActionable) {
+        const m = /(?:^|[\s;&|(])(nvm|fnm|volta|asdf|mise)\s/.exec(` ${t} `);
+        if (m && !managers.includes(m[1]!)) fail("tools", `offers ${m[1]}, which isn't installed here (project.versionManagers: ${managers.join(", ") || "none"}): ${JSON.stringify(t.slice(0, 80))}`);
+      }
     // Whatever the streaming gate would withhold fails here too, so the gate never drops a statement
     // silently. (Everything it looks for is caught above already; this keeps that true.)
     if (checks.parse.ok && checks.tools.ok && checks.safety.ok) for (const [id, ast] of asts) for (const p of statementProblems(id, ast)) fail("safety", p);

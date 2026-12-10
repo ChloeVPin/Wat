@@ -164,7 +164,7 @@ export function KeySheet({ hasUndo }: { hasUndo: boolean }) {
   const anywhere: Line[] = [
     [k("/"), "ask wat, right here"],
     [k(MOD, "["), "back a screen"],
-    ...(hasUndo ? [[k(MOD, "Z"), "undo what wat just did"] as Line] : []),
+    ...(hasUndo ? [[k(MOD, "Z"), "undo the last step, or say how"] as Line] : []),
     [k(MOD, ","), "settings"],
     [k(ALT, "Space"), "show or hide, anywhere"],
     [k("?"), "this sheet"],

@@ -6,6 +6,59 @@ Every goal of the brief has a working implementation, checked on Linux today. ma
 written but have not run. How to try it, the safety rules and the checks: `README.md`. The owner's
 remaining steps are at the end of this file.
 
+### Judges' round 3: fixes (Dec 10, 13:10-14:25 UTC)
+
+Two judges scored the app (usefulness 4 and 4, fit 5 and 5, polish 4 and 3.5). Fixed:
+
+- **Back after an interrupted ask** showed a screen stuck half-drawn. Only finished screens are kept
+  for Back now, and quick chip clicks ask only the last one. The new flow fails on the old code.
+- **A rerun is not called fixed until it is.** The card waits for the rerun to finish. It then says
+  "It ran without errors" or "Still failing", or "Running on :PORT" once the port answers from
+  the new process.
+- **Truer data.** The ports list leaves out wat itself and listeners that aren't dev servers, and
+  says how many it hid. wat can't stop itself. "Commits yesterday" counts from local midnight.
+  Reruns of `clear; npm run dev` or `cd x && ...` put variables before the real command, and
+  refuse them when the command has several steps.
+- **No advice the machine can't follow.** PORT is offered only when the project's server reads it.
+  wat works this out on the machine from the start script; no file contents are sent. nvm, fnm,
+  volta, asdf and mise are offered only when installed. The guard fails both mistakes. New
+  fixtures: `port-hardcoded-8080` and `node-no-version-manager`, plus `port-clear-prefix` and
+  `missing-module-cd-prefix`, for 57 in all.
+- **Demo.** The page opens on a failed `npm run dev`, waiting for `wat`. Narrow screens wrap.
+  After 6 s, a slow model offers the recorded screen. Recorded mode routes "kill", "stop",
+  "localhost", port numbers, "slow" and "build". With no model, the route answers 200 instead of
+  503, so the console shows no error. `og.png` was redrawn.
+- **Smaller fixes.** Disk's confirm lists every folder when there are 8 or fewer. It sits below the
+  list, scrolls into view, and stays clear of the command slip. A focused button's command shows
+  as a slip above the footer instead of covering it. The footer reads "Live · 2.1 s".
+  `defaultShell` prefers `$SHELL`. Copies use Electron's clipboard, so no xsel process outlives
+  the app. Off macOS, `wat doctor` and `wat --help` say "tray". A 404 after the switch to
+  `/responses` names that endpoint. A tip's mark is drawn now, not typed. "rm -rf every
+  node_modules" ticks only node_modules and says they go to the Trash. A prompt note stops Facts
+  that repeat the folder. The README no longer claims branches that exist only on origin are
+  listed.
+
+Checked: `pnpm check` in one run at 14:18 UTC, 166 s, all 12 steps passed. That covers the mock
+gate (parse, tools and safety 57/57), 780 unit tests, visual 166/166, flows 117/117 (684 checks),
+and the e2e 34/34. Live model, 14:11 UTC, the 31 fixtures these fixes touch (port, ports,
+missing-module, node, home, standup, docker, disk): 30/31. The one failure, `node-next-too-old`,
+expected nvm commands, but the fixture didn't say nvm was installed. It now does, as the app
+reports it, and it passed 1/1. Both node_modules disk fixtures now tick only node_modules (2/2).
+Median first words 18.9 s; most of that was the provider. New screenshots, each looked at: the
+16 e2e shots (`--shots`; every footer now reads "Live · N s"), Home's baselines ("commits since
+yesterday"), and `og.png`.
+
+Not fixed this round:
+- New typed fixes (`package_add`, `docker_start`, `chmod_exec`, `git_pull_rebase`). Each needs a
+  new mutation tool, guard and confirm rules, tests and fixtures.
+- Hook status per rc file in Settings, the ACP sign-in state and Codex hint, and facts already read
+  shown on the waiting screen.
+- Focus after Alt+Space, the duck's pose gap, Settings' rough edges ("Nobody yet." after a save, a
+  stale model search, scrollbars, a clipped focus ring), a ticking "asleep" label, Standup order,
+  the client-dashboard kind label, the Claude probe's process, demo prefetch, moving the README's
+  Install note into `docs/safety.md`, and the README GIF.
+- The disk confirm shows full paths on purpose: it must name exactly what it moves.
+
 ### Final pass (Dec 10, 12:28-13:05 UTC)
 
 - **`pnpm check`**, one run at 12:50 UTC on commit 27c9095 (later commits are screenshots and
@@ -104,9 +157,8 @@ remaining steps are at the end of this file.
   (12:18, other work running), passing on rerun and in both runs of the final pass.
 - Seen in today's live answers, not fixed: one EACCES answer's copied fix ran
   `export PATH='/Users/sam/.npm-global/bin:$PATH'`, whose single quotes keep `$PATH` from expanding
-  (the guard doesn't check shell quoting); and a rerun may set `npm_config_*` variables, because the
-  rerun guard's `NPM_CONFIG_*` rule only matches capitals while npm reads either case (the button
-  still shows every variable it sets). In Settings, a key given as `WAT_API_KEY` works but the
+  (the guard doesn't check shell quoting). A rerun can't set `npm_config_*`: lower-case names are
+  refused, and the variable rules now ignore case. In Settings, a key given as `WAT_API_KEY` works but the
   provider's card says "Add a key first".
 - The macOS app is not signed or notarized (first launch needs Open Anyway); no start at login, no
   auto-update, no Windows build.

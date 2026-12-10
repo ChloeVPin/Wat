@@ -65,13 +65,23 @@ function Tally({ n, seed }: { n: number; seed: number }) {
   );
 }
 
-const dayLabel = (iso: string) => {
+/**
+ * When a count of commits starts, by the calendar, said the same way on Home and here: "today",
+ * "since yesterday", "since Wednesday", "since Dec 1". Never "yesterday" for a count that includes
+ * today's commits.
+ */
+export function sincePhrase(iso: string): string {
   const t = Date.parse(iso);
-  if (Number.isNaN(t)) return "the last workday";
-  const days = Math.round((Date.now() - t) / 86400000);
-  if (days <= 1) return "yesterday";
-  return new Date(t).toLocaleDateString(undefined, { weekday: "long" });
-};
+  if (Number.isNaN(t)) return "since the last workday";
+  const at = new Date(t);
+  const now = new Date();
+  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((midnight(now) - midnight(at)) / 86400000);
+  if (days <= 0) return "today";
+  if (days === 1) return "since yesterday";
+  if (days < 7) return `since ${at.toLocaleDateString(undefined, { weekday: "long" })}`;
+  return `since ${at.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+}
 
 export const Standup = defineComponent({
   name: "Standup",
@@ -134,10 +144,10 @@ export const Standup = defineComponent({
           <Title>
             {total ? (
               <>
-                <Underline className="tabular-nums">{total}</Underline> {total === 1 ? "commit" : "commits"} since {dayLabel(since)}
+                <Underline className="tabular-nums">{total}</Underline> {total === 1 ? "commit" : "commits"} {sincePhrase(since)}
               </>
             ) : (
-              `No commits since ${dayLabel(since)}`
+              `No commits ${sincePhrase(since)}`
             )}
           </Title>
           {total > 0 ? (

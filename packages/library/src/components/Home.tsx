@@ -7,6 +7,7 @@ import { arr, num, obj, str } from "../util";
 import { draw, InkBox, Sketch, SOFT } from "../ink/ink";
 import { Duck, RowIcon, type RowIconKind } from "../ink/art";
 import { Page, RetryButton, Skeleton, Title, useReadFailure, useSettled } from "./shared";
+import { sincePhrase } from "./Standup";
 
 /** A small pencil arrow at the end of anything that opens another screen. It leans in on hover. */
 function Go() {
@@ -96,7 +97,7 @@ function useRowState(tool: string, value: unknown, some: boolean) {
 export const Home = defineComponent({
   name: "Home",
   description:
-    "The screen when nothing is broken: the machine today as four tiles (dev servers running, reclaimable disk, merged branches, yesterday's commits). Each tile opens its full screen. Pass the four Query results.",
+    "The screen when nothing is broken: the machine today as four tiles (dev servers running, reclaimable disk, merged branches, commits since the last workday). Each tile opens its full screen. Pass the four Query results.",
   props: z.object({
     ports: z.any().optional().describe('Query("ports_list", {}, {ports: []})'),
     junk: z.any().optional().describe('Query("disk_junk", {}, {totalBytes: 0, items: []})'),
@@ -113,6 +114,7 @@ export const Home = defineComponent({
     const work = obj(props.work);
     const repos = arr(work.repos).map(obj);
     const commits = num(work.total) || repos.reduce((s, r) => s + arr(r.commits).length, 0);
+    const since = sincePhrase(str(work.since));
     const p = useRowState("ports_list", props.ports, ports.length > 0);
     const j = useRowState("disk_junk", props.junk, totalBytes > 0);
     const b = useRowState("git_branches", props.branches, merged.length > 0);
@@ -131,7 +133,8 @@ export const Home = defineComponent({
           <Row icon="servers" ask="what's running" big={ports.length ? String(ports.length) : ""} label={ports.length ? (ports.length === 1 ? "server running" : "servers running") : said(p, "Couldn't check servers", "Dev servers", "Nothing running")} loading={p.waiting} quiet={!p.waiting && !ports.length} failed={p.failed} />
           <Row icon="disk" ask="what's eating my disk" big={totalBytes ? formatBytes(staleBytes || totalBytes) : ""} label={totalBytes ? (staleBytes ? "of old junk" : "of build junk") : said(j, "Couldn't measure the disk", "Disk", "Disk is clean")} loading={j.waiting} quiet={!j.waiting && !totalBytes} failed={j.failed} />
           <Row icon="branches" ask="which branches can I delete" big={merged.length ? String(merged.length) : ""} label={merged.length ? (merged.length === 1 ? "merged branch to tidy" : "merged branches to tidy") : said(b, "Couldn't read branches", "Branches", "Branches are tidy")} loading={b.waiting} quiet={!b.waiting && !merged.length} failed={b.failed} />
-          <Row icon="commits" ask="what did I do yesterday" big={commits ? String(commits) : ""} label={commits ? (commits === 1 ? "commit yesterday" : "commits yesterday") : said(w, "Couldn't read commits", "Yesterday's commits", "No commits yesterday")} loading={w.waiting} quiet={!w.waiting && !commits} failed={w.failed} />
+          {/* (said by the calendar, as the standup says it: a count since yesterday includes today's) */}
+          <Row icon="commits" ask="what did I do yesterday" big={commits ? String(commits) : ""} label={commits ? `${commits === 1 ? "commit" : "commits"} ${since}` : said(w, "Couldn't read commits", "Recent commits", `No commits ${since}`)} loading={w.waiting} quiet={!w.waiting && !commits} failed={w.failed} />
         </div>
         {failure && (p.failed || j.failed || b.failed || w.failed) && <RetryButton failure={failure} small />}
       </Page>

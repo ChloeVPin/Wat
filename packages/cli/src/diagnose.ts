@@ -162,7 +162,8 @@ export async function doctor(env: Env = process.env, platform: NodeJS.Platform =
   } else if (sh === "fish" && !onPath("curl", env)) {
     info("failure nudge needs curl in fish", "install curl, or set WAT_NUDGE=0 to silence this");
   } else {
-    ok("failure nudge on: a failed command makes the menu-bar duck look up (WAT_NUDGE=0 turns it off)");
+    const where = platform === "darwin" ? "menu-bar" : "tray";
+    ok(`failure nudge on: a failed command makes the ${where} duck look up (WAT_NUDGE=0 turns it off)`);
   }
 
   out.push("", "  output capture in other terminals", ...captureTable(detectReader(env, platform)));
