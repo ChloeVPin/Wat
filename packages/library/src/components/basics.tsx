@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { action, defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { formatDuration } from "@wat/tools/format";
@@ -6,9 +6,13 @@ import { cn } from "cn";
 import { bool, mutation, num, obj, oneOf, str } from "../util";
 import { Cmd, RunButton } from "./shared";
 import { PortScene } from "../ink/art";
+import { Tick } from "../ink/ink";
 
 const KINDS = ["primary", "secondary", "danger"] as const;
 const mutationRef = z.any().describe("the Mutation(...) reference this button runs, so it can show success or the error");
+
+/** Set by a screen for its first fix, which is the primary one: it is drawn as primary while its kind is still streaming in, so it isn't outlined first and filled a moment later. */
+export const LeadAction = createContext(false);
 
 export const ActionButton = defineComponent({
   name: "ActionButton",
@@ -24,7 +28,9 @@ export const ActionButton = defineComponent({
     doneLabel: z.string().optional().describe('what the button says after it worked: "Killed and rerun"'),
   }),
   component: ({ props }) => {
-    const kind = oneOf(props.kind, KINDS, "secondary");
+    const lead = useContext(LeadAction);
+    const streaming = useIsStreaming();
+    const kind = oneOf(props.kind, KINDS, lead && streaming ? "primary" : "secondary");
     return (
       <RunButton
         label={str(props.label, "…")}
@@ -54,7 +60,11 @@ export const Notice = defineComponent({
     const kind = oneOf(props.kind, NOTICE, "tip");
     return (
       <p role={kind === "warning" ? "alert" : "note"} className={cn("flex gap-2 text-[15px] leading-snug", kind === "warning" ? "text-pen" : kind === "ok" ? "text-ok" : "text-muted-foreground")}>
-        <span aria-hidden="true" className="font-bold">{kind === "warning" ? "!" : kind === "ok" ? "✓" : kind === "missing" ? "?" : "*"}</span>
+        {kind === "ok" ? (
+          <Tick size={16} className="mt-[3px]" />
+        ) : (
+          <span aria-hidden="true" className="w-4 shrink-0 text-center font-bold">{kind === "warning" ? "!" : kind === "missing" ? "?" : "*"}</span>
+        )}
         <span>
           {str(props.text)}
           {str(props.command) && (
@@ -82,8 +92,8 @@ export const Fact = defineComponent({
     const tone = oneOf(props.tone, ["plain", "bad", "good"] as const, "plain");
     return (
       <div className="flex items-baseline justify-between gap-4 border-b border-dashed border-ink-soft/40 py-1.5 text-[15px] last:border-b-0">
-        <span className="text-muted-foreground">{str(props.label)}</span>
-        <span className={cn("text-right font-medium", bool(props.code) && "font-mono text-[13px]", tone === "bad" && "text-destructive", tone === "good" && "text-ok")}>{str(props.value)}</span>
+        <span className="shrink-0 text-muted-foreground">{str(props.label)}</span>
+        <span className={cn("min-w-0 text-right font-medium [overflow-wrap:anywhere]", bool(props.code) && "font-mono text-[13px]", tone === "bad" && "text-destructive", tone === "good" && "text-ok")}>{str(props.value)}</span>
       </div>
     );
   },

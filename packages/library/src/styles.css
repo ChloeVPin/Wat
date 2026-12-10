@@ -235,3 +235,11 @@ html[data-still] *, html[data-still] *::before, html[data-still] *::after {
 }
 /* A stroke being drawn on is one dash as long as its path (ink.tsx Sketch): frozen, it is just the stroke. */
 html[data-still] path[pathLength] { stroke-dasharray: none !important; }
+
+/* ---- Fix and ports (FixCard, PortMap) ---- */
+/* A row is rubbed out from the left. clip-path can't ease from "none", so the stroke starts from an explicit empty inset (without it the row just vanished halfway). */
+@keyframes wat-row-rub { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 0 100%); opacity: 0.4; } }
+/* The new title once a fix has worked: settles in under the old one's place. */
+@keyframes wat-title-in { from { opacity: 0; transform: translateY(4px); } }
+/* The Renderer now sits one wrapper deeper (the "redrawing" dim layer), so the still-page rule above needs its path. */
+.wat-screen > div > [aria-busy] > div { opacity: 1 !important; transition: none !important; }

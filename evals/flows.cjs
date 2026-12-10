@@ -146,7 +146,8 @@ const FIXES = [
   // id, button, [tool, args] in order, done title, machine check
   ["port", "Kill it and rerun", [["process_kill", { pid: 48211 }], ["command_rerun", { historyId: "h_1765300000000_a1" }]], "Killed and rerunning", (t, m) => t.ok(!m.ports.some((p) => p.pid === 48211), "old-landing (pid 48211) was stopped")],
   ["port", "Use 3001 instead", [["command_rerun", { historyId: "h_1765300000000_a1", env: { PORT: "3001" } }]], "Rerunning on 3001", (t, m) => t.ok(m.ports.some((p) => p.pid === 48211), "old-landing still running")],
-  ["port", "Open what's on 3000", [["open_url", { url: "http://localhost:3000" }]], "Opened"],
+  // Opening the page on the port only looks: the button says so, and the card keeps the problem and its fixes.
+  ["port", "Open what's on 3000", [["open_url", { url: "http://localhost:3000" }]], "Opened", null, { looks: true }],
   ["node-version", "Copy the fix", [["clipboard_copy", { text: "nvm install 22 && nvm use 22 && npm install" }]], "Copied, paste it in your terminal", (t, m) => t.eq(m.clipboard, "nvm install 22 && nvm use 22 && npm install", "clipboard")],
   ["missing-module", "Copy the install", [["clipboard_copy", { text: "pnpm add dotenv && node scripts/seed.js" }]], "Copied, paste it in your terminal"],
   ["missing-module", "Run it again", [["command_rerun", { historyId: "h_1765301100000_f6" }]], "Sent to your terminal"],
@@ -156,7 +157,7 @@ const FIXES = [
   ["docker", "Run it again", [["command_rerun", { historyId: "h_1765301400000_i9" }]], "Sent to your terminal"],
   ["other", "Copy: start from the example", [["clipboard_copy", { text: "cp .env.example .env.local" }]], "Copied, paste it in your terminal"],
 ];
-for (const [id, label, steps, done, machine] of FIXES) {
+for (const [id, label, steps, done, machine, opts = {}] of FIXES) {
   flow(`${id}: ${label}`, [[id, label]], async (t, g) => {
     const h = await g.run(label);
     await g.press(h);
@@ -165,11 +166,17 @@ for (const [id, label, steps, done, machine] of FIXES) {
     t.eq(muts.map((c) => c.tool), steps.map((s) => s[0]), "mutations, in order");
     steps.forEach(([tool, args], i) => muts[i] && t.has(muts[i].args, args, `${tool} args`));
     t.ok(muts.every((c) => c.ok), `every step worked: ${muts.filter((c) => !c.ok).map((c) => c.error).join("; ")}`);
-    t.ok(await g.screen.getByRole("status").filter({ hasText: done }).first().isVisible(), `the screen says "${done}"`);
-    t.eq(await g.screen.locator("article").first().getAttribute("data-tone"), "ok", "the page turns ok");
-    // The fixes that weren't used are put away.
     const others = FIXES.filter((f) => f[0] === id && f[1] !== label).map((f) => f[1]);
-    for (const o of others) t.ok(!(await g.button(o).isVisible().catch(() => false)), `"${o}" is put away`);
+    if (opts.looks) {
+      t.ok(await g.button(done).first().isVisible(), `the button says "${done}"`);
+      t.eq(await g.screen.locator("article").first().getAttribute("data-tone"), "bad", "the problem is still the title");
+      for (const o of others) t.ok(await g.button(o).isVisible().catch(() => false), `"${o}" is still offered`);
+    } else {
+      t.ok(await g.screen.getByRole("status").filter({ hasText: done }).first().isVisible(), `the screen says "${done}"`);
+      t.eq(await g.screen.locator("article").first().getAttribute("data-tone"), "ok", "the page turns ok");
+      // The fixes that weren't used are put away.
+      for (const o of others) t.ok(!(await g.button(o).isVisible().catch(() => false)), `"${o}" is put away`);
+    }
     if (machine) machine(t, await g.machine());
   });
   // The same fix failing at its first mutation: the button says so in the tool's own words, the
@@ -400,6 +407,32 @@ flow("ports: Docker's port refuses a kill, and the screen says why", [], async (
   await g.waitPhase(h, "error");
   t.ok(await g.sees("That port belongs to Docker"), "the refusal is on the screen");
   t.ok((await g.machine()).ports.some((p) => p.pid === 1877), "postgres still runs");
+  // The refusal reads under the row, full width: the name and Try again stay where they were.
+  t.ok(await row.getByText("api", { exact: true }).isVisible(), "the project name is still shown");
+  t.ok(await row.getByRole("button", { name: "Try again" }).isVisible(), "Try again is on screen");
+  const width = await row.getByText("That port belongs to Docker").evaluate((el) => el.getBoundingClientRect().width);
+  t.ok(width > 250, `the refusal has room to read (${Math.round(width)}px wide)`);
+});
+flow("ports: a stopped server's row says Stopped while it is rubbed out", [], async (t, g) => {
+  const row = g.screen.locator("li").filter({ hasText: "old-landing" });
+  const h = await row.getByRole("button", { name: "Stop" }).locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
+  await g.press(h);
+  await beat(g);
+  await g.press(h);
+  const leaving = await g.page
+    .waitForFunction(() => [...document.querySelectorAll("main [data-current] li.wat-row-out")].map((li) => li.textContent).join("|"), null, { timeout: 10_000, polling: 16 })
+    .then((v) => v.jsonValue());
+  t.ok(/old-landing/.test(leaving) && /Stopped/.test(leaving) && !/Stop(?!ped)/.test(leaving), `the leaving row reads "Stopped" (${leaving})`);
+});
+flow("ports: the last server stopped says Nothing running", [], async (t, g) => {
+  await g.page.evaluate(() => window.__watGallery.machine.ports.splice(1));
+  const row = g.screen.locator("li").filter({ hasText: "old-landing" });
+  const h = await row.getByRole("button", { name: "Stop" }).locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
+  await g.press(h);
+  await beat(g);
+  await g.press(h);
+  await g.page.waitForFunction(() => /Nothing running/.test(document.querySelector("main [data-current]")?.textContent ?? ""), null, { timeout: 10_000 });
+  t.ok(!(await g.sees("0 servers")), "never says 0 servers");
 });
 flow("ports: kill fails", [], async (t, g) => {
   const row = g.screen.locator("li").filter({ hasText: "old-landing" });

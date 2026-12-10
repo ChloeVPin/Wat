@@ -1,14 +1,39 @@
-import { useState } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import { z } from "zod/v4";
-import { nodes, num, str, strs, type Node } from "../util";
+import { bool, nodes, num, obj, str, strs, type Node } from "../util";
 import { InkPlaceholder } from "../ink/ink";
 import { PenCircle } from "../ink/ink";
 import { DockerScene, MissingModuleScene, NodeVersionScene, OtherScene, PermissionScene, PushRejectedScene, SCENES, type SceneKind } from "../ink/art";
 import { RunOutcome, type Outcome, Check, Lede, Page, Skeleton, Title } from "./shared";
-import { ActionButton, Fact, Notice, PortOwner } from "./basics";
+import { ActionButton, Fact, LeadAction, Notice, PortOwner } from "./basics";
 
-/** Highlight every occurrence of `mark` like a highlighter pen over terminal output. */
+/** A port already taken, said any of the usual ways. */
+const PORT = /EADDRINUSE|address already in use|\bport\b[^\n]{0,24}\b(?:in use|taken|busy)\b/i;
+/** A fix that only opens a page ("open http://localhost:3000") looks; it doesn't fix. */
+const LOOK = /^(?:open|xdg-open|start)\s+\S+$/i;
+/** An output line as it reads on the card: no indent, no runs of alignment spaces. */
+const tidy = (line: string) => line.replace(/\t/g, " ").trim().replace(/ {2,}/g, " ");
+const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * Part of the problem statement. Once a fix has worked it is rubbed out and folds away, the
+ * way a row leaves a list, so what is below slides up instead of jumping. (Spacing goes inside
+ * the children, so a folded part leaves no gap behind.)
+ */
+function Fold({ gone, children }: { gone: boolean; children: ReactNode }) {
+  return (
+    <div className={gone ? "wat-row-out" : undefined} aria-hidden={gone || undefined} inert={gone || undefined}>
+      <div>{children}</div>
+    </div>
+  );
+}
+
+/**
+ * Circle every occurrence of `mark` in red pen over the terminal output. The circled word keeps
+ * hold of whatever is touching it ("EADDRINUSE:" breaks as one), so a line never wraps between
+ * a word and its colon.
+ */
 function Highlighted({ line, mark }: { line: string; mark: string }) {
   if (!mark || mark.length < 2) return <>{line}</>;
   const out: React.ReactNode[] = [];
@@ -18,9 +43,22 @@ function Highlighted({ line, mark }: { line: string; mark: string }) {
   for (;;) {
     const at = lower.indexOf(m, i);
     if (at < 0) break;
-    if (at > i) out.push(line.slice(i, at));
-    out.push(<PenCircle key={at} className="font-semibold text-foreground">{line.slice(at, at + m.length)}</PenCircle>);
-    i = at + m.length;
+    const end = at + m.length;
+    // Glued on either side: the run of non-spaces the mark sits in (bounded by earlier marks).
+    let from = at;
+    while (from > i && !/\s/.test(line[from - 1]!)) from--;
+    let to = end;
+    while (to < line.length && !/\s/.test(line[to]!) && lower.indexOf(m, to) !== to) to++;
+    if (from > i) out.push(line.slice(i, from));
+    out.push(
+      <span key={at} className="whitespace-nowrap">
+        {line.slice(from, at)}
+        {/* Margins as wide as the ring is drawn outside the word, so it never crosses its neighbours. */}
+        <PenCircle className="mx-[7px] font-semibold text-foreground">{line.slice(at, end)}</PenCircle>
+        {line.slice(end, to)}
+      </span>,
+    );
+    i = to;
   }
   out.push(line.slice(i));
   return <>{out}</>;
@@ -178,11 +216,17 @@ export const FixCard = defineComponent({
     const cause = str(props.cause);
     const mark = str(props.mark).toLowerCase();
     const allEvidence = strs(props.evidence);
-    // One line is enough: the one with the circled word.
-    const evidence = (mark ? allEvidence.filter((l) => l.toLowerCase().includes(mark)) : allEvidence).slice(0, 1);
+    // One line is enough: the one with the circled word. While the mark is still to come (it is
+    // the next argument), no line is shown yet, so the card doesn't show one line and swap it.
+    const markToCome = streaming && props.mark === undefined && props.facts === undefined && props.actions === undefined;
+    const evidence = markToCome ? [] : (mark ? allEvidence.filter((l) => l.toLowerCase().includes(mark)) : allEvidence).slice(0, 1);
     const facts = nodes(props.facts);
     const actions = nodes(props.actions, "ActionButton");
     const pictured = facts.some((f) => f.typeName === "PortOwner");
+    // The PortOwner arrives a few statements after the evidence. When the failure is plainly a
+    // port in use, the cause sentence it replaces is held back meanwhile, so it doesn't show for
+    // a moment and then vanish.
+    const portToCome = streaming && !pictured && PORT.test(`${title}\n${allEvidence.join("\n")}`);
     // Every other failure gets its own drawing. While streaming, wait for the evidence so the
     // picture is not drawn as one thing and redrawn as another a moment later.
     const output = allEvidence.join("\n") + "\n" + str(props.mark);
@@ -194,53 +238,99 @@ export const FixCard = defineComponent({
     // A specific match in the evidence is safe to draw at once. "other" waits for the end of
     // the stream: a half-written line ("Error") says nothing yet, and a port error's PortOwner
     // (the port's own drawing) arrives a few statements after the evidence.
-    const settled = !streaming || !!named || (allEvidence.length > 0 && kind !== "other");
+    // Not before the circled line is up either, so the line doesn't push the picture down.
+    const settled = !streaming || !!named || (allEvidence.length > 0 && kind !== "other" && !markToCome);
     const scene = !pictured && !!title && settled ? sceneData(kind, allEvidence, str(props.mark), `${title}\n${cause}`, facts) : null;
-    const listed = scene ? facts.filter((f) => !scene.used.has(f)) : facts;
+    // A Fact whose value hasn't arrived (its Query answers after the stream) says nothing yet; it
+    // is listed once it has a value, and only if the picture didn't take it.
+    const listed = (scene ? facts.filter((f) => !scene.used.has(f)) : facts).filter((f) => f.typeName !== "Fact" || factText(f).trim() !== "");
     // Once a fix has worked the problem statement is history: say what is true now and
     // put the other fixes away.
     // Decided by how the whole chain went (kill, then rerun), not just the first mutation.
     const [outcome, setOutcome] = useState<Outcome | null>(null);
-    const worked = outcome?.phase === "done" ? actions.find((a) => str(a.props.label) === outcome.label) ?? null : null;
+    const done = outcome?.phase === "done" ? actions.find((a) => str(a.props.label) === outcome.label) ?? null : null;
+    // Opening the page on the port is looking, not fixing: the card and its fixes stay.
+    const worked = done && !LOOK.test(str(done.props.command).trim()) ? done : null;
+    // The picture changes to its fixed state once the problem has been rubbed out above it.
+    const [drawnFixed, setDrawnFixed] = useState(false);
+    useEffect(() => {
+      if (!worked) return setDrawnFixed(false);
+      const t = setTimeout(() => setDrawnFixed(true), reducedMotion() ? 0 : 380);
+      return () => clearTimeout(t);
+    }, [!!worked]); // eslint-disable-line react-hooks/exhaustive-deps
+    // The port's picture is the problem's while the same process holds the port. A fix that
+    // left it there (rerun on another port) puts the picture away with the problem; a kill
+    // keeps it, since the port coming free and the new server arriving are the good news.
+    const holder = useRef({ pid: 0, moved: false });
+    const owner = obj(facts.find((f) => f.typeName === "PortOwner")?.props.owner);
+    if (!holder.current.pid && !bool(owner.free) && num(owner.pid)) holder.current.pid = num(owner.pid);
+    if (bool(owner.free) || (holder.current.pid && num(owner.pid) && num(owner.pid) !== holder.current.pid)) holder.current.moved = true;
+    const stale = !!worked && !holder.current.moved && !/\bkill\b/.test(str(worked.props.command));
+    const quiet = pictured || portToCome;
     return (
       <RunOutcome.Provider value={setOutcome}>
       <Page data-tone={worked ? "ok" : "bad"}>
-        <header className="flex flex-col gap-1.5">
+        <header className="flex flex-col">
           {worked ? (
             <>
-              <Title className="flex items-start gap-2" role="status">
+              <Title key="done" className="flex items-start gap-2 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_both]" role="status">
                 <Check className="mt-1 size-6 shrink-0" />
                 {str(worked.props.doneLabel) || "Fixed"}
               </Title>
-              {outcome?.note && <Lede>{outcome.note}</Lede>}
+              {outcome?.note && <Lede className="pt-1.5 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_120ms_both]">{outcome.note}</Lede>}
             </>
           ) : (
-            <>
-              <Title>{title || <Skeleton w="60%" h={22} />}</Title>
-              {cause && !pictured ? <Lede>{cause}</Lede> : streaming && !pictured ? <Skeleton w="90%" /> : null}
-            </>
+            <Title key="problem">{title || <Skeleton w="60%" h={22} />}</Title>
+          )}
+          {cause && !quiet ? (
+            <Fold gone={!!worked}>
+              <Lede className="pt-1.5">{cause}</Lede>
+            </Fold>
+          ) : streaming && !quiet ? (
+            <Skeleton w="90%" className="mt-2.5" />
+          ) : null}
+          {evidence.length > 0 && (
+            <Fold gone={!!worked}>
+              <pre className="pt-4 font-mono text-xs leading-[22px] whitespace-pre-wrap text-balance [overflow-wrap:anywhere] text-muted-foreground" aria-label="Relevant output">
+                {evidence.map((line, i) => (
+                  <span key={i}>
+                    <Highlighted line={tidy(line)} mark={tidy(str(props.mark))} />
+                    {"\n"}
+                  </span>
+                ))}
+              </pre>
+            </Fold>
           )}
         </header>
-        {evidence.length > 0 && !worked && (
-          <pre className="px-2 py-1 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-muted-foreground" aria-label="Relevant output">
-            {evidence.map((line, i) => (
-              <span key={i}>
-                <Highlighted line={line} mark={str(props.mark)} />
-                {"\n"}
-              </span>
-            ))}
-          </pre>
-        )}
         {scene && (
           <div className="-mx-1" data-scene={scene.kind}>
-            <FailureScene d={scene} fixed={!!worked || scene.resolved} />
+            <FailureScene d={scene} fixed={drawnFixed || scene.resolved} />
           </div>
         )}
-        {listed.length > 0 && <div className="flex flex-col gap-2">{renderNode(listed)}</div>}
-        {actions.length > 0 ? (
-          <div className={worked ? "wat-row-out" : undefined} aria-hidden={worked ? true : undefined} inert={worked ? true : undefined}>
-            <div className="flex flex-col gap-3">{renderNode(actions)}</div>
+        {listed.length > 0 && (
+          <div className="flex flex-col gap-2">
+            {listed.map((f, i) =>
+              f.typeName === "PortOwner" ? (
+                <Fold key={f.statementId ?? i} gone={stale}>
+                  {renderNode(f)}
+                </Fold>
+              ) : (
+                <Fragment key={f.statementId ?? i}>{renderNode(f)}</Fragment>
+              ),
+            )}
           </div>
+        )}
+        {actions.length > 0 ? (
+          <Fold gone={!!worked}>
+            <div className="flex flex-col gap-3">
+              {actions.map((a, i) => (
+                // The first fix is the primary one; it is drawn that way before its kind has streamed in.
+                <LeadAction.Provider key={a.statementId ?? i} value={i === 0}>
+                  {renderNode(a)}
+                </LeadAction.Provider>
+              ))}
+            </div>
+          </Fold>
         ) : streaming ? (
           <InkPlaceholder className="h-12 w-full" />
         ) : null}
