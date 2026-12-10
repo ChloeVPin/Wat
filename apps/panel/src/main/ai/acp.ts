@@ -184,31 +184,58 @@ class Conn {
     this.write({ jsonrpc: "2.0", method, params });
   }
 
-  /** End the process: close stdin, SIGTERM the group, SIGKILL whatever is left after 1.5 s. */
+  /** Whether anything of the agent's process group is still there: the agent, or what it started. */
+  private groupAlive(): boolean {
+    const pid = this.child.pid;
+    if (process.platform === "win32" || !pid) return !this.exited;
+    try {
+      process.kill(-pid, 0);
+      return true;
+    } catch (e) {
+      return (e as NodeJS.ErrnoException).code === "EPERM";
+    }
+  }
+
+  private closing: Promise<void> | null = null;
+
+  /**
+   * End the process and everything it started: close stdin, SIGTERM the group, SIGKILL whatever of the
+   * group is left after 1.5 s. The agent quitting is not the end: a CLI or app server it started can
+   * outlive it (and ignore SIGTERM), so the group is watched, not the agent.
+   */
   close(): Promise<void> {
-    if (this.exited) return Promise.resolve();
-    const done = new Promise<void>((r) => this.exitWaiters.push(r));
+    if (this.closing) return this.closing;
     const kill = (sig: NodeJS.Signals) => {
       try {
         if (process.platform !== "win32" && this.child.pid) process.kill(-this.child.pid, sig);
-        else this.child.kill(sig);
+        else if (!this.exited) this.child.kill(sig);
       } catch {
         try {
-          this.child.kill(sig);
+          if (!this.exited) this.child.kill(sig);
         } catch {
           /* already gone */
         }
       }
     };
-    try {
-      this.child.stdin?.end();
-    } catch {
-      /* closed */
-    }
-    kill("SIGTERM");
-    const hard = setTimeout(() => kill("SIGKILL"), 1500);
-    const give = setTimeout(() => this.finish(null, "SIGKILL"), 4000);
-    return done.finally(() => (clearTimeout(hard), clearTimeout(give)));
+    const exited = new Promise<void>((r) => (this.exited ? r() : this.exitWaiters.push(r)));
+    const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+    this.closing = (async () => {
+      try {
+        this.child.stdin?.end();
+      } catch {
+        /* closed */
+      }
+      if (!this.groupAlive()) return;
+      kill("SIGTERM");
+      const t0 = Date.now();
+      // Wait for the agent, then for the rest of its group, until the grace time is up.
+      await Promise.race([exited, sleep(1500)]);
+      while (this.groupAlive() && Date.now() - t0 < 1500) await sleep(50);
+      if (this.groupAlive()) kill("SIGKILL");
+      await Promise.race([exited, sleep(2500)]);
+      if (!this.exited) this.finish(null, "SIGKILL");
+    })();
+    return this.closing;
   }
 }
 
@@ -345,6 +372,22 @@ async function openSession(conn: Conn, init: Json, launch: Launch, cwd: string, 
 }
 
 /**
+ * Give the session wat's own title (Launch.title) before the first prompt. Codex otherwise writes one
+ * through a second session without wat's settings, so if the title can't be set nothing is asked.
+ * An adapter that has no session/set_title at all (method not found) is taken as one that writes none.
+ */
+async function setTitle(conn: Conn, launch: Launch, sessionId: string, ms: number) {
+  if (!launch.title) return;
+  try {
+    await conn.request("session/set_title", { sessionId, title: launch.title }, ms);
+  } catch (e) {
+    if (e instanceof AcpError && e.code === -32601) return;
+    const why = e instanceof Error ? e.message : String(e);
+    throw new AcpError(`${launch.name} couldn't be set up the way wat needs (${why}). Nothing was sent to it.`, undefined, "agent");
+  }
+}
+
+/**
  * Ask the agent once; yields the screen text as agent_message_chunk updates arrive.
  * Thought chunks, plans and other updates are dropped.
  */
@@ -393,6 +436,7 @@ export async function* streamAcp(
     if ((await race(signedIn(agent, s.init))) === "signed-out") throw notSignedIn(launch);
     const { ns, override } = await race(openSession(agent, s.init, launch, cwd, q.system, startMs));
     sessionId = ns.sessionId as string;
+    await race(setTitle(agent, launch, sessionId, startMs));
 
     if (q.model) {
       const m = sessionModels(ns);

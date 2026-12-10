@@ -21,9 +21,13 @@
 //   prompt-auth    session/new works, session/prompt fails "Internal error" with a no-key detail (Auggie)
 //   prompt-internal session/prompt fails "Internal error" with a detail that isn't about login
 //   ansi-crash     like crash, with terminal colour codes on stderr (OpenCode's config errors)
+//   title-fail     session/set_title fails (any other mode answers it)
+//   orphan         start a helper process in its own group that ignores SIGTERM (a CLI or app server
+//                  an adapter starts), and log its pid
 //   env            log the environment it was started with: names, and the values of PATH and of the
 //                  names listed in $FAKE_ACP_SHOW (a real secret that leaked would not be copied into the log)
 import fs from "node:fs";
+import { spawn } from "node:child_process";
 
 const mode = new Set((process.env.FAKE_ACP_MODE || "ok").split(","));
 const LOG = process.env.FAKE_ACP_LOG;
@@ -33,6 +37,17 @@ const envSeen = () => {
   return Object.fromEntries(Object.keys(process.env).map((k) => [k, show.has(k) ? process.env[k] : "(set)"]));
 };
 log({ started: { pid: process.pid, argv: process.argv.slice(2), cwd: process.cwd(), cwdEntries: fs.readdirSync(process.cwd()), ...(mode.has("env") ? { env: envSeen() } : {}) } });
+// initialize is answered once the helper is ready (its SIGTERM handler in place)
+const helperReady = mode.has("orphan")
+  ? new Promise((resolve) => {
+      const helper = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); console.log('ready')"], { stdio: ["ignore", "pipe", "ignore"] });
+      helper.stdout.once("data", () => {
+        log({ helper: helper.pid });
+        helper.stdout.destroy();
+        resolve();
+      });
+    })
+  : Promise.resolve();
 
 if (mode.has("badflag") && process.argv.includes("--acp")) {
   process.stderr.write("error: unknown option '--acp'\n");
@@ -62,6 +77,7 @@ async function onRequest(msg) {
   const { id, method, params } = msg;
   if (method === "initialize") {
     if (mode.has("hang-init")) return;
+    await helperReady;
     return send({
       id,
       result: {
@@ -95,6 +111,7 @@ async function onRequest(msg) {
     return send({ id, result: { sessionId: SID, ...(configOptions ? { configOptions } : {}), ...(models ? { models } : {}) } });
   }
   if (method === "session/set_config_option" || method === "session/set_model") return send({ id, result: {} });
+  if (method === "session/set_title") return mode.has("title-fail") ? send({ id, error: { code: -32603, message: "Internal error", data: { details: "could not write the title" } } }) : send({ id, result: {} });
   if (method === "session/prompt") return prompt(id, params);
   send({ id, error: { code: -32601, message: `fake agent: no ${method}` } });
 }

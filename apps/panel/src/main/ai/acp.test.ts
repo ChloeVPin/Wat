@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { AcpError, plain, probeAcp, rpcError, scratchBase, streamAcp } from "./acp";
-import { AGENTS, agentById, agentEnv, codexMcpServers, detectAgents, launchFor, type Launch } from "./agents";
+import { AGENTS, agentById, agentEnv, codexMcpServers, detectAgents, launchFor, opencodeConfigFiles, opencodeMcpServers, type Launch } from "./agents";
 
 const FAKE = path.join(__dirname, "test", "fake-acp-agent.mjs");
 const SYSTEM = "SYSTEM PROMPT: write OpenUI Lang.";
@@ -459,4 +459,106 @@ test("Codex: every MCP server of the user's config.toml is switched off for wat'
   const l = launchFor("codex", { HOME: home, PATH: bin }, home) as Launch;
   assert.deepEqual(JSON.parse(String(l.env.CODEX_CONFIG)).mcp_servers, { mine: { enabled: false } });
   fs.rmSync(home, { recursive: true, force: true });
+});
+
+test("OpenCode and Kilo: each MCP server of the user's config files is switched off by name, and no plugins", () => {
+  const jsonc = [
+    "{",
+    '  "$schema": "https://opencode.ai/config.json", // a comment',
+    '  /* a block comment with "mcp": { "fake": {} } in it */',
+    '  "note": "// not a comment, and \\"mcp\\": {} is a string",',
+    '  "mcp": {',
+    '    "notes": { "type": "local", "command": ["node", "x.mjs"], "enabled": true },',
+    '    "my other": { "type": "remote", "url": "https://mcp.example", },',
+    "  },",
+    "}",
+  ].join("\n");
+  assert.deepEqual(opencodeMcpServers(jsonc), ["notes", "my other"]);
+  assert.deepEqual(opencodeMcpServers("{ not json"), []);
+  assert.deepEqual(opencodeMcpServers('{"mcp": ["a"]}'), []);
+
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "wat-opencode-"));
+  const files = opencodeConfigFiles({ XDG_CONFIG_HOME: path.join(home, "xdg"), OPENCODE_CONFIG: path.join(home, "custom.json"), OPENCODE_CONFIG_DIR: path.join(home, "dir") }, home, "opencode", "linux");
+  assert.deepEqual(files, [
+    path.join(home, "xdg", "opencode", "config.json"), path.join(home, "xdg", "opencode", "opencode.json"), path.join(home, "xdg", "opencode", "opencode.jsonc"),
+    path.join(home, "custom.json"),
+    path.join(home, ".opencode", "opencode.json"), path.join(home, ".opencode", "opencode.jsonc"),
+    path.join(home, "dir", "opencode.json"), path.join(home, "dir", "opencode.jsonc"),
+    "/etc/opencode/opencode.json", "/etc/opencode/opencode.jsonc",
+  ]);
+  assert.equal(opencodeConfigFiles({}, home, "kilo", "darwin").at(-1), "/Library/Application Support/kilo/kilo.jsonc");
+
+  // read from the global dir and $OPENCODE_CONFIG; each named off, on top of every tool off
+  fs.mkdirSync(path.join(home, ".config", "opencode"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".config", "opencode", "opencode.jsonc"), jsonc);
+  fs.writeFileSync(path.join(home, "custom.json"), '{"mcp": {"third": {"type": "local", "command": ["x"]}}}');
+  const e = agentEnv(agentById("opencode")!, { HOME: home, OPENCODE_CONFIG: path.join(home, "custom.json") }, "/bin", home);
+  const cfg = JSON.parse(String(e.OPENCODE_CONFIG_CONTENT));
+  assert.deepEqual(cfg, { permission: { "*": "deny" }, tools: { "*": false }, mcp: { notes: { enabled: false }, "my other": { enabled: false }, third: { enabled: false } } });
+  assert.equal(e.OPENCODE_PURE, "1", "the user's plugins are not loaded");
+  fs.mkdirSync(path.join(home, ".config", "kilo"), { recursive: true });
+  fs.writeFileSync(path.join(home, ".config", "kilo", "kilo.json"), '{"mcp": {"k": {"type": "local", "command": ["x"]}}}');
+  const k = agentEnv(agentById("kilo")!, { HOME: home }, "/bin", home);
+  assert.deepEqual(JSON.parse(String(k.KILO_CONFIG_CONTENT)).mcp, { k: { enabled: false } });
+  assert.equal(k.KILO_PURE, "1");
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test("Codex: wat's own title is set before the prompt, and if it can't be, nothing is asked", async () => {
+  const f = fake("ok", { title: "wat" });
+  const { text, error } = await collect(streamAcp(f.launch, { system: SYSTEM, user: USER }));
+  assert.equal(error, null);
+  assert.ok(text.length > 0);
+  const order = f.log().filter((e) => e.received?.method).map((e) => e.received.method);
+  assert.ok(order.indexOf("session/set_title") > order.indexOf("session/new") && order.indexOf("session/set_title") < order.indexOf("session/prompt"), order.join(" "));
+  assert.deepEqual(f.received("session/set_title")[0].params, { sessionId: "sess_fake_1", title: "wat" });
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "wat-title-"));
+  fs.writeFileSync(path.join(home, "codex-acp"), "#!/bin/sh\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(home, "opencode"), "#!/bin/sh\n", { mode: 0o755 });
+  assert.equal((launchFor("codex", { HOME: home, PATH: home }, home) as Launch).title, "wat", "Codex gets one");
+  assert.equal((launchFor("opencode", { HOME: home, PATH: home }, home) as Launch).title, undefined, "others don't");
+  fs.rmSync(home, { recursive: true, force: true });
+  f.cleanup();
+
+  const bad = fake("ok,title-fail", { title: "wat" });
+  const r = await collect(streamAcp(bad.launch, { system: SYSTEM, user: USER }));
+  assert.ok(r.error instanceof AcpError, String(r.error));
+  assert.match((r.error as Error).message, /couldn't be set up the way wat needs .*Nothing was sent/);
+  assert.equal(bad.received("session/prompt").length, 0, "no prompt when the title failed");
+  bad.cleanup();
+
+  const none = fake("ok");
+  await collect(streamAcp(none.launch, { system: SYSTEM, user: USER }));
+  assert.equal(none.received("session/set_title").length, 0, "only agents that need it");
+  none.cleanup();
+});
+
+/** Gone, or a zombie waiting for init to reap it: not running either way. */
+const running = (pid: number) => {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+    return !/^\d+ \(.*\) Z/.test(stat);
+  } catch {
+    return !gone(pid);
+  }
+};
+
+test("the agent's whole process group goes when wat is done: probe, answer, even a helper that ignores SIGTERM", async () => {
+  if (process.platform === "win32") return;
+  for (const run of ["probe", "stream"] as const) {
+    const f = fake("ok,models,orphan");
+    if (run === "probe") {
+      const p = await probeAcp(f.launch);
+      assert.equal(p.ok, true, p.message);
+    } else {
+      const r = await collect(streamAcp(f.launch, { system: SYSTEM, user: USER }));
+      assert.equal(r.error, null);
+    }
+    const helper = f.log().find((e) => e.helper)?.helper as number;
+    assert.ok(helper > 0, "the helper started");
+    for (let i = 0; i < 20 && running(helper); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(running(helper), false, `${run}: the helper that ignored SIGTERM is gone`);
+    assert.equal(running(pidOf(f.log())), false, `${run}: the agent is gone`);
+    f.cleanup();
+  }
 });

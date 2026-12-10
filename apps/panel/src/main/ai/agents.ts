@@ -33,6 +33,11 @@ export type AgentSpec = {
   setEnv?: Record<string, string> | ((env: NodeJS.ProcessEnv, home: string) => Record<string, string>);
   /** session/new _meta the agent understands: used only to switch its own tools off */
   meta?: Record<string, unknown>;
+  /**
+   * A title set right after session/new. Codex otherwise writes one itself, through a second session
+   * that has none of wat's settings: the user's MCP servers start there and wat's prompt goes to it again.
+   */
+  title?: string;
   install: string;
 };
 
@@ -54,7 +59,7 @@ export const BASE_ENV: readonly string[] = [
 ];
 
 /** OpenCode and its fork Kilo read an inline config from the environment: every tool off, every permission denied. */
-const NO_TOOLS_CONFIG = JSON.stringify({ permission: { "*": "deny" }, tools: { "*": false } });
+const NO_TOOLS = { permission: { "*": "deny" }, tools: { "*": false } };
 
 const CODEX_LOCKED = {
   features: { shell_tool: false, view_image: false, multi_agent: false, goals: false, apps: false, plugins: false, image_generation: false, browser_use: false, computer_use: false, in_app_browser: false },
@@ -182,6 +187,83 @@ function codexConfig(env: NodeJS.ProcessEnv, home: string): Record<string, strin
   return { CODEX_CONFIG: JSON.stringify({ ...CODEX_LOCKED, ...(servers.length ? { mcp_servers: mcp } : {}) }) };
 }
 
+/**
+ * The MCP server names of an OpenCode (or Kilo) config file: the keys of its `mcp` object. The file is
+ * JSON with comments and trailing commas allowed; only names are read, nothing of it is sent anywhere.
+ */
+export function opencodeMcpServers(jsonc: string): string[] {
+  let out = "";
+  // comments out, strings kept as they are
+  for (let i = 0; i < jsonc.length; i++) {
+    const c = jsonc[i]!;
+    if (c === '"') {
+      const m = /^"(?:[^"\\]|\\.)*"/.exec(jsonc.slice(i));
+      if (!m) return [];
+      out += m[0];
+      i += m[0].length - 1;
+    } else if (c === "/" && jsonc[i + 1] === "/") {
+      while (i < jsonc.length && jsonc[i] !== "\n") i++;
+      out += "\n";
+    } else if (c === "/" && jsonc[i + 1] === "*") {
+      const end = jsonc.indexOf("*/", i + 2);
+      if (end < 0) return [];
+      i = end + 1;
+    } else out += c;
+  }
+  try {
+    const cfg = JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
+    const mcp = cfg && typeof cfg === "object" ? cfg.mcp : null;
+    return mcp && typeof mcp === "object" && !Array.isArray(mcp) ? Object.keys(mcp) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Where OpenCode reads config files of the user's that can name MCP servers (in its own order): the global
+ * dir, $OPENCODE_CONFIG, ~/.opencode, $OPENCODE_CONFIG_DIR, and the admin-managed dir. Kilo is the same
+ * program under its own name. A remote or organisation config is fetched by the agent itself: wat can't read it.
+ */
+export function opencodeConfigFiles(env: NodeJS.ProcessEnv, home: string, name = "opencode", platform = process.platform): string[] {
+  const NAME = name.toUpperCase();
+  const files = (dir: string, names = [`${name}.json`, `${name}.jsonc`]) => names.map((n) => path.join(dir, n));
+  const managed = platform === "darwin" ? path.join("/Library", "Application Support", name) : platform === "win32" ? path.join(env.PROGRAMDATA || "C:\\ProgramData", name) : path.join("/etc", name);
+  return [
+    ...files(path.join(env.XDG_CONFIG_HOME || path.join(home, ".config"), name), ["config.json", `${name}.json`, `${name}.jsonc`]),
+    ...(env[`${NAME}_CONFIG`] ? [env[`${NAME}_CONFIG`]!] : []),
+    ...files(path.join(home, `.${name}`)),
+    ...(env[`${NAME}_CONFIG_DIR`] ? files(env[`${NAME}_CONFIG_DIR`]!) : []),
+    ...files(managed),
+  ];
+}
+
+/**
+ * OpenCode's (or Kilo's) settings for wat's session: every tool off, every permission denied, and each MCP
+ * server named in the user's config files switched off by name (it has no "all off"). An unknown name is
+ * harmless to it, so a name read wrongly costs nothing.
+ */
+function opencodeEnv(name: "opencode" | "kilo") {
+  const NAME = name.toUpperCase();
+  return (env: NodeJS.ProcessEnv, home: string): Record<string, string> => {
+    const servers = new Set<string>();
+    for (const f of opencodeConfigFiles(env, home, name)) {
+      try {
+        for (const n of opencodeMcpServers(fs.readFileSync(f, "utf8"))) servers.add(n);
+      } catch {
+        /* no such file */
+      }
+    }
+    const mcp = Object.fromEntries([...servers].map((n) => [n, { enabled: false }]));
+    return {
+      [`${NAME}_CONFIG_CONTENT`]: JSON.stringify({ ...NO_TOOLS, ...(servers.size ? { mcp } : {}) }),
+      [`${NAME}_DISABLE_PROJECT_CONFIG`]: "1",
+      [`${NAME}_DISABLE_AUTOUPDATE`]: "1",
+      // no plugins of the user's: they run inside the agent and can start anything
+      [`${NAME}_PURE`]: "1",
+    };
+  };
+}
+
 /** Never handed over, even when an agent's own prefix matches: switches that make it run tools without asking. */
 const NEVER_ENV = /ALLOW_ALL|YOLO|SKIP_PERMISSION|DANGEROUS|BYPASS|AUTO_?APPROV/i;
 
@@ -223,6 +305,9 @@ export const AGENTS: readonly AgentSpec[] = [
     // or browser; read-only sandbox; and each MCP server of the user's config.toml switched off by name
     // (an empty mcp_servers table is merged away, so Codex has no "all off").
     setEnv: codexConfig,
+    // Its automatic title runs in a second session with the user's plain config.toml (MCP servers on, a
+    // second copy of wat's prompt); a title of wat's own means it never starts.
+    title: "wat",
     install: "npm i -g @agentclientprotocol/codex-acp",
   },
   {
@@ -240,9 +325,10 @@ export const AGENTS: readonly AgentSpec[] = [
     signIn: "Run `opencode auth login` in a terminal, then try again.",
     loginFiles: (h, env) => [path.join(env.XDG_DATA_HOME || path.join(h, ".local", "share"), "opencode", "auth.json")],
     env: ["OPENCODE_*"],
-    // Its tools (bash, read, webfetch, the user's MCP servers) are allowed by default: all off here.
-    // Config files above the session's folder are ignored, and it doesn't update itself mid-answer.
-    setEnv: { OPENCODE_CONFIG_CONTENT: NO_TOOLS_CONFIG, OPENCODE_DISABLE_PROJECT_CONFIG: "1", OPENCODE_DISABLE_AUTOUPDATE: "1" },
+    // Its tools (bash, read, webfetch, the user's MCP servers) are allowed by default: all off here, and
+    // the user's MCP servers and plugins not started. Config files above the session's folder are
+    // ignored, and it doesn't update itself mid-answer.
+    setEnv: opencodeEnv("opencode"),
     install: "npm i -g opencode-ai",
   },
   {
@@ -286,7 +372,7 @@ export const AGENTS: readonly AgentSpec[] = [
     signIn: "Run `kilo auth login` in a terminal, then try again.",
     env: ["KILO_*", "KILOCODE_*"],
     // An OpenCode fork: the same inline config, under its own name.
-    setEnv: { KILO_CONFIG_CONTENT: NO_TOOLS_CONFIG, KILO_DISABLE_PROJECT_CONFIG: "1", KILO_DISABLE_AUTOUPDATE: "1" },
+    setEnv: opencodeEnv("kilo"),
     install: "npm i -g @kilocode/cli",
   },
 ];
@@ -370,7 +456,7 @@ function guessLogin(a: AgentSpec, env: NodeJS.ProcessEnv, home: string): Login {
   return "unknown";
 }
 
-export type Launch = { id: string; name: string; command: string; args: string[]; altArgs?: string[]; env: NodeJS.ProcessEnv; meta?: Record<string, unknown>; signIn: string };
+export type Launch = { id: string; name: string; command: string; args: string[]; altArgs?: string[]; env: NodeJS.ProcessEnv; meta?: Record<string, unknown>; title?: string; signIn: string };
 
 /** How to start an installed agent, or why it can't be. Only catalog agents: the renderer can never name a command. */
 export function launchFor(id: string, env: NodeJS.ProcessEnv = process.env, home = os.homedir()): Launch | { error: string } {
@@ -382,7 +468,7 @@ export function launchFor(id: string, env: NodeJS.ProcessEnv = process.env, home
     if (!command) continue;
     // The agent's own login is what it uses; wat's keys and anything else it has no use for stay here.
     const childEnv = agentEnv(a, env, [path.dirname(command), ...dirs].join(path.delimiter), home);
-    return { id: a.id, name: a.name, command, args: b.args, altArgs: a.altArgs, env: childEnv, meta: a.meta, signIn: signInFor(a, dirs) };
+    return { id: a.id, name: a.name, command, args: b.args, altArgs: a.altArgs, env: childEnv, meta: a.meta, ...(a.title ? { title: a.title } : {}), signIn: signInFor(a, dirs) };
   }
   return { error: `${a.name} isn't installed. Install it with \`${a.install}\`, sign in, then try again.` };
 }

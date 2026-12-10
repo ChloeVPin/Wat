@@ -59,7 +59,7 @@ file mode is what protects it. Say so next to the key field.
 
 - `~/.wat/config.json`: `provider` (no keys). Older top-level `apiKey`/`baseUrl`/`model` still work when no `provider` is set.
 - `~/.wat/secrets.json` (0600): keys encrypted with Electron `safeStorage`, filed per preset, and per server origin for URL-editable presets, so a key never follows a changed URL.
-- Environment: `WAT_PROVIDER`, `WAT_BASE_URL`, `WAT_API_KEY`, `WAT_MODEL`, `WAT_API`, and each preset's own key variable (`ANTHROPIC_API_KEY`, …). `WAT_API_KEY` is never sent to a provider chosen in settings.
+- Environment: `WAT_PROVIDER`, `WAT_BASE_URL`, `WAT_API_KEY`, `WAT_MODEL`, `WAT_API`, and each preset's own key variable (`ANTHROPIC_API_KEY`, …). `WAT_API_KEY` goes only to `WAT_BASE_URL`'s server: a preset (or Custom URL) on that same server uses it, and its card says `From $WAT_API_KEY`; any other provider chosen in settings never gets it.
 
 ## ACP safety
 
@@ -67,7 +67,9 @@ No `fs` or `terminal` client capabilities (those requests get "method not found"
 `session/request_permission` is refused; the session's cwd is an empty private dir with no MCP
 servers; the agent's own tools are switched off where it allows that, and any tool call it reports
 ends the turn; startup, first token, silence and total time are bounded, and on timeout or cancel wat
-sends `session/cancel` and kills the process group. wat never calls `authenticate`; if the agent is
+sends `session/cancel` and kills the process group. The group is watched, not the agent: whatever it
+started (a CLI, an app server) gets SIGTERM, and SIGKILL after 1.5 s if any of it is still there, even
+after the agent itself has quit; the same after a model-list probe. wat never calls `authenticate`; if the agent is
 not signed in, the error names the agent's own sign-in command. The agent still runs with the user's
 own login and settings, so its provider sees the same redacted context an API model would.
 
@@ -97,8 +99,8 @@ in the temp dir. Agents read project files (`AGENTS.md`, `CLAUDE.md`, `opencode.
 | Claude Code (`claude-agent-acp`) | `_meta.claudeCode.options`: `tools: []`, `strictMcpConfig`, `persistSession: false` | none; the user's MCP servers are not started; no transcript is saved |
 | Codex (`codex-acp`) | `CODEX_CONFIG`: shell, `view_image`, web search, sub-agents, apps, plugins off, `tools.experimental_request_user_input.enabled = false`; read-only sandbox; each MCP server named in `$CODEX_HOME/config.toml` set `enabled = false` | none (see below) |
 | Gemini CLI (`gemini --acp`) | nothing more (the session folder is untrusted, so the user's MCP servers stay off) | built-ins; shell and edits ask, and wat refuses; reads are bound to the empty cwd |
-| OpenCode (`opencode acp`) | `OPENCODE_CONFIG_CONTENT`: `permission: {"*": "deny"}`, `tools: {"*": false}`; project config off | none (the user's MCP servers still start, but their tools are not offered) |
-| Kilo (`kilo acp`) | the same, as `KILO_CONFIG_CONTENT` | none |
+| OpenCode (`opencode acp`) | `OPENCODE_CONFIG_CONTENT`: `permission: {"*": "deny"}`, `tools: {"*": false}`, and each MCP server named in the user's config files `enabled: false`; project config off; `OPENCODE_PURE` (no plugins of the user's) | none; the user's MCP servers are not started |
+| Kilo (`kilo acp`) | the same, as `KILO_*` | none; the user's MCP servers are not started |
 | Copilot (`copilot --acp --stdio`) | `--available-tools=` `--disable-builtin-mcps` `--no-custom-instructions` `--no-auto-update` | none |
 | Qwen Code (`qwen --acp`) | `--safe-mode` `--no-chat-recording` | built-ins; the user's MCP servers are not started; shell asks, and wat refuses |
 
@@ -110,15 +112,27 @@ request is refused.
 doesn't define makes Codex refuse to start ("invalid transport"). So wat reads only the server *names*
 from `$CODEX_HOME/config.toml` (or `~/.codex/config.toml`: `[mcp_servers.NAME]` headers, keys of a
 bare `[mcp_servers]` table, dotted keys, inline tables; `codexMcpServers` in `agents.ts`) and sets
-each one `enabled = false` for wat's session. Checked against codex-acp 2.13.0 (Codex 0.172.0) with a
-local model server and two stdio MCP servers in `config.toml`, as tables and as an inline table: with
-wat's settings the model was offered no tools at all (6 runs); with the servers, `view_image` and
-`request_user_input` left on it was offered `mcp__notes`, `mcp__my_other_server`, the three MCP
-resource tools, `request_user_input` and `view_image`. What wat can't stop: codex-acp starts
-`codex app-server` before any session exists and passes it no settings but hooks, so the app server
-reads the user's `config.toml` itself and sometimes starts a configured server's process (2 of 6
-runs) before wat's session settings apply. That server's tools are still never offered to the model.
-A server defined anywhere but that file (an admin-managed config, say) is not switched off.
+each one `enabled = false` for wat's session. With that alone, a configured server's process still
+started in 3 of 6 runs: on the first prompt codex-acp writes the session a title, through a second,
+ephemeral thread that gets none of the session's settings (the app server's log shows the
+`thread/start {cwd, ephemeral: true}`), so the user's plain `config.toml` applied there, MCP servers
+and all, and wat's prompt went to that thread a second time. A session with a title of its own gets
+none, so wat sets one (`session/set_title`, "wat") right after `session/new` and, if that fails, asks
+nothing. Checked against codex-acp 2.13.0 (Codex 0.172.0) with a local model server and two stdio MCP
+servers in a scratch `config.toml` that log when they start: 10 runs through wat's client, 0 starts
+(and 5 model-list probes, 0 starts); the model was offered no tools. A server defined anywhere but
+that file (an admin-managed config, say) is not switched off.
+
+**OpenCode, Kilo and the user's MCP servers.** Their tools being off kept MCP tools from the model, but
+the servers' processes still started (3 of 3 runs). OpenCode reads `mcp: {NAME: {enabled: false}}` from
+`OPENCODE_CONFIG_CONTENT`, which comes after the user's own files, and an unknown name is harmless to
+it; so wat names, from the files the user keeps (the global config dir, `$OPENCODE_CONFIG`,
+`~/.opencode`, `$OPENCODE_CONFIG_DIR`, the admin-managed dir; JSON with comments; `opencodeMcpServers`
+in `agents.ts`), each server off. Checked with OpenCode 1.19.6 and Kilo 7.8.40 and two logging MCP
+servers in a scratch config (one with `enabled: true`): 10 runs each, 0 starts. Not covered: servers
+from a config OpenCode fetches itself (an organisation's, or a `.well-known` one), and an admin-managed
+file that sets `enabled: true` again (it is read after wat's). Kilo's own config files were checked
+only as `~/.config/kilo/kilo.json`.
 
 Checked by hand against these releases, not signed in (each in an isolated npm prefix with a scratch
 HOME): `@agentclientprotocol/claude-agent-acp` 0.116.0, `@agentclientprotocol/codex-acp` 2.13.0,
