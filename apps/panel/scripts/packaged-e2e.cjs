@@ -256,8 +256,12 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
     // The old dev server nobody stopped, in a project of its own.
     const old = path.join(HOME, "code", "old-landing");
     fs.mkdirSync(old, { recursive: true });
-    squatter = spawn(PYTHON, ["-m", "http.server", "3000", "--bind", "127.0.0.1"], { stdio: "ignore", cwd: old });
-    await sleep(800);
+    squatter = spawn(PYTHON, ["-m", "http.server", "3000", "--bind", "127.0.0.1"], { stdio: ["ignore", "ignore", "pipe"], cwd: old });
+    let squatLog = "";
+    squatter.stderr.on("data", (d) => (squatLog = (squatLog + d).slice(-2000)));
+    const portHeld = () => new Promise((r) => { const c = net.connect(3000, "127.0.0.1"); c.on("connect", () => (c.destroy(), r(true))); c.on("error", () => r(false)); });
+    const held = await until(portHeld, 15000, 200);
+    check("old-landing holds port 3000", !!held && alive(squatter.pid), held ? `pid ${squatter.pid}` : `exit ${squatter.exitCode}: ${squatLog.trim().slice(-300)}`);
     const project = path.join(HOME, "code", "site");
     fs.mkdirSync(project, { recursive: true });
     tmux("new-session", "-d", "-s", "proof", "-x", "150", "-y", "40", "-c", project, `${ZSH} -i`);
@@ -279,8 +283,10 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
     check("a new zsh finds wat, no node, and loads the hook", shellSees.includes(`${HOME}/.local/bin/wat`) && /no node/.test(shellSees) && /hook=zsh/.test(shellSees), shellSees.trim().split("\n").slice(-3).join(" / "));
     const serve = `${PYTHON} -m http.server 3000 --bind 127.0.0.1`;
     type(serve);
-    await until(() => /Address already in use/.test(pane()), 15000);
-    check("the command fails in the pane", /Address already in use/.test(pane()));
+    await until(() => /Address already in use|Serving HTTP/.test(pane()), 15000);
+    const refused = /Address already in use/.test(pane());
+    check("the command fails in the pane", refused, refused ? "" : `old-landing ${alive(squatter.pid) ? "alive" : `gone (exit ${squatter.exitCode})`}: ${pane().trim().split("\n").slice(-2).join(" / ")} ${squatLog.trim().slice(-300)}`);
+    if (!refused) (tmux("send-keys", "-t", "proof", "C-c"), await sleep(500)); // the rest is typed to the shell, not to a server
     const t1 = Date.now();
     type("wat");
     await until(() => /wat → panel|can't reach/.test(pane()), 20000);
