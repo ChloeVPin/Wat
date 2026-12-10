@@ -48,8 +48,23 @@ function preloadFonts(): Plugin {
   };
 }
 
+/**
+ * Link previews (X, LinkedIn, Slack...) need the card image as an absolute URL. A build that knows
+ * where it will be served (SITE_URL, or Vercel's production address) writes it out; otherwise the
+ * relative path stays, which some previewers resolve and others ignore.
+ */
+function absoluteShareImage(env: Record<string, string>): Plugin {
+  const raw = env.SITE_URL || (env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : "");
+  const site = raw.replace(/\/+$/, "");
+  return {
+    name: "wat-share-image",
+    apply: "build",
+    transformIndexHtml: (html) => (/^https:\/\/[^\s"'<>]+$/.test(site) ? html.replace('content="/og.png"', `content="${site}/og.png"`) : html),
+  };
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), tailwindcss(), devApi(loadEnv(mode, process.cwd(), "")), preloadFonts()],
+  plugins: [react(), tailwindcss(), devApi(loadEnv(mode, process.cwd(), "")), preloadFonts(), absoluteShareImage({ ...process.env, ...loadEnv(mode, process.cwd(), "") } as Record<string, string>)],
   server: { port: 5199, host: "127.0.0.1" },
   build: {
     rollupOptions: {

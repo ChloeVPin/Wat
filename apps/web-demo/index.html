@@ -6,6 +6,14 @@
     <title>wat: the terminal was the first chat window</title>
     <meta name="description" content="Type wat after any terminal error and get the one screen that fixes it, built live by OpenUI. This is a demo machine: nothing here touches your computer." />
     <link rel="icon" type="image/png" href="/favicon.png" />
+    <!-- The card a shared link shows. A build that knows its address (SITE_URL, or Vercel's own) makes the image URL absolute (vite.config.ts). -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="wat: the terminal was the first chat window" />
+    <meta property="og:description" content="A command fails, you type wat, and one hand-drawn screen fixes it, with real buttons. Not a chat." />
+    <meta property="og:image" content="/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
     <div id="root"></div>
