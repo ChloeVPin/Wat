@@ -1,6 +1,8 @@
 # CI runs exactly what `pnpm check` runs locally: typechecks, unit tests, the mock eval with its
 # safety gate (parse, tools, safety at 100%), visual regression against the committed baselines,
 # every flow on the demo machine, and the real Electron app end to end under a virtual display.
+# A second job builds the hosted demo exactly as Vercel does (vercel.json), then serves it and asks it.
+# Actions are pinned to a commit (the tag is in the comment), Node to 22, pnpm by "packageManager".
 #
 # The live model eval is a separate, manual job (Actions > ci > Run workflow > live eval): it needs
 # a WAT_API_KEY secret, plus WAT_BASE_URL and WAT_MODEL as repository variables (or secrets).
@@ -34,11 +36,11 @@ jobs:
       TZ: UTC
       LANG: C.UTF-8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: pnpm/action-setup@v4 # version from package.json "packageManager"
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0; pnpm's version is package.json "packageManager"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
@@ -50,7 +52,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb tmux lsof zsh fish fonts-dejavu-core
 
       - name: Electron and Playwright downloads cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cache/electron
@@ -69,11 +71,52 @@ jobs:
       # screenshots of failed flows, the e2e's screenshots and every step's log.
       - name: Upload check output
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: check-output
           path: evals/out/
           retention-days: 14
+
+  demo:
+    name: hosted demo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # The link preview image must come out absolute (vite.config.ts).
+      SITE_URL: https://wat-demo.example.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # vercel.json's installCommand and buildCommand, word for word.
+      - run: pnpm install --frozen-lockfile --filter @wat/web-demo...
+      - run: pnpm --filter @wat/web-demo build:vercel
+
+      - name: The Vercel output has the page and the edge route
+        run: |
+          test -f .vercel/output/static/index.html
+          grep -q '"runtime": *"edge"' .vercel/output/functions/api/ask.func/.vc-config.json
+          cmp .vercel/output/functions/api/ask.func/index.js apps/web-demo/server/dist/ask.js
+          grep -q 'content="https://wat-demo.example.com/og.png"' .vercel/output/static/index.html
+
+      # No model is configured here, so the route says so (503) and the page replays recordings.
+      - name: pnpm demo:serve answers
+        run: |
+          pnpm demo:serve > serve.log 2>&1 &
+          for _ in $(seq 50); do curl -fs -o /dev/null http://127.0.0.1:4173/ && break; sleep 0.2; done
+          code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          test "$(code http://127.0.0.1:4173/)" = 200
+          test "$(code http://127.0.0.1:4173/some/deep/link)" = 200
+          test "$(code http://127.0.0.1:4173/assets/missing.js)" = 404
+          test "$(code -X POST -H 'content-type: application/json' -d '{}' http://127.0.0.1:4173/api/ask)" = 503
+          curl -s -X POST -H 'content-type: application/json' -d '{}' http://127.0.0.1:4173/api/ask | grep -q no-model
+          cat serve.log
 
   live-eval:
     name: live model eval
@@ -90,13 +133,13 @@ jobs:
         if: env.WAT_API_KEY == ''
         run: echo "::notice::No WAT_API_KEY secret is set, so there is no live model to evaluate. Add it (and WAT_MODEL, WAT_BASE_URL) under Settings > Secrets and variables > Actions."
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: env.WAT_API_KEY != ''
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
         if: env.WAT_API_KEY != ''
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: env.WAT_API_KEY != ''
         with:
           node-version: 22
@@ -119,7 +162,7 @@ jobs:
 
       - name: Upload report
         if: always() && env.WAT_API_KEY != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: live-eval-report
           path: evals/out/live-report.json

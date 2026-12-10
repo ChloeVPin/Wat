@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "tsx scripts/gen-prompt.ts && vite",
-    "build": "tsx scripts/gen-prompt.ts && vite build",
+    "build": "tsx scripts/gen-prompt.ts && vite build && node scripts/build-route.mjs",
+    "build:vercel": "pnpm run build && node scripts/vercel-output.mjs",
+    "serve": "node scripts/serve.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

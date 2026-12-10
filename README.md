@@ -1,29 +1,28 @@
 # wat
 
-A command fails. You type `wat`. A panel slides in from the right edge with **one screen** that
-fixes it: what went wrong, the lines that prove it, and real buttons. Not a chat.
+**A command fails. You type `wat`. One hand-drawn screen fixes it, with real buttons. Not a chat.**
 
-The model writes that screen in [OpenUI Lang](https://www.npmjs.com/package/@openuidev/react-lang)
-from a small library of hand-drawn components (rough.js strokes, Shantell Sans, graph paper, a duck).
-Every button is wired to a typed local tool. The model can't run anything: only your click does, and
-anything that changes your machine asks first, naming what it touches.
+![The web demo: npm run dev fails on a taken port; wat names who holds it, asks "Stop old-landing?", stops it and types the command back. Then "what's eating my disk": 41.2 GB of old build output, one more question, and it is in the Trash.](docs/demo.gif)
 
-![The web demo: npm run dev fails with EADDRINUSE; wat draws who holds port 3000 and offers Stop it and rerun](evals/screenshots/demo-light.png)
+_The web demo, recorded screens, real clicks. A port freed and the command typed back, then 41.2 GB
+of stale build output moved to the Trash. Each change asked first, naming what it touches._
 
-<table>
-<tr>
-<td><img src="evals/screenshots/electron-1b-port-ask.png" width="250" alt="The port fix asking: Stop old-landing? node, pid"></td>
-<td><img src="evals/screenshots/electron-6-disk-confirm.png" width="250" alt="Disk map asking: Move 7 folders to the Trash?"></td>
-<td><img src="evals/screenshots/electron-4-env-undone.png" width="250" alt="Commit undone, .env ignored, every change still staged"></td>
-</tr>
-<tr>
-<td>Stop it and rerun asks first, naming the process.</td>
-<td>Old build folders go to the Trash, after one more click.</td>
-<td>A commit with <code>.env</code> in it, undone; nothing lost.</td>
-</tr>
-</table>
+## Try it
 
-_The real Electron app on Linux, captured by the end-to-end check (`evals/screenshots/electron-*.png`)._
+**In your browser: [the wat demo](https://DEMO-URL)**, a simulated machine. Nothing touches your computer.
+<!-- OWNER: replace https://DEMO-URL above with the deployed demo's address (docs/deploy.md). -->
+
+Or run the same demo locally (Node 22, pnpm 10: `corepack enable`):
+
+```sh
+git clone https://github.com/ChloeVPin/wat && cd wat
+pnpm install
+pnpm demo            # http://127.0.0.1:5199
+```
+
+Type `wat` in the fake terminal, or pick a bad moment under it. With no model set the demo replays
+recorded screens and its footer says "Recorded response". Set `WAT_API_KEY`, `WAT_BASE_URL` and
+`WAT_MODEL` (any OpenAI-compatible, Responses or Anthropic endpoint) and a live model draws them.
 
 ## Install
 
@@ -52,21 +51,7 @@ From source: `pnpm install && pnpm package` builds the Linux packages into `apps
 `xvfb-run -a -s "-screen 0 2560x1800x24" node apps/panel/scripts/packaged-e2e.cjs --from apps/panel/dist/wat-<version>-linux-x64.tar.gz`
 (needs tmux, zsh and python3; add `WAT_API_KEY`, `WAT_BASE_URL`, `WAT_MODEL` for a live model).
 
-## Try it
-
-**Web demo**: a simulated machine behind the same tool contract. Nothing touches your computer.
-
-```sh
-pnpm install
-pnpm demo        # http://127.0.0.1:5199: type `wat` in the fake terminal, or click a bad moment under it
-```
-
-`?gallery&id=<screen>` shows one screen on its own (`port`, `env`, `disk`, `home`, `standup`,
-`branches`, `gif`, `ports`, `stop-port`, `ambiguous`, `node-version`, and the failure drawings
-`missing-module`, `permission`, `push-rejected`, `docker`, `other`), with `&theme=dark`, `&cut=0.5`
-(half-streamed) or `&error=nokey|fail|cut`. `?gallery&art` is the sheet of every duck and drawing.
-
-**Desktop app** (Electron; built for macOS first, verified on Linux). Needs Node 22, pnpm 10 and git.
+**Or run it from a checkout**, no packaging (Node 22, pnpm 10, git; built for macOS first, verified on Linux):
 
 ```sh
 pnpm install
@@ -75,10 +60,62 @@ wat setup                         # adds the shell hook (zsh, bash or fish): sho
 pnpm --filter @wat/panel start    # the duck appears in the menu bar / tray; Alt+Space shows the panel
 ```
 
-Then break something and type `wat` (or ask: `wat why is my disk full`). `wat doctor` checks the whole
-setup and says what to fix. To rehearse on a throwaway playground: `scripts/demo-setup.sh` makes a
-port squatter, a committed `.env`, stale build folders and merged branches; `scripts/demo-reset.sh`
-removes it all.
+Then break something and type `wat`, or ask: `wat why is my disk full`. `wat doctor` checks the whole
+setup and says what to fix. `scripts/demo-setup.sh` builds a throwaway playground (a port squatter, a
+committed `.env`, stale build folders, merged branches); `scripts/demo-reset.sh` removes it.
+
+## How it works
+
+1. `wat` sends the model what failed: the command, its exit code, the last lines of output and a few
+   facts, secrets redacted. Never file contents.
+2. The model writes one screen in [OpenUI Lang](https://www.npmjs.com/package/@openuidev/react-lang),
+   from wat's library of hand-drawn components, and it renders while it streams.
+3. `Query(...)` reads the machine; `Mutation(...)` names a typed tool, and only a button's action can
+   run one. The model never gets a shell.
+4. A guard checks every statement as it streams and the whole program at the end
+   ([`guard.ts`](packages/library/src/guard.ts), shared by the app, the hosted demo and the evals).
+   A failing screen gets one repair round, then a safe fallback.
+5. Anything that changes your machine takes a second click that names what it touches ("Stop
+   old-landing? node · pid 48211"). **What wat sent**, in the footer, shows exactly what the model saw.
+
+<details>
+<summary>The port fix, as the model writes it</summary>
+
+```
+root = Screen([card])
+owner = Query("port_owner", {port: 3000}, {port: 3000, free: false, pid: 0}, 3)
+kill = Mutation("process_kill", {pid: owner.pid})
+rerun = Mutation("command_rerun", {historyId: "h_1765300000000_a1"})
+card = FixCard("Port 3000 is taken", "Another process is listening on port 3000.", ["Error: listen EADDRINUSE: address already in use :::3000"], "EADDRINUSE", [who], [fix])
+who = PortOwner(3000, owner)
+fix = ActionButton("Stop it and rerun", "kill " + owner.pid + " && npm run dev", Action([@Run(kill), @Run(owner), @Run(rerun)]), "primary", kill, "Stop " + owner.project + "?", "Stopped and rerunning")
+```
+
+</details>
+
+## Safety
+
+- Only your click runs a mutation, and anything destructive asks first, naming exactly what it touches.
+- Reversible first: folders go to the Trash, dropping a commit leaves a backup ref, branches go only
+  once merged (`git branch -d`), a stop is SIGTERM first. Only your code roots and known caches.
+- No shell from the model: typed, validated tools, and a rerun types back exactly the command that failed.
+- Secrets are redacted before anything reaches a model, and file contents are never sent.
+- API keys stay in the app's main process, encrypted with the OS keychain where there is one; the panel
+  can set a key, never read one.
+- wat never re-runs a failed command to get its output: it reads your terminal's scrollback or a pipe.
+- Keys typed for the terminal never press a button.
+
+Every rule, and the file that enforces it: [`docs/safety.md`](docs/safety.md).
+
+## Any model, or an agent you already use
+
+- **Your own API key**: OpenAI, Anthropic, Gemini, OpenRouter, Groq, Together, Mistral, DeepSeek, xAI,
+  Ollama, LM Studio, or any OpenAI-compatible server. Or `WAT_API_KEY`, `WAT_BASE_URL`, `WAT_MODEL`.
+- **An agent you're already signed into**, over ACP: Claude Code, Codex, Gemini CLI, OpenCode, goose,
+  Qwen Code, Copilot, Cursor and more. It gets no files, no terminal, an empty private directory and
+  every permission request refused; its own tools are switched off where the agent allows it.
+
+Both go through the same guard and harness. Details: [`apps/panel/src/main/ai/README.md`](apps/panel/src/main/ai/README.md).
 
 ## Screens
 
@@ -96,107 +133,28 @@ removes it all.
 A screen says nothing about your machine until its reads are back: no "Disk is clean" before the
 disk was read. If a read fails, the screen shows the machine's own error and a Try again.
 
-## What the model writes
-
-The port fix, as the model streams it (one button kept). A `Query` reads the machine, a `Mutation`
-names a typed tool, only a button's action runs one, and the confirm names what it stops from live data:
-
-```
-root = Screen([card])
-owner = Query("port_owner", {port: 3000}, {port: 3000, free: false, pid: 0}, 3)
-kill = Mutation("process_kill", {pid: owner.pid})
-rerun = Mutation("command_rerun", {historyId: "h_1765300000000_a1"})
-card = FixCard("Port 3000 is taken", "Another process is listening on port 3000.", ["Error: listen EADDRINUSE: address already in use :::3000"], "EADDRINUSE", [who], [fix])
-who = PortOwner(3000, owner)
-fix = ActionButton("Stop it and rerun", "kill " + owner.pid + " && npm run dev", Action([@Run(kill), @Run(owner), @Run(rerun)]), "primary", kill, "Stop " + owner.project + "?", "Stopped and rerunning")
-```
-
-Every program goes through wat's checks before a button can act (below): the desktop app, the
-hosted demo and the evals share them (`packages/library/src/guard.ts`).
-
-## Safety
-
-- **Only a click runs a mutation.** A program that runs a mutation anywhere but a button's action is
-  rejected before it reaches the screen. Destructive actions take two steps, and the confirm names
-  exactly what is touched, stopping a process included ("Stop old-landing?", node · pid 4127).
-- **Nothing is lost quietly.** Folders go to the Trash, dropping a commit leaves a backup ref, branches
-  are deleted only once merged (`git branch -d`), a stop is SIGTERM first. Tools only touch your code
-  roots (`~/code`, `~/dev`, `~/src`, ... or `roots` in `~/.wat/config.json`) and known caches.
-- **No shell from the model.** Every tool is typed and validated (zod) at one choke point. A rerun
-  button types back exactly the command that failed, which it must show, and can't add environment
-  variables that load code.
-- **The model sees little, and you can see all of it.** The command, its exit code, the last lines of
-  output and a few facts, with secrets redacted first. File contents are never sent. "What wat sent"
-  in the footer shows exactly what the model saw.
-- **Keys stay out of reach.** API keys live in the main process, encrypted with Electron `safeStorage`
-  (the OS keychain; on Linux without a keyring, only file permissions protect them). The panel can set
-  a key but never read one.
-- **No silent reruns.** wat never re-runs a failed command to get its output: it reads the terminal's
-  scrollback (tmux, Zellij, WezTerm, kitty, iTerm2, Terminal.app), a pipe (`cmd 2>&1 | wat`) or
-  `wat run -- cmd`.
-- **Keys typed for the terminal never press a button** (see Keys).
-
-## Any model, or an agent you already use
-
-Settings (the gear, `Ctrl/Cmd+,`, or the tray) offers two kinds:
-
-- **Your own API key**: OpenAI, Anthropic, Gemini, OpenRouter, Groq, Together, Mistral, DeepSeek, xAI,
-  Ollama, LM Studio, or any OpenAI-compatible server. "Try it" times the first word without saving.
-  Environment variables work too: `WAT_API_KEY`, `WAT_BASE_URL`, `WAT_MODEL`.
-- **An agent you're already signed into**, over ACP: Claude Code, Codex, Gemini CLI, OpenCode, goose,
-  Qwen Code, Copilot, Cursor, Auggie, Kilo and more. It gets no filesystem or terminal access, an
-  empty private directory as its cwd, no MCP servers from wat, every permission request refused, and
-  an environment allowlist (never `WAT_*`, another vendor's key, `NODE_OPTIONS` or an auto-approve
-  switch). Its own tools are switched off where the agent allows it (Claude Code, OpenCode, Kilo and
-  Copilot then offer the model none; Codex, Gemini and Qwen keep a few), and any tool call it still
-  makes ends the turn.
-
-Either way the stream goes through one harness: unsafe statements are held back as they stream (the
-words of a statement show early, cut before its first button), the finished program is checked, a
-failing one gets one repair round, and a safe fallback screen comes last. Details, and how each real
-agent was checked: [`apps/panel/src/main/ai/README.md`](apps/panel/src/main/ai/README.md).
-
-## Keys
-
-`1`–`9` press a button, `↑ ↓` or `j k` move, `Space` ticks, `Enter` is the yellow button, `Esc`
-cancels then closes, `/` asks a new question in place, `?` shows every key, `Ctrl/Cmd+[` goes back a
-screen, `Ctrl/Cmd+Z` undoes the last action, `Alt+Space` shows wat from anywhere (and gives it the keys).
-
-Keys wait until you've stopped typing, and anything but a copy takes two presses. `wat` from a
-terminal shows the panel without taking the keys from it; a click or `Alt+Space` hands them over.
-Even then, `Enter`, `Space`, `1`–`9` and `/` do nothing for a moment after the panel or a screen
-appears (600 ms, 400 ms), never as part of a run of keys that started before that, and not for a
-second after a letter typed where it types nothing. Moving, `?` and `Esc` always work.
-
 ## Checks
 
 ```sh
-pnpm check        # everything below, offline, the way CI runs it (a few minutes)
+pnpm check        # everything, offline, the way CI runs it (a few minutes)
 ```
 
-- typechecks for all five packages, and 677 unit tests: tools (196), the CLI with real zsh, bash and
-  fish in tmux (197), the eval checks (219), the panel's model and agent code (65)
-- the mock model through the real harness, gated at 100% parse, tools and safety on 51 fixtures
-- visual regression: 166 gallery states (every screen × light/dark × settled, half-streamed, cut off,
-  failed, no key) against baselines, pixel for pixel
-- flows: 102 flows, 534 checks; every button on every screen against the simulated machine,
-  including what happens when each tool fails, when reads are slow, and keyboard-only use
-- the real Electron app in a real tmux terminal, 30 checks: a port freed and the command typed back,
-  a commit undone, folders trashed, keys typed as the panel appears pressing nothing, settings, an
-  ACP agent and its environment, an unsafe model repaired and a broken one replaced
+Typechecks; unit tests in every package (the CLI's hooks in real zsh, bash and fish inside tmux); the
+mock model through the real harness on every fixture, gated at 100% parse, tools and safety; every
+gallery state against its baseline, pixel for pixel; every button on every screen of the demo machine,
+and what happens when each tool fails; the real Electron app end to end in a real terminal. `pnpm eval`
+runs the fixtures against a live model. Numbers and dates: [`PROGRESS.md`](PROGRESS.md).
 
-`pnpm eval` runs the fixtures against a live model (`WAT_API_KEY`, `WAT_BASE_URL`, `WAT_MODEL`) and
-prints where the time goes. On Dec 10, on an OpenAI-compatible reasoning model, two full runs: 51/51
-fixtures each, 50 of 51 first answers right (the other repaired by the harness), the screen's first
-words at a median of 5.7 and 7.1 s, p90 19.2 and 24.5 s, nearly all of it the provider's reasoning.
-`node evals/perf.cjs` measures bundle size, cold start and time to first screen in the real app.
+## Host the demo
+
+Import the repository in Vercel and deploy: [`vercel.json`](vercel.json) does the rest. Any Node host:
+`pnpm demo:build && pnpm demo:serve`. Model variables, rate limits and the rest: [`docs/deploy.md`](docs/deploy.md).
 
 ## Status
 
-What is verified, what is not, with dates and numbers: [`PROGRESS.md`](PROGRESS.md). In short:
-everything above runs and is checked on Linux. macOS-only paths (vibrancy, iTerm2/Terminal.app
-capture and rerun, the macOS Trash, the macOS packages) are written but have not run, and
-the ACP agents were run without a login (no signed-in Claude Code, Codex, Gemini or Copilot session).
+Everything above runs and is checked on Linux. macOS-only paths (vibrancy, iTerm2 and Terminal.app
+capture, the macOS Trash and packages) are written but have not run, and the ACP agents were run
+without a signed-in session. What is verified, with dates: [`PROGRESS.md`](PROGRESS.md).
 
 ## Layout
 
@@ -205,8 +163,9 @@ packages/library   the OpenUI component library, prompt, guard, model client, pa
 packages/tools     typed tool specs (zod) and their guarded Node implementations
 packages/cli       `wat`: shell hooks, scrollback capture, doctor, the bridge to the app
 apps/panel         Electron: window, tray, 127.0.0.1 bridge with a bearer token, model stream, tool IPC
-apps/web-demo      the browser demo, its gallery and the hosted model route
+apps/web-demo      the browser demo, its gallery, the hosted model route and its deploy scripts
 evals              fixtures, eval runner, visual/flow/e2e/perf checks, screenshots
+docs               safety rules, hosting the demo, the GIF above
 ```
 
 MIT licensed.

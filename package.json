@@ -5,6 +5,8 @@
   "packageManager": "pnpm@10.28.0",
   "scripts": {
     "demo": "pnpm --filter @wat/web-demo dev",
+    "demo:build": "pnpm --filter @wat/web-demo build",
+    "demo:serve": "node apps/web-demo/scripts/serve.mjs",
     "check": "node scripts/check.mjs",
     "test": "pnpm -r --no-bail --if-present test",
     "typecheck": "node scripts/check.mjs --only=typecheck",
