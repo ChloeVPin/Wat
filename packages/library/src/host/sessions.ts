@@ -6,7 +6,13 @@ export type AskEvent =
   | { type: "context"; context: WatContext }
   | { type: "text"; delta: string }
   | { type: "source"; source: "live" | "recorded"; model?: string }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string }
+  /** the screen text so far, replacing what came before (the guard held a statement back) */
+  | { type: "program"; text: string }
+  /** the screen failed wat's checks; a corrected one is on its way */
+  | { type: "fixing"; problems: string[]; sent?: string }
+  /** the corrected (or fallback) screen, complete and checked: it replaces this one */
+  | { type: "revision"; text: string; reason: "repair" | "fallback" };
 
 /** How a host (Electron panel, web demo) produces a screen for a question. */
 export type AskFn = (req: { question: string | null; context?: WatContext }, signal: AbortSignal) => AsyncIterable<AskEvent>;
@@ -25,6 +31,12 @@ export type Session = {
   firstPaintMs: number | null;
   /** opaque Renderer state (selections, toggles) so going back restores the screen as it was */
   state: Record<string, unknown> | undefined;
+  /** wat caught a problem in this screen and is redrawing it */
+  fixing?: boolean;
+  /** what wat sent back to the model to redraw a screen that failed its checks (shown in "What wat sent") */
+  resent?: string;
+  /** this screen replaced one that failed wat's checks */
+  revised?: "repair" | "fallback" | null;
 };
 
 const STORE_KEY = "wat.sessions.v1";
@@ -34,7 +46,7 @@ function load(): Session[] {
   try {
     const raw = globalThis.localStorage?.getItem(STORE_KEY);
     const list = raw ? (JSON.parse(raw) as Session[]) : [];
-    return Array.isArray(list) ? list.map((s) => ({ ...s, streaming: false })).filter((s) => s.lang) : [];
+    return Array.isArray(list) ? list.map((s) => ({ ...s, streaming: false, fixing: false })).filter((s) => s.lang) : [];
   } catch {
     return [];
   }
@@ -62,7 +74,7 @@ export function useSessions(ask: AskFn, opts: { persist?: boolean } = {}) {
       abort.current?.abort();
       const ctl = new AbortController();
       abort.current = ctl;
-      const id = `s_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      let id = `s_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const session: Session = {
         id, question, context: context ?? null, raw: "", lang: "", streaming: true, source: null, model: null, error: null,
         startedAt: performance.now(), firstPaintMs: null, state: undefined,
@@ -74,7 +86,16 @@ export function useSessions(ask: AskFn, opts: { persist?: boolean } = {}) {
           if (ev.type === "context") patch(id, (s) => ({ ...s, context: ev.context }));
           else if (ev.type === "source") patch(id, (s) => ({ ...s, source: ev.source, model: ev.model ?? null }));
           else if (ev.type === "error") patch(id, (s) => ({ ...s, error: ev.message }));
-          else
+          else if (ev.type === "program") patch(id, (s) => ({ ...s, raw: ev.text, lang: cleanLang(ev.text) }));
+          else if (ev.type === "fixing") patch(id, (s) => ({ ...s, fixing: true, resent: ev.sent }));
+          else if (ev.type === "revision") {
+            // A new id, so the panel rubs the failed screen out and draws this one in its place
+            // (the back stack doesn't keep the failed one).
+            const was = id;
+            const next = `${was}r`;
+            id = next;
+            patch(was, (s) => ({ ...s, id: next, raw: ev.text, lang: cleanLang(ev.text), fixing: false, revised: ev.reason, error: null, state: undefined }));
+          } else
             patch(id, (s) => {
               const raw = s.raw + ev.delta;
               return { ...s, raw, lang: cleanLang(raw), firstPaintMs: s.firstPaintMs ?? Math.round(performance.now() - s.startedAt) };

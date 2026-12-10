@@ -4,6 +4,12 @@ wat answers with either an **API model** (OpenAI-compatible chat, OpenAI Respons
 Messages, see `packages/library/src/model.ts`) or an **ACP agent** the user is already signed into
 (`acp.ts`). Both feed the same text stream into the panel.
 
+Either way the stream goes through the screen harness (`harness.ts`, with the checks in
+`packages/library/src/guard.ts`): unsafe statements are held back as they stream, the finished
+program is checked, a failing one gets one repair round, and a fallback screen comes last. API
+models are asked for low reasoning effort for screens (`WAT_REASONING_EFFORT` overrides it:
+minimal, low, medium, high, or `default` to send nothing).
+
 ## Renderer API (`window.wat`, from `src/preload/index.ts`)
 
 All calls return promises. Keys go in; nothing ever returns a key, only whether one is set.

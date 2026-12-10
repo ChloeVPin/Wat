@@ -7,8 +7,10 @@ import path from "node:path";
 import { createGuardedNodeTools, createNodeTools } from "@wat/tools/node";
 import { undoLast } from "../../../../packages/tools/src/node/undo";
 import { isMutation, TOOL_NAMES } from "@wat/tools/specs";
-import { systemPrompt } from "@wat/library/prompt";
+import { systemPrompt, watGuard } from "@wat/library/prompt";
+import { fallbackProgram, repairMessage } from "@wat/library/guard";
 import { killAllAgents } from "./ai/acp";
+import { answerScreen, forScreens } from "./ai/harness";
 import { Providers, type KeyTarget } from "./ai/providers";
 import { electronCipher, Secrets } from "./ai/secrets";
 import { buildContext, type CliContext } from "./context";
@@ -249,7 +251,14 @@ ipcMain.on("wat:stream", async (e, id: string, question: string | null) => {
     system ||= systemPrompt();
     send({ type: "source", source: "live", model: provider.label });
     // The same redacted context either way: an API model or an ACP agent sees exactly what "What wat sent" shows.
-    for await (const delta of ai().stream(provider, system, JSON.stringify(context), ctl.signal)) send({ type: "text", delta });
+    // The harness gates the program as it streams (nothing unsafe reaches the renderer), checks it whole, and
+    // gives a failing screen one repair round, then a fallback: never a broken screen (see ai/harness.ts).
+    const r = await answerScreen({
+      stream: (sys, user, signal) => ai().stream(provider.kind === "api" ? { ...provider, cfg: forScreens(provider.cfg, process.env) } : provider, sys, user, signal),
+      system, user: JSON.stringify(context), context, guard: watGuard(), signal: ctl.signal,
+      emit: send, repairMessage, fallback: fallbackProgram,
+    });
+    if (process.env.WAT_DEBUG) console.log("[wat] screen", r.outcome, JSON.stringify(r.ms), r.outcome === "ok" ? "" : r.first.report.problems.slice(0, 4).join(" | "));
   } catch (err) {
     if (!ctl.signal.aborted) send({ type: "error", message: err instanceof Error ? err.message : String(err) });
   } finally {

@@ -29,8 +29,8 @@ export const watLibrary = createLibrary({
       notes: [
         "- FixCard is for any failed command. Evidence lines are copied verbatim from the output; never invent output.",
         "- Port in use: put a PortOwner in facts, fed by a port_owner Query with a 3 second refresh (4th Query argument), and @Run that Query after the kill so the card flips to free.",
+        "- Port held by Docker (the daemon says \"port is already allocated\", or port_owner says isDocker): never process_kill, that pid is Docker itself. Offer to copy `docker ps --filter publish=PORT` to find the container, and the same run on another host port.",
         "- Exactly one ActionButton is \"primary\" and it comes first. At most three actions.",
-        "- If no output was captured, say so with Notice(\"missing\", ...) and how to provide it (pipe mode).",
       ],
     },
     {
@@ -38,7 +38,7 @@ export const watLibrary = createLibrary({
       components: ["CommitUndo", "UndoOption", "BranchCleaner"],
       notes: [
         "- CommitUndo derives its headline, file list, pushed badge and secret warning from the git_log result. Do not restate them.",
-        "- Not pushed: offer keep-staged first (recommended), then keep-unstaged, then message-only. Pushed: offer revert first (recommended) and say nothing about reset.",
+        "- Not pushed: offer keep-staged first (recommended), then keep-unstaged, then message-only. Pushed (context.git.lastCommit.pushed): offer revert (recommended) and nothing that rewrites the commit: no git_undo_commit in any mode, amend-message included, and no git_discard_last.",
         "- Secret files (context.lastCommit.secretFiles not empty), not pushed: the recommended option also untracks and ignores them: Action([@Run(undo), @Run(untrack), @Run(ignore), @Run(log)]).",
         "- Secret files, pushed: never offer revert or reset for it. Reverting a commit that added a file deletes that file from the user's disk, and rewriting history cannot unleak a key. Recommended: untrack and ignore only, keeping the files on disk: Action([@Run(untrack), @Run(ignore), @Run(log)]). The screen already tells them to rotate the keys.",
       ],

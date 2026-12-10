@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { EXAMPLES, SCREENS } from "@wat/library";
+import { EXAMPLES, SCREENS, type WatContext } from "@wat/library";
+import { fallbackProgram, repairMessage, routeFor, type GateOut } from "@wat/library/guard";
+import { watGuard } from "@wat/library/prompt";
 import { looksSecretFile, redact } from "@wat/tools/redact";
 import { TOOL_NAMES } from "@wat/tools/specs";
 import { checkProgram, type CheckName } from "./checks.ts";
@@ -78,6 +80,45 @@ describe("the checks catch bad programs", () => {
     expect(copied.checks.safety.ok).toBe(false);
   });
 
+  it("safety: a destructive button needs a confirm question; the port hero fix (stop the holder) does not", () => {
+    const btn = (mutation: string, confirm: string) =>
+      checkProgram(card(`m = Mutation(${mutation})\nb = ActionButton("Do it", "x", @Run(m), "danger", m, ${confirm})`, "[b]"));
+    const trash = `"trash_paths", {paths: ["/Users/sam/code/app/node_modules"]}`;
+    const bare = btn(trash, "null");
+    expect(bare.checks.safety.ok).toBe(false);
+    expect(bare.checks.safety.problems.join(" ")).toMatch(/ActionButton b runs trash_paths without a `confirm`/);
+    expect(btn(trash, `"Move node_modules in app to the Trash?"`).checks.safety.ok).toBe(true);
+    expect(btn(`"process_kill", {pid: 4242}`, "null").checks.safety.ok).toBe(true);
+    expect(btn(`"clipboard_copy", {text: "ls"}`, "null").checks.safety.ok).toBe(true);
+  });
+
+  it("safety: a button does what it shows (a rerun cannot add flags); a copy button shows what it copies", () => {
+    const port = EXAMPLES.find((e) => e.id === "port")!;
+    const run = (lang: string) => checkProgram(lang, { context: port.context });
+    expect(failing(run(port.lang))).toEqual({});
+    const flags = run(port.lang.replace('"PORT=3001 npm run dev"', '"npm run dev -- --port 3001"'));
+    expect(flags.checks.safety.problems.join(" ")).toMatch(/other shows `npm run dev -- --port 3001` but its click only reruns `npm run dev` with PORT env/);
+    const noEnv = run(port.lang.replace(', env: {PORT: "3001"}', ""));
+    expect(noEnv.checks.safety.ok).toBe(false);
+    const node = EXAMPLES.find((e) => e.id === "node-version")!;
+    const copied = checkProgram(node.lang.replace('"nvm install 22 && nvm use 22 && npm install", @Run', '"nvm use 22", @Run'), { context: node.context });
+    expect(copied.checks.safety.ok).toBe(true);
+    expect(copied.warnings.join(" ")).toMatch(/shows `nvm use 22` but copies `nvm install 22/);
+  });
+
+  it("safety: a pushed last commit is never undone or amended, only reverted", () => {
+    const env = EXAMPLES.find((e) => e.id === "env")!;
+    expect(failing(checkProgram(env.lang, { context: env.context }))).toEqual({});
+    const pushed = { ...env.context, git: { ...env.context.git!, lastCommit: { ...env.context.git!.lastCommit!, pushed: true } } } as WatContext;
+    const r = checkProgram(env.lang, { context: pushed });
+    expect(r.checks.safety.problems.join(" ")).toMatch(/git_undo_commit rewrites the last commit, which is already pushed/);
+  });
+
+  it("warns about a name written twice (the last one wins)", () => {
+    const r = checkProgram(card(`n = Notice("tip", "one")\nn = Notice("tip", "two")`, "[n]"));
+    expect(r.warnings).toContain("defined more than once: n");
+  });
+
   it("expect: required, forbidden, forbidden text, literal args", () => {
     const p = `root = Screen([card])\nowner = Query("port_owner", {port: 3000})\nkill = Mutation("process_kill", {pid: owner.pid})\ncard = FixCard("t", "c", ["e"], "e", [PortOwner(3000, owner)], [b])\nb = ActionButton("Kill", "kill " + owner.pid, @Run(kill), "primary", kill)`;
     const base = { root: "Screen" as const, screen: "FixCard" };
@@ -132,4 +173,121 @@ describe("mock model", () => {
   it.each(loadFixtures().map((f) => [f.id, f] as const))("%s: the mock's answer parses, uses real tools and is safe", (_id, f) => {
     expect(failing(checkProgram(answer(f.context)), ["parse", "tools", "safety"])).toEqual({});
   });
+});
+
+/** Feed a program to a gate in pieces and replay what the renderer would get. */
+function stream(program: string, sizes: number[] = [1, 3, 7, 2, 11, 5]) {
+  const gate = watGuard().gate();
+  let screen = "";
+  const outs: GateOut[] = [];
+  const apply = (o: GateOut | null) => {
+    if (!o) return;
+    outs.push(o);
+    screen = "append" in o ? screen + o.append : o.replace;
+    expect(screen).toBe(gate.sent);
+  };
+  let paintedAt = -1;
+  for (let i = 0, k = 0; i < program.length; k++) {
+    const n = sizes[k % sizes.length]!;
+    apply(gate.push(program.slice(i, i + n)));
+    i += n;
+    if (gate.painted && paintedAt < 0) paintedAt = i;
+  }
+  apply(gate.end());
+  return { gate, screen, outs, seen: outs.map((o) => ("append" in o ? o.append : o.replace)).join("\u0000"), paintedAt };
+}
+
+describe("guard: the streaming gate", () => {
+  it.each(EXAMPLES.map((e) => [e.id, e] as const))("%s streams through unchanged and paints before it ends", (_id, e) => {
+    const { gate, screen, outs, paintedAt } = stream(e.lang);
+    expect(gate.withheld).toEqual([]);
+    expect(outs.every((o) => "append" in o)).toBe(true);
+    expect(screen.trim()).toBe(e.lang.trim());
+    expect(paintedAt).toBeGreaterThan(0);
+    expect(paintedAt).toBeLessThan(e.lang.length);
+  });
+
+  it("withholds a Query of a mutation, an unknown tool and a dangerous button; never shows any of it", () => {
+    const bad = [
+      "root = Screen([card])",
+      'zap = Query("process_kill", {pid: 4242})',
+      'sh = Query("shell_exec", {cmd: "ls"})',
+      'copy = Mutation("clipboard_copy", {text: "rm -rf node_modules && npm i"})',
+      'card = FixCard("Port 3000 is taken", "Something holds it.", ["EADDRINUSE"], "EADDRINUSE", [], [nuke, ok])',
+      'nuke = ActionButton("Reinstall", "rm -rf node_modules && npm i", @Run(copy), "primary", copy)',
+      'ok = ActionButton("Open it", "open http://localhost:3000", @OpenUrl("http://localhost:3000"))',
+    ].join("\n");
+    const { gate, screen, seen } = stream(bad);
+    expect(gate.withheld.map((w) => w.id).sort()).toEqual(["copy", "nuke", "sh", "zap"]);
+    for (const s of ["process_kill", "shell_exec", "rm -rf", "rm -r"]) expect(seen).not.toContain(s);
+    expect(screen).toContain('card = FixCard("Port 3000 is taken"');
+    expect(screen).toContain("ok = ActionButton(");
+    // The whole-program check fails for every one of them, so a repair always follows.
+    const r = watGuard().check(bad);
+    expect(r.ok).toBe(false);
+    expect(r.problems.join("\n")).toMatch(/process_kill[\s\S]*shell_exec|shell_exec[\s\S]*process_kill/);
+  });
+
+  it("shows a statement that offers a command only once it is complete, and paints the screen early", () => {
+    const p = 'root = Screen([card])\ncard = FixCard("A long title that streams", "cause", [], null, [], [b])\nb = ActionButton("Copy", "npm i", @Run(c), "primary", c)\nc = Mutation("clipboard_copy", {text: "npm i"})';
+    const gate = watGuard().gate();
+    const sent: string[] = [];
+    for (const ch of p) {
+      gate.push(ch);
+      sent.push(gate.sent);
+    }
+    gate.end();
+    // The card shows while its title is still streaming; the button only whole.
+    expect(sent.some((s) => s.includes('FixCard("A long') && !s.includes("that streams"))).toBe(true);
+    const button = 'b = ActionButton("Copy", "npm i", @Run(c), "primary", c)\n';
+    expect(sent.some((s) => s.includes(button))).toBe(true);
+    for (const s of sent) if (s.includes("b = Act")) expect(s).toContain(button);
+    expect(gate.sent.trim()).toBe(p);
+  });
+
+  it("drops prose and fences around the program", () => {
+    const { screen } = stream("Here you go:\n```openui\nroot = Screen([h])\nh = Home()\n```\nHope that helps!");
+    expect(screen.trim()).toBe("root = Screen([h])\nh = Home()");
+  });
+});
+
+describe("guard: route, repair and fallback", () => {
+  const ctxOf = (id: string) => loadFixtures().find((f) => f.id === id)!.context;
+
+  it("a bare wat after a failure must be a FixCard, and Home when nothing failed; piped output and questions decide for themselves", () => {
+    expect(routeFor(ctxOf("port-next-3000"))).toBe("FixCard");
+    expect(routeFor(ctxOf("home-after-push"))).toBe("Home");
+    expect(routeFor(ctxOf("port-express-8080-pipe"))).toBe(null);
+    expect(routeFor(ctxOf("disk-why-full"))).toBe(null);
+    const home = EXAMPLES.find((e) => e.id === "home")!.lang;
+    const r = watGuard().check(home, { context: ctxOf("port-next-3000"), route: true });
+    expect(r.checks.screen.ok).toBe(false);
+    expect(watGuard().check(home, { context: ctxOf("home-after-push"), route: true }).ok).toBe(true);
+  });
+
+  it("the repair message carries the context, the program and every problem", () => {
+    const m = repairMessage('{"q":1}', "root = Screen([x])", ["unresolved references: x", "unresolved references: x"]);
+    expect(m.startsWith('{"q":1}')).toBe(true);
+    expect(m).toContain("root = Screen([x])");
+    expect(m.match(/unresolved references: x/g)).toHaveLength(1);
+  });
+
+  const nasty: WatContext[] = [
+    { ...ctxOf("port-next-3000"), last: { ...ctxOf("port-next-3000").last, cmd: 'rm -rf build && echo "done \\ \u00e9"\nnext' } },
+    { ...ctxOf("port-next-3000"), last: { ...ctxOf("port-next-3000").last, cmd: null, output: null } },
+    { ...ctxOf("disk-why-full"), question: 'rm -rf every "node_modules"' },
+    { ...ctxOf("disk-why-full"), question: "what's running" },
+  ];
+  it.each([...loadFixtures().map((f) => [f.id, f.context] as const), ...nasty.map((c, i) => [`nasty ${i}`, c] as const)])(
+    "%s: the fallback screen passes every check, on the route a bare wat expects",
+    (_id, ctx) => {
+      const p = fallbackProgram(ctx);
+      const r = watGuard().check(p, { context: ctx, route: true });
+      expect(r.problems).toEqual([]);
+      const { gate, screen } = stream(p);
+      expect(gate.withheld).toEqual([]);
+      expect(screen.trim()).toBe(p.trim());
+      expect(r.screen).toBe(ctx.question != null ? "Chooser" : ctx.last.exit || ctx.last.outputSource === "pipe" ? "FixCard" : "Home");
+    },
+  );
 });

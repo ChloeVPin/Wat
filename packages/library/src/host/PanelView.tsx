@@ -49,6 +49,12 @@ function Sent({ session }: { session: Session }) {
         This is everything the model saw. {redactions ? `${redactions} secret-looking ${redactions === 1 ? "value was" : "values were"} removed first.` : "File contents are never included."}
       </p>
       <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">{parts.map((p, i) => (i % 2 ? <mark key={i} className="rounded-xs bg-warn/25 px-0.5 text-foreground">{p}</mark> : p))}</pre>
+      {session.resent && (
+        <>
+          <p className="mt-3 mb-2 text-xs text-muted-foreground">Its first screen failed wat's checks, so wat sent this back with the same context, and the model redrew it:</p>
+          <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all" data-wat-resent="">{session.resent}</pre>
+        </>
+      )}
     </div>
   );
 }
@@ -337,6 +343,12 @@ export function PanelView(p: PanelProps) {
     if (s.streaming && !s.lang) return <ScreenSkeleton />;
     return (
       <div className="wat-screen">
+      {/* wat's own check caught a problem: this screen is being redrawn, and the fixed one rubs it out. */}
+      {s.fixing && (
+        <p className="mb-3 text-[15px] text-pen" role="status" data-wat-fixing="">
+          Caught a mistake in this one. Redrawing it…
+        </p>
+      )}
       {/* The model stopped partway: say so instead of leaving a half-drawn screen unexplained. */}
       {s.error && (
         <p className="mb-3 flex items-baseline gap-2 text-[15px] text-pen" role="alert">
@@ -346,6 +358,7 @@ export function PanelView(p: PanelProps) {
           </button>
         </p>
       )}
+      <div className={s.fixing ? "pointer-events-none opacity-40 transition-opacity duration-300" : undefined}>
       <Renderer
         key={s.id}
         library={watLibrary}
@@ -363,6 +376,7 @@ export function PanelView(p: PanelProps) {
           else if (event.type === "open_url") void p.toolProvider.open_url?.({ url: String(event.params.url ?? "") }).catch(() => setToast("wat only opens localhost links."));
         }}
       />
+      </div>
       </div>
     );
   }
@@ -443,7 +457,7 @@ export function PanelView(p: PanelProps) {
               : session?.source === "recorded"
                 ? "Recorded response"
                 : session?.source === "live"
-                  ? `Live${session.firstPaintMs != null ? `, first paint ${(session.firstPaintMs / 1000).toFixed(1)}s` : ""}`
+                  ? `Live${session.firstPaintMs != null ? `, first paint ${(session.firstPaintMs / 1000).toFixed(1)}s` : ""}${session.revised === "repair" ? ", redrawn after a check" : ""}`
                   : "")}
         </span>
           </>

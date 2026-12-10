@@ -12,6 +12,7 @@
 import { redact } from "@wat/tools/redact";
 
 export type ApiKind = "chat" | "responses" | "anthropic";
+export type Effort = "minimal" | "low" | "medium" | "high";
 
 export type ModelConfig = {
   baseUrl: string;
@@ -22,6 +23,8 @@ export type ModelConfig = {
   api?: ApiKind;
   temperature?: number;
   maxTokens?: number;
+  /** how hard a reasoning model thinks before it writes (reasoning_effort / reasoning.effort); dropped where a provider refuses it */
+  effort?: Effort;
   headers?: Record<string, string>;
   /** give up when the provider hasn't answered (no response headers) in this long (default 30 s) */
   firstByteMs?: number;
@@ -112,6 +115,7 @@ export function checkBaseUrl(url: string): string | null {
 }
 
 const ENV_API = (v: string | undefined): ApiKind | undefined => (v === "chat" || v === "responses" || v === "anthropic" ? v : undefined);
+const ENV_EFFORT = (v: string | undefined): Effort | undefined => (v === "minimal" || v === "low" || v === "medium" || v === "high" ? v : undefined);
 
 export function configFromEnv(env: Record<string, string | undefined>): ModelConfig | null {
   const preset = presetById(env.WAT_PROVIDER?.trim().toLowerCase());
@@ -128,13 +132,14 @@ export function configFromEnv(env: Record<string, string | undefined>): ModelCon
   if (!apiKey && !keyless) return null;
   if (!baseUrl) return null;
   const api = ENV_API(env.WAT_API) ?? preset?.api ?? presetForUrl(baseUrl)?.api ?? "chat";
-  return { baseUrl, apiKey, model: env.WAT_MODEL || "", temperature: 0.2, api, ...(preset?.headers ? { headers: preset.headers } : {}) };
+  const effort = ENV_EFFORT(env.WAT_REASONING_EFFORT?.trim().toLowerCase());
+  return { baseUrl, apiKey, model: env.WAT_MODEL || "", temperature: 0.2, api, ...(effort ? { effort } : {}), ...(preset?.headers ? { headers: preset.headers } : {}) };
 }
 
 // ───────────────────────── requests ─────────────────────────
 
 /** What a provider turned out not to accept, learned from its 4xx and remembered per model. */
-type Quirks = { noTemperature?: boolean; completionTokens?: boolean; responses?: boolean; maxTokens?: number; noStore?: boolean };
+type Quirks = { noTemperature?: boolean; completionTokens?: boolean; responses?: boolean; maxTokens?: number; noStore?: boolean; noEffort?: boolean };
 const quirks = new Map<string, Quirks>();
 
 const host = (url: string) => {
@@ -162,11 +167,12 @@ const budget = (api: ApiKind, cfg: ModelConfig, q: Quirks) => Math.min(cfg.maxTo
 function request(api: ApiKind, cfg: ModelConfig, q: Quirks, system: string, user: string): { url: string; body: unknown } {
   const temperature = q.noTemperature ? {} : { temperature: cfg.temperature ?? 0.2 };
   const limit = budget(api, cfg, q);
+  const effort = cfg.effort && !q.noEffort ? cfg.effort : null;
   if (api === "anthropic") {
     return { url: `${cfg.baseUrl}/messages`, body: { model: cfg.model, stream: true, max_tokens: limit, system, messages: [{ role: "user", content: user }], ...temperature } };
   }
   if (api === "responses") {
-    return { url: `${cfg.baseUrl}/responses`, body: { model: cfg.model, stream: true, ...(q.noStore ? {} : { store: false }), instructions: system, input: user, max_output_tokens: limit, ...temperature } };
+    return { url: `${cfg.baseUrl}/responses`, body: { model: cfg.model, stream: true, ...(q.noStore ? {} : { store: false }), instructions: system, input: user, max_output_tokens: limit, ...temperature, ...(effort ? { reasoning: { effort } } : {}) } };
   }
   return {
     url: `${cfg.baseUrl}/chat/completions`,
@@ -174,6 +180,7 @@ function request(api: ApiKind, cfg: ModelConfig, q: Quirks, system: string, user
       model: cfg.model,
       stream: true,
       ...temperature,
+      ...(effort ? { reasoning_effort: effort } : {}),
       ...(q.completionTokens ? { max_completion_tokens: limit } : { max_tokens: limit }),
       messages: [
         { role: "system", content: system },
@@ -184,9 +191,10 @@ function request(api: ApiKind, cfg: ModelConfig, q: Quirks, system: string, user
 }
 
 /** Learn from a 4xx what to change. Returns the new quirks, or null when there is nothing to learn. */
-function adapt(api: ApiKind, q: Quirks, status: number, body: string, limit: number): Quirks | null {
+function adapt(api: ApiKind, q: Quirks, status: number, body: string, limit: number, effort = false): Quirks | null {
   if (api === "chat" && !q.responses && /v1\/responses|only supported (?:in|by|on|with) (?:the )?(?:v1\/)?responses|use the responses api/i.test(body)) return { ...q, responses: true };
   if (status === 404) return null;
+  if (effort && !q.noEffort && /reasoning_effort|reasoning\.effort|\breasoning\b/i.test(body)) return { ...q, noEffort: true };
   if (/temperature/i.test(body) && !q.noTemperature) return { ...q, noTemperature: true };
   if (api === "responses" && /\bstore\b/i.test(body) && !q.noStore) return { ...q, noStore: true };
   if (api === "chat" && /max_tokens/i.test(body) && /max_completion_tokens|unsupported/i.test(body) && !q.completionTokens) return { ...q, completionTokens: true };
@@ -317,7 +325,7 @@ export async function* streamChat(cfg: ModelConfig, system: string, user: string
       if (!res.ok || !res.body) {
         const text = await res.text().catch(() => "");
         if (res.status >= 400 && res.status < 500 && res.status !== 429 && adaptations < 4) {
-          const next = adapt(api, q, res.status, text, budget(api, cfg, q));
+          const next = adapt(api, q, res.status, text, budget(api, cfg, q), !!cfg.effort && api !== "anthropic");
           if (next) {
             quirks.set(key, next);
             adaptations++;

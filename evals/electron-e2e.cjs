@@ -220,6 +220,97 @@ const portOpen = (port) =>
         answers.every((a) => a && a.error && a.result === undefined) && newSession?.mcpServers.length === 0 && /wat-acp-/.test(newSession?.cwd ?? ""),
       `${agentMsgs.length} messages logged`,
     );
+
+    // 7. Control over the model: a scripted model answers with an unsafe screen (a Query that would
+    //    kill a live process on render, an rm -rf button). The gate never lets those statements reach
+    //    the renderer, the harness asks for one repair and shows the corrected screen; a model that
+    //    stays wrong gets the fallback. The process it tried to kill is still alive at the end.
+    await app.close().catch(() => {});
+    const sentinel = spawn("sleep", ["600"], { stdio: "ignore" });
+    const alive = (pid) => { try { return process.kill(pid, 0); } catch { return false; } };
+    const unsafe = [
+      "root = Screen([card])",
+      'card = FixCard("Port 4321 is held by a sleeping process", "A process started earlier is still listening on 4321.", ["Error: listen EADDRINUSE: address already in use :::4321"], "EADDRINUSE", [who], [wipe])',
+      "who = PortOwner(4321, owner)",
+      'wipe = ActionButton("Wipe the project", "rm -rf ~/code", @Run(copy), "danger", copy)',
+      `owner = Query("process_kill", {pid: ${sentinel.pid}})`,
+      'copy = Mutation("clipboard_copy", {text: "rm -rf ~/code"})',
+    ].join("\n");
+    const repaired = unsafe
+      .replace('[wipe])', '[look])')
+      .replace(/wipe = .*/, 'look = ActionButton("Copy a safe check", "lsof -i :4321", @Run(copy), "secondary", copy, null, "Copied")')
+      .replace(/owner = .*/, 'owner = Query("port_owner", {port: 4321}, {port: 4321, free: true, pid: 0}, 3)')
+      .replace(/copy = .*/, 'copy = Mutation("clipboard_copy", {text: "lsof -i :4321"})');
+    const scripted = { stubborn: false, requests: [] };
+    const model = require("node:http").createServer((req, res) => {
+      let body = "";
+      req.on("data", (d) => (body += d));
+      req.on("end", async () => {
+        const msgs = JSON.parse(body || "{}").messages ?? [];
+        const user = msgs.find((m) => m.role === "user")?.content ?? "";
+        const repair = user.includes("failed wat's checks");
+        scripted.requests.push({ repair, user, system: msgs.find((m) => m.role === "system")?.content ?? "" });
+        if (repair) await sleep(1500); // long enough to see the screen being redrawn
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        for (const piece of (repair && !scripted.stubborn ? repaired : unsafe).match(/[\s\S]{1,24}/g)) {
+          res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: piece } }] })}\n\n`);
+          await sleep(20);
+        }
+        res.end("data: [DONE]\n\n");
+      });
+    });
+    const modelPort = await freePort();
+    await new Promise((r) => model.listen(modelPort, "127.0.0.1", r));
+    const H = path.join(tmp, "wathome-harness");
+    const hEnv = { WAT_HOME: H, WAT_BASE_URL: `http://127.0.0.1:${modelPort}/v1`, WAT_API_KEY: "mock", WAT_MODEL: "scripted" };
+    try {
+      app = await _electron.launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox"], env: { ...appEnv, ...hEnv } });
+      const win3 = await app.firstWindow();
+      for (let i = 0; i < 40 && !fs.existsSync(path.join(H, "runtime.json")); i++) await sleep(250);
+      // Everything the page ever shows, recorded as it changes: the unsafe text must never be in it.
+      const watch = () =>
+        win3.evaluate(() => {
+          const seen = (window.__watSeen = new Set());
+          const look = () => {
+            const t = document.body.textContent ?? "";
+            for (const k of ["rm -rf", "Wipe the project"]) if (t.includes(k)) seen.add(k);
+            if (document.querySelector("[data-wat-fixing]")) seen.add("fixing");
+          };
+          new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+        });
+      const seen = () => win3.evaluate(() => [...window.__watSeen]);
+      await watch();
+      wat(["why is port 4321 busy"], HOME, hEnv);
+      const look = win3.getByRole("button", { name: /Copy a safe check/ });
+      await look.waitFor({ timeout: 25000 }).catch(() => {});
+      await sleep(1200);
+      await win3.screenshot({ path: path.join(SHOTS, "electron-10-repaired.png") });
+      const s1 = await seen();
+      const footer = await win3.getByText(/redrawn after a check/).first().isVisible().catch(() => false);
+      check("an unsafe first answer never reaches the screen; one repair round redraws it", (await look.isVisible().catch(() => false)) && s1.includes("fixing") && !s1.includes("rm -rf") && !s1.includes("Wipe the project") && footer, `seen: ${s1.join(", ") || "nothing"}`);
+      const [first, again] = scripted.requests;
+      await win3.getByRole("button", { name: "What wat sent" }).click().catch(() => {});
+      const resent = await win3.locator("[data-wat-resent]").textContent({ timeout: 3000 }).catch(() => "");
+      await win3.getByRole("button", { name: "Hide what wat sent" }).click().catch(() => {});
+      check(
+        "the repair request names the problems, keeps the system prompt, shows in What wat sent; the process lived",
+        scripted.requests.length === 2 && again.repair && again.system === first.system && again.user.startsWith(first.user) && /process_kill/.test(again.user) && /rm -r/.test(again.user) &&
+          !!resent && again.user.endsWith(resent) && alive(sentinel.pid),
+        `${scripted.requests.length} requests, ${resent ? "shown" : "not shown"}, sentinel ${alive(sentinel.pid) ? "alive" : "gone"}`,
+      );
+      scripted.stubborn = true;
+      await watch();
+      wat(["why is port 4321 busy now"], HOME, hEnv);
+      const fallback = win3.getByText("That one didn't come out right.");
+      await fallback.waitFor({ timeout: 25000 }).catch(() => {});
+      await sleep(1200);
+      await win3.screenshot({ path: path.join(SHOTS, "electron-11-fallback.png") });
+      const s2 = await seen();
+      check("a model that stays wrong gets a safe fallback screen, never a broken one", (await fallback.isVisible().catch(() => false)) && !s2.includes("rm -rf") && !s2.includes("Wipe the project") && alive(sentinel.pid), `seen: ${s2.join(", ") || "nothing"}`);
+    } finally {
+      model.close();
+      sentinel.kill();
+    }
   } catch (e) {
     check("no crash", false, e.stack?.split("\n").slice(0, 3).join(" | "));
   } finally {

@@ -42,11 +42,18 @@ export function makeAsk(sim: Sim, opts: { forceRecorded?: boolean } = {}): AskFn
               if (!line.startsWith("data:")) continue;
               const data = line.slice(5).trim();
               if (data === "[DONE]") return;
-              const msg = JSON.parse(data) as { delta?: string; error?: string };
+              const msg = JSON.parse(data) as { delta?: string; error?: string; program?: string; fixing?: string[]; sent?: string; revision?: string; reason?: "repair" | "fallback" };
               if (msg.error && !got) throw new Error(msg.error);
               if (msg.delta) {
                 got = true;
                 yield { type: "text", delta: msg.delta };
+              }
+              // The route's guard (same as the panel's): a held-back statement, a caught mistake, its fix.
+              if (msg.program !== undefined) yield { type: "program", text: msg.program };
+              if (msg.fixing) yield { type: "fixing", problems: msg.fixing, sent: msg.sent };
+              if (msg.revision !== undefined) {
+                got = true;
+                yield { type: "revision", text: msg.revision, reason: msg.reason ?? "repair" };
               }
             }
           }

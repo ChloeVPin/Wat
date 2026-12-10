@@ -184,6 +184,25 @@ test("quirks: temperature and max_tokens 400s are adapted to once", async () => 
   assert.ok(!("temperature" in m.calls[2]!.body) && "max_completion_tokens" in m.calls[2]!.body);
 });
 
+test("reasoning effort: sent as reasoning_effort (chat) and reasoning.effort (responses); a model that refuses it is learned once", async () => {
+  const chat = mock((c) => {
+    if ("reasoning_effort" in c.body) return new Response(JSON.stringify({ error: { message: "Unrecognized request argument supplied: reasoning_effort" } }), { status: 400 });
+    return streamed([delta("ok"), "data: [DONE]\n\n"]);
+  });
+  const c = cfg({ fetch: chat.fetch, effort: "low" });
+  assert.equal((await run(c)).text, "ok");
+  assert.equal(chat.calls[0]!.body.reasoning_effort, "low");
+  assert.ok(!("reasoning_effort" in chat.calls[1]!.body));
+  assert.equal((await run(c)).text, "ok");
+  assert.equal(chat.calls.length, 3); // remembered: no second refusal
+  const plain = mock(() => streamed([delta("ok"), "data: [DONE]\n\n"]));
+  await run(cfg({ fetch: plain.fetch }));
+  assert.ok(!("reasoning_effort" in plain.calls[0]!.body)); // nothing sent unless asked
+  const resp = mock(() => streamed([chunk({ type: "response.output_text.delta", delta: "ok" }), chunk({ type: "response.completed" })]));
+  assert.equal((await run(cfg({ fetch: resp.fetch, api: "responses", effort: "minimal" }))).text, "ok");
+  assert.deepEqual(resp.calls[0]!.body.reasoning, { effort: "minimal" });
+});
+
 test("a model whose output limit is lower learns it from the 400; thinking until the budget runs out is a clear error", async () => {
   const m = mock((c) =>
     c.body.max_tokens > 4096
