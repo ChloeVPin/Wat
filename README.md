@@ -2,10 +2,11 @@
 
 **A command fails. You type `wat`. One hand-drawn screen fixes it, with real buttons. Not a chat.**
 
-![The web demo: npm run dev fails on a taken port; wat names who holds it, asks "Stop old-landing?", stops it and types the command back. Then "what's eating my disk": 41.2 GB of old build output, one more question, and it is in the Trash.](docs/demo.gif)
+<picture><source srcset="https://raw.githubusercontent.com/ChloeVPin/Wat/main/docs/demo.webp" type="image/webp"><img src="docs/demo.gif" alt="The web demo. npm run dev failed because port 3000 is taken; wat's panel draws who holds it, old-landing, asleep on the port. Stop it and rerun asks &quot;Stop old-landing?&quot;, and one more click has the app running on :3000. Then wat why is my disk full, typed in the terminal: 41.2 GB of old build output, one more question, and it is in the Trash."></picture>
 
-_The web demo, recorded screens, real clicks. A port freed and the command typed back, then 41.2 GB
-of stale build output moved to the Trash. Each change asked first, naming what it touches._
+_The web demo, recorded screens and real clicks: a taken port freed and the command run again, then a
+question typed in the terminal and 41.2 GB of stale build output moved to the Trash. Each change asks
+first, naming what it touches. ([MP4](docs/demo.mp4))_
 
 ## Try it
 
@@ -15,7 +16,7 @@ of stale build output moved to the Trash. Each change asked first, naming what i
 Or run the same demo locally (Node 22, pnpm 10: `corepack enable`):
 
 ```sh
-git clone https://github.com/ChloeVPin/wat && cd wat
+git clone https://github.com/ChloeVPin/Wat && cd Wat
 pnpm install
 pnpm demo            # http://127.0.0.1:5199
 ```
@@ -26,38 +27,16 @@ recorded screens and its footer says "Recorded response". Set `WAT_API_KEY`, `WA
 
 ## Install
 
-Download from [Releases](https://github.com/ChloeVPin/wat/releases) (built by
-`.github/workflows/release.yml` for each `v*` tag):
+There is no release to download yet, so build it from a checkout (Node 22, pnpm 10, git):
 
-- **macOS** (`arm64` for Apple silicon, `x64` for Intel): open the `.dmg` and drag wat to
-  Applications. It is signed ad hoc, not with an Apple Developer ID, and not notarized, so the first
-  launch says macOS can't verify it: click Done, then in System Settings → Privacy & Security click
-  **Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/wat.app` once).
-- **Linux** (x64): the `.deb` (`sudo apt install ./wat-*.deb`), the `.AppImage` (`chmod +x`, then run it;
-  Ubuntu 24.04 needs `sudo apt install libfuse2t64` for any AppImage), or the `.tar.gz` (run `wat-app`
-  inside). Ubuntu 24.04 and later keep apps without an AppArmor rule from Chromium's sandbox: the `.deb`
-  installs one and the AppImage's launcher copes, but for the `.tar.gz` make its sandbox helper setuid
-  once: `sudo chown root:root chrome-sandbox && sudo chmod 4755 chrome-sandbox`.
+```sh
+git clone https://github.com/ChloeVPin/Wat && cd Wat
+pnpm install
+pnpm package                      # Linux: AppImage, .deb, .tar.gz in apps/panel/dist/
+pnpm --filter @wat/panel package:mac   # on a Mac: .dmg and .zip
+```
 
-The first time you open it, Settings offers **wat in your terminal**. It shows exactly what it would
-do (`~/.local/bin/wat`, a link to the app's own `wat` command, and the lines it adds to `~/.zshrc`,
-`~/.bashrc` (`~/.bash_profile` on macOS) or fish's config, with a backup), and changes nothing until you click. No Node needed: the
-command runs on the app's own runtime (`ELECTRON_RUN_AS_NODE`), so the app keeps Electron's `RunAsNode`
-fuse on, as VS Code does for `code`. That lets any program already running as you start the wat binary
-as plain Node; such a program can already read your files, and gains only the app's identity (on macOS,
-its Keychain item, which holds the key that encrypts saved API keys). `NODE_OPTIONS` and `--inspect` stay
-off for the app itself.
-
-From source: `pnpm install && pnpm package` builds the Linux packages into `apps/panel/dist/`
-(`pnpm --filter @wat/panel package:mac` on a Mac). To check a build the way a user would meet it
-(scratch home, no Node on PATH, the Settings step, a port conflict in zsh in tmux, the packaged `wat`,
-`wat` starting the app, the offer to replace an out-of-date `wat`, screenshots in light and dark):
-`node apps/panel/scripts/packaged-e2e.cjs --from <package>`, where the package is the `.tar.gz`,
-`.AppImage`, an installed directory (`/opt/wat`), the Mac `.zip` or a `wat.app` (on Linux, under
-`xvfb-run -a -s "-screen 0 2560x1800x24"`; needs tmux, zsh and python3; add `WAT_API_KEY`,
-`WAT_BASE_URL`, `WAT_MODEL` for a live model). `release.yml` runs it on each Linux package and on macOS.
-
-**Or run it from a checkout**, no packaging (Node 22, pnpm 10, git; built for macOS first, verified on Linux):
+Or run it straight from the checkout, no packaging:
 
 ```sh
 pnpm install
@@ -71,6 +50,33 @@ setup and says what to fix. `scripts/demo-setup.sh` builds a throwaway playgroun
 committed `.env`, stale build folders, merged branches); `scripts/demo-reset.sh` removes it.
 If Electron exits at start because its sandbox can't run (as root, or some Linux setups), start it
 with `pnpm --filter @wat/panel start --no-sandbox`.
+
+Once a version is tagged, [Releases](https://github.com/ChloeVPin/Wat/releases) has the same packages,
+built by `.github/workflows/release.yml`:
+
+- **macOS** (`arm64` for Apple silicon, `x64` for Intel): open the `.dmg` and drag wat to
+  Applications. It is signed ad hoc, not with an Apple Developer ID, and not notarized, so the first
+  launch says macOS can't verify it: click Done, then in System Settings → Privacy & Security click
+  **Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/wat.app` once).
+- **Linux** (x64): the `.deb` (`sudo apt install ./wat-*.deb`), the `.AppImage` (`chmod +x`, then run it;
+  Ubuntu 24.04 needs `sudo apt install libfuse2t64` for any AppImage), or the `.tar.gz` (run `wat-app`
+  inside). Ubuntu 24.04 and later keep apps without an AppArmor rule from Chromium's sandbox: the `.deb`
+  installs one and the AppImage's launcher copes, but for the `.tar.gz` make its sandbox helper setuid
+  once: `sudo chown root:root chrome-sandbox && sudo chmod 4755 chrome-sandbox`.
+
+The first time you open the app, Settings offers **wat in your terminal**. It shows exactly what it
+would do (`~/.local/bin/wat`, a link to the app's own `wat` command, and the lines it adds to
+`~/.zshrc`, `~/.bashrc` (`~/.bash_profile` on macOS) or fish's config, with a backup), and changes
+nothing until you click. No Node needed: the command runs on the app's own runtime, which is what
+that costs: [`docs/safety.md`](docs/safety.md#the-wat-command-in-the-app).
+
+To check a build the way a user would meet it (scratch home, no Node on PATH, the Settings step, a
+port conflict in zsh in tmux, the packaged `wat`, `wat` starting the app, the offer to replace an
+out-of-date `wat`, screenshots in light and dark): `node apps/panel/scripts/packaged-e2e.cjs --from
+<package>`, where the package is the `.tar.gz`, `.AppImage`, an installed directory (`/opt/wat`), the
+Mac `.zip` or a `wat.app` (on Linux, under `xvfb-run -a -s "-screen 0 2560x1800x24"`; needs tmux, zsh
+and python3; add `WAT_API_KEY`, `WAT_BASE_URL`, `WAT_MODEL` for a live model). `release.yml` runs it on
+each Linux package and on macOS.
 
 ## How it works
 
@@ -106,6 +112,8 @@ fix = ActionButton("Stop it and rerun", "kill " + owner.pid + " && npm run dev",
 - Only your click runs a mutation, and anything destructive asks first, naming exactly what it touches.
 - Reversible first: folders go to the Trash, dropping a commit leaves a backup ref, branches go only
   once merged (`git branch -d`), a stop is SIGTERM first. Only your code roots and known caches.
+- Anything that leaves the machine (a push, deleting merged branches on origin) is its own button,
+  and its question says what goes where.
 - No shell from the model: typed, validated tools, and a rerun types back exactly the command that failed.
 - Secrets are redacted before anything reaches a model, and file contents are never sent.
 - API keys stay in the app's main process, encrypted with the OS keychain where there is one; the panel
@@ -134,7 +142,7 @@ Both go through the same guard and harness. Details: [`apps/panel/src/main/ai/RE
 | DiskMap | "what's eating my disk" | move stale build output and caches to the Trash |
 | BranchCleaner | merged local branches across your repos | `git branch -d` (never `-D`); then their copies on origin, if any, asked separately. Branches only on origin aren't listed |
 | PortMap | dev servers left running | stop one (SIGTERM first) |
-| Standup | "what did I do yesterday" | copy an editable summary of your commits |
+| Standup | "what did I do yesterday" | copy an editable summary of your commits, oldest first, marking any not merged yet |
 | MediaPanel | a screen recording to share | ffmpeg to a GIF under a size budget |
 | Home / Chooser | nothing failed, the question is ambiguous, or it isn't something wat does | open the right screen |
 
@@ -160,12 +168,13 @@ Import the repository in Vercel and deploy: [`vercel.json`](vercel.json) does th
 
 ## Status
 
-Everything above runs and was checked on Linux on Dec 10, 2026: `pnpm check` (all 12 steps), the
-eval fixtures against a live model (53/53 at noon, then the 31 the afternoon's fixes touch), and
-the packaged app from its tar.gz and AppImage.
-macOS-only paths (vibrancy, iTerm2 and Terminal.app capture, the macOS Trash and packages) are
-written but have not run, and the ACP agents were run without a signed-in session. What is
-verified, with times: [`PROGRESS.md`](PROGRESS.md).
+Everything above runs and was checked on Dec 10, 2026: here on Linux (`pnpm check`, all 12 steps;
+the eval fixtures against a live model; the packaged app from its tar.gz and AppImage) and on
+GitHub's Ubuntu and macOS runners (the checks, the real app end to end, and every package installed
+and run as a user). Not checked yet, because it needs a person at a Mac: the permission macOS asks
+for before wat can read or type into iTerm2 and Terminal.app, the terminal making room for the
+panel, and the first launch of a downloaded copy. The ACP agents were run without a signed-in
+session. What is verified, with times: [`PROGRESS.md`](PROGRESS.md).
 
 ## Layout
 
@@ -176,7 +185,7 @@ packages/cli       `wat`: shell hooks, scrollback capture, doctor, the bridge to
 apps/panel         Electron: window, tray, 127.0.0.1 bridge with a bearer token, model stream, tool IPC
 apps/web-demo      the browser demo, its gallery, the hosted model route and its deploy scripts
 evals              fixtures, eval runner, visual/flow/e2e/perf checks, screenshots
-docs               safety rules, hosting the demo, the GIF above
+docs               safety rules, hosting the demo, the recording above
 ```
 
 MIT licensed.

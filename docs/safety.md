@@ -8,6 +8,9 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 - **Nothing is lost quietly.** Folders go to the Trash, dropping a commit leaves a backup ref, branches
   are deleted only once merged (`git branch -d`), a stop is SIGTERM first. Tools only touch your code
   roots (`~/code`, `~/dev`, `~/src`, ... or `roots` in `~/.wat/config.json`) and known caches.
+- **Anything that leaves the machine asks on its own.** A push, or deleting merged branches on
+  origin, is a separate button whose question says how many commits go to which remote and branch, or
+  which branches go from origin. It never rides along with a local fix.
 - **No shell from the model.** Every tool is typed and validated (zod) at one choke point. A rerun
   button types back exactly the command that failed, which it must show, and can't add environment
   variables that load code.
@@ -36,6 +39,16 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 | ACP agents: no files, no terminal, every permission refused | `apps/panel/src/main/ai/acp.ts` |
 | Keys meant for the terminal never press a button | `packages/library/src/host/keys.ts` |
 | The hosted demo: body cap, one context shape, rate limits | `apps/web-demo/server/` |
+
+## The `wat` command in the app
+
+The packaged app carries its own `wat` command, so a terminal needs no Node. That command runs on the
+app's own runtime (`ELECTRON_RUN_AS_NODE`), so the app keeps Electron's `RunAsNode` fuse on, as VS Code
+does for `code`. It means any program already running as you can start the wat binary as plain Node.
+Such a program can already read your files; it gains only the app's identity (on macOS, its Keychain
+item, which holds the key that encrypts saved API keys). `NODE_OPTIONS` and `--inspect` stay off for
+the app itself. Settings shows the link and the shell lines it would add, with a backup, and writes
+nothing until you click.
 
 ## Keys
 

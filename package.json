@@ -2,6 +2,11 @@
   "name": "wat-monorepo",
   "private": true,
   "license": "MIT",
+  "homepage": "https://github.com/ChloeVPin/Wat",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ChloeVPin/Wat.git"
+  },
   "packageManager": "pnpm@10.28.0",
   "scripts": {
     "demo": "pnpm --filter @wat/web-demo dev",

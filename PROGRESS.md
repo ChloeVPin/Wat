@@ -7,6 +7,40 @@ Ubuntu and macOS runners (below). What a runner can't show on a Mac is under "No
 How to try it, the safety rules and the checks: `README.md`. The owner's remaining steps are at
 the end of this file.
 
+### Details and words (Dec 10, 18:30-20:00 UTC)
+
+- **Links.** README, the demo's "Install wat", both `package.json`s: https://github.com/ChloeVPin/Wat.
+  Install says "build from source" first; Releases is named for once a version is tagged. The
+  RunAsNode paragraph is one sentence and a link to `docs/safety.md`, which also gained the rule
+  that anything leaving the machine (a push, deleting branches on origin) is its own question.
+- **Hero.** `apps/web-demo/scripts/record-gif.cjs` films the web demo at 2x, cropped to the terminal
+  and the panel, opening on "Port 3000 is taken" already drawn: stop and rerun, then
+  `wat why is my disk full` typed in the terminal and 41.2 GB to the Trash. `docs/demo.webp` (2x,
+  4.4 MB), `docs/demo.mp4` (2x, 1.6 MB), `docs/demo.gif` (1x, 2.2 MB). Frames looked at. `og.png`
+  redrawn from a fresh build (`node evals/shell.cjs og`).
+- **Web demo.** The terminal prompt has a drawn focus ring. Fast chip clicks (5 sequences, 0-900 ms
+  apart) never mixed lines: each `wat` line followed its own scenario's and the panel showed the
+  last chip's screen. The hosted route reads `WAT_PROVIDER`'s own key name (`ANTHROPIC_API_KEY`
+  with `WAT_PROVIDER=anthropic`) and no other provider's (`evals/demo-env.test.ts`).
+- **Screens.** "asleep 50s" counts on (a second at a time for the first minute, then every 30 s).
+  Standup lists commits oldest first and marks one on a branch not merged yet ("(on rate-limits,
+  not merged)"; `commits_since` now names the branch, with a test). DiskMap names the kind of
+  folder on every row. PortScene's labels lose their middle instead of running off the drawing
+  ("@acme/c…shboard"); a long-name scene is on the gallery's art sheet. The torn-note scene's alt
+  text says what is drawn.
+- **Gallery.** The panel sits in a `div`, not an `aside`, and a screen without its own `h1` (a
+  half-written one, the start of a stream) gets a hidden one naming the question or the failed
+  command. axe on 194 gallery states, light and dark: 0 violations (before: 97 with the main inside
+  a complementary landmark, 29 with no `h1`).
+- **e2e.** The repair step's sentinel really holds the port, from a project named old-api, so
+  `electron-10-repaired.png` says "held by a sleeping process" over a drawing of old-api asleep on
+  it; a new check asserts the name. 47/47.
+
+Checked: typecheck 6/6; unit tests (tools 250, cli 199, evals 326, panel 103); flows 135/135 (841
+checks); visual 166/176 matched before the update, the 10 changed states looked at and updated
+(art.before/fixed light/dark, port.screen and stop-port.screen light/dark, standup.screen light/dark);
+e2e 47/47 under the lock.
+
 ### CI and macOS on real runners (Dec 10, 15:00-18:25 UTC)
 
 Green on GitHub, on the branch `ci/r4` with the same tree as `main` here (869fcbe and these
@@ -320,8 +354,9 @@ Not fixed this round:
 
 ### Known gaps
 
-- The README's demo link is a placeholder (`https://DEMO-URL`), and the "Install wat" and Releases
-  links point at https://github.com/ChloeVPin/wat, which doesn't exist yet.
+- The README's demo link is a placeholder (`https://DEMO-URL`) until the demo is deployed. Every
+  other link points at https://github.com/ChloeVPin/Wat; the Releases page is empty until a version
+  is tagged, so the README sends people to build from source first.
 - A slow model is the slowest part. The first frame and early reads cover the wait, but on the
   tested provider a reasoning model's first token took 4.8-16.6 s median and up to 39 s at p90 in
   today's runs, depending on the hour (single answers up to 132 s). No faster default model or
