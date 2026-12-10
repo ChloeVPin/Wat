@@ -519,6 +519,29 @@ flow("port: What wat sent shows the context, and never file contents", [], async
   t.ok(text.includes("File contents are never included."), "says file contents are never sent");
 });
 
+flow("port: a model that thinks before it writes is timed in the footer, not left silent", [], async (t, g) => {
+  const waited = g.page.locator("footer [data-wat-waited]");
+  await waited.waitFor({ timeout: 8000 }).catch(() => {});
+  const shown = /^Waiting on the model, (\d+)s$/.exec((await waited.textContent().catch(() => "")) ?? "");
+  t.ok(shown, "the footer counts the wait");
+  t.ok(shown && Number(shown[1]) >= 3, `only once the wait is long enough to wonder about (${shown?.[1]}s)`);
+  t.eq(await waited.getAttribute("aria-hidden").catch(() => null), "true", "the ticking count stays out of the screen reader's live region");
+}).query = "&cut=0";
+
+/* The demo page itself: the terminal is what you type into, from the moment it loads. */
+flow("port: the demo terminal has the keys on arrival, and typing wat opens the panel", [], async (t, g) => {
+  const back = g.page.url();
+  await g.page.goto(`${new URL(back).origin}/?recorded`);
+  await g.page.waitForTimeout(400);
+  t.eq(await g.page.evaluate(() => document.activeElement?.id), "demo-input", "focus is in the terminal");
+  await g.page.keyboard.type("wat");
+  await g.page.keyboard.press("Enter");
+  t.ok(await g.page.locator(".demo-side main [data-current]").first().waitFor({ timeout: 8000 }).then(() => true, () => false), "the panel opens with a screen");
+  // back to the gallery page, for the checks every flow ends with
+  await g.page.goto(back);
+  await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
+});
+
 /* ───────────── run ───────────── */
 
 (async () => {

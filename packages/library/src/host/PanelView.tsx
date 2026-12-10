@@ -183,6 +183,25 @@ function Bubble({ text }: { text: string }) {
   );
 }
 
+/**
+ * How long a screen has waited on its first line, in whole seconds, once that is long enough to
+ * wonder whether anything is happening (a reasoning model can think for half a minute before it
+ * writes a word). 0 otherwise.
+ */
+function useWaited(session: Session | null): number {
+  const waiting = !!session?.streaming && !session.lang && !session.error;
+  const id = session?.id;
+  const [secs, setSecs] = useState(0);
+  useEffect(() => {
+    setSecs(0);
+    if (!waiting) return;
+    const since = performance.now();
+    const t = setInterval(() => setSecs(Math.floor((performance.now() - since) / 1000)), 1000);
+    return () => clearInterval(t);
+  }, [waiting, id]);
+  return waiting && secs >= 3 ? secs : 0;
+}
+
 /** A back arrow, drawn: fixed seed, so it never jitters. */
 function BackArrow() {
   const shapes = useMemo(
@@ -484,6 +503,7 @@ export function PanelView(p: PanelProps) {
   }, [swap]);
   // In settings the duck is about the settings: a failed screen underneath doesn't worry it.
   const duck = useDuck(settingsOpen || sheetOpen ? null : session, command);
+  const waited = useWaited(session);
 
   // Focus never gets lost: a new screen hands it to its first control, a finished action to the
   // nearest thing still there, and going back to where it was (keys.ts).
@@ -863,7 +883,10 @@ export function PanelView(p: PanelProps) {
         )}
         <span role="status" aria-live="polite" className={cn("min-w-0 pr-2 text-right leading-tight text-balance [overflow-wrap:anywhere] line-clamp-2", toast && "animate-[wat-row-open_220ms_both] text-foreground")} key={toast ? `t:${toast}` : "status"}>
           {toast ||
-            (dataError
+            (waited ? (
+              // ticks once a second, so it stays out of what a screen reader reads ("Writing the screen" covers it)
+              <span aria-hidden="true" className="tabular-nums" data-wat-waited="">Waiting on the model, {waited}s</span>
+            ) : dataError
               ? "Some live data didn't load."
               : session?.source === "recorded"
                 ? "Recorded response"

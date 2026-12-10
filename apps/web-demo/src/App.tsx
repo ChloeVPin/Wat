@@ -70,6 +70,12 @@ export function App() {
     termEnd.current?.scrollIntoView({ block: "end" });
   }, [lines]);
 
+  // The terminal has the keys from the start, as a real one would: typing `wat` on arrival just
+  // works. Not on touch screens, where focusing would throw the keyboard up over the page.
+  useEffect(() => {
+    if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus({ preventScroll: true });
+  }, []);
+
   // On a narrow screen the panel opens below the terminal and squeezes it: keep its last lines in
   // view (as printing does).
   const termBody = useRef<HTMLDivElement>(null);
