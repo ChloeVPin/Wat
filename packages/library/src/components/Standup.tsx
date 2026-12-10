@@ -4,7 +4,7 @@ import { z } from "zod/v4";
 import { PencilIcon } from "lucide-react";
 import { arr, mutation, num, obj, plural, str } from "../util";
 import { draw, InkBox, InkPlaceholder, seedOf, Sketch, Underline } from "../ink/ink";
-import { Lede, Page, ProjectDot, RunButton, Skeleton, Title, useSettled } from "./shared";
+import { Lede, Page, ProjectDot, ReadFailed, RunButton, Skeleton, Title, useReadFailure, useSettled } from "./shared";
 
 type Repo = { repo: string; name: string; commits: { short: string; subject: string; at: string; ins: number; del: number }[] };
 
@@ -111,7 +111,10 @@ export const Standup = defineComponent({
       setRound((r) => r + 1);
     }, [text, copied]);
 
-    if (!settled && !repos.length) {
+    const failure = useReadFailure();
+    if (failure && !repos.length) return <ReadFailed title="Couldn't read your commits" failure={failure} />;
+    // Not answered yet, or never asked (a screen cut off before its Query): no "no commits" yet.
+    if (!repos.length && (!settled || props.work === undefined)) {
       return (
         <Page aria-busy="true">
           <header className="flex flex-col gap-3">

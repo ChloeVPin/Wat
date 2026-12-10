@@ -1,11 +1,10 @@
 import { action, defineComponent, reactive, useStateField, useTriggerAction } from "@openuidev/react-lang";
 import { z } from "zod/v4";
-import { useMemo, useRef } from "react";
-import { cn } from "cn";
+import { useMemo } from "react";
 import { arr, mutation, num, obj, str } from "../util";
-import { draw, seedOf, Sketch, Underline, InkBox, Tick, INK, OK } from "../ink/ink";
+import { draw, seedOf, Sketch, Underline, INK } from "../ink/ink";
 import { Duck } from "../ink/art";
-import { Page, Row, RunButton, Skeleton, Title, useExiting, useSettled } from "./shared";
+import { Page, ReadFailed, Row, RunButton, Skeleton, Title, useExiting, useReadFailure, useSettled } from "./shared";
 import { shortCommand, stopQuestion } from "./basics";
 
 const wait = () => new Promise((r) => setTimeout(r, 0));
@@ -22,19 +21,6 @@ function Crate({ port }: { port: number }) {
       <Sketch shapes={shapes} />
       <text x="34" y="31" textAnchor="middle" style={{ fontFamily: "var(--font-sans)", fontSize: 14, fontWeight: 700, fill: INK }}>{port}</text>
     </svg>
-  );
-}
-
-/**
- * The Stop button's face on a row that is being rubbed out: "Stopped" when the user stopped it,
- * plain "Stop" when the server went away by itself. (Just a face: the row is inert by then.)
- */
-function LeavingFace({ stopped }: { stopped: boolean }) {
-  return (
-    <InkBox stroke={stopped ? OK : INK} weight={1.5} radius={8} animate={false} className={cn("flex min-h-8 items-center gap-2 px-3 py-1 text-sm font-semibold", stopped && "text-ok")}>
-      {stopped && <Tick />}
-      {stopped ? "Stopped" : "Stop"}
-    </InkBox>
   );
 }
 
@@ -64,13 +50,13 @@ export const PortMap = defineComponent({
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [listed.map((p) => `${num(p.port)}-${num(p.pid)}-${projectOf(p)}`).join(",")]);
     const rows = useExiting(ports, (p) => `${num(p.port)}-${num(p.pid)}`);
-    // Processes the user asked to stop: their rows say "Stopped" while they are rubbed out.
-    // (A server that went away on its own just leaves.)
-    const asked = useRef(new Set<number>());
 
-    const waiting = !settled && !rows.length;
+    const failure = useReadFailure();
+    // Until the list has answered once, an empty list means "not known yet", not "nothing"; a
+    // screen cut off before its Query never asked, so it doesn't say either.
+    const waiting = !rows.length && (!settled || props.ports === undefined);
+    if (failure && !rows.length) return <ReadFailed title="Couldn't see what's running" failure={failure} />;
     return (
-      // Until the list has answered once, an empty list means "not known yet", not "nothing".
       <Page aria-busy={waiting || undefined}>
         <header className="flex flex-col gap-2.5">
           {waiting ? (
@@ -89,7 +75,7 @@ export const PortMap = defineComponent({
             </Title>
           )}
         </header>
-        {settled && !rows.length && (
+        {!waiting && !rows.length && (
           <svg viewBox="0 0 120 64" className="w-28 motion-safe:animate-[wat-title-in_300ms_cubic-bezier(0.2,0.7,0.2,1)_both]" aria-hidden="true">
             <Sketch shapes={[draw.line(4, 60, 116, 60, { seed: 4, roughness: 1.2, stroke: "var(--ink-soft)", strokeWidth: 1.2 })]} />
             <Duck x={56} y={60} mood="happy" seed={4} />
@@ -124,26 +110,22 @@ export const PortMap = defineComponent({
                     >
                       Open
                     </button>
-                    {gone ? (
-                      <LeavingFace stopped={asked.current.has(pid)} />
-                    ) : (
-                      <RunButton
-                        label="Stop"
-                        command={`kill ${pid}`}
-                        action={props.action}
-                        kind="secondary"
-                        block={false}
-                        // names the process it stops (the row already names the project)
-                        {...(({ question, note }) => ({ confirm: question, confirmNote: note }))(stopQuestion({ pid, command: str(p.command), project }, false))}
-                        result={num(pidField.value) === pid ? result : undefined}
-                        doneLabel="Stopped"
-                        before={async () => {
-                          asked.current.add(pid);
-                          pidField.setValue(pid);
-                          await wait();
-                        }}
-                      />
-                    )}
+                    {/* A row being rubbed out keeps its button as it was: "Stopped" when you stopped it. */}
+                    <RunButton
+                      label="Stop"
+                      command={`kill ${pid}`}
+                      action={props.action}
+                      kind="secondary"
+                      block={false}
+                      // names the process it stops (the row already names the project)
+                      {...(({ question, note }) => ({ confirm: question, confirmNote: note }))(stopQuestion({ pid, command: str(p.command), project }, false))}
+                      result={num(pidField.value) === pid ? result : undefined}
+                      doneLabel="Stopped"
+                      before={async () => {
+                        pidField.setValue(pid);
+                        await wait();
+                      }}
+                    />
                   </div>
                 </Row>
               );

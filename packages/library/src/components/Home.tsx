@@ -7,7 +7,7 @@ import { GitBranchIcon, HardDriveIcon, HistoryIcon, ServerIcon, type LucideIcon 
 import { arr, num, obj, str } from "../util";
 import { draw, InkBox, Sketch, SOFT } from "../ink/ink";
 import { Duck } from "../ink/art";
-import { Page, Skeleton, Title, useSettled } from "./shared";
+import { Page, RetryButton, Skeleton, Title, useReadFailure, useSettled } from "./shared";
 
 /** A small pencil arrow at the end of anything that opens another screen. It leans in on hover. */
 function Go() {
@@ -19,10 +19,11 @@ function Go() {
   );
 }
 
-type RowProps = { icon: LucideIcon; big: string; label: string; ask: string; loading: boolean; quiet?: boolean };
+/** `failed`: what the machine said when the row's read failed (shown on hover). */
+type RowProps = { icon: LucideIcon; big: string; label: string; ask: string; loading: boolean; quiet?: boolean; failed?: string };
 
 /** One line of the machine's state. The whole row is the button that opens its screen. */
-function Row({ icon: Icon, big, label, ask, loading, quiet }: RowProps) {
+function Row({ icon: Icon, big, label, ask, loading, quiet, failed }: RowProps) {
   const trigger = useTriggerAction();
   return (
     <InkBox
@@ -35,6 +36,8 @@ function Row({ icon: Icon, big, label, ask, loading, quiet }: RowProps) {
       onClick={() => trigger(ask)}
       disabled={loading}
       aria-busy={loading || undefined}
+      title={failed || undefined}
+      data-wat-read-failed={failed ? "" : undefined}
       data-wat-act=""
     >
       <Icon className="wat-wobble size-7 shrink-0" strokeWidth={1.6} aria-hidden="true" />
@@ -47,7 +50,7 @@ function Row({ icon: Icon, big, label, ask, loading, quiet }: RowProps) {
         <span key={big + label} className="wat-settle flex min-w-0 flex-1 items-center gap-4">
           <span className="flex min-w-0 flex-1 items-baseline gap-2">
             {big && <span className="text-[28px] leading-none font-extrabold tabular-nums">{big}</span>}
-            <span className="truncate text-[17px] font-semibold">{label}</span>
+            <span className={cn("truncate text-[17px] font-semibold", failed && "text-pen")}>{label}</span>
           </span>
           <Go />
         </span>
@@ -78,6 +81,19 @@ function Afloat() {
   );
 }
 
+/**
+ * Where a row's answer is. A query that has not answered yet looks exactly like "zero", so a zero
+ * waits for its own answer; one that failed says so (and isn't "clean"); one never asked (a
+ * screen cut off before its Query) names the row without a claim.
+ */
+function useRowState(tool: string, value: unknown, some: boolean) {
+  const failure = useReadFailure(tool);
+  const settled = useSettled(tool);
+  const failed = (!some && failure?.error) || "";
+  const waiting = !settled && !some;
+  return { waiting, failed, unknown: !waiting && !failed && !some && value === undefined };
+}
+
 export const Home = defineComponent({
   name: "Home",
   description:
@@ -89,7 +105,6 @@ export const Home = defineComponent({
     work: z.any().optional().describe('Query("commits_since", {since: "yesterday"}, {total: 0, repos: []})'),
   }),
   component: ({ props }) => {
-    const settled = useSettled();
     const ports = arr(obj(props.ports).ports).map(obj).filter((p) => num(p.port) > 0);
     const junkAnswer = obj(props.junk);
     const junk = arr(junkAnswer.items).map(obj);
@@ -99,11 +114,12 @@ export const Home = defineComponent({
     const work = obj(props.work);
     const repos = arr(work.repos).map(obj);
     const commits = num(work.total) || repos.reduce((s, r) => s + arr(r.commits).length, 0);
-    // A query that has not answered yet looks exactly like "zero", so zero rows wait for it. Two of
-    // the answers say so themselves (a scan time, the day counted from); the Query defaults don't.
-    const waiting = !settled;
-    const junkWaiting = waiting && !junk.length && !str(junkAnswer.scannedAt);
-    const workWaiting = waiting && !commits && !str(work.since);
+    const p = useRowState("ports_list", props.ports, ports.length > 0);
+    const j = useRowState("disk_junk", props.junk, totalBytes > 0);
+    const b = useRowState("git_branches", props.branches, merged.length > 0);
+    const w = useRowState("commits_since", props.work, commits > 0);
+    const failure = useReadFailure();
+    const said = (s: { failed: string; unknown: boolean }, failed: string, unknown: string, none: string) => (s.failed ? failed : s.unknown ? unknown : none);
     return (
       <Page data-tone="info">
         <header className="flex items-end justify-between gap-3">
@@ -113,11 +129,12 @@ export const Home = defineComponent({
         <div className="flex flex-col gap-3">
           {/* Quiet (soft pencil) only once a row is known to be empty: a box drawn soft while it waits
               would be drawn over again in ink the moment its answer came in. */}
-          <Row icon={ServerIcon} ask="what's running" big={ports.length ? String(ports.length) : ""} label={ports.length ? (ports.length === 1 ? "server running" : "servers running") : "Nothing running"} loading={waiting && !ports.length} quiet={!waiting && !ports.length} />
-          <Row icon={HardDriveIcon} ask="what's eating my disk" big={totalBytes ? formatBytes(staleBytes || totalBytes) : ""} label={totalBytes ? (staleBytes ? "of old junk" : "of build junk") : "Disk is clean"} loading={junkWaiting} quiet={!junkWaiting && !totalBytes} />
-          <Row icon={GitBranchIcon} ask="which branches can I delete" big={merged.length ? String(merged.length) : ""} label={merged.length ? (merged.length === 1 ? "merged branch to tidy" : "merged branches to tidy") : "Branches are tidy"} loading={waiting && !merged.length} quiet={!waiting && !merged.length} />
-          <Row icon={HistoryIcon} ask="what did I do yesterday" big={commits ? String(commits) : ""} label={commits ? (commits === 1 ? "commit yesterday" : "commits yesterday") : "No commits yesterday"} loading={workWaiting} quiet={!workWaiting && !commits} />
+          <Row icon={ServerIcon} ask="what's running" big={ports.length ? String(ports.length) : ""} label={ports.length ? (ports.length === 1 ? "server running" : "servers running") : said(p, "Couldn't check servers", "Dev servers", "Nothing running")} loading={p.waiting} quiet={!p.waiting && !ports.length} failed={p.failed} />
+          <Row icon={HardDriveIcon} ask="what's eating my disk" big={totalBytes ? formatBytes(staleBytes || totalBytes) : ""} label={totalBytes ? (staleBytes ? "of old junk" : "of build junk") : said(j, "Couldn't measure the disk", "Disk", "Disk is clean")} loading={j.waiting} quiet={!j.waiting && !totalBytes} failed={j.failed} />
+          <Row icon={GitBranchIcon} ask="which branches can I delete" big={merged.length ? String(merged.length) : ""} label={merged.length ? (merged.length === 1 ? "merged branch to tidy" : "merged branches to tidy") : said(b, "Couldn't read branches", "Branches", "Branches are tidy")} loading={b.waiting} quiet={!b.waiting && !merged.length} failed={b.failed} />
+          <Row icon={HistoryIcon} ask="what did I do yesterday" big={commits ? String(commits) : ""} label={commits ? (commits === 1 ? "commit yesterday" : "commits yesterday") : said(w, "Couldn't read commits", "Yesterday's commits", "No commits yesterday")} loading={w.waiting} quiet={!w.waiting && !commits} failed={w.failed} />
         </div>
+        {failure && (p.failed || j.failed || b.failed || w.failed) && <RetryButton failure={failure} small />}
       </Page>
     );
   },

@@ -1,11 +1,11 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { action, defineComponent, useIsQueryLoading, useIsStreaming } from "@openuidev/react-lang";
+import { action, defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { timeAgo } from "@wat/tools/format";
 import { cn } from "cn";
 import { arr, bool, mutation, nodes, obj, oneOf, str } from "../util";
 import { InkBox, PenCircle, RED, SOFT, Strike } from "../ink/ink";
-import { Check, Cmd, Lede, Page, RunButton, RunOutcome, Skeleton, Title, useSettled, type Outcome } from "./shared";
+import { Check, Cmd, Lede, Page, ReadFailed, RunButton, RunOutcome, Skeleton, Title, useReadFailure, useReading, useSettled, type Outcome } from "./shared";
 import { Notice } from "./basics";
 
 /* ---- Motion helpers (BranchCleaner uses them too) ---------------------------------- */
@@ -22,20 +22,6 @@ export function later(fn: () => void, ms: number): () => void {
   }
   const t = setTimeout(fn, ms);
   return () => clearTimeout(t);
-}
-
-/**
- * True once `on` has held for `ms`. Screens use it to stop waiting for a query that looks
- * unanswered: the Query's empty default and an empty answer look the same.
- */
-export function useAfter(on: boolean, ms: number): boolean {
-  const [past, setPast] = useState(false);
-  useEffect(() => {
-    if (!on || past) return;
-    const t = setTimeout(() => setPast(true), ms);
-    return () => clearTimeout(t);
-  }, [on, past, ms]);
-  return past;
 }
 
 /**
@@ -284,14 +270,12 @@ export const CommitUndo = defineComponent({
   }),
   component: ({ props, renderNode }) => {
     const streaming = useIsStreaming();
-    const loading = useIsQueryLoading();
+    const loading = useReading();
+    // The Query's default ({commits: []}) is not an answer: "nothing to undo" waits for the real one.
     const settled = useSettled();
+    const failure = useReadFailure();
     const log = obj(props.log);
     const commits = readCommits(props.log);
-    // git_log always answers with the branch; the Query's default ({commits: []}) has none, and
-    // is not an answer. (Queries can still be in flight once the screen counts as settled.)
-    const answered = commits.length > 0 || !!str(log.branch) || props.log === undefined;
-    const gaveUp = useAfter(settled, 5000);
     const options = nodes(props.options, "UndoOption");
     const notes = nodes(props.notes, "Notice");
 
@@ -322,7 +306,9 @@ export const CommitUndo = defineComponent({
     useEffect(() => (gone ? later(() => setPeeled(true), PEEL_SWAP) : undefined), [gone]);
 
     if (!target) {
-      if (settled && !streaming && (answered || gaveUp)) {
+      if (failure) return <ReadFailed title="Couldn't read your commits" failure={failure} />;
+      // (never asked, on a screen cut off before its Query: no claim either)
+      if (settled && !streaming && props.log !== undefined) {
         return (
           <Page>
             <header className="flex flex-col gap-1.5">

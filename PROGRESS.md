@@ -18,6 +18,12 @@ How to try it, the safety rules and the checks: `README.md`.
   the panel without focus, Enter and 1 typed on as it appears press and stop nothing, the fix takes
   two clicks). Live model on the 13 port and process_kill fixtures: 13/13, every kill button asks
   with project and pid.
+- Screens say nothing about the machine until their reads are back, and own up when one fails: flows
+  for all 8 reading screens, on the dev build and the production build. With every read slowed by
+  1.5 s, no screen claims "Nothing running", "Disk is clean" or similar before its answer. With the
+  main read failing, each screen shows the machine's words and Try again, which reads again. A cut-off
+  program's half-written Query argument counts as not given. Copy says "Copied" without playing
+  "fixed", and a failed Stop doesn't blame the live data.
 - Terminal: the zsh, bash and fish hooks in real shells; `wat doctor` in each; capture from tmux
   scrollback without re-running; the failure nudge reaching the menu-bar duck.
 - Speed (`node evals/perf.cjs`, mock model): Ready screen 0.76 s after launch, first screen 0.1 s

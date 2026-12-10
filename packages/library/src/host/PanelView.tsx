@@ -6,7 +6,7 @@ import { draw, InkBox, Sketch } from "../ink/ink";
 import { Duck, Eraser, Mascot, type MascotState } from "../ink/art";
 import type { Session } from "./sessions";
 import { isMutation } from "@wat/tools/specs";
-import { ActionTools, actionInfo, Lede, mutationTools, Page, Title, watchTools, type ActionInfo, type Mood } from "../components/shared";
+import { ActionTools, actionInfo, Lede, mutationTools, Page, ReadScope, Title, watchTools, type ActionInfo, type Mood } from "../components/shared";
 import { ScreenSkeleton } from "../components/Screen";
 import { Settings, type SettingsBridge } from "./Settings";
 import { acts, focusOn, keyboardInUse, NAV_KEYS, reveal, setKeyboardInUse, step, stops, typing, useFocusKeeper, useKeyboardInUse, useKeyGate } from "./keys";
@@ -747,23 +747,25 @@ export function PanelView(p: PanelProps) {
       <Body busy={!!s.streaming} dim={!!s.fixing}>
       <ActionTools.Provider value={judgeFor(s.lang)}>
       {/* Until the first of the program arrives there is nothing to render: the skeleton above stands in. */}
-      {(s.lang || !s.streaming) && <Renderer
-        key={s.id}
+      {/* Each screen counts its own reads, so it knows when its data is in (shared.tsx, useSettled). */}
+      {(s.lang || !s.streaming) && <ReadScope key={s.id} tools={tools} isMutation={isMutation}>{(screenTools) => <Renderer
         library={watLibrary}
         response={s.lang || null}
         isStreaming={s.streaming}
-        toolProvider={tools}
+        toolProvider={screenTools}
         initialState={s.state}
         onStateUpdate={(state) => p.onState?.(s.id, state)}
         // react-lang shows a stock spinner unless given something (null falls through to it).
         // Screens draw their own loading states, so: nothing.
         queryLoader={<></>}
-        onError={(errors) => s.id === session?.id && setDataError(errors.length > 0)}
+        // Only a read that failed is live data missing. A failed action says so on its own button,
+        // and the program's own slips are wat's checks' business, not the reader's.
+        onError={(errors) => s.id === session?.id && setDataError(errors.some((e) => e.source === "query"))}
         onAction={(event) => {
           if (event.type === "continue_conversation" && event.humanFriendlyMessage) p.onAsk(event.humanFriendlyMessage);
           else if (event.type === "open_url") void p.toolProvider.open_url?.({ url: String(event.params.url ?? "") }).catch(() => setToast("wat only opens localhost links."));
         }}
-      />}
+      />}</ReadScope>}
       </ActionTools.Provider>
       </Body>
       </div>

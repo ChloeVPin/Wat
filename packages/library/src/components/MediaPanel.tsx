@@ -6,7 +6,7 @@ import { formatBytes, tildify } from "@wat/tools/format";
 import { cn } from "cn";
 import { bool, mutation, num, obj, str } from "../util";
 import { draw, InkBox, InkPlaceholder, roundRect, Sketch, RED, SOFT } from "../ink/ink";
-import { Lede, Page, RunButton, Skeleton, Title } from "./shared";
+import { Lede, Page, ReadFailed, RunButton, Skeleton, Title, useReadFailure } from "./shared";
 
 /** Rough GIF size: palette-quantised frames of screen content land around 0.11 bytes per pixel-frame. */
 export function estimateGifBytes(w: number, h: number, fps: number, seconds: number): number {
@@ -172,7 +172,10 @@ export const MediaPanel = defineComponent({
       setRound((r) => r + 1);
     }, [settings, ranWith, result.status]);
 
+    const failure = useReadFailure();
     if (!exists) {
+      if (failure && !streaming) return <ReadFailed title="Couldn't read that clip" failure={failure} />;
+      // A real answer names the file; the Query's default ({exists: false}) doesn't, and isn't one.
       const waiting = streaming || !("exists" in probe) || (probe.exists === false && !path);
       if (waiting) {
         // The screen it will be, in pencil: nothing moves when the clip's details arrive.

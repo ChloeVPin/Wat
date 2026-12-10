@@ -4,7 +4,7 @@ import { z } from "zod/v4";
 import { formatDuration } from "@wat/tools/format";
 import { cn } from "cn";
 import { bool, mutation, num, obj, oneOf, str } from "../util";
-import { Cmd, RunButton } from "./shared";
+import { Cmd, RetryButton, RunButton, useReadFailure } from "./shared";
 import { PortScene } from "../ink/art";
 import { Tick } from "../ink/ink";
 
@@ -171,6 +171,16 @@ export const PortOwner = defineComponent({
     const loading = !free && !pid;
     const project = str(o.project);
     const yours = !free && !!pid && wasFreed.current && pid !== firstPid.current;
+    // Asking who holds the port failed: say so, instead of looking for ever.
+    const failure = useReadFailure("port_owner");
+    if (failure && loading && !streaming)
+      return (
+        <div className="flex flex-col items-start gap-2" role="alert" data-wat-read-failed="">
+          <p className="text-[17px] font-semibold text-pen">Couldn't see who holds port {port}</p>
+          <p className="font-mono text-xs [overflow-wrap:anywhere] text-muted-foreground">{failure.error}</p>
+          <RetryButton failure={failure} small />
+        </div>
+      );
     return (
       <div aria-live="polite" aria-busy={loading}>
         <PortScene

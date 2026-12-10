@@ -155,16 +155,18 @@ const FIXES = [
   // Stopping a process asks first, naming it: the second press runs the fix.
   ["port", "Kill it and rerun", [["process_kill", { pid: 48211 }], ["command_rerun", { historyId: "h_1765300000000_a1" }]], "Killed and rerunning", (t, m) => t.ok(!m.ports.some((p) => p.pid === 48211), "old-landing (pid 48211) was stopped"), { asks: ["Stop old-landing?", "node · pid 48211"] }],
   ["port", "Use 3001 instead", [["command_rerun", { historyId: "h_1765300000000_a1", env: { PORT: "3001" } }]], "Rerunning on 3001", (t, m) => t.ok(m.ports.some((p) => p.pid === 48211), "old-landing still running")],
-  // Opening the page on the port only looks: the button says so, and the card keeps the problem and its fixes.
+  // Opening the page on the port only looks, and a copy only hands the fix over (nothing has run
+  // yet): the button says what it did, and the card keeps the problem and its fixes. Only a fix
+  // that changed the machine turns the page "fixed".
   ["port", "Open what's on 3000", [["open_url", { url: "http://localhost:3000" }]], "Opened", null, { looks: true }],
-  ["node-version", "Copy the fix", [["clipboard_copy", { text: "nvm install 22 && nvm use 22 && npm install" }]], "Copied, paste it in your terminal", (t, m) => t.eq(m.clipboard, "nvm install 22 && nvm use 22 && npm install", "clipboard")],
-  ["missing-module", "Copy the install", [["clipboard_copy", { text: "pnpm add dotenv && node scripts/seed.js" }]], "Copied, paste it in your terminal"],
+  ["node-version", "Copy the fix", [["clipboard_copy", { text: "nvm install 22 && nvm use 22 && npm install" }]], "Copied, paste it in your terminal", (t, m) => t.eq(m.clipboard, "nvm install 22 && nvm use 22 && npm install", "clipboard"), { looks: true }],
+  ["missing-module", "Copy the install", [["clipboard_copy", { text: "pnpm add dotenv && node scripts/seed.js" }]], "Copied, paste it in your terminal", null, { looks: true }],
   ["missing-module", "Run it again", [["command_rerun", { historyId: "h_1765301100000_f6" }]], "Sent to your terminal"],
-  ["permission", "Copy the chmod fix", [["clipboard_copy", { text: "chmod +x scripts/deploy.sh && ./scripts/deploy.sh" }]], "Copied, paste it in your terminal"],
-  ["push-rejected", "Copy rebase and push", [["clipboard_copy", { text: "git pull --rebase && git push" }]], "Copied, paste it in your terminal"],
-  ["docker", "Copy the start command", [["clipboard_copy", { text: "open -a Docker" }]], "Copied, paste it in your terminal"],
+  ["permission", "Copy the chmod fix", [["clipboard_copy", { text: "chmod +x scripts/deploy.sh && ./scripts/deploy.sh" }]], "Copied, paste it in your terminal", null, { looks: true }],
+  ["push-rejected", "Copy rebase and push", [["clipboard_copy", { text: "git pull --rebase && git push" }]], "Copied, paste it in your terminal", null, { looks: true }],
+  ["docker", "Copy the start command", [["clipboard_copy", { text: "open -a Docker" }]], "Copied, paste it in your terminal", null, { looks: true }],
   ["docker", "Run it again", [["command_rerun", { historyId: "h_1765301400000_i9" }]], "Sent to your terminal"],
-  ["other", "Copy: start from the example", [["clipboard_copy", { text: "cp .env.example .env.local" }]], "Copied, paste it in your terminal"],
+  ["other", "Copy: start from the example", [["clipboard_copy", { text: "cp .env.example .env.local" }]], "Copied, paste it in your terminal", null, { looks: true }],
 ];
 /** Press a fix; one that asks first is checked to ask what it says, run nothing, and then confirmed. */
 async function pressFix(t, g, h, asks) {
@@ -179,6 +181,9 @@ async function pressFix(t, g, h, asks) {
 }
 for (const [id, label, steps, done, machine, opts = {}] of FIXES) {
   flow(`${id}: ${label}`, [[id, label]], async (t, g) => {
+    // the failure's drawing (FixCard's scene), by what it says it shows
+    const scene = () => g.screen.locator("svg.wat-scene").first().getAttribute("aria-label", { timeout: 1000 }).catch(() => null);
+    const drawn = await scene();
     const h = await g.run(label);
     await pressFix(t, g, h, opts.asks);
     await g.waitPhase(h, "done");
@@ -189,7 +194,10 @@ for (const [id, label, steps, done, machine, opts = {}] of FIXES) {
     const others = FIXES.filter((f) => f[0] === id && f[1] !== label).map((f) => f[1]);
     if (opts.looks) {
       t.ok(await g.button(done).first().isVisible(), `the button says "${done}"`);
+      // give a "fixed" a chance to (wrongly) play before checking it didn't
+      await g.page.waitForTimeout(500);
       t.eq(await g.screen.locator("article").first().getAttribute("data-tone"), "bad", "the problem is still the title");
+      t.eq(await scene(), drawn, "the drawing still shows the problem");
       for (const o of others) t.ok(await g.button(o).isVisible().catch(() => false), `"${o}" is still offered`);
     } else {
       t.ok(await g.screen.getByRole("status").filter({ hasText: done }).first().isVisible(), `the screen says "${done}"`);
@@ -596,6 +604,8 @@ flow("ports: a stopped server's row says Stopped while it is rubbed out", [], as
     .waitForFunction(() => [...document.querySelectorAll("main [data-current] li.wat-row-out")].map((li) => li.textContent).join("|"), null, { timeout: 10_000, polling: 16 })
     .then((v) => v.jsonValue());
   t.ok(/old-landing/.test(leaving) && /Stopped/.test(leaving) && !/Stop(?!ped)/.test(leaving), `the leaving row reads "Stopped" (${leaving})`);
+  // the very button that was pressed, not a stand-in drawn for the rubbing out
+  t.eq(await h.evaluate((el) => (el.isConnected && el.closest("li")?.classList.contains("wat-row-out") ? el.getAttribute("data-phase") : "replaced")), "done", "the pressed button leaves with its row, still done");
 });
 flow("ports: the last server stopped says Nothing running", [], async (t, g) => {
   await g.page.evaluate(() => window.__watGallery.machine.ports.splice(1));
@@ -706,6 +716,89 @@ flow("disk: once the model has started, the footer says the screen is being writ
   await waited.waitFor({ timeout: 8000 }).catch(() => {});
   t.ok(/^Writing the screen, \d+s$/.test((await waited.textContent().catch(() => "")) ?? ""), "the count names what it is waiting for");
 }).query = "&cut=0.5";
+
+/* Data truth: a screen says nothing about the machine before its reads are back, says so when a
+   read fails (with Try again, which reads again), and only a fix that changed something says "fixed". */
+const READS = [
+  // id, its main read, what it shows once the answer is in, what it must never say before that
+  ["ports", "ports_list", /4 ?servers running/, ["Nothing running"]],
+  ["disk", "disk_junk", /41\.2 GB/, ["Nothing to clean"]],
+  ["branches", "git_branches", /branches to tidy/, ["Nothing to tidy"]],
+  ["standup", "commits_since", /9 ?commits since/, ["No commits"]],
+  ["env", "git_log", /Your last commit includes/, ["Nothing to undo"]],
+  ["gif", "media_probe", /demo\.mov ?to GIF/, ["Can't find that file"]],
+  ["home", "disk_junk", /41\.2 GB ?of old junk/, ["Nothing running", "Disk is clean", "Branches are tidy", "No commits yesterday"]],
+  ["port", "port_owner", /held by old-landing/, ["is free"]],
+];
+for (const [id, tool, answer, claims] of READS) {
+  flow(`${id}: while ${tool} is still out (slow machine), the screen claims nothing`, [], async (t, g) => {
+    // from the top, watching every frame-ish until the answer shows
+    await g.page.reload();
+    const seen = new Set();
+    let answered = false;
+    for (const end = Date.now() + 9000; Date.now() < end && !answered; ) {
+      const text = ((await g.page.locator("main [data-current]").first().textContent({ timeout: 500 }).catch(() => "")) ?? "").replace(/\s+/g, " ");
+      for (const c of claims) if (text.includes(c)) seen.add(c);
+      answered = answer.test(text);
+      if (!answered) await g.page.waitForTimeout(40);
+    }
+    t.ok(answered, `the answer shows in the end (${answer})`);
+    t.eq([...seen], [], "claims made before the answer was in");
+    t.ok((await g.calls(tool)).every((c) => c.ok), `${tool} answered`);
+  }).query = "&slow=1500";
+
+  flow(`${id}: ${tool} fails, the screen says so, and Try again reads it again`, [], async (t, g) => {
+    await g.settled(tool);
+    const failed = g.screen.locator("[data-wat-read-failed]").first();
+    t.ok(await failed.waitFor({ timeout: 5000 }).then(() => true, () => false), "a drawn note says the read failed");
+    const words = `${tool} failed on the demo machine (simulated).`;
+    // (Home's rows are short: the row says it, and keeps the machine's words for the pointer)
+    t.ok((await g.sees(words)) || (await failed.getAttribute("title")) === words, "in the machine's own words");
+    const text = (await g.text()).replace(/\s+/g, " ");
+    for (const c of claims) t.ok(!text.includes(c), `never "${c}"`);
+    t.eq((await g.mutations()).length, 0, "nothing on the machine changed");
+    await g.screen.getByRole("button", { name: "Try again" }).first().click();
+    await g.settled(tool, 2);
+    t.ok(await g.page.waitForFunction(([src]) => new RegExp(src).test((document.querySelector("main [data-current]")?.textContent ?? "").replace(/\s+/g, " ")), [answer.source], { timeout: 6000 }).then(() => true, () => false), `the answer shows once it worked (${answer})`);
+    t.eq(await g.screen.locator("[data-wat-read-failed]").count(), 0, "the note is gone");
+  }).query = `&fail-read=${tool}`;
+}
+flow("port: port_owner fails, and Kill it and rerun can't be pressed (there is no pid to stop)", [], async (t, g) => {
+  await g.settled("port_owner");
+  await g.screen.locator("[data-wat-read-failed]").first().waitFor({ timeout: 5000 });
+  t.ok(await g.button(/^Kill it and rerun/).first().isDisabled(), "disabled");
+}).query = "&fail-tool=port_owner";
+flow("home: a row whose read failed says so; the others fill in", [], async (t, g) => {
+  await g.settled("disk_junk");
+  await g.page.waitForTimeout(300);
+  const text = (await g.text()).replace(/\s+/g, " ");
+  t.ok(text.includes("Couldn't measure the disk"), "the disk row owns up");
+  t.ok(!text.includes("Disk is clean"), "never \"Disk is clean\"");
+  for (const s of [/4 ?servers running/, /6 ?merged branches to tidy/, /9 ?commits yesterday/]) t.ok(s.test(text), `still shows ${s}`);
+}).query = "&fail-tool=disk_junk";
+flow("home: a program cut off inside a Query's arguments runs it as if they weren't given", [], async (t, g) => {
+  const call = await g.settled("git_branches");
+  t.ok(call.ok, `git_branches answered (${call.error ?? ""})`);
+  t.eq(call.args.mergedOnly ?? null, null, "the half-written argument");
+}).query = "&error=cut";
+flow("ports: a failed Stop is the button's to say; the footer doesn't blame the live data", [], async (t, g) => {
+  const row = g.screen.locator("li").filter({ hasText: "old-landing" });
+  const h = await row.getByRole("button", { name: "Stop" }).locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
+  await g.press(h);
+  await beat(g);
+  await g.press(h);
+  await g.waitPhase(h, "error");
+  await g.page.waitForTimeout(300);
+  const footer = await g.page.locator("footer").innerText();
+  t.ok(!/live data/i.test(footer), `footer: ${JSON.stringify(footer)}`);
+}).query = "&fail-tool=process_kill";
+flow("standup: a button that's done takes no more room than it did", [], async (t, g) => {
+  const h = await g.run("Copy standup");
+  const before = await h.evaluate((el) => el.getBoundingClientRect().height);
+  await g.press(h);
+  await g.waitPhase(h, "done");
+  t.eq(await h.evaluate((el) => el.getBoundingClientRect().height), before, "height in px");
+});
 
 /* The demo page itself: the terminal is what you type into, from the moment it loads. */
 flow("port: the demo terminal has the keys on arrival, typing wat opens the panel, and the terminal keeps them", [], async (t, g) => {

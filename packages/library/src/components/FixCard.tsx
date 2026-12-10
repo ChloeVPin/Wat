@@ -249,8 +249,10 @@ export const FixCard = defineComponent({
     // Decided by how the whole chain went (kill, then rerun), not just the first mutation.
     const [outcome, setOutcome] = useState<Outcome | null>(null);
     const done = outcome?.phase === "done" ? actions.find((a) => str(a.props.label) === outcome.label) ?? null : null;
-    // Opening the page on the port is looking, not fixing: the card and its fixes stay.
-    const worked = done && !LOOK.test(str(done.props.command).trim()) ? done : null;
+    // Only a fix that changed the machine is a fix. Copying it, opening the page on the port, or a
+    // rerun that could only go to the clipboard leaves the problem where it was: the card and its
+    // fixes stay, and the button itself says what it did ("Copied").
+    const worked = done && outcome?.changed && !LOOK.test(str(done.props.command).trim()) ? done : null;
     // The picture changes to its fixed state once the problem has been rubbed out above it.
     const [drawnFixed, setDrawnFixed] = useState(false);
     useEffect(() => {

@@ -303,6 +303,19 @@ export function toolSpecs() {
 }
 
 /**
+ * A null where an argument is optional means "not given": a program cut off mid-call
+ * (`{mergedOnly: ` at the end of the stream) is closed with nulls, and a model may write
+ * null for "no value". A required argument that is null is still refused.
+ */
+export function dropNullOptionals(input: z.ZodObject<any>, args: unknown): unknown {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return args;
+  const shape = input.shape as Record<string, z.ZodType>;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(args)) if (!(v === null && shape[k]?.safeParse(undefined).success)) out[k] = v;
+  return out;
+}
+
+/**
  * Wrap implementations so every call is zod-validated on the way in. Unknown tools
  * and bad args throw; this is the single choke point between a generated screen
  * and the machine.
@@ -313,7 +326,8 @@ export function guard(impls: Partial<ToolImpls>): Record<string, (args: Record<s
     const impl = impls[name] as ((a: unknown) => Promise<unknown>) | undefined;
     out[name] = async (args) => {
       if (!impl) throw new Error(`${name} is not available on this machine`);
-      const parsed = (TOOLS[name] as Def).input.safeParse(args ?? {});
+      const input = (TOOLS[name] as Def).input;
+      const parsed = input.safeParse(dropNullOptionals(input, args ?? {}));
       if (!parsed.success) throw new Error(`${name}: invalid arguments (${parsed.error.issues.map((i) => i.path.join(".") + " " + i.message).join("; ")})`);
       return impl(parsed.data);
     };

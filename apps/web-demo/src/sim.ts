@@ -3,7 +3,7 @@
  * real one, so the screens (and the model) cannot tell the difference. Mutations change
  * this state: killing the process really frees the port here.
  */
-import { FREE_PORT, guard, type Branch, type Commit, type JunkItem, type PortInfo, type ToolImpls } from "@wat/tools/specs";
+import { FREE_PORT, guard, isMutation, type Branch, type Commit, type JunkItem, type PortInfo, type ToolImpls } from "@wat/tools/specs";
 import { lastWorkday, localDate, type WatContext } from "@wat/library";
 
 const HOME = "/Users/sam";
@@ -13,6 +13,23 @@ const now = () => Date.now();
 const ago = (ms: number) => new Date(now() - ms).toISOString();
 const DAY = 86400000, HOUR = 3600000, MIN = 60000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/*
+ * Test switches (any page):
+ *   &slow=<ms>              every read on the demo machine takes that much longer, to watch a
+ *                           screen wait for its data (it must never say "nothing" before it's in)
+ *   &fail-read=tool[:n],…   the first n reads (default 1) of that tool fail, so Try again works
+ */
+const SEARCH = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
+const SLOW = Math.max(0, Number(SEARCH.get("slow")) || 0);
+const read = (ms: number) => sleep(ms + SLOW);
+const failReads = () =>
+  new Map(
+    (SEARCH.get("fail-read") ?? "")
+      .split(",")
+      .map((s) => s.trim().split(":"))
+      .filter(([t]) => !!t)
+      .map(([t, n]) => [t!, Math.max(1, Number(n) || 1)] as const),
+  );
 
 function rng(seed: number) {
   return () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
@@ -141,64 +158,64 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
 
   const impls: ToolImpls = {
     async last_context() {
-      await sleep(80);
+      await read(80);
       const h = state.history[state.history.length - 1];
       if (!h) return { historyId: "", cmd: "", exit: 0, cwd: CODE, output: "", at: new Date().toISOString(), captured: false };
       return { historyId: h.id, cmd: h.cmd, exit: h.exit, cwd: h.cwd, output: h.output, at: new Date(h.at).toISOString(), captured: !!h.output };
     },
     async port_owner({ port }) {
-      await sleep(110);
+      await read(110);
       return portInfo(port);
     },
     async ports_list() {
-      await sleep(300);
+      await read(300);
       return { ports: state.ports.map((p) => portInfo(p.port)) };
     },
     async process_top({ sort, limit }) {
-      await sleep(200);
+      await read(200);
       const list = state.ports.map((p, i) => ({ pid: p.pid, name: p.command.split(" ")[0], command: p.command, cpu: [38.2, 3.1, 1.4, 0.3][i] ?? 0.1, memBytes: p.rssBytes, project: p.project }));
       list.sort((a, b) => (sort === "mem" ? b.memBytes - a.memBytes : b.cpu - a.cpu));
       return { processes: list.slice(0, limit) };
     },
     async git_log({ repo, n }) {
-      await sleep(240);
+      await read(240);
       const g = repoOf(repo);
       return { repo, repoName: g.name, branch: g.branch, upstream: g.upstream, commits: g.commits.slice(0, n) };
     },
     async git_status({ repo }) {
-      await sleep(150);
+      await read(150);
       const g = repoOf(repo);
       return { repo, branch: g.branch, upstream: g.upstream, ahead: g.commits.filter((c) => !c.pushed).length, behind: 0, staged: g.staged, unstaged: g.unstaged, untracked: [], clean: !g.staged.length && !g.unstaged.length };
     },
     async git_branches({ repos, mergedOnly }) {
-      await sleep(320);
+      await read(320);
       return { branches: state.branches.filter((b) => (!repos?.length || repos.includes(b.repo)) && (!mergedOnly || b.merged)) };
     },
     async repos_scan() {
-      await sleep(200);
+      await read(200);
       return { repos: ["api", "new-app", "docs"].map((name) => ({ path: `${CODE}/${name}`, name, branch: "main", dirty: name === "new-app", lastCommitAt: ago(DAY) })) };
     },
     async disk_junk() {
-      await sleep(650);
+      await read(650);
       return { totalBytes: state.junk.reduce((s, i) => s + i.bytes, 0), items: state.junk, scannedAt: new Date().toISOString() };
     },
     async docker_summary() {
-      await sleep(250);
+      await read(250);
       return { running: true, images: [{ id: "a1b2c3", repo: "postgres", tag: "16", bytes: 432 * MB, createdAt: ago(40 * DAY), inUse: true }, { id: "d4e5f6", repo: "node", tag: "18-alpine", bytes: 181 * MB, createdAt: ago(300 * DAY), inUse: false }], volumes: [{ name: "api_pgdata", bytes: 1.2 * GB, inUse: true }], reclaimableBytes: 181 * MB };
     },
     async media_probe({ path }) {
-      await sleep(220);
+      await read(220);
       const ok = /demo\.(mov|mp4)$/.test(path);
       return { path, exists: ok, durationSec: ok ? 24.4 : 0, width: ok ? 1920 : 0, height: ok ? 1080 : 0, fps: ok ? 30 : 0, bytes: ok ? 48.3 * MB : 0, codec: ok ? "h264" : "" };
     },
     async commits_since({ since }) {
-      await sleep(380);
+      await read(380);
       const repos = yesterdayWork();
       const t = Date.parse(since);
       return { since: Number.isNaN(t) ? new Date(lastWorkday()).toISOString() : new Date(t).toISOString(), total: repos.reduce((s, r) => s + r.commits.length, 0), repos };
     },
     async toolchain({ cwd }) {
-      await sleep(180);
+      await read(180);
       const old = cwd.endsWith("/dashboard");
       return { node: { required: old ? ">=22" : ">=20", installed: old ? "v18.19.0" : "v22.11.0", satisfies: !old }, packageManager: { name: "npm", version: "10.9.0", lockfile: "package-lock.json" }, versionManagers: ["nvm"], nvmrc: "" };
     },
@@ -356,6 +373,20 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}) {
       home: HOME,
       today: localDate(new Date()),
       lastWorkday: lastWorkday(),
+    };
+  }
+
+  // &fail-read: those reads fail their first n times (after their usual wait), then work.
+  const failing = failReads();
+  for (const [name, n] of failing) {
+    const impl = impls[name as keyof ToolImpls] as ((a: unknown) => Promise<unknown>) | undefined;
+    if (!impl || isMutation(name)) continue;
+    let left = n;
+    (impls as Record<string, unknown>)[name] = async (args: unknown) => {
+      if (left <= 0) return impl(args);
+      left--;
+      await read(150);
+      throw new Error(`${name} failed on the demo machine (simulated).`);
     };
   }
 

@@ -4,8 +4,8 @@ import { z } from "zod/v4";
 import { cn } from "cn";
 import { arr, bool, mutation, num, obj, plural, str, strs } from "../util";
 import { InkBox, InkCheck, Underline } from "../ink/ink";
-import { Check, Lede, Page, ProjectDot, Row, RunButton, RunOutcome, Skeleton, Title, useExiting, useRolling, useSettled, type Outcome } from "./shared";
-import { Glide, later, still, useAfter } from "./CommitUndo";
+import { Check, Lede, Page, ProjectDot, ReadFailed, Row, RunButton, RunOutcome, Skeleton, Title, useExiting, useReadFailure, useRolling, useSettled, type Outcome } from "./shared";
+import { Glide, later, still } from "./CommitUndo";
 
 type B = { repo: string; repoName: string; name: string; merged: boolean; current: boolean; isDefault: boolean; hasRemote: boolean; staleDays: number };
 
@@ -86,10 +86,9 @@ export const BranchCleaner = defineComponent({
   }),
   component: ({ props }) => {
     const streaming = useIsStreaming();
+    // An empty answer and the Query's empty default look the same: "nothing" waits for the answer.
     const settled = useSettled();
-    // An empty answer and the Query's empty default look the same, and the query can still be in
-    // flight once the screen counts as settled: give it a while before saying there is nothing.
-    const gaveUp = useAfter(settled, 4000);
+    const failure = useReadFailure();
     const branches = readBranches(props.branches);
     const repoField = useStateField("repo", props.repo);
     const selField = useStateField("selected", props.selected);
@@ -193,7 +192,9 @@ export const BranchCleaner = defineComponent({
     const onOrigin = props.remoteAction ? Object.values(done).reduce((s, d) => s + (d.remoteDone ? 0 : d.remote.length), 0) : 0;
 
     if (!branches.length && !touched) {
-      if (!settled || streaming || (!gaveUp && props.branches !== undefined)) {
+      if (failure) return <ReadFailed title="Couldn't read your branches" failure={failure} />;
+      // (never asked, on a screen cut off before its Query: no claim either)
+      if (!settled || streaming || props.branches === undefined) {
         // Pencil lines shaped like the title and one repo's list.
         return (
           <Page aria-busy="true">

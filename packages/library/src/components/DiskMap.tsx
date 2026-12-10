@@ -7,7 +7,7 @@ import { arr, mutation, num, obj, plural, str, strs } from "../util";
 import { squarify } from "../treemap";
 import { draw, InkCheck, InkPlaceholder, seedOf, Sketch, Underline, INK, SOFT } from "../ink/ink";
 import { TrashCan } from "../ink/art";
-import { Check, Lede, Page, Row, RunButton, Skeleton, Title, useExiting, useSettled } from "./shared";
+import { Check, Lede, Page, ReadFailed, Row, RunButton, Skeleton, Title, useExiting, useReadFailure, useSettled } from "./shared";
 
 type Item = { path: string; kind: string; project: string; bytes: number; staleDays: number };
 type Rect = { item: Item; x: number; y: number; w: number; h: number };
@@ -380,7 +380,10 @@ export const DiskMap = defineComponent({
     }, [flight]);
 
     const settled = useSettled();
-    const loading = !answered && !freed && !(settled && !props.junk);
+    const failure = useReadFailure();
+    if (failure && !answered && !freed) return <ReadFailed title="Couldn't measure your folders" failure={failure} />;
+    // Not measured yet, or never asked (a screen cut off before its Query): no claim either way.
+    const loading = !answered && !freed && (!settled || props.junk === undefined);
     if (loading) {
       return (
         <Page aria-busy="true">

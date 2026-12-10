@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { useIsQueryLoading, useIsStreaming, useTriggerAction } from "@openuidev/react-lang";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useIsStreaming, useRendererQuery, useTriggerAction } from "@openuidev/react-lang";
 import { cn } from "cn";
 import { InkBox, InkSkeleton, Scribble, Tick, INK, OK, RED } from "../ink/ink";
+import { Duck } from "../ink/art";
 import { projectHue } from "@wat/tools/format";
 import { isDestructive, isMutation } from "@wat/tools/specs";
 import type { MutationState } from "../util";
@@ -43,38 +44,197 @@ export function watchTools(tools: Tools, isMutation: (name: string) => boolean):
           if (isMutation(name)) emit({ tool: name, ok: false, message });
           throw new Error(message);
         }
-        if (isMutation(name) && o.method === "clipboard" && typeof o.message === "string") emit({ tool: name, ok: true, message: o.message, note: true });
+        // Every mutation that worked is announced too, so a screen can tell a fix that changed
+        // the machine from one that only copied or opened something.
+        if (isMutation(name)) emit(o.method === "clipboard" && typeof o.message === "string" ? { tool: name, ok: true, message: o.message, note: true } : { tool: name, ok: true, message: "" });
         return out;
       },
     ]),
   );
 }
 
+/* ---- Reads, per screen ---------------------------------------------------------------
+ * Every screen counts its own reads (Query tools) as they go out and come back, so it knows
+ * for itself whether its data has arrived. OpenUI's loading flag can't say that: it reads as
+ * "done" before the first fetch is out, and React's dev double-mount clears it mid-fetch. A
+ * read counts as back only once the Renderer has the answer (a task later than the promise),
+ * so "back" never shows a frame of the empty default. */
+export type ReadOf = { inFlight: number; calls: number; done: number; error: string };
+export type ReadsSnapshot = { inFlight: number; started: number; byTool: Record<string, ReadOf> };
+export type Reads = { subscribe: (fn: () => void) => () => void; get: () => ReadsSnapshot; begin: (tool: string) => void; end: (tool: string, error: string) => void };
+const NO_READS: ReadsSnapshot = { inFlight: 0, started: 0, byTool: {} };
+
+export function createReads(): Reads {
+  let snap = NO_READS;
+  const listeners = new Set<() => void>();
+  const change = (tool: string, f: (r: ReadOf) => ReadOf, inFlight: number, started: number) => {
+    const was = snap.byTool[tool] ?? { inFlight: 0, calls: 0, done: 0, error: "" };
+    snap = { inFlight: snap.inFlight + inFlight, started: snap.started + started, byTool: { ...snap.byTool, [tool]: f(was) } };
+    for (const l of [...listeners]) l();
+  };
+  return {
+    subscribe: (fn) => (listeners.add(fn), () => void listeners.delete(fn)),
+    get: () => snap,
+    begin: (tool) => change(tool, (r) => ({ ...r, inFlight: r.inFlight + 1, calls: r.calls + 1 }), 1, 1),
+    end: (tool, error) => change(tool, (r) => ({ ...r, inFlight: r.inFlight - 1, done: r.done + 1, error }), -1, 0),
+  };
+}
+
+/** A tool's error as a person reads it: without Electron's IPC wrapping. */
+const plainError = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (?:\w*Error: )?/, "");
+
+/** The screen's tools, with its reads counted on `reads`. Mutations pass straight through. */
+export function countReads(tools: Tools, reads: Reads, isMutation: (name: string) => boolean): Tools {
+  return Object.fromEntries(
+    Object.entries(tools).map(([name, fn]) => [
+      name,
+      isMutation(name)
+        ? fn
+        : async (args: Record<string, unknown>) => {
+            reads.begin(name);
+            let error = "";
+            try {
+              return await fn(args);
+            } catch (e) {
+              error = plainError(e) || "That didn't work.";
+              throw e;
+            } finally {
+              // After the Renderer has stored the answer (it does so in microtasks after this
+              // promise settles), so a screen never sees "back" with the data still missing.
+              setTimeout(() => reads.end(name, error), 0);
+            }
+          },
+    ]),
+  );
+}
+
+export const ScreenReads = createContext<Reads | null>(null);
+
 /**
- * True once the screen is written and its queries have answered at least once. Until then an
- * empty list means "not known yet", never "nothing there": a screen must not say "Nothing
- * running" while it is still asking.
+ * One screen's reads: its own counter, and its own copy of the tools that feeds it. The host
+ * wraps each screen's Renderer in one.
  */
-export function useSettled(): boolean {
+export function ReadScope({ tools, isMutation, children }: { tools: Tools; isMutation: (name: string) => boolean; children: (tools: Tools) => ReactNode }) {
+  const reads = useMemo(createReads, []);
+  const scoped = useMemo(() => countReads(tools, reads, isMutation), [tools, reads, isMutation]);
+  return <ScreenReads.Provider value={reads}>{children(scoped)}</ScreenReads.Provider>;
+}
+
+const noSub = () => () => {};
+const noReads = () => NO_READS;
+function useReads(): ReadsSnapshot {
+  const r = useContext(ScreenReads);
+  return useSyncExternalStore(r?.subscribe ?? noSub, r?.get ?? noReads, r?.get ?? noReads);
+}
+
+/**
+ * True once the screen is written and every read it sent has come back (failed ones too: see
+ * useReadFailure). Until then an empty list means "not known yet", never "nothing there": a
+ * screen must not say "Nothing running" while it is still asking. Once true it stays true, so
+ * a list read again after an action keeps showing what it had. Given a tool, true once that
+ * tool's reads are back (a screen with several rows can fill each in as its answer lands).
+ */
+export function useSettled(tool?: string): boolean {
   const streaming = useIsStreaming();
-  const loading = useIsQueryLoading();
-  const [settled, setSettled] = useState(false);
-  const busy = streaming || loading;
+  const reads = useReads();
+  const mine = tool ? reads.byTool[tool] : undefined;
+  const all = !streaming && reads.inFlight === 0;
+  // A screen with no reads at all: its queries would have gone out in the commit that ended the
+  // stream, so a beat later there are none to wait for.
+  const [beat, setBeat] = useState(false);
   useEffect(() => {
-    if (settled || busy) return;
-    // Queries start in an effect after the last chunk; give them a beat to register.
-    const t = setTimeout(() => setSettled(true), 150);
+    if (!all || reads.started > 0 || beat) return;
+    const t = setTimeout(() => setBeat(true), 200);
     return () => clearTimeout(t);
-  }, [busy, settled]);
-  return settled;
+  }, [all, reads.started, beat]);
+  const settled = useRef(false);
+  if (!streaming && (mine ? mine.inFlight === 0 : all && (reads.started > 0 || beat))) settled.current = true;
+  return settled.current;
+}
+
+/** Whether any of the screen's reads is out right now (a list read again after an action, say). */
+export function useReading(): boolean {
+  return useReads().inFlight > 0;
+}
+
+/** Whether `tool` was read on this screen at all (a screen cut off before its Query never asks). */
+export function useAsked(tool?: string): boolean {
+  const reads = useReads();
+  return tool ? (reads.byTool[tool]?.calls ?? 0) > 0 : reads.started > 0;
+}
+
+export type ReadFailure = { error: string; retry: () => void; retrying: boolean };
+
+/**
+ * The screen's read of `tool` (any read, without one) failed and hasn't worked since: what it
+ * said, and a retry that asks again. null while it is fine or still out.
+ */
+export function useReadFailure(tool?: string): ReadFailure | null {
+  const reads = useReads();
+  const { retry } = useRendererQuery();
+  const [asked, setAsked] = useState(false);
+  const entries = tool ? [reads.byTool[tool]].filter((r): r is ReadOf => !!r) : Object.values(reads.byTool);
+  const failed = entries.find((r) => r.error);
+  if (!failed) return null;
+  return {
+    error: failed.error,
+    retrying: asked && failed.inFlight > 0,
+    retry: () => {
+      setAsked(true);
+      retry();
+    },
+  };
+}
+
+/** The screen's main read failed: a drawn note saying so, what the machine said, and Try again. */
+export function ReadFailed({ title, failure }: { title: string; failure: ReadFailure }) {
+  return (
+    <Page role="alert" data-wat-read-failed="">
+      <header className="flex items-end justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <Title>{title}</Title>
+          <Lede className="font-mono text-xs [overflow-wrap:anywhere]">{failure.error}</Lede>
+        </div>
+        <svg viewBox="-40 -58 90 62" className="h-14 w-20 shrink-0" aria-hidden="true">
+          <Duck mood="worried" seed={33} />
+        </svg>
+      </header>
+      <RetryButton failure={failure} />
+    </Page>
+  );
+}
+
+/** Asks the failed read again. Reading changes nothing, so it runs on the first press, from the keys too. */
+export function RetryButton({ failure, small }: { failure: ReadFailure; small?: boolean }) {
+  return (
+    <InkBox
+      as="button"
+      type="button"
+      radius={small ? 8 : 12}
+      weight={small ? 1.3 : 1.6}
+      className={cn("flex items-center gap-2 self-start font-semibold transition-transform duration-100 active:translate-y-px", small ? "min-h-8 px-3 py-1 text-sm" : "min-h-12 px-5 text-[17px]")}
+      onClick={() => !failure.retrying && failure.retry()}
+      aria-disabled={failure.retrying || undefined}
+      data-wat-act=""
+    >
+      {failure.retrying && <Scribble />}
+      {failure.retrying ? "Trying again" : "Try again"}
+    </InkBox>
+  );
 }
 
 /** Tells the duck in the header how things went. */
 export type Mood = "happy" | "worried" | "look" | "calm";
 export const setMood = (m: Mood) => typeof window !== "undefined" && window.dispatchEvent(new CustomEvent("wat:mood", { detail: m }));
 
-/** Screens that change once an action has worked (FixCard, CommitUndo) listen here. */
-export type Outcome = { label: string; phase: "done" | "error"; note: string };
+/**
+ * Screens that change once an action has worked (FixCard, CommitUndo) listen here. `changed`:
+ * a step changed the machine (not just a copy, a page opened, or a command put on the clipboard
+ * instead of being run).
+ */
+export type Outcome = { label: string; phase: "done" | "error"; note: string; changed?: boolean };
+/** Tools that look or hand something over; they don't change the machine. */
+const ONLY_LOOKS = new Set(["clipboard_copy", "open_url"]);
 export const RunOutcome = createContext<((o: Outcome) => void) | null>(null);
 
 /** A small filled dot whose hue is derived from the project name: same project, same colour, every screen. */
@@ -128,25 +288,30 @@ const reducedMotion = () =>
  * so they can be rubbed out and the list can close up instead of jumping.
  */
 export function useExiting<T>(items: T[], keyOf: (t: T) => string, ms = 560): { item: T; key: string; gone: boolean; fresh: boolean }[] {
-  const prev = useRef<T[]>(items);
   // When each key first showed up, so rows that arrive after the screen is up can slide in.
   const born = useRef<Map<string, number> | null>(null);
   const now = Date.now();
   if (!born.current) born.current = new Map(items.map((i) => [keyOf(i), 0]));
   for (const i of items) if (!born.current.has(keyOf(i))) born.current.set(keyOf(i), now);
-  const [ghosts, setGhosts] = useState<{ item: T; key: string; index: number }[]>([]);
   const keys = items.map(keyOf).join("\u0000");
-  useLayoutEffect(() => {
-    const now = new Set(items.map(keyOf));
-    const gone = prev.current.map((item, index) => ({ item, key: keyOf(item), index })).filter((g) => !now.has(g.key));
-    prev.current = items;
-    setGhosts((g) => g.filter((x) => !now.has(x.key)));
-    if (!gone.length || reducedMotion()) return;
-    setGhosts((g) => [...g, ...gone.filter((x) => !g.some((y) => y.key === x.key))]);
-    // Not cleared on the next change: each batch of ghosts leaves on its own clock.
-    setTimeout(() => setGhosts((g) => g.filter((x) => !gone.some((y) => y.key === x.key))), ms);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keys]);
+  // Worked out while rendering, not in an effect after it: a row that leaves is never missing
+  // from a render, so React keeps it mounted, and with it its state (a button that says "Stopped").
+  type Ghost = { item: T; key: string; index: number; at: number };
+  const [track, setTrack] = useState<{ keys: string; items: T[]; ghosts: Ghost[] }>(() => ({ keys, items, ghosts: [] }));
+  let ghosts = track.ghosts;
+  if (track.keys !== keys) {
+    const present = new Set(items.map(keyOf));
+    const left = reducedMotion() ? [] : track.items.map((item, index) => ({ item, key: keyOf(item), index, at: now })).filter((g) => !present.has(g.key));
+    ghosts = [...track.ghosts.filter((g) => !present.has(g.key) && !left.some((l) => l.key === g.key)), ...left];
+    setTrack({ keys, items, ghosts });
+  }
+  // Each batch of ghosts leaves on its own clock.
+  useEffect(() => {
+    if (!track.ghosts.length) return;
+    const next = Math.min(...track.ghosts.map((g) => g.at + ms));
+    const t = setTimeout(() => setTrack((cur) => ({ ...cur, ghosts: cur.ghosts.filter((g) => g.at + ms > Date.now() + 4) })), Math.max(0, next - Date.now()));
+    return () => clearTimeout(t);
+  }, [track.ghosts, ms]);
   const out: { item: T; key: string; gone: boolean; fresh: boolean }[] = items.map((item) => {
     const key = keyOf(item);
     return { item, key, gone: false, fresh: now - (born.current!.get(key) ?? 0) < 600 };
@@ -312,7 +477,7 @@ export function RunButton(p: RunButtonProps) {
     const n = events.filter((e) => e.note).map((e) => e.message).pop() ?? "";
     setNote(n);
     setPhase((cur) => (cur === "running" ? "done" : cur));
-    report?.({ label: p.label, phase: "done", note: n });
+    report?.({ label: p.label, phase: "done", note: n, changed: events.some((e) => e.ok && !e.note && !ONLY_LOOKS.has(e.tool)) });
     setMood("happy");
   };
 
@@ -342,7 +507,7 @@ export function RunButton(p: RunButtonProps) {
   const again = asking && byKeys && !question;
   let text: ReactNode = p.label;
   if (asking && !again) text = question;
-  else if (done) text = p.doneLabel || "Done";
+  else if (done) text = p.doneLabel || (info.copyOnly ? "Copied" : "Done");
   else if (failed) text = "Try again";
 
   const showKey = (p.primaryKey && (phase === "idle" || asking) && !inactive) || again;
@@ -414,14 +579,13 @@ export function RunButton(p: RunButtonProps) {
             {keys && !small && <span className="ml-1.5 inline-block font-mono text-xs no-underline opacity-55" aria-hidden="true">esc</span>}
           </button>
         )}
-        {/* out of the flow (sr-only), so arming doesn't move anything */}
-        <span role="status" aria-live="polite" className="sr-only">{asking ? `${again ? p.label : question}${!again && p.confirmNote ? ` ${p.confirmNote}` : ""}. Press again to confirm, or Escape to cancel.` : ""}</span>
+        {/* out of the flow (sr-only), so arming or finishing doesn't move anything */}
+        <span role="status" aria-live="polite" className="sr-only">{asking ? `${again ? p.label : question}${!again && p.confirmNote ? ` ${p.confirmNote}` : ""}. Press again to confirm, or Escape to cancel.` : done ? p.doneLabel || (info.copyOnly ? "Copied" : `${p.label}: done`) : ""}</span>
       </div>
       {asking && !again && p.confirmDetail && <div className="px-1 text-sm text-muted-foreground">{p.confirmDetail}</div>}
       <div role="status" aria-live="polite" className="empty:hidden">
         {failed && <p className="px-1 text-sm text-pen">{error || "That didn't work."}</p>}
         {done && note && <p className="px-1 text-sm text-muted-foreground">{note}</p>}
-        {done && <span className="sr-only">{p.doneLabel || `${p.label}: done`}</span>}
       </div>
     </div>
   );
