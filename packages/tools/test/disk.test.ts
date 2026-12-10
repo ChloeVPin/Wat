@@ -149,10 +149,13 @@ describe("trash_paths", () => {
     // the scan cache was invalidated
     expect((await tools.disk_junk({})).items.some((i) => i.path === path.join(proj, "node_modules"))).toBe(false);
 
-    // logged, with guidance as the inverse
+    // logged with exactly where each went in the Trash; undo puts both back, content intact
     const last = (await listActions()).at(-1)!;
-    expect(last).toMatchObject({ tool: "trash_paths", inverse: { kind: "guidance" } });
-    expect(await undoLast()).toEqual({ ok: false, message: expect.stringMatching(/in the Trash/) });
+    expect(last).toMatchObject({ tool: "trash_paths", inverse: { kind: "trash", items: [{ from: path.join(proj, "node_modules"), at: path.join(trashDir(), nm) }, { from: path.join(proj, "dist") }] } });
+    expect(await undoLast()).toEqual({ ok: true, message: "Put back 2 folders." });
+    expect(readFileSync(path.join(proj, "node_modules/dep/index.js"), "utf8")).toBe(big);
+    expect(readFileSync(path.join(proj, "dist/out.js"), "utf8")).toBe(big);
+    expect(readdirSync(trashDir()).some((n) => n === nm)).toBe(false);
   });
 
   it("trashing the same name twice does not clobber the first", async () => {

@@ -191,8 +191,13 @@ export async function packageAdd(args: { cwd: string; names: string[]; dev?: boo
   return withInverse({ ...out, ok: true, added: landed, message: `Added ${list(shown)} to ${project.name} with ${pm.manager}.` }, inverse);
 }
 
-/** Undo of package_add: remove exactly those names again, with the same manager, while they are still there. */
-export async function packageRemove(inv: { dir: string; manager: string; names: string[] }, home: string = os.homedir()): Promise<{ ok: boolean; message: string }> {
+export type PackageBack = { ok: boolean; message: string; names?: string[]; project?: string; manager?: string; command?: string };
+
+/**
+ * Undo of package_add: remove exactly those names again, with the same manager, while they are
+ * still there. `dry`: only check, and say what it would run.
+ */
+export async function packageRemove(inv: { dir: string; manager: string; names: string[] }, home: string = os.homedir(), dry = false): Promise<PackageBack> {
   if (!isManager(inv.manager) || !Array.isArray(inv.names) || !inv.names.length || inv.names.some((n) => typeof n !== "string" || packageSpecProblem(n) || packageName(n) !== n))
     return { ok: false, message: "The recorded packages aren't ones wat can remove." };
   const project = await findProject(inv.dir, home);
@@ -202,11 +207,13 @@ export async function packageRemove(inv: { dir: string; manager: string; names: 
   if ("error" in pm || pm.manager !== inv.manager) return { ok: false, message: `${project.name} no longer uses ${inv.manager}, so wat left it alone.` };
   const names = inv.names.filter((n) => declares(project.pkg, n));
   if (!names.length) return { ok: false, message: `${list(inv.names)} ${inv.names.length === 1 ? "is" : "are"} no longer in ${project.name}'s package.json.` };
+  const command = [pm.manager, ...REMOVE[pm.manager], ...names].join(" ");
   const bin = findBinary(pm.manager, home);
-  if (!bin) return { ok: false, message: `${pm.manager} isn't installed where wat can find it. Run ${[pm.manager, ...REMOVE[pm.manager], ...names].join(" ")} in your terminal.` };
+  if (!bin) return { ok: false, message: `${pm.manager} isn't installed where wat can find it. Run ${command} in your terminal.` };
+  if (dry) return { ok: true, message: "", names, project: project.name, manager: pm.manager, command };
   const r = await run(bin, [...REMOVE[pm.manager], ...names], { cwd: project.dir, timeout: 300_000, env: managerEnv(bin, home) });
   if (!r.ok) return { ok: false, message: end(`${pm.manager} couldn't remove ${list(names)}: ${why(r, "it exited with an error")}`) };
-  return { ok: true, message: `Removed ${list(names)} from ${project.name}.` };
+  return { ok: true, message: `Removed ${list(names)} from ${project.name}.`, names, project: project.name, manager: pm.manager, command };
 }
 
 // ───────────────────────── chmod_exec ─────────────────────────
@@ -229,7 +236,7 @@ async function ownFile(p: string, home?: string): Promise<{ real: string; mode: 
   return { real, mode: st.mode & 0o7777 };
 }
 
-const octal = (mode: number) => (mode & 0o777).toString(8).padStart(3, "0");
+export const octal = (mode: number) => (mode & 0o777).toString(8).padStart(3, "0");
 
 export async function chmodExec(args: { path: string }, home?: string): Promise<ToolOutput<"chmod_exec">> {
   const f = await ownFile(args.path, home);
@@ -248,14 +255,15 @@ export async function chmodExec(args: { path: string }, home?: string): Promise<
   );
 }
 
-/** Undo of chmod_exec: the old mode back, only while the file still has the mode wat gave it. */
-export async function restoreMode(inv: { path: string; from: number; to: number }, home?: string): Promise<{ ok: boolean; message: string }> {
+/** Undo of chmod_exec: the old mode back, only while the file still has the mode wat gave it. `dry`: check only. */
+export async function restoreMode(inv: { path: string; from: number; to: number }, home?: string, dry = false): Promise<{ ok: boolean; message: string }> {
   if (!Number.isInteger(inv.from) || !Number.isInteger(inv.to) || (inv.from | 0o100) !== inv.to) return { ok: false, message: "The recorded mode isn't one wat set." };
   const f = await ownFile(inv.path, home);
   if ("error" in f) return { ok: false, message: f.error };
   const name = tilde(f.real, home ?? os.homedir());
   if (f.real !== inv.path) return { ok: false, message: `${name} has moved since, so wat left it alone.` };
   if (f.mode !== inv.to) return { ok: false, message: `${name}'s mode changed since (now ${octal(f.mode)}), so wat left it alone.` };
+  if (dry) return { ok: true, message: "" };
   await fs.chmod(f.real, inv.from);
   return { ok: true, message: `${name} is back to mode ${octal(inv.from)}.` };
 }

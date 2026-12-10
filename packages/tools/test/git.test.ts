@@ -123,16 +123,18 @@ describe("git_undo_commit", () => {
     expect(status(repo)).toBe("");
   });
 
-  it("mixed undo leaves the index alone when something else was staged meanwhile", async () => {
+  it("undo refuses once something else was staged, naming the backup and the exact command", async () => {
     const repo = makeRepo(sb.root, "undo-mixed-staged");
-    const second = commit(repo, "a.txt", "a", "second");
+    commit(repo, "a.txt", "a", "second");
+    const first = sh(repo, "git", "rev-parse", "HEAD~1");
     await tools.git_undo_commit({ repo, mode: "mixed" });
     write(path.join(repo, "other.txt"), "o");
     sh(repo, "git", "add", "other.txt");
     const res = await undoLast();
-    expect(res.ok).toBe(true);
-    expect(res.message).toMatch(/index was left/);
-    expect(head(repo)).toBe(second);
+    expect(res.ok).toBe(false);
+    expect(res.message).toMatch(/staged in undo-mixed-staged has changed since/);
+    expect(res.message).toMatch(/git reset --soft refs\/wat\/backup\/\d+/);
+    expect(head(repo)).toBe(first); // nothing moved
     expect(status(repo)).toContain("A  other.txt"); // still staged, nothing lost
     expect(readFileSync(path.join(repo, "a.txt"), "utf8")).toBe("a");
   });
@@ -187,8 +189,9 @@ describe("git_undo_commit", () => {
     const moved = head(repo);
     const res = await undoLast();
     expect(res.ok).toBe(false);
-    expect(res.message).toMatch(/moved on/);
-    expect(res.message).toMatch(/refs\/wat\/backup\//);
+    expect(res.message).toMatch(/main has moved since/);
+    expect(res.message).toMatch(/kept at refs\/wat\/backup\//);
+    expect(res.message).toMatch(/git cherry-pick [0-9a-f]{7}/);
     expect(head(repo)).toBe(moved);
   });
 });

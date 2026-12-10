@@ -3,8 +3,10 @@
  * array; shas and branch names are validated and paths always come after `--`.
  * `--hard` appears exactly once in this package: in gitDiscardLast, after a backup ref.
  */
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { looksSecretFile } from "../redact.ts";
 import type { Branch, Commit, ToolOutput } from "../specs.ts";
@@ -40,6 +42,12 @@ export async function currentBranch(repo: string): Promise<string> {
 export async function upstreamOf(repo: string): Promise<string> {
   const r = await git(repo, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], { readonly: true });
   return r.ok ? out(r) : "";
+}
+
+/** The tree the index holds right now (`git write-tree`), or "" when it can't be written (a conflict). */
+export async function indexTree(repo: string): Promise<string> {
+  const r = await git(repo, ["write-tree"], { readonly: true });
+  return r.ok && /^[0-9a-f]{40,64}$/.test(out(r)) ? out(r) : "";
 }
 
 /** True when nothing is staged, modified or (optionally) untracked. */
@@ -349,7 +357,7 @@ export async function gitUndoCommit(
     const r = await git(repo, ["commit", "--amend", "--only", "-m", message]);
     if (!r.ok) return no("Could not rewrite the message: " + errText(r), old);
     const sha = await headSha(repo);
-    return withInverse({ ok: true, mode, sha, message: "Commit message rewritten." }, { kind: "git-ref", repo, ref: backup, mode: "soft", expectHead: sha });
+    return withInverse({ ok: true, mode, sha, message: "Commit message rewritten." }, { kind: "git-ref", repo, ref: backup, mode: "soft", expectHead: sha, expectIndex: await indexTree(repo) });
   }
 
   const backup = await createBackupRef(repo, old);
@@ -367,7 +375,7 @@ export async function gitUndoCommit(
   const sha = await headSha(repo);
   return withInverse(
     { ok: true, mode, sha, message: mode === "soft" ? "Commit undone. Your changes are still staged." : "Commit undone. Your changes are in the working tree, unstaged." },
-    { kind: "git-ref", repo, ref: backup, mode, expectHead: sha },
+    { kind: "git-ref", repo, ref: backup, mode, expectHead: sha, expectIndex: await indexTree(repo) },
   );
 }
 
@@ -404,7 +412,7 @@ export async function gitDiscardLast(args: { repo: string }, home?: string): Pro
   const sha = await headSha(repo);
   return withInverse(
     { ok: true, backupRef, sha, message: `Dropped ${old.slice(0, 7)}. A backup is kept at ${backupRef}.` },
-    { kind: "git-ref", repo, ref: backupRef, mode: "ff", expectHead: sha },
+    { kind: "git-ref", repo, ref: backupRef, mode: "ff", expectHead: sha, expectIndex: await indexTree(repo) },
   );
 }
 
@@ -447,12 +455,66 @@ export async function gitUntrack(args: { repo: string; path: string }, home?: st
   if (!rel) return { ok: false, message: "The path must be inside the repo." };
   const tracked = await git(repo, ["ls-files", "--error-unmatch", "--", `:(literal)${rel}`], { readonly: true });
   if (!tracked.ok) return { ok: false, message: `${rel} is not tracked.` };
+  // Its index entry as it is now ("100644 <blob> 0\t.env"): what undo puts back.
+  const entry = /^(\d{6}) ([0-9a-f]{40,64}) 0\t/.exec(out(await git(repo, ["ls-files", "-s", "--", `:(literal)${rel}`], { readonly: true })));
   const r = await git(repo, ["rm", "--cached", "-q", "--", `:(literal)${rel}`]);
   if (!r.ok) return { ok: false, message: "Could not untrack: " + errText(r) };
   return withInverse(
     { ok: true, message: `${rel} is no longer tracked. The file is still on disk; commit to make it stick.` },
-    { kind: "guidance", message: `To track it again run: git add -- ${rel}` },
+    entry
+      ? { kind: "git-index", repo, path: rel, mode: entry[1]!, blob: entry[2]! }
+      : { kind: "guidance", message: `To track ${rel} again, run this in ${path.basename(repo)}:`, commands: [`git add -- ${rel}`] },
   );
+}
+
+const tildeOf = (p: string, home?: string) => {
+  const h = home ?? os.homedir();
+  return h && (p === h || p.startsWith(h + path.sep)) ? "~" + p.slice(h.length) : p;
+};
+export type Back = { ok: true; message: string } | { ok: false; message: string; commands?: string[] };
+
+/**
+ * Undo of git_untrack: the index entry back exactly as it was, only while the path is still
+ * untracked and its blob is still in the repo. `dry`: check only.
+ */
+export async function retrack(inv: { repo: string; path: string; mode: string; blob: string }, home?: string, dry = false): Promise<Back> {
+  const repo = await assertRepo(inv.repo, home);
+  const rel = await repoRelative(repo, inv.path);
+  const by = (why: string): Back => ({ ok: false, message: `${why} To track it again by hand:`, commands: [`git add -- ${inv.path}`] });
+  if (!rel || rel !== inv.path || !/^\d{6}$/.test(inv.mode) || !/^[0-9a-f]{40,64}$/.test(inv.blob)) return { ok: false, message: "The record of what was tracked is broken." };
+  if (out(await git(repo, ["ls-files", "--", `:(literal)${rel}`], { readonly: true }))) return { ok: false, message: `git tracks ${rel} again already.` };
+  if (!(await git(repo, ["cat-file", "-e", `${inv.blob}^{blob}`], { readonly: true })).ok) return by(`The version of ${rel} git had is gone.`);
+  if (await operationInProgress(repo)) return by("A merge or rebase is in progress, so wat left it.");
+  if (dry) return { ok: true, message: "" };
+  const r = await git(repo, ["update-index", "--add", "--cacheinfo", `${inv.mode},${inv.blob},${rel}`]);
+  if (!r.ok) return by(`git refused: ${errText(r)}.`);
+  return { ok: true, message: `git tracks ${rel} again.` };
+}
+
+/**
+ * Undo of gitignore_add: the line it appended taken out, only while .gitignore is exactly as wat
+ * left it. A .gitignore wat created goes again (emptied instead if it has been added to git since).
+ */
+export async function unignoreLine(inv: { repo: string; file: string; line: string; before: number; after: string }, home?: string, dry = false): Promise<Back> {
+  const repo = await assertRepo(inv.repo, home);
+  const file = path.join(repo, ".gitignore");
+  const name = tildeOf(file, home);
+  const by = (why: string): Back => ({ ok: false, message: `${why} To undo it by hand, delete the line ${inv.line} from ${name}.` });
+  if (inv.file !== file || typeof inv.line !== "string" || !Number.isInteger(inv.before) || inv.before < -1 || !/^[0-9a-f]{64}$/.test(inv.after)) return { ok: false, message: "The record of the line wat added is broken." };
+  const st = await fs.lstat(file).catch(() => null);
+  if (!st) return { ok: false, message: `${name} is gone, and the line with it.` };
+  if (!st.isFile()) return by(".gitignore isn't a plain file any more, so wat left it.");
+  const now = await fs.readFile(file);
+  if (createHash("sha256").update(now).digest("hex") !== inv.after || inv.before >= now.length) return by("You've changed .gitignore since, so wat left it.");
+  if (dry) return { ok: true, message: "" };
+  if (inv.before === -1) {
+    const tracked = (await git(repo, ["ls-files", "--error-unmatch", "--", ".gitignore"], { readonly: true })).ok;
+    if (tracked) await fs.writeFile(file, "");
+    else await fs.unlink(file);
+  } else {
+    await fs.truncate(file, inv.before);
+  }
+  return { ok: true, message: `Removed ${inv.line} from .gitignore.` };
 }
 
 export async function gitignoreAdd(args: { repo: string; pattern: string }, home?: string): Promise<ToolOutput<"gitignore_add">> {
@@ -468,10 +530,12 @@ export async function gitignoreAdd(args: { repo: string; pattern: string }, home
     return { ok: true, added: false, message: `${pattern} is already ignored.` };
   }
   const prefix = current === "" || current.endsWith("\n") ? "" : "\n";
+  const before = st ? (await fs.stat(file)).size : -1;
   await fs.appendFile(file, `${prefix}${pattern}\n`);
+  const after = createHash("sha256").update(await fs.readFile(file)).digest("hex");
   return withInverse(
     { ok: true, added: true, message: `Added ${pattern} to .gitignore.` },
-    { kind: "guidance", message: `Remove the line "${pattern}" from ${file} to undo.` },
+    { kind: "gitignore-line", repo, file, line: pattern, before, after },
   );
 }
 
@@ -529,7 +593,11 @@ export async function gitDeleteBranches(
   };
   if (!deleted.length) return result;
   return withInverse(result, args.remote
-    ? { kind: "guidance", message: "To restore a branch on origin run: " + restored.map((b) => `git push origin ${b.sha}:refs/heads/${b.name}`).join(" && ") }
+    ? {
+        kind: "guidance",
+        message: `Putting ${restored.length === 1 ? "a branch" : "branches"} back on origin is a push, so wat leaves it to you. In ${path.basename(repo)}, run:`,
+        commands: restored.map((b) => `git push origin ${b.sha}:refs/heads/${b.name}`),
+      }
     : { kind: "git-branches", repo, branches: restored });
 }
 
@@ -589,7 +657,7 @@ export async function gitPullRebase(args: { repo: string }, home?: string): Prom
   const yours = replayed ? ` and replayed your ${replayed} on top` : "";
   return withInverse(
     { ok: true, backupRef, pulled, replayed, message: `Pulled ${plural(pulled, "new commit")} from ${t.upstream}${yours}. The old state is kept at ${backupRef}.` },
-    { kind: "git-ref", repo, ref: backupRef, mode: "keep", expectHead: now },
+    { kind: "git-ref", repo, ref: backupRef, mode: "keep", expectHead: now, expectIndex: await indexTree(repo) },
   );
 }
 
@@ -609,6 +677,7 @@ export async function gitPush(args: { repo: string; commits: number }, home?: st
   const files = await git(repo, ["diff", "--name-only", "--no-renames", "--diff-filter=AM", "-z", t.upstream, "HEAD"], { readonly: true });
   const secrets = (files.ok ? files.stdout.split("\0") : []).filter((f) => f && looksSecretFile(f));
   if (secrets.length) return no(`Your commits add ${secrets.slice(0, 3).join(", ")}, and wat won't push secrets. Take ${secrets.length === 1 ? "it" : "them"} out of the commits first (wat undo my last commit).`, t.remote, branch);
+  const [was, pushedHead] = [out(await git(repo, ["rev-parse", "--verify", "-q", `${t.upstream}^{commit}`], { readonly: true })), await headSha(repo)];
   const r = await git(repo, ["push", "--porcelain", t.remote, `refs/heads/${t.branch}:${t.merge}`], { timeout: 120_000 });
   if (!r.ok) {
     const rejected = /\[rejected\]|non-fast-forward|fetch first|\[remote rejected\]/.test(`${r.stdout}\n${r.stderr}`);
@@ -616,6 +685,10 @@ export async function gitPush(args: { repo: string; commits: number }, home?: st
   }
   return withInverse(
     { ok: true, remote: t.remote, branch, pushed: ahead, message: `Pushed ${plural(ahead, "commit")} to ${t.upstream}.` },
-    { kind: "guidance", message: `A push can't be taken back from here: others may already have it. To undo it, revert the commits and push again.` },
+    {
+      kind: "guidance",
+      message: `A push can't be taken back: others may already have ${ahead === 1 ? "the commit" : "the commits"}. To undo what ${ahead === 1 ? "it" : "they"} changed, revert and push again, in ${path.basename(repo)}:`,
+      commands: [`git revert --no-edit ${was.slice(0, 7)}..${pushedHead.slice(0, 7)}`, "git push"],
+    },
   );
 }

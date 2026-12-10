@@ -5,6 +5,7 @@ import path from "node:path";
 import { FREE_PORT, type PortInfo, type ToolOutput } from "../specs.ts";
 import { getRoots } from "./allowlist.ts";
 import { mapLimit, run, sleep } from "./exec.ts";
+import { withInverse } from "./inverse.ts";
 
 export type LsofListener = { pid: number; command: string; uid: number; user: string; port: number; address: string };
 
@@ -276,6 +277,8 @@ export async function processKill(args: { pid: number; signal?: "SIGTERM" | "SIG
   const why = protectedReason(comm, command) ?? (exe ? protectedReason(exe, exe) : null);
   if (why) return no(`Refusing to stop ${path.basename(comm) || pid}: ${why}.`);
 
+  // Where it ran, for undo: a stopped process can't come back, but the command that started it can be run again.
+  const cwd = await processCwd(pid).catch(() => "");
   try {
     process.kill(pid, signal);
   } catch (e) {
@@ -291,7 +294,7 @@ export async function processKill(args: { pid: number; signal?: "SIGTERM" | "SIG
   }
   if (!gone) gone = await isZombieOrGone(pid);
   const name = path.basename(comm) || String(pid);
-  return {
+  const result = {
     ok: gone,
     pid,
     signal,
@@ -302,4 +305,5 @@ export async function processKill(args: { pid: number; signal?: "SIGTERM" | "SIG
         ? `${name} (pid ${pid}) ignored the polite stop and is still running. You can force it.`
         : `${name} (pid ${pid}) is still running after SIGKILL.`,
   };
+  return gone ? withInverse(result, { kind: "process", pid, name, cwd, command: command.slice(0, 400), at: Date.now() }) : result;
 }

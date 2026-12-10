@@ -117,4 +117,4 @@ export { findHistory, readHistory, type HistoryEntry } from "./history.ts";
 export { parseLsof, parsePs } from "./ports.ts";
 export { captureTerminal, copyToClipboard, sendToTerminal } from "./terminal.ts";
 export { satisfiesNode } from "./toolchain.ts";
-export { listActions, undoLast, type Action, type Inverse } from "./undo.ts";
+export { inRun, listActions, passUndo, planUndo, runUndo, undoLast, type Action, type Inverse, type UndoDone, type UndoPlan, type UndoStep } from "./undo.ts";

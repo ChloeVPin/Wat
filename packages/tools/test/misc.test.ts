@@ -101,15 +101,14 @@ describe("action log", () => {
 
     const actions = (await listActions()).slice(before);
     expect(actions.map((a) => a.tool)).toEqual(["gitignore_add"]);
-    expect(actions[0]).toMatchObject({ args: { repo, pattern: "API_TOKEN=[redacted:env]" }, inverse: { kind: "guidance" }, undone: false });
+    expect(actions[0]).toMatchObject({ args: { repo, pattern: "API_TOKEN=[redacted:env]" }, inverse: { kind: "gitignore-line" }, undone: false });
     expect(actions[0]!.id).toMatch(/^a_/);
     expect(Number.isNaN(Date.parse(actions[0]!.at))).toBe(false);
     expect(statSync(path.join(sb.watHome, "actions.jsonl")).mode & 0o077).toBe(0);
 
-    // guidance blocks (it is the most recent real change) …
-    expect(await undoLast()).toMatchObject({ ok: false, message: expect.stringMatching(/\.gitignore/) });
-    sh(repo, "git", "checkout", "-q", "--", ".");
-    sh(repo, "git", "clean", "-fdq");
+    // the most recent real change is undone first: the .gitignore wat made for that line goes again …
+    expect(await undoLast()).toMatchObject({ ok: true, message: expect.stringMatching(/from \.gitignore/) });
+    expect(existsSync(path.join(repo, ".gitignore"))).toBe(false);
 
     // … while a no-op action after a git action is passed over
     await tools.git_undo_commit({ repo, mode: "soft" });
@@ -135,7 +134,7 @@ describe("action log", () => {
     const headBefore = sh(repo, "git", "rev-parse", "HEAD");
     const { logAction } = await import("../src/node/undo.ts");
     await logAction("git_discard_last", { repo }, { kind: "git-ref", repo, ref: "refs/heads/main; rm -rf /", mode: "ff" });
-    expect(await undoLast()).toMatchObject({ ok: false, message: expect.stringMatching(/not one of wat's/) });
+    expect(await undoLast()).toMatchObject({ ok: false, message: expect.stringMatching(/isn't one of wat's/) });
     const outside = makeRepo(path.join(sb.base, "elsewhere3"), "x");
     await logAction("git_discard_last", { repo: outside }, { kind: "git-ref", repo: outside, ref: "refs/wat/backup/1", mode: "ff" });
     expect(await undoLast()).toMatchObject({ ok: false, message: expect.stringMatching(/outside/) });

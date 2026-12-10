@@ -67,7 +67,8 @@ describe("port_owner + process_kill round trip", () => {
     expect(await tools.port_owner({ port })).toEqual({ port, free: true, pid: 0, command: "", cwd: "", project: "", startedAt: "", uptimeSec: 0, rssBytes: 0, user: "", isDocker: false });
 
     const last = (await listActions()).at(-1)!;
-    expect(last).toMatchObject({ tool: "process_kill", args: { pid: child.pid }, inverse: { kind: "guidance" } });
+    // undo can't bring it back; with no shell history of what started it, it says so and gives the command
+    expect(last).toMatchObject({ tool: "process_kill", args: { pid: child.pid }, inverse: { kind: "process", pid: child.pid, cwd: path.join(cwd, "src"), command: expect.stringContaining("createServer") } });
     expect(await undoLast()).toMatchObject({ ok: false, message: expect.stringMatching(/can't be brought back/) });
 
     // already gone
