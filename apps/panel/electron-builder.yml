@@ -63,7 +63,7 @@ mac:
     LSUIElement: true
     # Reading a terminal's output and typing a rerun into it (iTerm2, Terminal), moving the
     # terminal aside, and the Trash all go through Apple Events.
-    NSAppleEventsUsageDescription: wat reads your terminal's last output and types a rerun into it, only when you ask.
+    NSAppleEventsUsageDescription: wat reads your terminal's last output and types a rerun into it when you ask, moves the terminal's window aside for its panel, and asks Finder to move things to the Trash.
 dmg:
   title: wat ${version}
   contents:
