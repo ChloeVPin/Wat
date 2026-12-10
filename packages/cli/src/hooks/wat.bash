@@ -1,6 +1,8 @@
 # wat shell hook (bash) -- install with:  eval "$(wat init bash)"
 # Records each interactive command as one JSON line in $WAT_HOME/history.jsonl.
 # Pure builtins on the hot path (one subshell for `history 1`); never runs node.
+# A failed command also nudges the running wat app over 127.0.0.1 (bash's own
+# /dev/tcp, no fork); WAT_NUDGE=0 turns it off.
 
 __wat_json_escape() { # $1 -> REPLY (JSON string body, without the quotes)
   local s=$1 i c h
@@ -42,6 +44,30 @@ __wat_now_ms() { # -> __wat_now (epoch milliseconds)
       ;;
     *) __wat_now=$(command date +%s)000 ;;
   esac
+}
+
+__wat_nudge() { # $1 = WAT_HOME, $2 = exit status, $3 = history id, $4 = command line
+  [[ ${WAT_NUDGE-} != 0 ]] || return 0
+  case $2 in 0 | 130 | 141 | 146 | 148) return 0 ;; esac
+  # Exit 1 from a test or a search is an answer, not a failure.
+  case ${4%%[[:space:]]*} in
+    grep | egrep | fgrep | rg | ag | ack | diff | cmp | test | '[' | '[[' | false | which | type | command | pgrep | pidof | man) [[ $2 != 1 ]] || return 0 ;;
+    wat) return 0 ;;
+  esac
+  local re='\|&?[[:space:]]*wat([[:space:]]|$)' rt=$1/runtime.json json= port token body
+  [[ ! $4 =~ $re ]] || return 0
+  [[ -f $rt ]] || return 0
+  IFS= read -r json <"$rt" 2>/dev/null
+  re='"port":([0-9]{1,5})[,}]'
+  [[ $json =~ $re ]] || return 0
+  port=${BASH_REMATCH[1]}
+  re='"token":"([A-Za-z0-9._~-]+)"'
+  [[ $json =~ $re ]] || return 0
+  token=${BASH_REMATCH[1]}
+  body="{\"id\":\"$3\",\"exit\":$2}"
+  { printf 'POST /nudge HTTP/1.1\r\nHost: 127.0.0.1:%s\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s' \
+    "$port" "$token" "${#body}" "$body" >"/dev/tcp/127.0.0.1/$port"; } 2>/dev/null
+  return 0
 }
 
 __wat_begin() { # $1 = command line as typed
@@ -100,7 +126,7 @@ __wat_preexec() { # DEBUG trap: act on the first command after a prompt only
 }
 
 __wat_write() { # $1 = exit status
-  local dir=${WAT_HOME:-$HOME/.wat} file dur cmd cwd tty=null pane=null n
+  local dir=${WAT_HOME:-$HOME/.wat} file dur cmd cwd tty=null pane=null n id
   file=$dir/history.jsonl
   if [[ ! -d $dir ]]; then
     command mkdir -p "$dir" 2>/dev/null || return 0
@@ -110,12 +136,13 @@ __wat_write() { # $1 = exit status
   [[ -n $__wat_start ]] || __wat_start=$((__wat_now - (SECONDS - __wat_seconds) * 1000))
   dur=$((__wat_now - __wat_start))
   ((dur >= 0)) || dur=0
+  id=h_${__wat_now}_$RANDOM
   __wat_json_escape "$__wat_cmd"; cmd=$REPLY
   __wat_json_escape "$__wat_cwd"; cwd=$REPLY
   if [[ -n ${__wat_tty-} ]]; then __wat_json_escape "$__wat_tty"; tty="\"$REPLY\""; fi
   if [[ -n ${TMUX_PANE-} ]]; then __wat_json_escape "$TMUX_PANE"; pane="\"$REPLY\""; fi
-  { printf '{"id":"h_%s_%s","cmd":"%s","cwd":"%s","exit":%d,"started":%s,"duration":%s,"tty":%s,"tmuxPane":%s}\n' \
-    "$__wat_now" "$RANDOM" "$cmd" "$cwd" "$1" "$__wat_start" "$dur" "$tty" "$pane" >>"$file"; } 2>/dev/null
+  { printf '{"id":"%s","cmd":"%s","cwd":"%s","exit":%d,"started":%s,"duration":%s,"tty":%s,"tmuxPane":%s}\n' \
+    "$id" "$cmd" "$cwd" "$1" "$__wat_start" "$dur" "$tty" "$pane" >>"$file"; } 2>/dev/null
   # Trim to the last 200 lines, but only look every 100 writes and only cut past 400.
   if ((++__wat_writes >= 100)); then
     __wat_writes=0
@@ -124,6 +151,7 @@ __wat_write() { # $1 = exit status
       command tail -n 200 "$file" >"$file.$$.tmp" 2>/dev/null && command mv -f "$file.$$.tmp" "$file" 2>/dev/null
     fi
   fi
+  [[ $1 == 0 ]] || __wat_nudge "$dir" "$1" "$id" "$__wat_cmd"
 }
 
 __wat_precmd() {

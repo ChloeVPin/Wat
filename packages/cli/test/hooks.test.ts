@@ -1,8 +1,9 @@
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { bashHook } from "../src/hooks/bash.ts";
+import { fishHook } from "../src/hooks/fish.ts";
 import { zshHook } from "../src/hooks/zsh.ts";
 import { CLI, HOOK_DIR, cleanEnv, cleanupTmp, fakeApp, has, tmpDir } from "./helpers.ts";
 
@@ -161,9 +162,9 @@ function sharedHookTests(shell: Shell): void {
   it("adds well under 5 ms per prompt", () => {
     // 300 full record cycles (preexec bookkeeping + JSON line + append) inside one shell.
     const begin = shell === "bash" ? '__wat_begin "$c"' : '__wat_preexec "$c"';
-    const end = shell === "bash" ? "__wat_write 1" : "(exit 1); __wat_precmd";
+    const end = shell === "bash" ? "__wat_write 1" : "one; __wat_precmd"; // no subshell: `(exit 1)` would time a fork
     const now = shell === "bash" ? '${EPOCHREALTIME/[.,]/}' : '${${EPOCHREALTIME/[.,]/}[1,16]}';
-    const prog = `. "$HOOK"; ${shell === "zsh" ? "zmodload zsh/datetime;" : ""} __wat_writes=0
+    const prog = `. "$HOOK"; ${shell === "zsh" ? "zmodload zsh/datetime; one() { return 1 };" : ""} __wat_writes=0
 c='npm run dev -- --port "3000" && echo \\done'
 t0=${now}
 i=0; while (( i++ < 300 )); do ${begin}; ${end}; done
@@ -173,6 +174,8 @@ echo $(( (t1 - t0) / 300 ))`;
     const r = spawnSync(shell, ["-c", prog], { encoding: "utf8", env: cleanEnv({ HOOK: join(HOOK_DIR, `wat.${shell}`), WAT_HOME: home }) });
     expect(r.stderr).toBe("");
     const micros = Number(r.stdout.trim());
+    // eslint-disable-next-line no-console
+    console.log(`[cost] ${shell}: one command recorded in ${micros} µs`);
     expect(readFileSync(join(home, "history.jsonl"), "utf8").trim().split("\n").length).toBeGreaterThanOrEqual(200);
     expect(micros).toBeGreaterThan(0);
     expect(micros).toBeLessThan(2000);
@@ -319,6 +322,342 @@ describe.skipIf(!has("tmux"))("end to end in tmux: hook → wat → app", () => 
       // The hook recorded the same tty/pane the CLI reported.
       const first = JSON.parse(readFileSync(join(watHome, "history.jsonl"), "utf8").split("\n").find((l) => l.includes("dir-for-wat"))!) as Record<string, unknown>;
       expect(first).toMatchObject({ id: ctx.historyId, tty: ctx.tty, tmuxPane: ctx.tmuxPane });
+    } finally {
+      tmux("kill-server");
+      await app.close();
+    }
+  });
+});
+
+// ── Real interactive shells in tmux: fish (which needs a terminal), and the failure nudge in all three ──
+
+type AnyShell = Shell | "fish";
+const shells = (["bash", "zsh", "fish"] as const).filter((s) => has(s));
+let socketSeq = 0;
+
+interface TmuxSession extends Session {
+  pane: string;
+  /** Everything the terminal showed, for checking that the hook stayed silent. */
+  screen: string;
+}
+
+/** Starts `shell` in a fresh tmux server, loads the hook with `wat init`, types `lines`, waits for them all. */
+async function tmuxSession(
+  shell: AnyShell,
+  lines: string[],
+  opts: { env?: Record<string, string>; watHome?: string; prelude?: string[]; settle?: () => boolean } = {},
+): Promise<TmuxSession> {
+  const home = tmpDir();
+  const watHome = opts.watHome ?? join(home, "dot wat");
+  const sock = `wat-hk-${shell}-${process.pid}-${socketSeq++}`;
+  const env = cleanEnv({
+    HOME: home, WAT_HOME: watHome, HISTFILE: join(home, "hist"), LC_ALL: UTF8, PS1: "$ ",
+    XDG_CONFIG_HOME: join(home, ".config"), XDG_DATA_HOME: join(home, ".local", "share"), XDG_CACHE_HOME: join(home, ".cache"),
+    ...opts.env,
+  });
+  const tmux = (...args: string[]) => spawnSync("tmux", ["-L", sock, "-f", "/dev/null", ...args], { encoding: "utf8", env });
+  const start = { bash: "bash --norc --noprofile -i", zsh: "zsh -f -i", fish: "fish --no-config" }[shell];
+  const init = shell === "fish" ? `node '${CLI}' init fish | source` : `eval "$(node '${CLI}' init ${shell})"`;
+  try {
+    expect(tmux("new-session", "-d", "-s", "t", "-x", "200", "-y", "50", "-c", home, start).status).toBe(0);
+    const pane = tmux("display-message", "-p", "-t", "t", "#{pane_id}").stdout.trim();
+    const done = join(home, ".typed");
+    for (const line of [...(opts.prelude ?? []), init, ...lines, ` touch '${done}'`]) {
+      tmux("send-keys", "-t", "t", "-l", "--", line);
+      tmux("send-keys", "-t", "t", "Enter");
+    }
+    for (let i = 0; i < 150 && !(existsSync(done) && (opts.settle?.() ?? true)); i++) await new Promise((r) => setTimeout(r, 100));
+    const screen = tmux("capture-pane", "-p", "-J", "-S", "-200", "-t", "t").stdout;
+    if (!existsSync(done)) throw new Error(`${shell} never finished typing\n--- pane ---\n${screen}`);
+    const file = join(watHome, "history.jsonl");
+    const raw = existsSync(file) ? readFileSync(file, "utf8") : "";
+    const entries = raw.split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+    return { home, watHome, entries, raw, stderr: "", pane, screen };
+  } finally {
+    tmux("kill-server");
+  }
+}
+
+const FISH_NASTY = [
+  `echo "double \\"quoted\\"" 'single'`,
+  `echo back\\\\slash C:\\\\dir`,
+  `echo $HOME (echo sub) "$PATH[1]"`,
+  `echo ✓ 日本語 émoji 🙂`,
+  `printf '%s\\n' '{"json": [1, 2]}'`,
+  `echo "a;b|c&d" > /dev/null 2>&1 < /dev/null; false`,
+];
+
+describe.skipIf(!has("fish") || !has("tmux"))("fish hook (executed in a real interactive fish, in tmux)", () => {
+  it("is the same text the CLI prints", () => {
+    const printed = spawnSync(process.execPath, [CLI, "init", "fish"], { encoding: "utf8" }).stdout;
+    expect(printed).toBe(fishHook);
+    expect(printed).toBe(readFileSync(join(HOOK_DIR, "wat.fish"), "utf8"));
+  });
+
+  it("passes a syntax check", () => {
+    const r = spawnSync("fish", ["-n", join(HOOK_DIR, "wat.fish")], { encoding: "utf8" });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+  });
+
+  it("JSON-escapes every control character, quotes, backslashes and unicode", () => {
+    let nasty = "";
+    for (let i = 1; i < 128; i++) nasty += String.fromCharCode(i);
+    nasty += ' "q" \\ \\\\ \\n $x `y` ✓ 日本語 🙂 \u00e9 </script> & %s %d \\u0041';
+    const r = spawnSync("fish", ["--no-config", "-c", `source "$HOOK"; __wat_json_escape "$NASTY"; printf '"%s"' "$__wat_reply"`], {
+      encoding: "utf8",
+      env: cleanEnv({ HOOK: join(HOOK_DIR, "wat.fish"), NASTY: nasty, LC_ALL: UTF8 }),
+    });
+    expect(r.stderr).toBe("");
+    // eslint-disable-next-line no-control-regex
+    expect(r.stdout).not.toMatch(/[\x00-\x1f\x7f]/);
+    expect(JSON.parse(r.stdout)).toBe(nasty);
+  });
+
+  it("records one valid JSON line per command, with exit codes, durations, tty, pane and the directory it ran in", async () => {
+    const s = await tmuxSession("fish", [...FISH_NASTY, "sh -c 'exit 42'", "sleep 0.3", "mkdir sub; and cd sub", "false", "sh -c 'kill -9 $$'"]);
+    expect(s.entries.map((e) => e.cmd)).toEqual([...FISH_NASTY, "sh -c 'exit 42'", "sleep 0.3", "mkdir sub; and cd sub", "false", "sh -c 'kill -9 $$'"]);
+    for (const e of s.entries) {
+      expect(Object.keys(e)).toEqual(["id", "cmd", "cwd", "exit", "started", "duration", "tty", "tmuxPane"]);
+      expect(e.id).toMatch(/^h_\d{13}_\d+$/);
+      expect(Math.abs((e.started as number) - Date.now())).toBeLessThan(60_000);
+      expect(e.tty).toMatch(/^\/dev\//);
+      expect(e.tmuxPane).toBe(s.pane);
+    }
+    const tail = s.entries.slice(FISH_NASTY.length);
+    expect(tail.map((e) => e.exit)).toEqual([42, 0, 0, 1, 137]);
+    expect(tail[1]!.duration).toBeGreaterThanOrEqual(250);
+    expect(tail[1]!.duration).toBeLessThan(5000);
+    expect(tail[2]!.cwd).not.toMatch(/sub$/);
+    expect(tail[3]!.cwd).toMatch(/\/sub$/);
+    expect(s.entries[FISH_NASTY.length - 1]!.exit).toBe(1);
+    expect(s.entries[0]!.exit).toBe(0);
+  });
+
+  it("does not record commands that start with a space, or empty lines; stays silent; installs once", async () => {
+    const s = await tmuxSession("fish", ["echo one", " echo SECRET-TOKEN", "", "   ", `node '${CLI}' init fish | source`, "echo one", "echo two"]);
+    expect(s.raw).not.toMatch(/SECRET/);
+    // The second `init fish | source` is not recorded (like the eval line in zsh and bash), and nothing twice.
+    expect(s.entries.map((e) => e.cmd)).toEqual(["echo one", "echo one", "echo two"]);
+    expect(statSync(s.watHome).mode & 0o777).toBe(0o700);
+    expect(s.screen).not.toMatch(/__wat|fish: |Unknown command/);
+  });
+
+  it("stays silent when WAT_HOME cannot be created", async () => {
+    const s = await tmuxSession("fish", ["echo fine"], { watHome: "/dev/null/nope" });
+    expect(s.screen).toMatch(/fine/);
+    expect(s.screen).not.toMatch(/nope|Not a directory|history\.jsonl|__wat/i);
+  });
+
+  it("exports WAT_PENDING_CMD only for lines that mention wat, and WAT_SHELL_HOOK", async () => {
+    const s = await tmuxSession("fish", [
+      `echo hi | sh -c 'cat >/dev/null; echo "[$WAT_PENDING_CMD]" > p1' # | wat`,
+      `sh -c 'echo "[\${WAT_PENDING_CMD-unset}]" > p2'`,
+      `sh -c 'echo "[$WAT_SHELL_HOOK]" > p3'`,
+    ]);
+    expect(readFileSync(join(s.home, "p1"), "utf8")).toBe(`[${s.entries[0]!.cmd as string}]\n`);
+    expect(readFileSync(join(s.home, "p2"), "utf8")).toBe("[unset]\n");
+    expect(readFileSync(join(s.home, "p3"), "utf8")).toBe("[fish]\n");
+  });
+
+  it("trims history.jsonl to the last 200 lines once it is over 400", async () => {
+    const home = tmpDir();
+    const old = Array.from({ length: 450 }, (_, i) => JSON.stringify({ id: `h_old_${i}`, cmd: `old ${i}` }));
+    writeFileSync(join(home, "history.jsonl"), old.join("\n") + "\n");
+    const s = await tmuxSession("fish", ["echo newest"], { watHome: home });
+    expect(s.entries).toHaveLength(200);
+    expect(s.entries.at(-1)!.cmd).toBe("echo newest");
+  });
+
+  it("does nothing in a non-interactive shell", () => {
+    const home = tmpDir();
+    const r = spawnSync("fish", ["--no-config", "-c", `node '${CLI}' init fish | source; echo ok; set -q WAT_SHELL_HOOK; and echo hooked; functions -q __wat_postexec; and echo handler`], {
+      encoding: "utf8",
+      env: cleanEnv({ WAT_HOME: join(home, "w") }),
+    });
+    expect(r.stdout).toBe("ok\n");
+    expect(existsSync(join(home, "w"))).toBe(false);
+  });
+
+  it("adds well under 5 ms per prompt", () => {
+    const home = tmpDir();
+    const prog = `source "$HOOK"; set -g __wat_writes; set -g __wat_tty /dev/pts/0; set -g __wat_clock 1
+set -g CMD_DURATION 12
+set -l c 'npm run dev -- --port "3000"; and echo \\\\done'
+set -l t0 (date +%s%N)
+for i in (seq 300); __wat_begin $c; __wat_end 1 $c; end
+set -l t1 (date +%s%N)
+math --scale 0 "($t1 - $t0) / 300 / 1000"`;
+    const r = spawnSync("fish", ["--no-config", "-c", prog], { encoding: "utf8", env: cleanEnv({ HOOK: join(HOOK_DIR, "wat.fish"), WAT_HOME: home }) });
+    expect(r.stderr).toBe("");
+    const micros = Number(r.stdout.trim());
+    // eslint-disable-next-line no-console
+    console.log(`[cost] fish: one command recorded in ${micros} µs`);
+    expect(readFileSync(join(home, "history.jsonl"), "utf8").trim().split("\n").length).toBeGreaterThanOrEqual(200);
+    expect(micros).toBeGreaterThan(0);
+    expect(micros).toBeLessThan(2000);
+  });
+});
+
+describe.skipIf(!has("tmux"))("failure nudge (real shells in tmux → fake app)", () => {
+  const optOut: Record<AnyShell, string> = { bash: "export WAT_NUDGE=0", zsh: "export WAT_NUDGE=0", fish: "set -gx WAT_NUDGE 0" };
+
+  it.each(shells)("%s: a failed command nudges the app once; answers, Ctrl-C and opt-out do not", async (shell) => {
+    const app = await fakeApp();
+    const watHome = join(tmpDir(), "w");
+    try {
+      mkdirSync(watHome, { recursive: true, mode: 0o700 });
+      app.writeRuntime(watHome);
+      const nudges = () => app.seen.filter((x) => x.url === "/nudge");
+      const s = await tmuxSession(shell, [
+        "ls /no/such/dir-for-nudge",
+        "grep zzz-not-there /etc/hostname",
+        "true",
+        "sh -c 'exit 130'",
+        "sh -c 'exit 3'",
+        optOut[shell],
+        "sh -c 'exit 4'",
+      ], { watHome, settle: () => nudges().length >= 2 });
+      await new Promise((r) => setTimeout(r, 300)); // anything late would show up here
+      const failed = s.entries.filter((e) => e.exit !== 0);
+      expect(failed.map((e) => e.exit)).toEqual([2, 1, 130, 3, 4]);
+      expect(nudges().map((n) => n.body)).toEqual([
+        { id: failed[0]!.id, exit: 2 },
+        { id: failed[3]!.id, exit: 3 },
+      ]);
+      for (const n of nudges()) {
+        expect(n.method).toBe("POST");
+        expect(n.auth).toBe(`Bearer ${app.token}`);
+      }
+      expect(app.seen.filter((x) => x.url !== "/nudge")).toEqual([]);
+      expect(s.screen).not.toMatch(/__wat|refused|ztcp|dev\/tcp|curl:|Job \d/);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it.each(shells)("%s: decides like this (direct calls)", async (shell) => {
+    const app = await fakeApp();
+    const home = tmpDir();
+    app.writeRuntime(home);
+    const calls = [
+      ["2", "npm test"], // yes
+      ["1", "grep x y"], // an answer
+      ["2", "grep x y"], // grep's real error
+      ["7", "npm test 2>&1 | wat"], // that is wat itself
+      ["7", "npm test |& wat why"],
+      ["2", "wat why"],
+      ["148", "vim notes"], // Ctrl-Z
+      ["141", "yes | head"], // SIGPIPE
+      ["1", "[ -f x ]"],
+      ["1", "make"],
+    ];
+    const prog = calls.map(([code, line], i) => `__wat_nudge "$WAT_HOME" ${code} h_1_${i} '${line}'`).join("; ");
+    const pre = shell === "fish" ? "source $HOOK; set -g __wat_curl 1; " : '. "$HOOK"; ';
+    const r = spawnSync(shell, shell === "fish" ? ["--no-config", "-c", pre + prog] : ["-c", pre + prog], { encoding: "utf8", env: cleanEnv({ HOOK: join(HOOK_DIR, `wat.${shell}`), WAT_HOME: home }) });
+    expect(r.stderr).toBe("");
+    for (let i = 0; i < 30 && app.seen.length < 3; i++) await new Promise((res) => setTimeout(res, 100));
+    await new Promise((res) => setTimeout(res, 200));
+    await app.close();
+    expect(app.seen.map((x) => (x.body as { id: string }).id).sort()).toEqual(["h_1_0", "h_1_2", "h_1_9"]);
+  });
+
+  it.each(shells)("%s: stays silent and quick with no app, or a stale runtime.json", async (shell) => {
+    const watHome = join(tmpDir(), "w");
+    mkdirSync(watHome, { recursive: true, mode: 0o700 });
+    // A port nothing listens on: grab one, then close it.
+    const net = await import("node:net");
+    const port = await new Promise<number>((r) => {
+      const srv = net.createServer().listen(0, "127.0.0.1", () => {
+        const p = (srv.address() as { port: number }).port;
+        srv.close(() => r(p));
+      });
+    });
+    const s1 = await tmuxSession(shell, ["ls /no/such/one"], { watHome });
+    writeFileSync(join(watHome, "runtime.json"), JSON.stringify({ port, token: "tok", pid: 1 }), { mode: 0o600 });
+    const s2 = await tmuxSession(shell, ["ls /no/such/two"], { watHome });
+    for (const s of [s1, s2]) expect(s.screen).not.toMatch(/__wat|refused|ztcp|dev\/tcp|curl:|Job \d/);
+    expect(s2.entries.map((e) => e.exit)).toEqual([2, 2]);
+  });
+});
+
+describe("failure nudge cost", () => {
+  /** Average microseconds per failed-command record (history line + nudge) with the app listening. */
+  async function measure(shell: AnyShell, runtime: boolean): Promise<{ micros: number; nudges: number }> {
+    const app = await fakeApp();
+    const home = tmpDir();
+    if (runtime) app.writeRuntime(home);
+    const hook = join(HOOK_DIR, `wat.${shell}`);
+    const n = 100;
+    const prog =
+      shell === "fish"
+        ? `source "$HOOK"; set -g __wat_writes; set -g __wat_tty /dev/pts/0; set -g __wat_clock 1; set -g __wat_curl 1; set -g CMD_DURATION 5
+set -l t0 (date +%s%N); for i in (seq ${n}); __wat_begin 'ls /nope'; __wat_end 2 'ls /nope'; end; set -l t1 (date +%s%N)
+math --scale 0 "($t1 - $t0) / ${n} / 1000"`
+        : shell === "bash"
+          ? `. "$HOOK"; __wat_writes=0; c='ls /nope'; t0=\${EPOCHREALTIME/[.,]/}; i=0; while (( i++ < ${n} )); do __wat_begin "$c"; __wat_write 2; done; t1=\${EPOCHREALTIME/[.,]/}; echo $(( (t1 - t0) / ${n} ))`
+          : `. "$HOOK"; zmodload zsh/datetime; __wat_writes=0; c='ls /nope'; two() { return 2 }; t0=\${\${EPOCHREALTIME/[.,]/}[1,16]}; i=0; while (( i++ < ${n} )); do __wat_preexec "$c"; two; __wat_precmd; done; t1=\${\${EPOCHREALTIME/[.,]/}[1,16]}; echo $(( (t1 - t0) / ${n} ))`;
+    const out = await new Promise<string>((resolve, reject) => {
+      const child = spawn(shell, shell === "fish" ? ["--no-config", "-c", prog] : ["-c", prog], { env: cleanEnv({ HOOK: hook, WAT_HOME: home }), stdio: ["ignore", "pipe", "pipe"] });
+      let o = "";
+      let e = "";
+      child.stdout.on("data", (c: Buffer) => (o += c));
+      child.stderr.on("data", (c: Buffer) => (e += c));
+      child.on("error", reject);
+      child.on("close", () => (e ? reject(new Error(e)) : resolve(o)));
+    });
+    if (runtime) for (let i = 0; i < 50 && app.seen.length < n; i++) await new Promise((r) => setTimeout(r, 100));
+    await app.close();
+    return { micros: Number(out.trim()), nudges: app.seen.filter((x) => x.url === "/nudge").length };
+  }
+
+  it.each(shells)("%s: under 5 ms per failed command, every nudge delivered", async (shell) => {
+    const live = await measure(shell, true);
+    const none = await measure(shell, false);
+    // eslint-disable-next-line no-console
+    console.log(`[cost] ${shell}: failed command with app ${live.micros} µs, without app ${none.micros} µs`);
+    expect(live.nudges).toBe(100);
+    expect(none.nudges).toBe(0);
+    expect(live.micros).toBeGreaterThan(0);
+    expect(live.micros).toBeLessThan(5000);
+    expect(none.micros).toBeLessThan(5000);
+  });
+});
+
+describe.skipIf(!has("tmux") || !has("fish"))("end to end in tmux: fish hook → wat → app", () => {
+  it("fish", async () => {
+    const app = await fakeApp();
+    const home = tmpDir();
+    const watHome = join(home, ".wat");
+    const sock = `wat-e2e-fish-${process.pid}`;
+    const env = cleanEnv({ HOME: home, WAT_HOME: watHome, LC_ALL: UTF8, XDG_CONFIG_HOME: join(home, ".config"), XDG_DATA_HOME: join(home, ".local", "share") });
+    const tmux = (...args: string[]) => spawnSync("tmux", ["-L", sock, "-f", "/dev/null", ...args], { encoding: "utf8", env });
+    const type = (line: string): void => {
+      tmux("send-keys", "-t", "e2e", "-l", "--", line);
+      tmux("send-keys", "-t", "e2e", "Enter");
+    };
+    const until = async (what: string, ok: () => boolean): Promise<void> => {
+      for (let i = 0; i < 100; i++) {
+        if (ok()) return;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      throw new Error(`timed out waiting for ${what}\n--- pane ---\n${tmux("capture-pane", "-p", "-t", "e2e").stdout}`);
+    };
+    try {
+      expect(tmux("new-session", "-d", "-s", "e2e", "-x", "140", "-y", "40", "-c", home, "fish --no-config").status).toBe(0);
+      type(`function wat; node '${CLI}' $argv; end`);
+      type("wat init fish | source");
+      type("function fish_prompt; echo -n 'demo> '; end");
+      type("ls /no/such/dir-for-wat");
+      await until("the hook to record ls", () => existsSync(join(watHome, "history.jsonl")) && /dir-for-wat/.test(readFileSync(join(watHome, "history.jsonl"), "utf8")));
+      app.writeRuntime(watHome);
+      type("wat why did that fail");
+      await until("POST /ask", () => app.seen.some((s) => s.url === "/ask"));
+      const ctx = (app.seen.find((s) => s.url === "/ask")!.body as { question: string; context: Record<string, unknown> }).context;
+      expect(ctx).toMatchObject({ cmd: "ls /no/such/dir-for-wat", exit: 2, outputSource: "tmux" });
+      expect(ctx.output).toMatch(/^demo> ls \/no\/such\/dir-for-wat\n/);
+      expect(ctx.output).toMatch(/No such file or directory$/);
+      expect(ctx.output).not.toMatch(/wat why/);
     } finally {
       tmux("kill-server");
       await app.close();

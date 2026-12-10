@@ -38,7 +38,11 @@ describe("wat (ask)", () => {
     const r = await runCli([], { env, cwd });
     expect(r.code).toBe(0);
     expect(r.stdout).toBe("wat → panel\n");
-    expect(r.stderr).toBe("tip: pipe output for full context — cmd 2>&1 | wat\n");
+    // Honest: it could not read this terminal, says what the panel does know, and how to send the rest.
+    expect(r.stderr).toBe(
+      "wat: can't read this terminal's output, so the panel only knows `npm run dev` failed (exit 1).\n" +
+        "     For the full output:  npm run dev 2>&1 | wat   or   wat run -- npm run dev\n",
+    );
     expect(asks()).toHaveLength(1);
     const body = asks()[0]!.body as { question: unknown; context: Record<string, unknown> };
     expect(asks()[0]!.auth).toBe(`Bearer ${app.token}`);
@@ -207,7 +211,7 @@ describe("other commands", () => {
     const before = await runCli(["status"], { env });
     expect(before.code).toBe(0);
     expect(before.stdout).toMatch(/app: {3}reachable \(pid \d+, port \d+\)/);
-    expect(before.stdout).toMatch(/hook: {2}not installed — add to your ~\/\.(zsh|bash)rc: {2}eval "\$\(wat init (zsh|bash)\)"/);
+    expect(before.stdout).toMatch(/hook: {2}not installed — run {2}wat setup {2}\(or add {2}(eval "\$\(wat init (zsh|bash)\)"|wat init fish \| source) {2}in ~\/\S+\)/);
     expect(before.stdout).toMatch(/last: {2}nothing recorded yet/);
 
     writeFileSync(
@@ -228,7 +232,7 @@ describe("other commands", () => {
     expect(r.code).toBe(1); // hook is not installed in this sandbox
     expect(r.stdout).toMatch(/FAIL {2}shell hook not installed/);
     expect(r.stdout).toMatch(/ok {4}wat app reachable on 127\.0\.0\.1:\d+/);
-    expect(r.stdout).toMatch(/output capture:/);
+    expect(r.stdout).toMatch(/output capture here:/);
     expect(r.stdout).toMatch(/cmd 2>&1 \| wat/);
     expect(r.stdout).toMatch(/1 problem found/);
 
@@ -252,10 +256,83 @@ describe("other commands", () => {
     expect(zsh.stdout).toMatch(/add-zsh-hook precmd __wat_precmd/);
     const bash = await runCli(["init", "bash"], { env });
     expect(bash.stdout).toMatch(/PROMPT_COMMAND/);
-    const bad = await runCli(["init"], { env });
-    expect(bad.code).toBe(1);
-    expect(bad.stderr).toMatch(/usage: wat init zsh\|bash/);
+    const fish = await runCli(["init", "fish"], { env });
+    expect(fish.stdout).toMatch(/--on-event fish_postexec/);
+    // Bare `wat init` explains; into a pipe or an eval it writes nothing that could run.
+    const bare = await runCli(["init"], { env: { ...env, SHELL: "/bin/zsh" } });
+    expect(bare.code).toBe(1);
+    expect(bare.stdout).toBe("");
+    expect(bare.stderr).toMatch(/^Add this line to ~\/\.zshrc:\n\n {2}eval "\$\(wat init zsh\)"\n/);
+    expect(bare.stderr).toMatch(/wat setup/);
     expect(existsSync(join(home, "history.jsonl"))).toBe(false);
     expect(app.seen).toHaveLength(0);
+  });
+});
+
+describe("honest about missing output", () => {
+  const write = (e: Record<string, unknown>) => writeFileSync(join(home, "history.jsonl"), JSON.stringify({ id: "h_1_1", cwd: "/x", started: 1, duration: 1, tty: null, tmuxPane: null, ...e }) + "\n");
+
+  it("names the terminal and its fix when a reader fails (kitty with remote control off)", async () => {
+    write({ cmd: "go test ./...", exit: 1 });
+    const bin = tmpDir();
+    writeFileSync(join(bin, "kitty"), "#!/bin/sh\necho 'Error: Remote control is disabled. Add allow_remote_control to your kitty.conf' >&2\nexit 1\n", { mode: 0o755 });
+    const r = await runCli([], { env: { ...env, KITTY_WINDOW_ID: "3", PATH: `${bin}:${env.PATH}` } });
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(
+      "wat: kitty remote control is off, so the panel only knows `go test ./...` failed (exit 1).\n" +
+        "     For the full output:  go test ./... 2>&1 | wat   or   wat run -- go test ./...\n" +
+        "     To read it next time: add  allow_remote_control yes  to kitty.conf, then restart kitty\n",
+    );
+    expect((asks()[0]!.body as { context: Record<string, unknown> }).context).toMatchObject({ output: null, outputSource: "none" });
+  });
+
+  it("reads kitty's scrollback when it can, and sends only the last command's output", async () => {
+    write({ cmd: "go test ./...", exit: 1 });
+    const bin = tmpDir();
+    const args = join(bin, "args");
+    writeFileSync(join(bin, "kitty"), `#!/bin/sh\necho "$@" > '${args}'\nprintf '$ ls\\na b\\n$ go test ./...\\n--- FAIL: TestX\\n$ wat\\n'\n`, { mode: 0o755 });
+    const r = await runCli([], { env: { ...env, KITTY_WINDOW_ID: "3", PATH: `${bin}:${env.PATH}` } });
+    expect(r.stderr).toBe("");
+    expect(readFileSync(args, "utf8")).toBe("@ get-text --extent all --match id:3\n");
+    expect((asks()[0]!.body as { context: Record<string, unknown> }).context).toMatchObject({ output: "$ go test ./...\n--- FAIL: TestX", outputSource: "kitty" });
+  });
+
+  it("uses a placeholder for commands that would not paste back as-is", async () => {
+    write({ cmd: "cat a | grep b && make", exit: 2 });
+    const r = await runCli([], { env: { ...env, TERM_PROGRAM: "ghostty" } });
+    expect(r.stderr).toMatch(/^wat: Ghostty doesn't let wat read its output, so the panel only knows `cat a \| grep b && make` failed \(exit 2\)\.\n/);
+    expect(r.stderr).toMatch(/cmd 2>&1 \| wat {3}or {3}wat run -- cmd/);
+  });
+
+  it("says nothing when the last command worked, and points at wat setup when there is no hook", async () => {
+    write({ cmd: "ls", exit: 0 });
+    expect((await runCli([], { env })).stderr).toBe("");
+    writeFileSync(join(home, "history.jsonl"), "");
+    expect((await runCli([], { env })).stderr).toBe("wat: no shell hook in this terminal, so wat can't see what just failed. Set it up once: wat setup\n");
+    expect((await runCli([], { env: { ...env, WAT_SHELL_HOOK: "zsh" } })).stderr).toBe("");
+  });
+});
+
+describe("doctor: output capture in this terminal", () => {
+  it("tries the reader for real and reports what works, or exactly what to fix", async () => {
+    writeFileSync(join(home, "history.jsonl"), JSON.stringify({ id: "h_1_1", cmd: "ls", cwd: "/x", exit: 0, started: Date.now(), duration: 1, tty: null, tmuxPane: null }) + "\n");
+    const bin = tmpDir();
+    writeFileSync(join(bin, "wezterm"), "#!/bin/sh\nprintf 'a\\nb\\nc\\n'\n", { mode: 0o755 });
+    const good = await runCli(["doctor"], { env: { ...env, WAT_SHELL_HOOK: "zsh", WEZTERM_PANE: "1", PATH: `${bin}:${env.PATH}` } });
+    expect(good.stdout).toMatch(/ok {4}output capture here: WezTerm via wezterm cli get-text \(read 3 lines just now\)/);
+    expect(good.stdout).toMatch(/WezTerm.*← this terminal/);
+    expect(good.stdout).toMatch(/kitty +needs {2}allow_remote_control yes {2}in kitty\.conf/);
+    expect(good.stdout).toMatch(/ok {4}failure nudge on/);
+    expect(good.code).toBe(0);
+
+    writeFileSync(join(bin, "kitty"), "#!/bin/sh\necho 'Remote control is disabled' >&2; exit 1\n", { mode: 0o755 });
+    const off = await runCli(["doctor"], { env: { ...env, WAT_SHELL_HOOK: "zsh", KITTY_WINDOW_ID: "1", PATH: `${bin}:${env.PATH}` } });
+    expect(off.stdout).toMatch(/FAIL {2}output capture here: kitty — kitty remote control is off\n {8}→ add {2}allow_remote_control yes {2}to kitty\.conf, then restart kitty/);
+    expect(off.code).toBe(1);
+
+    const none = await runCli(["doctor"], { env: { ...env, WAT_SHELL_HOOK: "fish", TERM_PROGRAM: "vscode", WAT_NUDGE: "0" } });
+    expect(none.stdout).toMatch(/-- {4}output capture here: VS Code's terminal doesn't let other programs read its output\n {8}→ send it yourself/);
+    expect(none.stdout).toMatch(/-- {4}failure nudge off \(WAT_NUDGE=0\)/);
+    expect(none.code).toBe(0);
   });
 });

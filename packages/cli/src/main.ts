@@ -1,10 +1,12 @@
 import { ask, ensureApp, toggle, unavailableMessage, type AskBody } from "./client.ts";
-import { captureOutput, MAX_OUTPUT_BYTES, type OutputSource } from "./capture.ts";
+import { captureOutput, detectReader, MAX_OUTPUT_BYTES, shortCmd, terminalName, type CaptureResult, type OutputSource } from "./capture.ts";
 import { doctor, status } from "./diagnose.ts";
-import { currentTty, pickEntry, readHistory } from "./history.ts";
+import { currentTty, pickEntry, readHistory, type HistoryEntry } from "./history.ts";
 import { bashHook } from "./hooks/bash.ts";
+import { fishHook } from "./hooks/fish.ts";
 import { zshHook } from "./hooks/zsh.ts";
 import { runCommand, TailBuffer } from "./run.ts";
+import { initInstructions, parseSetupArgs, runSetup, type SetupArgs, type Shell } from "./setup.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -13,7 +15,9 @@ export const VERSION: string = typeof __WAT_VERSION__ === "string" ? __WAT_VERSI
 export type Parsed =
   | { kind: "ask"; question: string | null }
   | { kind: "run"; command: string[] }
-  | { kind: "init"; shell: "zsh" | "bash" }
+  | { kind: "init"; shell: Shell }
+  | { kind: "init-help" }
+  | { kind: "setup"; args: SetupArgs }
   | { kind: "toggle" }
   | { kind: "status" }
   | { kind: "doctor" }
@@ -38,11 +42,15 @@ export function parseArgs(argv: string[]): Parsed {
     if (first === "--help" || first === "-h" || first === "help") return { kind: "help" };
     if (first === "--version" || first === "-v" || first === "-V") return { kind: "version" };
     if (first === "toggle" || first === "status" || first === "doctor") return { kind: first };
-    if (first === "init") return { kind: "error", message: "usage: wat init zsh|bash" };
+    if (first === "init") return { kind: "init-help" };
     if (first === "run") return { kind: "error", message: "usage: wat run -- <command…>" };
   }
-  if (first === "init" && rest.length === 1 && (rest[0] === "zsh" || rest[0] === "bash")) {
+  if (first === "init" && rest.length === 1 && (rest[0] === "zsh" || rest[0] === "bash" || rest[0] === "fish")) {
     return { kind: "init", shell: rest[0] };
+  }
+  if (first === "setup") {
+    const args = parseSetupArgs(rest);
+    if (args) return { kind: "setup", args };
   }
   if (first === "run" && rest[0] === "--") {
     if (rest.length < 2) return { kind: "error", message: "usage: wat run -- <command…>" };
@@ -62,19 +70,23 @@ usage
   cmd 2>&1 | wat [q…]      send cmd's full output (still printed as usual)
   wat run -- <cmd…>        run cmd, keeping its full output for the next wat
 
-  wat init zsh|bash        print the shell hook
+  wat setup                add the shell hook to your rc file (shows the diff, asks first)
+  wat init                 print the line to add yourself
+  wat init zsh|bash|fish   print the shell hook
   wat toggle               show / hide the panel
   wat status               app, hook and last recorded command
-  wat doctor               check the whole setup
+  wat doctor               check the whole setup, including output capture
   wat --help | --version
 
 setup (once)
-  zsh    echo 'eval "$(wat init zsh)"'  >> ~/.zshrc
-  bash   echo 'eval "$(wat init bash)"' >> ~/.bashrc
+  zsh    eval "$(wat init zsh)"     in ~/.zshrc
+  bash   eval "$(wat init bash)"    in ~/.bashrc
+  fish   wat init fish | source     in ~/.config/fish/config.fish
 
 notes
-  wat never re-runs your command. Output comes from the pipe, from wat run,
-  or from tmux / iTerm2 / Terminal.app scrollback.
+  wat never re-runs your command. Output comes from the pipe, from wat run, or
+  from tmux, Zellij, kitty, WezTerm, iTerm2 or Terminal.app scrollback.
+  A failed command nudges the menu-bar duck (WAT_NUDGE=0 turns that off).
   Quote questions containing ' or shell characters:  wat "what's eating my disk"
   Files live in $WAT_HOME (default ~/.wat).
 `;
@@ -97,10 +109,10 @@ function readStdinPassthrough(): Promise<Buffer> {
   });
 }
 
-/** `npm test 2>&1 | wat why` → `npm test 2>&1` */
+/** `npm test 2>&1 | wat why` → `npm test 2>&1` (also `|&` in bash/zsh and `&|` in fish) */
 export function pipedCommand(pending: string | undefined): string | null {
   if (!pending) return null;
-  const cmd = pending.replace(/\s*\|&?\s*(?:noglob\s+)?wat(?:\s[^|]*)?$/, "").trim();
+  const cmd = pending.replace(/\s*(?:\|&?|&\|)\s*(?:noglob\s+)?wat(?:\s[^|]*)?$/, "").trim();
   return cmd.length > 0 && cmd !== pending.trim() ? cmd : null;
 }
 
@@ -108,6 +120,34 @@ function utf8Tail(buf: Buffer): string {
   let start = 0;
   while (start < buf.length && start < 4 && (buf[start]! & 0xc0) === 0x80) start++;
   return buf.subarray(start).toString("utf8");
+}
+
+/** How the user would type `cmd` again to send its full output, or a placeholder. */
+function retype(cmd: string): { pipe: string; run: string } {
+  const one = cmd.trim();
+  const plain = one.length > 0 && one.length <= 40 && !/[\n|&;<>()$`\\]/.test(one);
+  return plain ? { pipe: `${one} 2>&1 | wat`, run: `wat run -- ${one}` } : { pipe: "cmd 2>&1 | wat", run: "wat run -- cmd" };
+}
+
+/**
+ * When wat could not read the output: say so plainly, say what the panel does know,
+ * and how to send the full output (never by re-running it behind the user's back).
+ */
+export function noOutputNotes(entry: HistoryEntry | null, captured: CaptureResult, env: Env): string[] {
+  if (!entry) {
+    return env.WAT_SHELL_HOOK ? [] : ["wat: no shell hook in this terminal, so wat can't see what just failed. Set it up once: wat setup"];
+  }
+  if (entry.exit === 0) return [];
+  const reader = detectReader(env);
+  const name = reader?.name ?? terminalName(env);
+  const why = captured.why ?? (name ? `${name} doesn't let wat read its output` : "can't read this terminal's output");
+  const r = retype(entry.cmd);
+  const lines = [
+    `wat: ${why}, so the panel only knows \`${shortCmd(entry.cmd, 40)}\` failed${entry.exit === null ? "" : ` (exit ${entry.exit})`}.`,
+    `     For the full output:  ${r.pipe}   or   ${r.run}`,
+  ];
+  if (captured.fix) lines.push(`     To read it next time: ${captured.fix}`);
+  return lines;
 }
 
 async function runAsk(question: string | null, env: Env): Promise<number> {
@@ -141,9 +181,8 @@ async function runAsk(question: string | null, env: Env): Promise<number> {
     };
   } else {
     const entry = pickEntry(readHistory(env), { tty, tmuxPane });
-    const captured = captureOutput(entry, { env });
-    if (captured.note) notes.push(captured.note);
-    if (captured.source === "none") notes.push(dim("tip: pipe output for full context — cmd 2>&1 | wat", process.stderr, env));
+    const captured = captureOutput(entry, { env, tty });
+    if (captured.source === "none") notes.push(...noOutputNotes(entry, captured, env).map((n) => dim(n, process.stderr, env)));
     body = {
       question,
       context: {
@@ -194,8 +233,18 @@ export async function main(argv: string[], env: Env = process.env): Promise<numb
         process.stderr.write(`wat: ${parsed.message}\n`);
         return 1;
       case "init":
-        process.stdout.write(parsed.shell === "zsh" ? zshHook : bashHook);
+        process.stdout.write(parsed.shell === "zsh" ? zshHook : parsed.shell === "bash" ? bashHook : fishHook);
         return 0;
+      case "init-help":
+        // Never print instructions into an `eval "$(wat init)"`: they would run as code.
+        if (!process.stdout.isTTY) {
+          process.stderr.write(initInstructions(env));
+          return 1;
+        }
+        process.stdout.write(initInstructions(env, env.NO_COLOR === undefined && env.TERM !== "dumb"));
+        return 0;
+      case "setup":
+        return runSetup(parsed.args, env);
       case "run":
         return await runCommand(parsed.command, env);
       case "toggle":

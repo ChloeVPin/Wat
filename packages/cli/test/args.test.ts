@@ -25,7 +25,15 @@ describe("parseArgs", () => {
   it("init", () => {
     expect(parseArgs(["init", "zsh"])).toEqual({ kind: "init", shell: "zsh" });
     expect(parseArgs(["init", "bash"])).toEqual({ kind: "init", shell: "bash" });
-    expect(parseArgs(["init"]).kind).toBe("error");
+    expect(parseArgs(["init", "fish"])).toEqual({ kind: "init", shell: "fish" });
+    expect(parseArgs(["init"])).toEqual({ kind: "init-help" });
+  });
+
+  it("setup takes an optional shell and --yes; anything else is a question", () => {
+    expect(parseArgs(["setup"])).toEqual({ kind: "setup", args: { shell: null, yes: false } });
+    expect(parseArgs(["setup", "fish", "--yes"])).toEqual({ kind: "setup", args: { shell: "fish", yes: true } });
+    expect(parseArgs(["setup", "-y", "bash"])).toEqual({ kind: "setup", args: { shell: "bash", yes: true } });
+    expect(parseArgs(["setup", "my", "laptop"])).toEqual({ kind: "ask", question: "setup my laptop" });
   });
 
   it("run keeps the command verbatim, including its own flags", () => {
@@ -50,6 +58,7 @@ describe("pipedCommand", () => {
     expect(pipedCommand("npm test 2>&1 | wat")).toBe("npm test 2>&1");
     expect(pipedCommand("npm test |& wat why did it fail")).toBe("npm test");
     expect(pipedCommand("a | b | noglob wat huh?")).toBe("a | b");
+    expect(pipedCommand("cargo build &| wat")).toBe("cargo build"); // fish
   });
   it("is null when unknown", () => {
     expect(pipedCommand(undefined)).toBeNull();

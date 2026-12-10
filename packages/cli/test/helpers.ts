@@ -30,7 +30,7 @@ export function cleanEnv(extra: Record<string, string> = {}): Record<string, str
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (v === undefined) continue;
-    if (/^(WAT_|TMUX|TERM_PROGRAM|PROMPT_COMMAND|FORCE_COLOR|NO_COLOR)/.test(k)) continue;
+    if (/^(WAT_|TMUX|TERM_PROGRAM|PROMPT_COMMAND|FORCE_COLOR|NO_COLOR|KITTY_|WEZTERM_|ZELLIJ|ITERM_|ZDOTDIR|XDG_CONFIG_HOME)/.test(k)) continue;
     env[k] = v;
   }
   return { ...env, ...extra };
@@ -107,7 +107,7 @@ export async function fakeApp(token = "tok_test_123"): Promise<FakeApp> {
         return;
       }
       const route = `${req.method} ${req.url}`;
-      if (route === "GET /health" || route === "POST /ask" || route === "POST /toggle") {
+      if (route === "GET /health" || route === "POST /ask" || route === "POST /toggle" || route === "POST /nudge") {
         res.end('{"ok":true}');
       } else {
         res.statusCode = 404;

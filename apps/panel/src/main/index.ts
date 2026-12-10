@@ -13,6 +13,7 @@ import { Providers, type KeyTarget } from "./ai/providers";
 import { electronCipher, Secrets } from "./ai/secrets";
 import { buildContext, type CliContext } from "./context";
 import { giveBackRoom, makeRoom } from "./room";
+import { clearNotice, nudgeRoute, watchTray } from "./nudge";
 
 const WAT_HOME = process.env.WAT_HOME || path.join(os.homedir(), ".wat");
 const RUNTIME = path.join(WAT_HOME, "runtime.json");
@@ -95,6 +96,7 @@ function createWindow() {
 
 let hiding: NodeJS.Timeout | null = null;
 function show() {
+  clearNotice();
   if (!win) createWindow();
   if (hiding) clearTimeout(hiding), (hiding = null);
   const at = dock();
@@ -137,7 +139,9 @@ function createTray() {
   if (mac) icon.setTemplateImage(true);
   tray = new Tray(icon);
   const hotkey = readConfig().hotkey || "Alt+Space";
-  tray.setToolTip(`wat  (${hotkey.replace("Alt", mac ? "⌥" : "Alt").replace("+", "")})`);
+  const tip = `wat  (${hotkey.replace("Alt", mac ? "⌥" : "Alt").replace("+", "")})`;
+  tray.setToolTip(tip);
+  watchTray(tray, icon, tip);
   const menu = Menu.buildFromTemplate([
     { label: "Show wat", accelerator: hotkey, click: show },
     { type: "separator" },
@@ -163,6 +167,8 @@ function startBridge() {
     if (req.headers.origin) return reply(403, { ok: false }); // browsers are never a client
     if (req.method === "GET" && req.url === "/health") return reply(200, { ok: true });
     if (req.method === "POST" && req.url === "/toggle") return toggle(), reply(200, { ok: true });
+    // A command failed in a hooked terminal: the duck in the menu bar shows it noticed (see nudge.ts).
+    if (req.method === "POST" && req.url === "/nudge") return nudgeRoute(req, reply, path.join(WAT_HOME, "history.jsonl"), () => !!win?.isVisible());
     if (req.method === "POST" && req.url === "/ask") {
       let body = "";
       req.on("data", (c) => {

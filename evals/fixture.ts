@@ -23,7 +23,7 @@ export const WatContextSchema = z.strictObject({
     exit: z.number().int().nullable(),
     cwd: z.string(),
     output: z.string().nullable(),
-    outputSource: z.enum(["pipe", "run", "tmux", "iterm", "terminal", "none"]),
+    outputSource: z.enum(["pipe", "run", "tmux", "zellij", "kitty", "wezterm", "iterm", "terminal", "none"]),
     secondsAgo: z.number().nullable(),
   }),
   project: z

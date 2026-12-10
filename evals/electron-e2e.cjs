@@ -77,6 +77,18 @@ const portOpen = (port) =>
     const mode = fs.existsSync(runtime) ? (fs.statSync(runtime).mode & 0o777).toString(8) : "missing";
     check("bridge writes runtime.json, mode 600", mode === "600", mode);
 
+    // The failure nudge: a command fails in a real interactive bash with the real hook; the duck in
+    // the menu bar notices it (by the history id the hook sent) and nothing opens or takes focus.
+    const duck = () => app.evaluate(() => globalThis.__watTrayNotice ?? null);
+    spawnSync("bash", ["--norc", "--noprofile", "-i"], {
+      input: `eval "$('${process.execPath}' '${CLI}' init bash)"\nls /no/such/dir-for-the-duck\n`,
+      env: { ...env, HOME }, encoding: "utf8", timeout: 15000,
+    });
+    let noticed = null;
+    for (let i = 0; i < 20 && !(noticed = await duck()); i++) await sleep(150);
+    const opened = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isVisible()));
+    check("a failed command nudges the duck; the panel stays shut", noticed?.cmd === "ls /no/such/dir-for-the-duck" && noticed.exit === 2 && !opened, JSON.stringify(noticed));
+
     const wat = (args, cwd, extra = {}) => spawnSync(process.execPath, [CLI, ...args], { cwd, env: { ...env, ...extra }, encoding: "utf8", timeout: 30000 });
     const shot = (name) => win.screenshot({ path: path.join(SHOTS, `electron-${name}.png`) });
 
@@ -97,6 +109,7 @@ const portOpen = (port) =>
     await sleep(1500);
     const paneText = () => tmux("capture-pane", "-p", "-t", session).stdout;
     check("wat reaches the panel", /panel/.test(paneText()), paneText().trim().split("\n").pop());
+    check("opening the panel clears the duck's notice", (await duck()) === null);
     const kill = win.getByRole("button", { name: /Kill it and rerun/ });
     await kill.waitFor({ timeout: 25000 }).catch(() => {});
     await sleep(1200);

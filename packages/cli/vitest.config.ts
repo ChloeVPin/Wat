@@ -6,7 +6,7 @@ export default defineConfig({
       // Same behaviour as esbuild's `text` loader used by build.mjs.
       name: "wat-shell-text",
       transform(code, id) {
-        if (/\.(zsh|bash)$/.test(id)) return { code: `export default ${JSON.stringify(code)};`, map: null };
+        if (/\.(zsh|bash|fish)$/.test(id)) return { code: `export default ${JSON.stringify(code)};`, map: null };
         return undefined;
       },
     },

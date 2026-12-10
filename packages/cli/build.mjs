@@ -15,7 +15,7 @@ await build({
   platform: "node",
   format: "esm",
   target: "node22",
-  loader: { ".zsh": "text", ".bash": "text" },
+  loader: { ".zsh": "text", ".bash": "text", ".fish": "text" },
   define: { __WAT_VERSION__: JSON.stringify(pkg.version) },
   logLevel: "warning",
 });
