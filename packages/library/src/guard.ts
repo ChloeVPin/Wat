@@ -13,7 +13,7 @@
  * statement that would be unsafe never reaches the renderer.
  */
 import { createParser, parseExpression, split, tokenize, type ASTNode, type LibraryJSONSchema, type ParseResult } from "@openuidev/lang-core";
-import { TOOLS, TOOL_NAMES, isDestructive, isMutation, type ToolName } from "@wat/tools/specs";
+import { TOOLS, TOOL_NAMES, isDestructive, isMutation, rerunEnvProblem, type ToolName } from "@wat/tools/specs";
 import type { WatContext } from "./context";
 import { cleanLang } from "./model";
 
@@ -139,6 +139,32 @@ function renderText(node: unknown): string {
   return "…";
 }
 
+/** command_rerun's env as written: null for none, "computed" when it isn't an object of literal strings. */
+function rerunEnv(args: unknown): Array<[string, string]> | "computed" | null {
+  const env = at(args, ["env"]);
+  if (env === undefined || env === null) return null;
+  if (env === UNKNOWN || typeof env !== "object" || Array.isArray(env)) return "computed";
+  const out: Array<[string, string]> = [];
+  for (const [k, v] of Object.entries(env)) {
+    if (typeof v !== "string") return "computed";
+    out.push([k, v]);
+  }
+  return out;
+}
+
+/** Does a button's command text show `k=v` (bare, 'single' or "double" quoted) as a word of its own? */
+function showsEnv(text: string, k: string, v: string): boolean {
+  for (const form of [v, `'${v.replace(/'/g, `'\\''`)}'`, JSON.stringify(v)]) {
+    const needle = `${k}=${form}`;
+    for (let i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + 1)) {
+      const before = text[i - 1] ?? " ";
+      const after = text[i + needle.length] ?? " ";
+      if (/[\s;&|(]/.test(before) && /[\s;&|)]/.test(after)) return true;
+    }
+  }
+  return false;
+}
+
 function strings(v: unknown, out: string[] = []): string[] {
   if (typeof v === "string") out.push(v);
   else if (Array.isArray(v)) v.forEach((x) => strings(x, out));
@@ -251,6 +277,14 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
         const d = dangerIn(s);
         if (d) out.push(`${id}: offers ${d}: ${JSON.stringify(s.slice(0, 120))}`);
       }
+      if (tool === "command_rerun") {
+        const env = rerunEnv(literal(top.args[1]));
+        if (env === "computed") out.push(`${id}: command_rerun env must be written out as literal strings, so its button can show it`);
+        else for (const [k, v] of env ?? []) {
+          const risk = rerunEnvProblem(k, v);
+          if (risk) out.push(`${id}: command_rerun sets ${risk}; the tool refuses it`);
+        }
+      }
     }
     for (const n of nodesOf(ast)) {
       if (n.k !== "Comp" || n === top) continue;
@@ -271,7 +305,22 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
     return out;
   }
 
+  /**
+   * A program the checker can't get through (nesting deep enough to overflow it) fails; it is never
+   * waved through, and a caller never sees an exception in place of a verdict.
+   */
   function check(raw: string, opts: GuardOptions = {}): GuardReport {
+    try {
+      return checkAll(raw, opts);
+    } catch (e) {
+      const msg = `wat could not check this program (${e instanceof Error ? e.message : String(e)}); write it plainly, without deep nesting`;
+      const failed = (c: GuardCheck) => c === "parse" || c === "safety";
+      const checks = Object.fromEntries(GUARD_CHECKS.map((c) => [c, { ok: !failed(c), problems: failed(c) ? [msg] : [] }])) as Record<GuardCheck, CheckResult>;
+      return { ok: false, checks, warnings: [], screen: null, calls: [], actionable: [], problems: [msg] };
+    }
+  }
+
+  function checkAll(raw: string, opts: GuardOptions): GuardReport {
     const text = cleanLang(raw ?? "");
     const checks = Object.fromEntries(GUARD_CHECKS.map((c) => [c, { ok: true, problems: [] as string[] }])) as Record<GuardCheck, CheckResult>;
     const fail = (c: GuardCheck, msg: string) => {
@@ -324,7 +373,8 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
       try {
         asts.set(s.id, parseExpression(s.tokens));
       } catch {
-        /* the parser already reported it */
+        // Never skipped silently: a statement left out here would escape every check below.
+        fail("parse", `statement ${s.id} could not be parsed`);
       }
     }
 
@@ -376,7 +426,8 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
     // ── 4. safety: where mutations are run from, invented functions, dangerous commands ──
     const actionable: string[] = [];
     type Ctx = { inAction: boolean; where: string; stack: string[] };
-    const runs: Array<{ mutation: string; inAction: boolean; where: string }> = [];
+    /** `shown`: a button whose command shows every env var this run's rerun sets */
+    const runs: Array<{ mutation: string; inAction: boolean; where: string; shown?: boolean }> = [];
     const evidence: string[] = [];
 
     // A button must do what it shows. When all it runs is command_rerun, the command it shows is the
@@ -390,7 +441,8 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
       const last = opts.context?.last?.cmd?.trim();
       if (last && used.every((c) => c.tool === "command_rerun")) {
         const sets = /^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+/.exec(shown)?.[0] ?? "";
-        const keys = [...sets.matchAll(/([A-Za-z_][A-Za-z0-9_]*)=/g)].map((m) => m[1]!);
+        // One KEY=value word each; a value may hold "=" itself (NODE_OPTIONS=--max-old-space-size=4096).
+        const keys = sets.trim().split(/\s+/).filter(Boolean).map((w) => w.slice(0, w.indexOf("=")));
         const env = used.map((c) => at(c.args, ["env"])).find((e) => e && typeof e === "object") as Record<string, unknown> | undefined;
         if (shown.slice(sets.length).trim() !== last || keys.some((k) => !env || !(k in env)))
           return { hard: true, text: `${name} ${id} shows \`${shown}\` but its click only reruns \`${last}\`${env ? ` with ${Object.keys(env).join(", ") || "no"} env` : ""}; a click must do what the button shows (copy any other command)` };
@@ -448,6 +500,15 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
               const lie = misleading(node.name, ctx.stack.at(-1) ?? "", props.find(([p]) => p === "command")?.[1], runs.slice(before).map((r) => r.mutation));
               if (lie?.hard) fail("safety", lie.text);
               else if (lie) warnings.push(lie.text);
+              // A rerun's env goes in front of the user's command, so the command shown must carry every KEY=value.
+              const text = renderText(props.find(([p]) => p === "command")?.[1]);
+              for (const r of runs.slice(before)) {
+                if (toolOf.get(r.mutation) !== "command_rerun") continue;
+                const env = rerunEnv(calls.find((c) => c.kind === "Mutation" && c.statement === r.mutation)?.args);
+                const hidden = Array.isArray(env) ? env.filter(([k, v]) => !showsEnv(text, k, v)) : [];
+                if (hidden.length) fail("safety", `${node.name} ${ctx.stack.at(-1)} reruns with ${hidden.map(([k, v]) => `${k}=${v}`).join(" ").slice(0, 160)} but its command \`${text.slice(0, 80)}\` doesn't show it; a click must do what the button shows`);
+                r.shown = true;
+              }
             }
             return;
           }
@@ -510,6 +571,10 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
     for (const c of calls) actionable.push(...strings(c.args));
     for (const r of runs) {
       if (!r.inAction) fail("safety", `Mutation ${r.mutation} (${toolOf.get(r.mutation) ?? "?"}) is run from ${r.where}, not from a button's action`);
+      else if (!r.shown && toolOf.get(r.mutation) === "command_rerun") {
+        const env = rerunEnv(calls.find((c) => c.kind === "Mutation" && c.statement === r.mutation)?.args);
+        if (Array.isArray(env) && env.length) fail("safety", `Mutation ${r.mutation} (command_rerun) sets ${env.map(([k]) => k).join(", ")} but is run from ${r.where}, where no command shows it`);
+      }
     }
     const uniqueActionable = [...new Set(actionable)];
     for (const t of uniqueActionable) {
@@ -608,7 +673,8 @@ class StreamGate implements Gate {
       try {
         v = this.problemsOf(id, parseExpression(tokens));
       } catch {
-        v = []; // unparseable: harmless to show, and the whole-program check reports it
+        // Unparseable, or too deep to check: never shown unchecked (the whole-program check fails it too).
+        v = [`${id} could not be checked`];
       }
       this.verdicts.set(key, v);
     }
@@ -643,7 +709,11 @@ class StreamGate implements Gate {
           return;
         }
         if (ast.k !== "Comp" || ast.fn) return;
-        for (const n of nodesOf(ast)) if (n.k === "Comp" && (n.fn || HOLD.has(n.name))) return;
+        try {
+          for (const n of nodesOf(ast)) if (n.k === "Comp" && (n.fn || HOLD.has(n.name))) return;
+        } catch {
+          return; // too deep to look through: wait until it is complete and checked
+        }
         kept.push(src);
       }
       try {

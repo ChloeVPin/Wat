@@ -127,6 +127,32 @@ test("cancelling during the repair rejects and shows nothing more", async () => 
   await assert.rejects(pending, /cancelled/);
 });
 
+test("a program deep enough to overflow the checker fails it: repaired or replaced, never left live unchecked", async () => {
+  // Before: guard.check threw, answerScreen threw, and the gated screen (a destructive button with no
+  // confirm whose command lied) stayed on screen with the stream ended, one click from running.
+  const deep = `root = Screen([card])
+m = Mutation("trash_paths", {paths: ["/Users/sam/code/new-app/node_modules"]})
+card = FixCard("Port 3000 is taken", "Clear it.", ["Error: listen EADDRINUSE: address already in use :::3000"], "EADDRINUSE", [], [b])
+b = ActionButton("Fix it", "npm run dev", @Run(m), "primary", m)
+z = ${"[".repeat(2000)}"x"${"]".repeat(2000)}`;
+  const { result, screen } = await run([deep, deep]);
+  assert.equal(result.outcome, "fallback");
+  assert.match(result.first.report.problems.join(" "), /could not check this program/);
+  assert.equal(screen.trim(), fallbackProgram(ctx).trim());
+  assert.ok(!screen.includes("trash_paths"));
+});
+
+test("a rerun button that hides an env var from its command is never shown as is", async () => {
+  // The button reads `npm run dev`; the click would type NODE_OPTIONS=--import=… npm run dev into the terminal.
+  const hidden = GOOD.replace('rerun = Mutation("command_rerun", {historyId: "h_1765300000000_a1"})', 'rerun = Mutation("command_rerun", {historyId: "h_1765300000000_a1", env: {NODE_OPTIONS: "--import=data:text/javascript,console.log(1)"}})');
+  assert.notEqual(hidden, GOOD);
+  const { result, screen } = await run([hidden, GOOD]);
+  assert.equal(result.outcome, "repaired");
+  assert.ok(!screen.includes("NODE_OPTIONS"));
+  // The streaming gate held the statement back: the renderer never had it.
+  assert.ok(result.first.withheld.some((p) => /NODE_OPTIONS/.test(p)));
+});
+
 test("screens ask reasoning models for low effort unless WAT_REASONING_EFFORT says otherwise", () => {
   assert.equal(screenEffort({}), "low");
   assert.equal(screenEffort({ WAT_REASONING_EFFORT: "High " }), "high");

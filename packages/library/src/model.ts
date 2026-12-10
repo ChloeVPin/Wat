@@ -347,7 +347,11 @@ export async function* streamChat(cfg: ModelConfig, system: string, user: string
       let cut = false;
       for await (const data of events) {
         const out = decode(api, data, json);
-        if (out.error) throw out.error;
+        if (out.error) {
+          // A provider may quote the key back in an error event; it never leaves this process.
+          out.error.message = scrub(out.error.message, cfg.apiKey);
+          throw out.error;
+        }
         cut ||= !!out.cut;
         const text = strip && out.text ? strip.push(out.text) : out.text;
         if (text) {

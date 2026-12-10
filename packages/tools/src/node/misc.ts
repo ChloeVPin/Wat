@@ -1,5 +1,5 @@
 /** Small tools: clipboard, opening localhost URLs, re-running a recorded command. */
-import type { ToolOutput } from "../specs.ts";
+import { rerunEnvProblem, type ToolOutput } from "../specs.ts";
 import { run, which } from "./exec.ts";
 import { findHistory } from "./history.ts";
 import { withInverse } from "./inverse.ts";
@@ -45,6 +45,8 @@ export function buildCommand(cmd: string, env?: Record<string, string>): string 
   for (const [k, v] of Object.entries(env ?? {})) {
     if (!ENV_KEY_RE.test(k)) throw new Error(`invalid environment variable name: ${k}`);
     if (typeof v !== "string" || /[\0\r\n]/.test(v)) throw new Error(`invalid value for ${k}`);
+    const risk = rerunEnvProblem(k, v);
+    if (risk) throw new Error(`refusing to rerun with ${risk}`);
     parts.push(`${k}=${shellQuote(v)}`);
   }
   parts.push(cmd.trim());

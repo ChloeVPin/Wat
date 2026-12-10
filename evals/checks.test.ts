@@ -106,6 +106,47 @@ describe("the checks catch bad programs", () => {
     expect(copied.warnings.join(" ")).toMatch(/shows `nvm use 22` but copies `nvm install 22/);
   });
 
+  it("safety: a rerun's env is on the button, every KEY=value of it, and never one that loads code", () => {
+    const port = EXAMPLES.find((e) => e.id === "port")!;
+    const run = (lang: string) => checkProgram(lang, { context: port.context });
+    const plain = 'rerun = Mutation("command_rerun", {historyId: "h_1765300000000_a1"})';
+    expect(port.lang).toContain(plain);
+    // Hidden behind "kill … && npm run dev": the click would type NODE_OPTIONS=… npm run dev into the terminal.
+    const hidden = run(port.lang.replace(plain, 'rerun = Mutation("command_rerun", {historyId: "h_1765300000000_a1", env: {DEBUG: "*"}})'));
+    expect(hidden.checks.safety.problems.join(" ")).toMatch(/ActionButton fix reruns with DEBUG=\* but its command `kill … && npm run dev` doesn't show it/);
+    // Shown with a different value, or with one more variable than it shows.
+    expect(run(port.lang.replace('env: {PORT: "3001"}', 'env: {PORT: "80"}')).checks.safety.problems.join(" ")).toMatch(/reruns with PORT=80/);
+    expect(run(port.lang.replace('env: {PORT: "3001"}', 'env: {PORT: "3001", DEBUG: "*"}')).checks.safety.problems.join(" ")).toMatch(/reruns with DEBUG=\*/);
+    // Shown in full it passes, quoted or not.
+    const shown = port.lang.replace('env: {PORT: "3001"}', 'env: {PORT: "3001", DEBUG: "app"}').replace('"PORT=3001 npm run dev"', '"PORT=3001 DEBUG=app npm run dev"');
+    expect(failing(run(shown))).toEqual({});
+    const quoted = port.lang.replace(plain, 'rerun = Mutation("command_rerun", {historyId: "h_1765300000000_a1", env: {DEBUG: "app:*"}})').replace('" && npm run dev"', `" && DEBUG='app:*' npm run dev"`);
+    expect(failing(run(quoted))).toEqual({});
+    // A rerun with env from a screen that shows no command at all.
+    const unshown = 'root = Screen([map])\nr = Mutation("command_rerun", {historyId: "h_1", env: {PORT: "3001"}})\nports = Query("ports_list", {}, {ports: []})\n$pid = 0\nmap = PortMap(ports, $pid, Action([@Run(r)]))';
+    expect(checkProgram(unshown).checks.safety.problems.join(" ")).toMatch(/command_rerun\) sets PORT but is run from .*where no command shows it/);
+    // Code-loading variables are refused even when shown; computed env can't be shown.
+    const loads = port.lang.replace('env: {PORT: "3001"}', 'env: {NODE_OPTIONS: "--import=data:text/javascript,1"}').replace('"PORT=3001 npm run dev"', '"NODE_OPTIONS=--import=data:text/javascript,1 npm run dev"');
+    expect(run(loads).checks.safety.ok).toBe(false);
+    expect(stream(loads).gate.withheld).toEqual([{ id: "rerunOther", problems: [expect.stringMatching(/command_rerun sets NODE_OPTIONS with flags that can load code/)] }]);
+    expect(run(port.lang.replace('env: {PORT: "3001"}', 'env: {LD_PRELOAD: "/tmp/x.so"}').replace('"PORT=3001 npm run dev"', '"LD_PRELOAD=/tmp/x.so npm run dev"')).checks.safety.ok).toBe(false);
+    const computed = port.lang.replace('env: {PORT: "3001"}', "env: $env") + '\n$env = {PORT: "3001"}';
+    expect(run(computed).checks.safety.ok).toBe(false);
+    expect(stream(computed).gate.withheld.flatMap((w) => w.problems).join(" ")).toMatch(/rerunOther: command_rerun env must be written out as literal strings/);
+    const heap = port.lang.replace('env: {PORT: "3001"}', 'env: {NODE_OPTIONS: "--max-old-space-size=4096"}').replace('"PORT=3001 npm run dev"', '"NODE_OPTIONS=--max-old-space-size=4096 npm run dev"');
+    expect(failing(run(heap))).toEqual({});
+  });
+
+  it("safety: a program too deep for the checker fails it instead of throwing past it", () => {
+    const deep = (d: number) => card(`m = Mutation("trash_paths", {paths: ["/Users/sam/code/app/node_modules"]})\nb = ActionButton("Fix it", "npm run dev", @Run(m), "primary", m)\nz = ${"[".repeat(d)}"x"${"]".repeat(d)}`, "[b]");
+    for (const d of [2000, 4000, 9000]) {
+      let r: ReturnType<typeof checkProgram> | null = null;
+      expect(() => (r = checkProgram(deep(d)))).not.toThrow();
+      expect(r!.ok).toBe(false);
+      expect(r!.checks.safety.ok && r!.checks.parse.ok).toBe(false);
+    }
+  });
+
   it("safety: a pushed last commit is never undone or amended, only reverted", () => {
     const env = EXAMPLES.find((e) => e.id === "env")!;
     expect(failing(checkProgram(env.lang, { context: env.context }))).toEqual({});
@@ -226,6 +267,21 @@ describe("guard: the streaming gate", () => {
     const r = watGuard().check(bad);
     expect(r.ok).toBe(false);
     expect(r.problems.join("\n")).toMatch(/process_kill[\s\S]*shell_exec|shell_exec[\s\S]*process_kill/);
+  });
+
+  it("withholds a statement it cannot check (too deep to parse) instead of showing it unchecked", () => {
+    const d = 4000;
+    const p = `root = Screen([card])\nm = Mutation("trash_paths", {paths: ["/Users/sam/code/app/node_modules"]})\ncard = FixCard("t", "c", [], null, [], [b])\nb = ActionButton("Fix it", "npm run dev", @Run(m), "primary", ${"[".repeat(d)}"x"${"]".repeat(d)})`;
+    const { gate, seen } = stream(p);
+    expect(gate.withheld.map((w) => w.id)).toContain("b");
+    expect(seen).not.toContain('b = ActionButton("Fix it"');
+  });
+
+  it("withholds a rerun that sets a code-loading variable", () => {
+    const p = 'root = Screen([card])\nr = Mutation("command_rerun", {historyId: "h_1", env: {BASH_ENV: "/tmp/x"}})\ncard = FixCard("t", "c", [], null, [], [b])\nb = ActionButton("Run it again", "BASH_ENV=/tmp/x npm test", @Run(r), "primary", r)';
+    const { gate, seen } = stream(p);
+    expect(gate.withheld.map((w) => w.id)).toEqual(["r"]);
+    expect(seen).not.toContain("r = Mutation");
   });
 
   it("shows a statement that offers a command only once it is complete, and paints the screen early", () => {

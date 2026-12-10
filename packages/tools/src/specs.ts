@@ -65,6 +65,23 @@ export const JunkItem = z.object({
 });
 export type JunkItem = z.infer<typeof JunkItem>;
 
+// ───────────────────────── command_rerun env ─────────────────────────
+
+/**
+ * Variables a rerun never sets: each makes the user's command load or run other code (a preloaded
+ * library, a shell startup file, a pager or editor, a replaced PATH, interpreter options). PORT=3001
+ * is what env is for. NODE_OPTIONS only with flags that load nothing (the heap size, legacy OpenSSL).
+ * A list can't be complete: the guard also makes every button show each KEY=value it sets.
+ */
+const CODE_ENV = /^(?:LD_\w+|DYLD_\w+|BASH_ENV|ENV|BASH_FUNC_\w*|PROMPT_COMMAND|PS[0-4]|SHELLOPTS|BASHOPTS|IFS|CDPATH|PATH|HOME|ZDOTDIR|GIT_\w+|SSH_ASKPASS|EDITOR|VISUAL|PAGER|MANPAGER|BROWSER|NODE_PATH|NPM_CONFIG_\w+|YARN_\w+|PYTHON\w+|PERL5\w+|PERLLIB|RUBYOPT|RUBYLIB|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|RUSTC\w*|RUSTFLAGS|CARGO_\w+|GOFLAGS|MAKEFLAGS|CC|CXX|SHELL|GCONV_PATH)$/;
+const SAFE_NODE_FLAG = /^--(?:max-old-space-size=\d+|openssl-legacy-provider|enable-source-maps|no-deprecation|no-warnings|trace-warnings|trace-deprecation|stack-trace-limit=\d+)$/;
+
+/** Why command_rerun must not set `key=value`, or null when it may. */
+export function rerunEnvProblem(key: string, value: string): string | null {
+  if (key === "NODE_OPTIONS") return value.trim().split(/\s+/).filter(Boolean).every((f) => SAFE_NODE_FLAG.test(f)) ? null : "NODE_OPTIONS with flags that can load code";
+  return CODE_ENV.test(key) ? `${key}, which can make the command run other code` : null;
+}
+
 // ───────────────────────── tool table ─────────────────────────
 
 type Def = {

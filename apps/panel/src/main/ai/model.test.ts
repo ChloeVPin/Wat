@@ -243,6 +243,21 @@ test("a stream that fails after the first token is not retried", async () => {
   assert.equal(m.calls.length, 1);
 });
 
+test("a key the provider quotes back in a streamed error never reaches the message", async () => {
+  // A key with no well-known prefix, so only the exact-key scrub can catch it.
+  const key = "q7Hk2Lm9Xz4Rt8Wp3Nv6Bc1Df5Gj0Ks";
+  for (const body of [
+    [chunk({ error: { message: `invalid api key ${key}`, type: "invalid_request_error" } })],
+    [delta("root = "), chunk({ error: { message: `key ${key} is over quota` } })],
+  ]) {
+    const m = mock(() => streamed(body));
+    const r = await run(cfg({ fetch: m.fetch, apiKey: key, retries: 0 }));
+    assert.ok(r.error, "the stream fails");
+    assert.ok(!String(r.error.message).includes(key), r.error.message);
+    assert.match(String(r.error.message), /\[redacted\]/);
+  }
+});
+
 test("no answer within the limit is a clear error, not a hang; an answered stream may think quietly", async () => {
   const hang = mock(() => new Promise<Response>(() => {}));
   const t0 = Date.now();

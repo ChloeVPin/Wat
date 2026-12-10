@@ -107,6 +107,17 @@ describe("command building", () => {
     expect(() => buildCommand("x", { "A B": "1" })).toThrow(/invalid/);
     expect(() => buildCommand("x", { A: "1\nrm -rf /" })).toThrow(/invalid/);
   });
+  it("refuses variables that make the command load or run other code", () => {
+    // NODE_OPTIONS=--import=data:… runs any JavaScript inside `npm run dev`; the rest load libraries, rc files or helpers.
+    expect(() => buildCommand("npm run dev", { NODE_OPTIONS: "--import=data:text/javascript,console.log(1)" })).toThrow(/refusing.*NODE_OPTIONS/);
+    expect(() => buildCommand("npm run dev", { NODE_OPTIONS: "--max-old-space-size=4096 -r ./x.js" })).toThrow(/refusing/);
+    for (const k of ["LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "BASH_ENV", "ENV", "PATH", "GIT_SSH_COMMAND", "GIT_PAGER", "PAGER", "EDITOR", "PYTHONPATH", "PERL5OPT", "RUBYOPT", "NPM_CONFIG_SCRIPT_SHELL", "JAVA_TOOL_OPTIONS", "SHELLOPTS", "PS4", "GCONV_PATH", "RUSTFLAGS", "MAKEFLAGS"])
+      expect(() => buildCommand("x", { [k]: "/tmp/x" }), k).toThrow(/refusing/);
+    // What env is for still works.
+    expect(buildCommand("npm run dev", { PORT: "3001", NODE_ENV: "development", HOST: "0.0.0.0" })).toBe("PORT=3001 NODE_ENV=development HOST=0.0.0.0 npm run dev");
+    expect(buildCommand("npm run build", { NODE_OPTIONS: "--max-old-space-size=4096" })).toBe("NODE_OPTIONS=--max-old-space-size=4096 npm run build");
+    expect(buildCommand("npm start", { NODE_OPTIONS: "--openssl-legacy-provider" })).toBe("NODE_OPTIONS=--openssl-legacy-provider npm start");
+  });
 });
 
 describe("localUrl", () => {
