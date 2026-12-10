@@ -7,12 +7,12 @@ Ubuntu and macOS runners (below). What a runner can't show on a Mac is under "No
 How to try it, the safety rules and the checks: `README.md`. The owner's remaining steps are at
 the end of this file.
 
-### CI and macOS on real runners (Dec 10, 15:00-18:10 UTC)
+### CI and macOS on real runners (Dec 10, 15:00-18:25 UTC)
 
-Green on GitHub, on the branch `ci/r4`: ci https://github.com/ChloeVPin/Wat/actions/runs/48609539719
-(`pnpm check` on Ubuntu, the macOS job, the hosted demo) and release
-https://github.com/ChloeVPin/Wat/actions/runs/48605522689 (the Linux AppImage, .deb and .tar.gz
-and the macOS dmg and zip, each package checked at work).
+Green on GitHub, on the branch `ci/r4` with the same tree as `main` here (869fcbe and these
+commits): ci https://github.com/ChloeVPin/Wat/actions/runs/48613542959 (`pnpm check` on Ubuntu,
+the macOS job, the hosted demo) and release https://github.com/ChloeVPin/Wat/actions/runs/48613547802
+(the Linux AppImage, .deb and .tar.gz and the macOS dmg and zip, each package checked at work).
 
 - **CA trust test.** On the runner Node gave back its bundled CAs in its own PEM layout, so a
   string comparison failed (here `NODE_OPTIONS=--use-openssl-ca` gave both lists one layout and hid
@@ -59,12 +59,12 @@ and the macOS dmg and zip, each package checked at work).
   from other runs are in `/tmp` here; the e2e runs with the fix left none.)
 
 Ran on a real Mac (GitHub's `macos-latest`: arm64, macOS 26, `/bin/bash` 3.2): the five
-typechecks, 852 unit tests (the zsh, bash 3.2 and fish hooks in real shells, the nudge, capture
-from tmux), and the real app end to end, 45/45 (a port fix in bash 3.2 in tmux, the macOS Trash and
+typechecks, 862 unit tests (the zsh, bash 3.2 and fish hooks in real shells, the nudge, capture
+from tmux), and the real app end to end, 46/46 (a port fix in bash 3.2 in tmux, the macOS Trash and
 its undo, .env, branches, package add and chmod with their undo, settings, the keychain, ACP,
 repair and fallback). And the packaged app at work, 21/21: the arm64 zip unpacked with `ditto` as
 the Finder does, first-run Settings, Set it up, zsh with the hook in tmux, the packaged `wat` →
-panel (607 ms), the port fix with the mock model (holder named 2.2 s after typing `wat`), the stop
+panel (352 ms), the port fix with the mock model (holder named 1.8 s after typing `wat`), the stop
 offer naming the pid, docked to the right edge at full height, dark, the packaged `wat` starting
 the app when it isn't running (1.2 s, through `open`), and the out-of-date `wat` offered for
 replacing. The dmgs (arm64, x64) and the x64 zip are built and signed ad hoc but not opened. Looked
