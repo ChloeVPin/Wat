@@ -3,7 +3,7 @@
  * assert* functions here; everything is compared after realpath so symlinks and `..`
  * cannot walk out of a root.
  */
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -66,11 +66,24 @@ export function getRoots(home?: string): string[] {
   const env = process.env.WAT_ROOTS;
   const list = env !== undefined ? env.split(path.delimiter).filter(Boolean).map((r) => expand(r, h)) : loadConfig(h).roots;
   const out: string[] = [];
+  const seen = new Set<string>();
   for (const r of list) {
     if (!path.isAbsolute(r)) continue;
     const rp = real(r);
     if (!rp || rp === path.parse(rp).root) continue;
-    if (!out.includes(rp)) out.push(rp); // realpath of a case-insensitive duplicate (~/code, ~/Code) is identical
+    // One directory once, by identity: on macOS's case-insensitive disks ~/code and ~/Code are the
+    // same directory, and realpath keeps the case it was given.
+    let id = rp;
+    try {
+      const st = statSync(rp);
+      id = `${st.dev}:${st.ino}`;
+    } catch {
+      /* gone since: the path stands for itself */
+    }
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(rp);
+    }
   }
   return out;
 }
