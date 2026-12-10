@@ -246,7 +246,15 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
     const pane = () => tmux("capture-pane", "-p", "-S", "-200", "-t", "proof").stdout;
     const type = (line) => tmux("send-keys", "-t", "proof", "-l", "--", line).status === 0 && tmux("send-keys", "-t", "proof", "Enter");
     const count = (re) => (pane().match(re) ?? []).length;
-    await until(() => /%|#|\$/.test(pane()), 8000);
+    const lastLine = () => pane().trimEnd().split("\n").pop() ?? "";
+    await until(() => /[%#$]$|\[n\]\?$/.test(lastLine()), 8000);
+    if (/insecure directories/.test(pane())) {
+      // Ubuntu's /etc/zsh/zshrc runs compinit, which asks when a completion directory isn't owned by
+      // root or the user (as on GitHub's runner). Not wat's question: answered as its user would.
+      note("this machine's zsh asked about insecure completion directories (its own compinit, not wat's): answered y");
+      type("y");
+      await until(() => /[%#$]$/.test(lastLine()), 8000);
+    }
     type("whence -p wat; command -v node || echo no node; echo hook=$WAT_SHELL_HOOK");
     await until(() => /hook=/.test(pane()), 8000);
     const shellSees = pane();
