@@ -203,3 +203,20 @@
 @media (prefers-reduced-motion: reduce) {
   .wat-root *, .wat-root *::before, .wat-root *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* ---- Failure scenes (FixCard): each "fixed" state is drawn in with these ---- */
+@keyframes wat-tag-fall { 0% { transform: none; } 18% { transform: rotate(-9deg); } 100% { transform: translate(-16px, 96px) rotate(38deg); opacity: 0; } }
+@keyframes wat-tag-swing { 0% { transform: translateY(-104px); } 40% { transform: translateY(0) rotate(15deg); } 60% { transform: rotate(-8deg); } 78% { transform: rotate(4deg); } 91% { transform: rotate(-1.5deg); } 100% { transform: none; } }
+@keyframes wat-drop { 0% { transform: translateY(-128px); } 58% { transform: translateY(0); } 70% { transform: scale(1.07, 0.88); } 84% { transform: translateY(-7px) scale(0.98, 1.03); } 100% { transform: none; } }
+@keyframes wat-flutter { to { transform: scaleX(0.45); } }
+@keyframes wat-hover { 50% { transform: translate(4px, -5px) rotate(6deg); } }
+@keyframes wat-fly-off { 0% { transform: none; } 30% { transform: translate(-6px, -10px) rotate(-10deg); } 100% { transform: translate(120px, -80px) rotate(24deg) scale(0.5); opacity: 0; } }
+@keyframes wat-shackle { 0% { transform: none; } 30% { transform: translateY(-12px); } 62% { transform: translateY(-12px) rotate(-34deg); } 80% { transform: translateY(-12px) rotate(-22deg); } 100% { transform: translateY(-12px) rotate(-26deg); } }
+@keyframes wat-turn { from { transform: rotate(0); } to { transform: rotate(90deg); } }
+@keyframes wat-lock-drop { 0% { transform: none; } 62% { transform: translate(5px, 19px) rotate(16deg); } 78% { transform: translate(6px, 14px) rotate(11deg); } 100% { transform: translate(7px, 19px) rotate(17deg); } }
+@keyframes wat-door { 0% { transform: none; } 70% { transform: scaleX(0.52); } 100% { transform: scaleX(0.58); } }
+@keyframes wat-rebase { 0% { transform: none; } 45% { transform: translate(calc(var(--dx) * 0.4), calc(var(--dy) * 1.45)) scale(1.12); } 100% { transform: translate(var(--dx), var(--dy)); } }
+@keyframes wat-fade-out { to { opacity: 0; } }
+@keyframes wat-wake { 0% { transform: none; } 28% { transform: translateY(-7px) rotate(-2.5deg); } 56% { transform: translateY(1.5px) rotate(1deg); } 78% { transform: translateY(-2px); } 100% { transform: none; } }
+@keyframes wat-float { 50% { transform: translateY(-2.5px) rotate(-2.5deg); } }
+@keyframes wat-tape { from { transform: scaleX(0); opacity: 0.4; } }

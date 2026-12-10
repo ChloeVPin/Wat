@@ -197,7 +197,7 @@ c = Choice("Running servers", "See every port in use and stop the ones you forgo
     lang: `root = Screen([card])
 tc = Query("toolchain", {cwd: "/Users/sam/code/dashboard"}, {node: {required: ">=22", installed: "v18.19.0", satisfies: false}, versionManagers: []})
 copy = Mutation("clipboard_copy", {text: "nvm install 22 && nvm use 22 && npm install"})
-card = FixCard("This project needs a newer Node", "dashboard requires Node 22 or later, but this shell is running 18.19.0.", ["npm error notsup Required: {\\"node\\":\\">=22\\"}", "npm error notsup Actual:   {\\"npm\\":\\"10.2.4\\",\\"node\\":\\"v18.19.0\\"}"], "v18.19.0", [need, have], [fix])
+card = FixCard("This project needs a newer Node", "dashboard requires Node 22 or later, but this shell is running 18.19.0.", ["npm error notsup Required: {\\"node\\":\\">=22\\"}", "npm error notsup Actual:   {\\"npm\\":\\"10.2.4\\",\\"node\\":\\"v18.19.0\\"}"], "v18.19.0", [need, have], [fix], "node-version")
 need = Fact("Project needs", tc.node.required, true)
 have = Fact("This shell has", tc.node.installed, true, "bad")
 fix = ActionButton("Copy the fix", "nvm install 22 && nvm use 22 && npm install", @Run(copy), "primary", copy, null, "Copied, paste it in your terminal")`,
