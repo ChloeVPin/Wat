@@ -294,7 +294,8 @@ test("an agent starts with an allowlisted environment: its own login variables, 
   const { error } = await collect(streamAcp(l as Launch, { system: SYSTEM, user: USER }));
   assert.equal(error, null);
   const started = fs.readFileSync(logFile, "utf8").trim().split("\n").map((x) => JSON.parse(x)).find((e) => e.started).started;
-  const got = Object.keys(started.env).filter((k) => !["FAKE_ACP_MODE", "FAKE_ACP_SHOW", "FAKE_ACP_LOG", "PWD", "SHLVL", "_", "OLDPWD"].includes(k)).sort();
+  // (what the launcher script's shell adds, and macOS's text encoding, which the OS gives every process)
+  const got = Object.keys(started.env).filter((k) => !["FAKE_ACP_MODE", "FAKE_ACP_SHOW", "FAKE_ACP_LOG", "PWD", "SHLVL", "_", "OLDPWD", "__CF_USER_TEXT_ENCODING"].includes(k)).sort();
   assert.deepEqual(got, ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CONFIG_DIR", "HOME", "HTTPS_PROXY", "LANG", "NODE_EXTRA_CA_CERTS", "PATH"]);
   assert.equal(started.env.ANTHROPIC_API_KEY, "sk-ant-api03-OWN");
   assert.equal(String(started.env.PATH).split(path.delimiter)[0], bin);

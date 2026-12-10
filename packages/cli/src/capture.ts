@@ -283,9 +283,10 @@ export const zellij: Reader = {
     try {
       const r = exec("zellij", ["action", "dump-screen", "--full", file], 3000);
       if (r.status !== 0) return { ok: false, why: failed("zellij action dump-screen", r), fix: ZELLIJ_FIX };
-      // The server writes the dump, possibly just after the client has exited: wait for it to settle.
+      // The server writes the dump, possibly just after the client has exited: wait for it to settle,
+      // 800 ms by the clock (a busy machine stretches each 25 ms nap).
       let last = -1;
-      for (let waited = 0; waited <= 800; waited += 25) {
+      for (const until = Date.now() + 800; ; ) {
         let size = -1;
         try {
           size = statSync(file).size;
@@ -294,6 +295,7 @@ export const zellij: Reader = {
         }
         if (size > 0 && size === last) return { ok: true, text: readFileSync(file, "utf8") };
         last = size;
+        if (Date.now() >= until) break;
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
       }
       if (last > 0) return { ok: true, text: readFileSync(file, "utf8") };
