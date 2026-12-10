@@ -165,6 +165,27 @@ How to try it, the safety rules and the checks: `README.md`.
   each); the e2e checks the port read was taken from the early read and that every read after the kill
   went to the machine. After a rerun was typed, the card says "Running on :PORT" (with Open) once a
   read finds the server there.
+- Ship (Dec 10, finished 12:30 UTC): the hosted demo, a fresh clone walked by the README, CI.
+  `vercel build` (CLI 68.9.0, no login, a hand-written `.vercel/project.json`) on a fresh clone of
+  the final tree: exit 0 in 7 s; its edge function is byte for byte `server/dist/ask.js` and names
+  the 10 variables it reads. Served by an emulator of that output (edge-runtime, only those
+  variables): with none, `/api/ask` says 503 and the page replays recordings ("Recorded response");
+  with `WAT_*` set, live screens (port first paint 0.7-15.9 s, disk 7.3-19.4 s across runs), a
+  keep-alive while the model thinks. `og:image` is absolute with `SITE_URL` or Vercel's production
+  address. `pnpm demo:serve` the same both ways, also with nothing but its script, `dist` and
+  `server/dist` (`env -i`, no node_modules); closing the tab stops the model there (on edge-runtime
+  only once the next words arrive). Install and build pass with pnpm 9 too, which Vercel may pick.
+  Fresh `git clone`, following the README (warm pnpm store): install 2-3 s; `pnpm demo` up in 2 s,
+  `wat` typed in its terminal answered; CLI build and `npm install -g` 1 s; `wat setup` (scratch home)
+  showed the diff, asked, wrote 2 lines and a backup; `pnpm --filter @wat/panel start` 10 s to the
+  bridge; `wat doctor` all good; a port conflict in zsh in tmux drew "Port 3000 is taken" naming
+  old-landing (live, first paint 24.3 s); `scripts/demo-setup.sh` 2 s, `wat "what's eating my disk"`
+  live in 4.4 s on its junk, `demo-reset.sh` stopped its server and removed it. Fixed on the way:
+  pnpm's "Ignored build scripts" warning (they stay off, now on purpose); the start command needs
+  `--no-sandbox` as root (README says so). Every `ci.yml` command, in order, in fresh clones of the
+  final tree: the demo job (Vercel's exact install 1.0 s, build 5.0 s, output checks, `demo:serve`
+  answers) passed; `pnpm check` under xvfb-run: all 12 steps in 160 s (759 unit tests, eval gate
+  53/53, visual 166/166, flows 115/115, e2e 34/34). actionlint 1.7.12 (with shellcheck) passes.
 
 **Not verified here**
 - Anything macOS-only: vibrancy, the terminal making room, iTerm2/Terminal.app capture and rerun
@@ -174,7 +195,8 @@ How to try it, the safety rules and the checks: `README.md`.
   sign-in message, tools offered, environment), OpenCode's free model drew a real screen, and each
   agent's tools were checked against a local model server. No signed-in Claude Code / Codex / Gemini /
   Copilot session was used. See `apps/panel/src/main/ai/README.md`.
-- CI on GitHub: the workflow mirrors `pnpm check`, but the repo has no remote yet.
+- CI on GitHub and a real Vercel deploy: the repo has no remote yet. Every CI command ran here in
+  fresh clones, and `vercel build` ran locally; the edge function ran in edge-runtime, not on Vercel.
 - The macOS packages (dmg and zip, arm64 and x64) and the release workflow: they build on GitHub's
   macOS runners only, and the repo has no remote yet. Linux packages, here, always ran as root with
   `--no-sandbox` (making a non-root user wasn't possible); the AppImage ran unpacked each time (no
@@ -182,6 +204,11 @@ How to try it, the safety rules and the checks: `README.md`.
   when it isn't running is covered by a unit test only; the .deb was not installed.
 
 **Known gaps**
+- The README's demo link is a placeholder (`https://DEMO-URL`) until the owner deploys the demo
+  (`docs/deploy.md`) and replaces it.
+- Two timing checks can fail on a loaded machine: an earlier fresh-clone `pnpm check` (12:18 UTC,
+  other work running) failed the bash hook's cost test (2.17 ms a command against 2 ms) and one
+  flow (the footer said "Writing the screen" 0.6 s before the title showed); both passed on rerun.
 - The macOS app is not signed or notarized (first launch needs Open Anyway); no start at login, no
   auto-update, no Windows build.
 - A slow model is the slowest part: the panel shows the first frame and counts the wait, and reads
