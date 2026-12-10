@@ -944,11 +944,14 @@ flow("port: the first frame holds while the model thinks, then the screen takes 
   t.ok(log.title != null && log.title - log.frame >= 1800, `and holds while the model thinks (${log.title - log.frame} ms)`);
   t.ok(log.gone != null && log.gone >= log.title && log.gone - log.title <= 1200, `the screen takes over once its words are drawn (frame gone ${log.gone - log.title} ms after the title)`);
   t.eq(log.titles, 1, "the title is drawn once");
-  const said = log.footer.map(([, f]) => f).filter(Boolean);
+  // (what it said, empty footers left out; a mutation seen before the panel had a footer logs one,
+  // so times come from these entries, not from the log by the same index)
+  const steps = log.footer.filter(([, f]) => f);
+  const said = steps.map(([, f]) => f);
   const source = said.findIndex((f) => /Recorded|Live/.test(f));
   t.ok(said[0] === "Reading the error", `the footer starts with what wat is doing (${said.join(" → ")})`);
   t.ok(source > 0 && said.slice(source).every((f) => /Recorded/.test(f)), "and says where the screen came from once, at the end");
-  t.ok(log.footer[source]?.[0] >= log.title, `not before there is a screen (said at ${log.footer[source]?.[0]} ms, title at ${log.title} ms)`);
+  t.ok(steps[source]?.[0] >= log.title, `not before there is a screen (said at ${steps[source]?.[0]} ms, title at ${log.title} ms)`);
   t.ok(said.slice(0, source).every((f) => /^(Reading the error|Working out a fix(, Ns)?|Writing the screen(, Ns)?|Checking your machine(, Ns)?)$/.test(f)), "every step before it says what wat is doing, and elapsed time only");
   // back to the gallery page, for the checks every flow ends with
   await page.goto(back);
