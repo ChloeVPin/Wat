@@ -289,7 +289,7 @@ export type Outcome = {
 /** Fixes whose own message is the news: what they did, measured on the machine (a version, a wait, a count). */
 const TELLS = new Set(["package_add", "docker_start", "chmod_exec", "git_pull_rebase", "git_push"]);
 /** Tools that look or hand something over; they don't change the machine. */
-const ONLY_LOOKS = new Set(["clipboard_copy", "open_url"]);
+const ONLY_LOOKS = new Set(["clipboard_copy", "open_url", "reveal_path"]);
 export const RunOutcome = createContext<((o: Outcome) => void) | null>(null);
 
 /** A small filled dot whose hue is derived from the project name: same project, same colour, every screen. */
@@ -527,6 +527,8 @@ const DOES: Record<string, (a: Record<string, unknown>, part: string) => string>
   git_delete_branches: (a) => (strings(a.branches).length ? `delete ${list(strings(a.branches))}` : "delete the branches"),
   docker_remove: (a) => (strings(a.images).length + strings(a.volumes).length ? `remove ${list([...strings(a.images), ...strings(a.volumes)])}` : "remove them"),
   media_convert: () => "convert it",
+  reveal_path: () => "show it in the file manager",
+  trash_put_back: (a) => (fileName(a.originalPath) ? `put ${fileName(a.originalPath)} back` : "put it back"),
   package_add: (a) => (strings(a.names).length ? `add ${list(strings(a.names))}` : "add the package"),
   docker_start: () => "start Docker",
   chmod_exec: (a) => (fileName(a.path) ? `let ${fileName(a.path)} run` : "let it run"),

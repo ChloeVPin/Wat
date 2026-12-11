@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { JunkItem, ToolOutput } from "../specs.ts";
+import { trashPutBackHowTo } from "../format.ts";
 import { assertTrashable, getRoots, homeDir, isInside, JUNK_BASENAMES, knownCaches } from "./allowlist.ts";
 import { mapLimit, run } from "./exec.ts";
 import { resolveRoots } from "./git.ts";
@@ -315,10 +316,7 @@ const tildeOf = (p: string, home: string) => (home && (p === home || p.startsWit
 
 /** How to get something back from the Trash by hand, in the words of the file manager on this OS. */
 export function trashHowTo(many: boolean, platform: NodeJS.Platform = process.platform): string {
-  const it = many ? "them" : "it";
-  return platform === "darwin"
-    ? `Open the Trash in Finder, select ${it} and choose File → Put Back.`
-    : `Open Files, go to Trash, select ${it} and click Restore.`;
+  return trashPutBackHowTo(many, platform === "darwin");
 }
 
 /** What `.trashinfo` says the item's original path was ("" when it can't be read). */
@@ -347,12 +345,19 @@ async function mayGoBackTo(from: string, home?: string): Promise<boolean> {
   return !!root && !path.relative(root, from).split(path.sep).includes(".git");
 }
 
+export type PutBackOptions = {
+  /** allow files as well as folders, and allow any free place inside home rather than only junk/cache places */
+  homeScope?: boolean;
+  /** names a target (or its real parent) that wat must never restore over/into */
+  privateTarget?: (p: string) => boolean;
+};
+
 /**
  * Why this recorded item can't go back from the Trash right now, or null when it can: it must
  * still be in the Trash exactly where wat put it, its old place must be free, and that place
- * must be one wat takes folders from in the first place.
+ * must be one wat takes folders from in the first place (or, with homeScope, a safe place in home).
  */
-export async function putBackProblem(it: TrashItem, home?: string): Promise<string | null> {
+export async function putBackProblem(it: TrashItem, home?: string, opts: PutBackOptions = {}): Promise<string | null> {
   const h = homeDir(home);
   const abs = (p: unknown) => typeof p === "string" && path.isAbsolute(p) && !p.includes("\0") && path.normalize(p) === p;
   if (!abs(it.from)) return "wat's record of where it was is broken";
@@ -369,10 +374,15 @@ export async function putBackProblem(it: TrashItem, home?: string): Promise<stri
   if (!macTrash && !xdg) return "wat's record of where it is in the Trash is broken";
   const parent = await fs.stat(path.dirname(it.from)).catch(() => null);
   if (!parent?.isDirectory()) return `its folder ${tildeOf(path.dirname(it.from), h)} is gone`;
-  if (!(await mayGoBackTo(it.from, home))) return "it wasn't somewhere wat moves folders from";
+  if (opts.homeScope) {
+    const hr = await fs.realpath(h).catch(() => h);
+    const parentReal = await fs.realpath(path.dirname(it.from)).catch(() => "");
+    if (!parentReal || (parentReal !== hr && !isInside(parentReal, hr))) return "its original folder is outside the places wat may touch";
+    if (it.from === hr || !isInside(it.from, hr) || opts.privateTarget?.(it.from) || opts.privateTarget?.(parentReal)) return "the original place is private";
+  } else if (!(await mayGoBackTo(it.from, home))) return "it wasn't somewhere wat moves folders from";
   const st = await fs.lstat(it.at).catch(() => null);
   if (!st) return "it's no longer in the Trash";
-  if (!st.isDirectory()) return "what's in the Trash under that name isn't the folder wat moved";
+  if (!st.isDirectory() && !opts.homeScope) return "what's in the Trash under that name isn't the folder wat moved";
   if (xdg && (await trashInfoPath(it.info!, trashDir)) !== it.from) return "the Trash's note on where it came from has changed";
   if (await exists(it.from)) return "something is in its place again";
   return null;
@@ -382,15 +392,24 @@ export async function putBackProblem(it: TrashItem, home?: string): Promise<stri
  * Put one folder back from the Trash where it was, after checking again (putBackProblem). Its
  * .trashinfo goes too, as a file manager's Restore does. Returns the problem, or null when it is back.
  */
-export async function putBack(it: TrashItem, home?: string): Promise<string | null> {
-  const problem = await putBackProblem(it, home);
+export async function putBack(it: TrashItem, home?: string, opts: PutBackOptions = {}): Promise<string | null> {
+  const problem = await putBackProblem(it, home, opts);
   if (problem) return problem;
   try {
     // (rename refuses a folder that isn't empty; the check above makes a race with a new empty one unlikely)
-    await fs.rename(it.at, it.from);
+    const st = await fs.lstat(it.at);
+    if (st.isDirectory()) await fs.rename(it.at, it.from);
+    else {
+      // rename would replace a file that appeared since the check; a hard link never replaces anything.
+      try { await fs.link(it.at, it.from); } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "EEXIST") throw e;
+        await fs.copyFile(it.at, it.from, fs.constants.COPYFILE_EXCL);
+      }
+      await fs.unlink(it.at);
+    }
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
-    return code === "ENOTEMPTY" || code === "EEXIST" ? "something is in its place again" : `it couldn't be moved (${code ?? (e as Error).message})`;
+    return code === "ENOTEMPTY" || code === "EEXIST" ? "something is in its place again" : "it couldn't be moved";
   }
   if (it.info) await fs.unlink(it.info).catch(() => {});
   invalidateDiskCache();

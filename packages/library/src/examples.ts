@@ -87,6 +87,56 @@ trash = Mutation("trash_paths", {paths: $picked})
 disk = DiskMap(junk, $picked, Action([@Run(trash), @Run(junk)]), trash)`,
   },
   {
+    id: "trash",
+    label: "wat what's in my trash",
+    screen: "TrashPanel",
+    context: {
+      ...base,
+      question: "what's in my trash",
+      last: { historyId: null, cmd: null, exit: null, cwd: "/Users/sam", output: null, outputSource: "none", secondsAgo: null },
+      project: null, git: null,
+    },
+    lang: `root = Screen([panel])
+$trashPath = ""
+$trashOriginal = ""
+trashQuery = Query("trash_list", {sort: "size", limit: 50}, {items: [], totalBytes: 0, count: 0})
+reveal = Mutation("reveal_path", {path: $trashPath})
+putBack = Mutation("trash_put_back", {path: $trashPath, originalPath: $trashOriginal})
+panel = TrashPanel(trashQuery, $trashPath, $trashOriginal, Action([@Run(reveal)]), reveal, Action([@Run(putBack), @Run(trashQuery)]), putBack)`,
+  },
+  {
+    id: "folder-find",
+    label: "wat where is my invoices folder",
+    screen: "FolderFindPanel",
+    context: {
+      ...base,
+      question: "where is my invoices folder",
+      last: { historyId: null, cmd: null, exit: null, cwd: "/Users/sam", output: null, outputSource: "none", secondsAgo: null },
+      project: null, git: null,
+    },
+    lang: `root = Screen([panel])
+$folderPath = ""
+found = Query("folder_find", {name: "invoices", withSize: true, limit: 10}, {matches: []})
+reveal = Mutation("reveal_path", {path: $folderPath})
+panel = FolderFindPanel(found, $folderPath, Action([@Run(reveal)]), reveal)`,
+  },
+  {
+    id: "folder-size",
+    label: "wat how big is ~/Downloads",
+    screen: "FolderSizePanel",
+    context: {
+      ...base,
+      question: "how big is ~/Downloads",
+      last: { historyId: null, cmd: null, exit: null, cwd: "/Users/sam", output: null, outputSource: "none", secondsAgo: null },
+      project: null, git: null,
+    },
+    lang: `root = Screen([panel])
+$sizePath = "/Users/sam/Downloads"
+size = Query("folder_size", {path: "/Users/sam/Downloads", top: 8}, {path: "/Users/sam/Downloads", bytes: 0, files: 0, children: []})
+reveal = Mutation("reveal_path", {path: $sizePath})
+panel = FolderSizePanel(size, $sizePath, Action([@Run(reveal)]), reveal)`,
+  },
+  {
     id: "home",
     label: "wat (nothing failed)",
     screen: "Home",

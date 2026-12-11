@@ -122,7 +122,7 @@ export function errorLine(output: string | null | undefined): ErrorLine | null {
 
 /* ---- What a question is most likely about ---------------------------------------------- */
 
-export type Intent = "disk" | "ports" | "port" | "branches" | "undo" | "standup" | "media" | "docker";
+export type Intent = "disk" | "trash" | "folder" | "folderSize" | "ports" | "port" | "branches" | "undo" | "standup" | "media" | "docker";
 
 const INTENTS: [Intent, RegExp][] = [
   ["disk", /\b(?:disk|storage|space|node_modules|caches?|bloat(?:ed)?|gigs?|eating)\b/i],
@@ -155,6 +155,10 @@ export function questionPort(question: string | null | undefined): number | null
 export function intentOf(question: string | null | undefined): Intent | null {
   const q = (question ?? "").trim();
   if (!q) return null;
+  // File questions are more specific than the broad disk/storage words they may contain.
+  if (/\btrash\b/i.test(q)) return "trash";
+  if (/\b(?:where(?:'s| is)?|find|locate)\b.*\bfolder\b|\bfolder\s+(?:called|named)\b/i.test(q)) return "folder";
+  if (/\b(?:how big|what(?:'s| is)\s+(?:the\s+)?size|taking space|space in)\b/i.test(q) || /\bhow big\s+(?:is\s+)?(?:~|\/|this folder)/i.test(q)) return "folderSize";
   const hits = INTENTS.filter(([, re]) => re.test(q)).map(([i]) => i);
   if (questionPort(q) !== null) {
     // One named port is its own screen; asking about it may say "running" or "server" too.
@@ -315,6 +319,16 @@ function lineOf(frame: FirstFrame, r: ReadNote, project: string): FoundLine | nu
       const items = Array.isArray(out.items) ? out.items : [];
       return items.length ? { key, parts: [{ code: size(n(out.totalBytes)) }, ` in ${plural(items.length, "folder")} of build output and caches`] } : { key, parts: ["No build output or caches to clear"], tone: "ok" };
     }
+    case "trash_list": {
+      const count = n(out.count);
+      return { key, parts: [count ? `${plural(count, "thing")} in the Trash, ${size(n(out.totalBytes))}` : "The Trash is empty"] };
+    }
+    case "folder_find": {
+      const matches = Array.isArray(out.matches) ? out.matches : [];
+      return { key, parts: [matches.length ? `${plural(matches.length, "folder")} found` : "No folder by that name"] };
+    }
+    case "folder_size":
+      return { key, parts: [{ code: size(n(out.bytes)) }, ` in `, { code: fileName(s(out.path) || s(r.args.path)) }, out.partial === true ? " (partial)" : ""] };
     case "ports_list": {
       const ports = (Array.isArray(out.ports) ? out.ports : []).map((p) => n(o(p).port)).filter(Boolean).sort((a, b) => a - b);
       if (!ports.length) return { key, parts: ["No dev servers running"] };
@@ -359,6 +373,9 @@ function pendingOf(frame: FirstFrame, r: ReadNote): FoundRow | null {
     }
     case "docker_summary": return { key, parts: ["Docker"], pending: true };
     case "disk_junk": return { key, parts: ["Build output and caches"], pending: true };
+    case "trash_list": return { key, parts: ["The Trash"], pending: true };
+    case "folder_find": return { key, parts: ["Matching folders"], pending: true };
+    case "folder_size": return { key, parts: [{ code: fileName(s(r.args.path)) }, " size"], pending: true };
     case "ports_list": return { key, parts: ["What's listening"], pending: true };
     case "git_branches": return { key, parts: ["Branches"], pending: true };
     case "git_log": return { key, parts: ["Recent commits"], pending: true };

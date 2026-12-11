@@ -60,7 +60,7 @@ const joinPath = (dir: string, file: string) => `${dir.replace(/[\\/]+$/, "")}/$
  * Works on a context still being gathered too (project and git not read yet): it plans what it
  * can, and a second call on the whole context adds the rest (the cache doesn't start a read twice).
  */
-export function planReads(ctx: Pick<WatContext, "question" | "last" | "lastWorkday"> & Partial<Pick<WatContext, "project" | "git" | "mediaFiles">>): Planned[] {
+export function planReads(ctx: Pick<WatContext, "question" | "last" | "lastWorkday"> & Partial<Pick<WatContext, "project" | "git" | "mediaFiles" | "home">>): Planned[] {
   const out: Planned[] = [];
   const add = (tool: ToolName, args: Record<string, unknown>) => {
     if (!isMutation(tool) && readKey(tool, args)) out.push({ tool, args });
@@ -76,6 +76,17 @@ export function planReads(ctx: Pick<WatContext, "question" | "last" | "lastWorkd
       case "undo": if (ctx.git?.repo) add("git_log", { repo: ctx.git.repo, n: 5 }); break;
       case "standup": add("commits_since", { since: ctx.lastWorkday }); break;
       case "docker": add("docker_summary", {}); break;
+      case "trash": add("trash_list", { sort: "size", limit: 50 }); break;
+      case "folder": {
+        const name = folderNameIn(q);
+        if (name) add("folder_find", { name, withSize: /\bsize\b|\bbig\b/i.test(q), limit: 10 });
+        break;
+      }
+      case "folderSize": {
+        const p = folderPathIn(q, ctx.home, last.cwd);
+        if (p) add("folder_size", { path: p, top: 8 });
+        break;
+      }
       case "media": {
         // only a file the question names, in the folder it was asked in
         const named = (ctx.mediaFiles ?? []).filter((f) => q.toLowerCase().includes(f.toLowerCase()));
@@ -100,6 +111,26 @@ export function planReads(ctx: Pick<WatContext, "question" | "last" | "lastWorkd
   add("git_branches", { mergedOnly: true });
   add("commits_since", { since: ctx.lastWorkday });
   return out;
+}
+
+/** The folder name a question asks for ("where is my invoices folder", "find the folder called invoices"). */
+export function folderNameIn(question: string): string | null {
+  const q = question.trim();
+  const called = /\bfolder\s+(?:called|named)\s+["'`]?(.{1,80}?)["'`]?\s*$/i.exec(q);
+  const before = /(?:where(?:'s| is)?|find|locate)\s+(?:my\s+|the\s+|a\s+)?["'`]?(.{1,80}?)["'`]?\s+folder\b/i.exec(q);
+  const raw = (called?.[1] ?? before?.[1] ?? "").trim().replace(/^(?:my|the|a)\s+/i, "");
+  return raw && !/[\/\0]/.test(raw) && raw.length <= 80 ? raw : null;
+}
+
+/** The absolute path a size question names, expanding ~ when the context knows home; "this folder" means the shell's cwd. */
+export function folderPathIn(question: string, home?: string, cwd?: string | null): string | null {
+  if (/\bthis folder\b/i.test(question)) return cwd || null;
+  const m = /(^|\s)(~(?:\/[^\s,?]+)?|\/[^\s,?]+)(?=\s|[?,.]|$)/.exec(question);
+  const raw = m?.[2];
+  if (!raw) return null;
+  if (raw.startsWith("~/")) return home ? home.replace(/\/+$/, "") + raw.slice(1) : null;
+  if (raw === "~") return home ?? null;
+  return raw;
 }
 
 /** What a failure's output names that wat can look at on the disk, without a tool: a missing package, a script that wouldn't run. */

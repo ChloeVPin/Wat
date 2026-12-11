@@ -1,0 +1,40 @@
+{
+  "id": "folder-size-downloads",
+  "description": "measure one folder",
+  "context": {
+    "last": {
+      "historyId": null,
+      "cmd": null,
+      "exit": null,
+      "cwd": "/Users/sam",
+      "output": null,
+      "outputSource": "none",
+      "secondsAgo": null
+    },
+    "project": null,
+    "git": null,
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08",
+    "question": "how big is ~/Downloads"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FolderSizePanel",
+    "tools": [
+      "folder_size",
+      "reveal_path"
+    ],
+    "args": {
+      "folder_size": {
+        "path": "/Users/sam/Downloads",
+        "top": 8
+      },
+      "reveal_path": {
+        "path": "/Users/sam/Downloads"
+      }
+    }
+  }
+}

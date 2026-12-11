@@ -33,6 +33,15 @@ export function timeAgo(iso: string, now: number = Date.now()): string {
   return `${(d / 365).toFixed(1).replace(/\.0$/, "")} years ago`;
 }
 
+
+/** How to get something back from the Trash by hand, in the words of the file manager. */
+export function trashPutBackHowTo(many: boolean, mac: boolean): string {
+  const it = many ? "them" : "it";
+  return mac
+    ? `Open the Trash in Finder, select ${it} and choose File → Put Back.`
+    : `Open Files, go to Trash, select ${it} and click Restore.`;
+}
+
 /** ~/code/app instead of /Users/me/code/app */
 export function tildify(p: string, home?: string): string {
   if (!p) return "";

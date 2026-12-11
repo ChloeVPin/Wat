@@ -79,6 +79,9 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   { id: "disk", chip: "Disk is full", question: "what's eating my disk", setup: (sim) => ({ cwd: sim.CODE, lines: [{ kind: "cmd", text: "pnpm install" }, { kind: "err", text: "ERR_PNPM_ENOSPC  ENOSPC: no space left on device, write" }] }) },
+  { id: "trash", chip: "What's in the Trash", question: "what's in my trash", setup: (sim) => ({ cwd: sim.HOME, lines: [] }) },
+  { id: "folder-find", chip: "Where is invoices", question: "where is my invoices folder", setup: (sim) => ({ cwd: sim.HOME, lines: [] }) },
+  { id: "folder-size", chip: "How big is Downloads", question: "how big is ~/Downloads", setup: (sim) => ({ cwd: sim.HOME, lines: [] }) },
   {
     id: "home", chip: "Nothing's wrong", question: null,
     setup: (sim) => {
@@ -140,6 +143,9 @@ export function recordingFor(question: string | null, sim: Sim): { example: Exam
   if (!question) return pick(failure() ?? "home");
   const q = question.toLowerCase();
   if (/undo|commit|amend|revert|\.env/.test(q)) return pick("env");
+  if (/\btrash\b/.test(q)) return pick("trash");
+  if (/where.*folder|find.*folder|folder (called|named)/.test(q)) return pick("folder-find");
+  if (/how big|size of|taking space|space in/.test(q)) return pick("folder-size");
   if (/disk|space|storage|node_modules|eating|free up/.test(q)) return pick("disk");
   if (/branch/.test(q)) return pick("branches");
   if (/yesterday|standup|did i do|worked on/.test(q)) return pick("standup");

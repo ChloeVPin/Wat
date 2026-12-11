@@ -115,11 +115,12 @@ fix = ActionButton("Stop it and rerun", "kill " + owner.pid + " && npm run dev",
 - Anything that leaves the machine (a push, deleting merged branches on origin) is its own button,
   and its question says what goes where.
 - No shell from the model: typed, validated tools, and a rerun types back exactly the command that failed.
-- Secrets are redacted before anything reaches a model, and file contents are never sent.
+- Secrets are redacted before anything reaches a model, and file contents are never sent. File and folder questions return names, sizes and dates only, inside your home folder (Trash excepted); private key, mail, browser-profile and cloud-credential folders are never read.
 - API keys stay in the app's main process, encrypted with the OS keychain where there is one; the panel
   can set a key, never read one.
 - wat never re-runs a failed command to get its output: it reads your terminal's scrollback or a pipe.
 - Keys typed for the terminal never press a button.
+- wat never empties the Trash or deletes anything permanently.
 - `Ctrl+Z` (or Undo in the footer) names what it would put back, and a second press puts it back:
   from the Trash, from the backup ref, the line wat added. If anything changed since, it changes
   nothing and says how to do it by hand.
@@ -143,6 +144,9 @@ Both go through the same guard and harness. Details: [`apps/panel/src/main/ai/RE
 | FixCard | any failed command, with a drawing of the failure (port taken, Node too old, missing module, permission, push rejected, Docker down, anything else) | fix it and rerun: stop what holds the port, add the missing package with the project's own package manager, make the script runnable, start Docker, pull with a backup ref (then the push, asked on its own); copy a fix wat can't make, showing exactly what is copied |
 | CommitUndo | "undo that commit", a committed `.env` | undo and keep the changes, untrack and ignore a secret, reword, revert a pushed commit; dropping a commit keeps a backup ref |
 | DiskMap | "what's eating my disk" | move stale build output and caches to the Trash |
+| TrashPanel | "what's in my trash", "how big is my trash" | show an item in the file manager; put one back where it came from, asked first. wat never empties the Trash |
+| FolderFindPanel | "where is my invoices folder" | show a found folder in the file manager |
+| FolderSizePanel | "how big is ~/Downloads", "what's taking space in this folder" | show the measured folder in the file manager |
 | BranchCleaner | merged local branches across your repos | `git branch -d` (never `-D`); then their copies on origin, if any, asked separately. Branches only on origin aren't listed |
 | PortMap | dev servers left running | stop one (SIGTERM first) |
 | Standup | "what did I do yesterday" | copy an editable summary of your commits, oldest first, marking any not merged yet |

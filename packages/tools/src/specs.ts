@@ -7,6 +7,7 @@ import { z } from "zod/v4";
 
 const iso = z.string().describe("ISO 8601 timestamp");
 const bytes = z.number().describe("bytes");
+const scopedPath = z.string().min(1).max(4096).refine((s) => s.startsWith("/") && !s.includes("\0") && !s.split("/").includes(".."), "an absolute path without .. or NUL bytes");
 
 // ───────────────────────── shared shapes ─────────────────────────
 
@@ -254,6 +255,43 @@ export const TOOLS = {
       nvmrc: z.string(),
     }),
   }),
+  trash_list: def({
+    description: "What is in the OS Trash: item names, file/folder kind, sizes, deletion dates and original locations when the Trash format records them. Never file contents. Volumes are included where the OS exposes their Trash.",
+    input: z.object({ sort: z.enum(["size", "date"]).default("size"), limit: z.number().int().min(1).max(100).default(50) }),
+    output: z.object({
+      items: z.array(z.object({
+        name: z.string(), kind: z.enum(["file", "folder"]), bytes, trashedAt: iso, originalPath: z.string(), volume: z.string(), path: z.string().describe("current absolute path inside the Trash"),
+      })),
+      totalBytes: bytes,
+      count: z.number(),
+      truncated: z.boolean(),
+      message: z.string().describe("empty, or exactly what permission/problem kept the Trash from being read"),
+    }),
+  }),
+  folder_find: def({
+    description: "Find folders by name inside the user's home folder (or a narrower folder inside it). Returns folder paths, names, modification dates and optionally sizes. Never file contents; private folders are skipped.",
+    input: z.object({
+      name: z.string().min(1).max(80).refine((s) => !s.includes("/") && !s.includes("\0"), "a folder name, not a path"),
+      under: scopedPath.optional().describe("absolute path inside the read scope"),
+      withSize: z.boolean().default(false),
+      limit: z.number().int().min(1).max(20).default(10),
+    }),
+    output: z.object({
+      matches: z.array(z.object({ path: z.string(), name: z.string(), modifiedAt: iso, bytes, inCodeRoot: z.boolean() })),
+      searched: z.array(z.string()),
+      truncated: z.boolean(),
+    }),
+  }),
+  folder_size: def({
+    description: "How big a folder inside the user's home folder is, with its biggest direct children. Never reads file contents; private folders are refused. `partial` means the time budget ran out or some children could not be measured.",
+    input: z.object({ path: scopedPath, top: z.number().int().min(1).max(12).default(8) }),
+    output: z.object({
+      path: z.string(), bytes, files: z.number(),
+      children: z.array(z.object({ name: z.string(), bytes, kind: z.enum(["file", "folder", "other"]), reclaimable: z.boolean().optional().describe("true when this direct child is developer junk the existing DiskMap/trash_paths flow can reclaim") })),
+      partial: z.boolean(),
+      message: z.string(),
+    }),
+  }),
 
   // ── mutations (run only from a user click) ──
   process_kill: def({
@@ -359,6 +397,18 @@ export const TOOLS = {
     description: "Push the current branch to its upstream (never --force). `commits` is how many commits the button says it pushes: refused when that is no longer true, and when a commit adds a secret-looking file (.env, keys). Leaves the machine: its confirm names the remote branch and the count.",
     input: z.object({ repo: z.string(), commits: z.number().int().min(1).max(500) }),
     output: z.object({ ok: z.boolean(), remote: z.string(), branch: z.string(), pushed: z.number(), message: z.string() }),
+  }),
+  reveal_path: def({
+    mutation: true,
+    description: "Reveal an existing file or folder in the OS file manager (Finder on macOS, Files on Linux). Only paths inside the read-only home scope; it changes nothing on disk.",
+    input: z.object({ path: scopedPath }),
+    output: z.object({ ok: z.boolean(), path: z.string(), message: z.string() }),
+  }),
+  trash_put_back: def({
+    mutation: true, asks: true,
+    description: "Put one item back from the OS Trash to a known original location. Refuses when the original place is occupied, when the Trash metadata does not prove where it came from, or when the destination is outside the places wat may change.",
+    input: z.object({ path: scopedPath.describe("current absolute path inside the Trash"), originalPath: scopedPath }),
+    output: z.object({ ok: z.boolean(), path: z.string(), originalPath: z.string(), message: z.string() }),
   }),
   clipboard_copy: def({
     mutation: true,

@@ -5,7 +5,7 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 - **Only a click runs a mutation.** A program that runs a mutation anywhere but a button's action is
   rejected before it reaches the screen. Destructive actions take two steps, and the confirm names
   exactly what is touched, stopping a process included ("Stop old-landing?", node · pid 4127).
-- **Nothing is lost quietly.** Folders go to the Trash, dropping a commit leaves a backup ref, branches
+- **Nothing is lost quietly.** wat never empties the Trash and never deletes anything permanently. Folders go to the Trash, dropping a commit leaves a backup ref, branches
   are deleted only once merged (`git branch -d`), a stop is SIGTERM first. Tools only touch your code
   roots (`~/code`, `~/dev`, `~/src`, ... or `roots` in `~/.wat/config.json`) and known caches.
 - **Anything that leaves the machine asks on its own.** A push, or deleting merged branches on
@@ -18,6 +18,12 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 - **The model sees little, and you can see all of it.** The command, its exit code, the last lines of
   output and a few facts, with secrets redacted first. File contents are never sent. "What wat sent"
   in the footer shows exactly what the model saw.
+- **File questions stay read-only and scoped.** Trash contents, folder discovery and folder sizing return
+  names, sizes and dates only, never contents. They stay inside your home folder (plus Trash folders on
+  mounted volumes), refuse private key, mail, browser-profile and cloud-credential locations, skip files
+  whose names look secret, and stop inside a time/count budget. Putting an item back is still a mutation:
+  only a click runs it, the confirm names the item and destination, and wat refuses if the destination
+  is occupied or outside the places it may touch.
 - **Keys stay out of reach.** API keys live in the main process, encrypted with Electron `safeStorage`
   (the OS keychain; on Linux without a keyring, only file permissions protect them). The panel can set
   a key but never read one.
@@ -34,6 +40,7 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 | Unsafe statements held back while they stream, one repair round, a safe fallback | `apps/panel/src/main/ai/harness.ts` |
 | Typed tools, which ones change things and which destroy | `packages/tools/src/specs.ts` (zod) |
 | Code roots and caches only, Trash not delete, backup refs, SIGTERM first | `packages/tools/src/node/` (`allowlist.ts`, `disk.ts`, `git.ts`, `ports.ts`) |
+| File reads: home/Trash scope, private locations refused, names/sizes/dates only, bounded scans | `packages/tools/src/node/readscope.ts`, `packages/tools/src/node/files.ts` |
 | Secrets redacted before anything reaches a model | `packages/tools/src/redact.ts` |
 | What the model is sent (no file contents) | `packages/library/src/context.ts` |
 | Keys never reach the panel | `apps/panel/src/main/ai/secrets.ts` |

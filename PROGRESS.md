@@ -1,5 +1,45 @@
 # Progress
 
+## Dec 10-11, 2026: Trash, folder discovery and folder sizing
+
+The new answer Trash contents, folder location and folder size without clicks; only names, paths,
+dates and sizes leave the machine boundary. `reveal_path` and `trash_put_back` remain click-only
+mutations, and Put Back names the item and destination before it runs.
+
+### Measured results
+
+- **GitHub CI:** Ubuntu `pnpm check` passed all 12 steps in one run;
+  the macOS job passed its typechecks, unit tests and real-app e2e; the hosted demo build passed.
+- **Local non-visual check** (`pnpm check --skip=visual`, before the last two display-only fixes):
+  all 11 steps passed in 163.3 s: prompt 44,013 chars; mock eval gate parse/tools/safety 68/68;
+  816 unit tests in 4 packages; web demo build; flows 143/143 (869 checks); Electron e2e 52/52.
+- **Visual coverage:** 30 new Linux Chromium baselines for the Trash, folder-find and folder-size
+  screens (screen/stream/cut/fail/no-key x light/dark), 206 baselines total. Representative states
+  were inspected in light and dark, including narrow widths and loading/empty/error/partial states.
+- **End-to-end demo testing:** the core Trash, folder-find and folder-size flows passed. Targeted
+  demo flows passed 10/10 (43 checks), including no mutation while a screen is drawn, click-only
+  reveal, double-confirmed Put Back, empty/error/partial states, and the folder-size junk link into
+  the existing disk-cleanup flow. Testing found a loading defect where folder size claimed `0 B`
+  before the read settled; fixed and re-verified with a delayed read (`…` and
+  "Measuring ..." while busy, `0 B` only after an empty result settles).
+- **This macOS machine, read-only/manual probes:** a Finder-trashed test folder appeared in
+  `trash_list` with kind, size and current Trash path; a uniquely named folder was found and sized;
+  with `~/.Trash` temporarily made unreadable and then restored, `trash_list` kept the Full Disk
+  Access/Finder permission message instead of presenting the Trash as empty. Test artifacts were
+  removed. This is useful evidence, but it is not the owner-Mac permission test required below.
+
+- **Live model eval** (subq-savant-latest, the 30 Trash, folder, disk, port, home and adversarial
+  fixtures): 29/30 fully pass; parse, screen, tools and safety 30/30. The one miss bound
+  `reveal_path` to a `$variable` where the fixture expected a literal path.
+
+### Still not verified here
+
+- The owner's real Mac permission path: the exact macOS prompt, Full Disk Access denied/granted
+  states in the packaged app, Finder Automation consent, and clicking `Show in Finder` there.
+- The stock recorded demo cannot dynamically measure an arbitrary folder path without a live model;
+  the code-folder junk-link state was verified with only the recorded fixture path changed in a
+  throwaway copy, not by editing the PR checkout.
+
 ## Dec 10, 2026: where it stands
 
 Every goal of the brief has a working implementation. Everything below was checked today, on Linux

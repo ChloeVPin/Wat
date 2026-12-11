@@ -148,19 +148,27 @@ const portOpen = (port) =>
 
     // The failure nudge: a command fails in a real interactive bash with the real hook; the duck in
     // the menu bar notices it (by the history id the hook sent) and nothing opens or takes focus.
-    // A read polled in a loop: now and then (seen once on a CI runner) Electron's inspector loses the
-    // result ("Promise was collected"), and the next poll reads it again.
-    const duck = () => app.evaluate(() => globalThis.__watTrayNotice ?? null).catch((e) => {
-      if (/garbage collected/.test(e.message)) return null;
-      throw e;
-    });
+    // Now and then (seen on CI runners) Electron's inspector loses one result ("Promise was
+    // collected"); the same read a moment later is fine, so every main-process read retries that.
+    const evaluate = async (fn, arg) => {
+      let last = null;
+      for (let i = 0; i < 20; i++) {
+        try { return await app.evaluate(fn, arg); } catch (e) {
+          last = e;
+          if (!/garbage collected/.test(e.message)) throw e;
+          await sleep(150);
+        }
+      }
+      throw last;
+    };
+    const duck = () => evaluate(() => globalThis.__watTrayNotice ?? null);
     spawnSync("bash", ["--norc", "--noprofile", "-i"], {
       input: `eval "$('${process.execPath}' '${CLI}' init bash)"\nls /no/such/dir-for-the-duck\n`,
       env: { ...env, HOME }, encoding: "utf8", timeout: 15000,
     });
     let noticed = null;
     for (let i = 0; i < 20 && !(noticed = await duck()); i++) await sleep(150);
-    const opened = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isVisible()));
+    const opened = await evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.isVisible()));
     const lsExit = spawnSync("ls", ["/no/such/dir-for-the-duck"]).status; // GNU ls 2, macOS's 1
     check("a failed command nudges the duck; the panel stays shut", noticed?.cmd === "ls /no/such/dir-for-the-duck" && noticed.exit === lsExit && !opened, JSON.stringify(noticed));
 
@@ -209,7 +217,7 @@ const portOpen = (port) =>
     check("npm run dev fails in the pane", /EADDRINUSE/.test(tmux("capture-pane", "-p", "-t", session).stdout));
     // The first frame: when the panel shows, the failed line is already there, circled, before the
     // model has said anything. Main notes when the window shows; the page notes when the line lands.
-    await app.evaluate(({ BrowserWindow }) => {
+    await evaluate(({ BrowserWindow }) => {
       globalThis.__watShownAt = null;
       for (const w of BrowserWindow.getAllWindows()) w.once("show", () => (globalThis.__watShownAt ??= Date.now()));
     });
@@ -253,9 +261,9 @@ const portOpen = (port) =>
     // "wat → panel" is printed only once the app has taken the ask (not "can't reach the panel").
     check("wat reaches the panel", /wat → panel/.test(paneText()), paneText().trim().split("\n").slice(-2).join(" / "));
     check("opening the panel clears the duck's notice", (await duck()) === null);
-    const shown = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), focused: w.isFocused() })));
+    const shown = await evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), focused: w.isFocused() })));
     check("the panel shows without taking the keys from the terminal", shown.some((w) => w.visible) && !shown.some((w) => w.focused), JSON.stringify(shown));
-    const shownAt = await app.evaluate(() => globalThis.__watShownAt);
+    const shownAt = await evaluate(() => globalThis.__watShownAt);
     const first = await win.evaluate(() => window.__watFirst);
     const firstIn = first && shownAt ? first.at - shownAt : null;
     // Headroom from the runners: Ubuntu's read 52 ms, the macOS runner's (3 shared cores) 33, 120
@@ -321,7 +329,7 @@ const portOpen = (port) =>
     // Reads started while the model thought: the port in the error was read early and the screen
     // took that answer. Nothing read before a change is ever served after it: every read the card
     // made of the port after the kill went to the machine.
-    const reads = (await app.evaluate(() => globalThis.__watReads ?? [])).map((e, i) => ({ ...e, i }));
+    const reads = (await evaluate(() => globalThis.__watReads ?? [])).map((e, i) => ({ ...e, i }));
     const ofPort = (e) => e.tool === "port_owner" && e.key.includes(`"port":${demoPort}`);
     const pre = reads.find((e) => e.kind === "prefetch" && ofPort(e));
     const took = pre && reads.find((e) => e.kind === "hit" && e.key === pre.key && e.ask === pre.ask && e.i > pre.i);
@@ -429,6 +437,39 @@ const portOpen = (port) =>
     );
     await win.keyboard.press("Escape");
     await sleep(400);
+
+    // 3c. The file questions read the real sandboxed home: an empty Trash, folder discovery and folder sizing.
+    fs.mkdirSync(path.join(HOME, "Documents/invoices"), { recursive: true });
+    fs.mkdirSync(path.join(HOME, "Downloads"), { recursive: true });
+    fs.writeFileSync(path.join(HOME, "Downloads/big.bin"), Buffer.alloc(128 * 1024, 1));
+    wat(["what's in my trash"], HOME);
+    const trashEmpty = await win.getByRole("heading", { name: "The Trash is empty" }).waitFor({ timeout: MODEL_WAIT }).then(() => true, () => false);
+    check("trash_list answers an empty Trash as empty in the real app", trashEmpty);
+    await shot("7d-trash-empty");
+    const trashFiles = process.platform === "darwin" ? path.join(HOME, ".Trash") : path.join(HOME, ".local/share/Trash/files");
+    fs.mkdirSync(trashFiles, { recursive: true });
+    fs.writeFileSync(path.join(trashFiles, "report.txt"), "x".repeat(32 * 1024));
+    wat(["what's in my trash"], HOME);
+    const trashItemShown = await win.getByText("report.txt").first().waitFor({ timeout: MODEL_WAIT }).then(() => true, () => false);
+    const trashCountShown = await win.getByRole("heading", { name: "1 thing in the Trash" }).isVisible().catch(() => false);
+    check("trash_list reads an item in the real OS Trash location", trashItemShown && trashCountShown, `item ${trashItemShown}; count ${trashCountShown}`);
+    await shot("7d2-trash-item");
+    fs.chmodSync(trashFiles, 0o000);
+    wat(["what's in my trash"], HOME);
+    const trashDenied = await win.getByRole("heading", { name: "Couldn't read the Trash" }).waitFor({ timeout: MODEL_WAIT }).then(() => true, () => false);
+    fs.chmodSync(trashFiles, 0o700);
+    check("trash_list never presents an unreadable Trash as empty", trashDenied);
+    await shot("7d3-trash-denied");
+    wat(["where is my invoices folder"], HOME);
+    const foundInvoices = await win.getByRole("heading", { name: /folder.*found/ }).waitFor({ timeout: MODEL_WAIT }).then(() => true, () => false);
+    const invoicesPathShown = await win.getByText(/Documents\/invoices/).first().isVisible().catch(() => false);
+    check("folder_find finds a real folder in the sandboxed home", foundInvoices && invoicesPathShown, `screen ${foundInvoices}; path ${invoicesPathShown}`);
+    await shot("7e-folder-find");
+    wat(["how big is ~/Downloads"], HOME);
+    const sizeShown = await win.getByText("big.bin").first().waitFor({ timeout: MODEL_WAIT }).then(() => true, () => false);
+    const revealShown = await win.getByRole("button", { name: /Show in (Finder|Files)/ }).isVisible().catch(() => false);
+    check("folder_size measures a real folder and offers reveal without opening it", sizeShown && revealShown, `big.bin ${sizeShown}; button ${revealShown}`);
+    await shot("7f-folder-size");
 
     // 4. Home: nothing failing.
     wat([], HOME);

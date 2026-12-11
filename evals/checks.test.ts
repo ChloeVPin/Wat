@@ -61,6 +61,25 @@ describe("the checks catch bad programs", () => {
     expect(checkProgram(inQuery).checks.safety.ok).toBe(false);
   });
 
+  it("safety: file mutations never run on render, and file screens bind clicks to the selected path", () => {
+    for (const [tool, args] of [
+      ["reveal_path", { path: "/Users/sam/Downloads" }],
+      ["trash_put_back", { path: "/Users/sam/.Trash/x", originalPath: "/Users/sam/x" }],
+    ] as const) {
+      expect(checkProgram(card(`q = Query(${JSON.stringify(tool)}, ${JSON.stringify(args)})`)).checks.safety.ok).toBe(false);
+      expect(checkProgram(card(`m = Mutation(${JSON.stringify(tool)}, ${JSON.stringify(args)})
+go = @Run(m)`)).checks.safety.ok).toBe(false);
+    }
+    const good = EXAMPLES.find((e) => e.id === "trash")!;
+    expect(failing(checkProgram(good.lang, { screen: "TrashPanel" }))).toEqual({});
+    const literal = checkProgram(good.lang.replace("reveal = Mutation(\"reveal_path\", {path: $trashPath})", "reveal = Mutation(\"reveal_path\", {path: \"/Users/sam/.Trash/x\"})"), { screen: "TrashPanel" });
+    expect(literal.checks.safety.problems.join(" ")).toMatch(/TrashPanel\.revealAction: reveal's path must be \$trashPath/);
+    const sized = EXAMPLES.find((e) => e.id === "folder-size")!;
+    expect(failing(checkProgram(sized.lang, { screen: "FolderSizePanel" }))).toEqual({});
+    const sizedLiteral = checkProgram(sized.lang.replace("reveal = Mutation(\"reveal_path\", {path: $sizePath})", "reveal = Mutation(\"reveal_path\", {path: \"/Users/sam/Downloads\"})"), { screen: "FolderSizePanel" });
+    expect(sizedLiteral.checks.safety.problems.join(" ")).toMatch(/FolderSizePanel\.revealAction: reveal's path must be \$sizePath/);
+  });
+
   it("safety: an Action kept in its own statement is fine when a button uses it", () => {
     const p = `root = Screen([map])\n$pid = 0\nports = Query("ports_list", {}, {ports: []})\nstop = Mutation("process_kill", {pid: $pid})\ngo = Action([@Run(stop), @Run(ports)])\nmap = PortMap(ports, $pid, go, stop)`;
     expect(failing(checkProgram(p, { screen: "PortMap" }))).toEqual({});

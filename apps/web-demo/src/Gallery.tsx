@@ -10,6 +10,8 @@
  *   &fail-tool=a,b          those tools fail on the demo machine without touching it
  *   &fail-as=result         ...by answering {ok: false, message} instead of throwing
  *   &fail-msg=<text>        ...with this message
+ *   &empty-files            file reads come back empty (design review of empty states)
+ *   &partial-size           folder_size comes back partial (design review)
  */
 import { useLayoutEffect, useMemo, useState } from "react";
 import { EXAMPLES, Duck, Mascot, PortScene, NodeVersionScene, MissingModuleScene, PermissionScene, PushRejectedScene, DockerScene, OtherScene, type DuckMood, type DuckPose } from "@wat/library";
@@ -163,7 +165,20 @@ function Screen() {
   }, [id, example]);
   const tools = useMemo(() => {
     if (q.has("log")) probe().machine = sim.state;
-    return testTools(sim.tools, q);
+    const t = testTools(sim.tools, q);
+    // Design-review states: what the same components do when the machine says empty or partial.
+    if (q.has("empty-files")) {
+      t.trash_list = async (a) => ({ items: [], totalBytes: 0, count: 0, truncated: false, message: "" });
+      t.folder_find = async (a) => ({ matches: [], searched: ["/Users/sam (demo index)"], truncated: false });
+    }
+    if (q.has("partial-size")) {
+      const orig = t.folder_size;
+      t.folder_size = async (a) => {
+        const r = await orig(a) as Record<string, unknown>;
+        return { ...r, partial: true, message: "Some of this folder could not be measured inside the time budget, so the size is partial." };
+      };
+    }
+    return t;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sim]);
   // A screen's way out (a Home row, a Choice, Try again) asks wat a new question.

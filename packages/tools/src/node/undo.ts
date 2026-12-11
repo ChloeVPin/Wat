@@ -192,6 +192,7 @@ function did(a: Action): string {
     }
     case "docker_remove": return "Removed Docker images or volumes";
     case "media_convert": return "Converted a clip";
+    case "trash_put_back": { const n = path.basename(s("originalPath")); return n ? `Put ${n} back` : "Put a Trash item back"; }
     default: return a.tool;
   }
 }
