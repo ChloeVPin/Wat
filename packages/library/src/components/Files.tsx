@@ -21,6 +21,11 @@ const dateWords = (iso: string) => {
 const HOST_FILE_MANAGER = typeof navigator !== "undefined" && !/Mac|iPhone|iPad/.test(navigator.platform) ? "Files" : "Finder";
 // The hosted demo simulates a Mac-shaped home; a real Linux home gets "Files".
 const fileManagerFor = (p: string) => (p.startsWith("/Users/") ? "Finder" : HOST_FILE_MANAGER);
+const parentOf = (p: string) => p.slice(0, p.lastIndexOf("/")) || "/";
+const revealCommandFor = (p: string, kind = "folder") => {
+  const target = fileManagerFor(p) === "Finder" ? `-R ${tildify(p)}` : tildify(kind === "file" ? parentOf(p) : p);
+  return `${fileManagerFor(p) === "Finder" ? "open" : "xdg-open"} ${target}`;
+};
 const tildifyPlace = (text: string) => text.replace(/^([^\s()]+)(.*)$/, (_m, p: string, rest: string) => tildify(p) + rest);
 
 function readTrash(v: unknown): TrashItem[] {
@@ -134,7 +139,7 @@ export const TrashPanel = defineComponent({
           <div className="flex flex-wrap items-center gap-3">
             <RunButton
               label={picked ? `Show in ${fileManagerFor(picked.path)}` : "Pick an item to show"}
-              command={picked ? `open -R ${tildify(picked.path)}` : undefined}
+              command={picked ? revealCommandFor(picked.path, picked.kind) : undefined}
               action={props.revealAction}
               kind="secondary"
               result={reveal}
@@ -219,7 +224,7 @@ export const FolderFindPanel = defineComponent({
         {matches.length > 0 && (
           <RunButton
             label={picked ? `Show in ${fileManagerFor(picked.path)}` : "Pick a folder to show"}
-            command={picked ? `open -R ${tildify(picked.path)}` : undefined}
+            command={picked ? revealCommandFor(picked.path) : undefined}
             action={props.revealAction}
             kind="primary"
             primaryKey={!!picked}
@@ -303,7 +308,7 @@ export const FolderSizePanel = defineComponent({
         )}
         <RunButton
           label={`Show in ${fileManagerFor(str(data.path))}`}
-          command={str(data.path) ? `open -R ${tildify(str(data.path))}` : undefined}
+          command={str(data.path) ? revealCommandFor(str(data.path)) : undefined}
           action={props.revealAction}
           kind="secondary"
           result={reveal}
