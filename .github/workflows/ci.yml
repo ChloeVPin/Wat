@@ -149,7 +149,7 @@ jobs:
           test -f .vercel/output/static/index.html
           grep -q '"runtime": *"edge"' .vercel/output/functions/api/ask.func/.vc-config.json
           cmp .vercel/output/functions/api/ask.func/index.js apps/web-demo/server/dist/ask.js
-          grep -q 'content="https://wat-demo.example.com/og.png"' .vercel/output/static/index.html
+          grep -q 'content="https://wat-demo.example.com/og.jpg"' .vercel/output/static/index.html
 
       # No model is configured here, so the route answers {"recorded": true} (200, so the browser
       # logs no error) and the page replays recorded screens.
