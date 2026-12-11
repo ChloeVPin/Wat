@@ -64,7 +64,7 @@ function absoluteShareImage(env: Record<string, string>): Plugin {
   return {
     name: "wat-share-image",
     apply: "build",
-    transformIndexHtml: (html) => (/^https:\/\/[^\s"'<>]+$/.test(site) ? html.replaceAll('content="/og.png"', `content="${site}/og.png"`) : html),
+    transformIndexHtml: (html) => (/^https:\/\/[^\s"'<>]+$/.test(site) ? html.replace(/content="\/(og[\w-]*\.(?:png|jpg))"/g, `content="${site}/$1"`) : html),
   };
 }
 
