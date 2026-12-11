@@ -14,9 +14,11 @@ import { listActions } from "./undo.ts";
 const iso = (ms: number) => (ms ? new Date(ms).toISOString() : "");
 const uid = () => (typeof process.getuid === "function" ? process.getuid() : 0);
 const exists = (p: string) => fs.lstat(p).then(() => true, () => false);
-const errMessage = (e: unknown) => (e as NodeJS.ErrnoException)?.code ?? (e as Error)?.message ?? "unknown error";
 const permissionText = (e: unknown) => /EPERM|EACCES/.test(String((e as NodeJS.ErrnoException)?.code ?? (e as Error)?.message ?? ""))
   || /Operation not permitted|Permission denied/i.test((e as Error)?.message ?? "");
+
+/** A read problem in words safe to show: never a raw errno or a piece of a file. */
+const readProblem = (place: string, e: unknown) => `${place}: ${permissionText(e) ? "wat does not have permission to read it" : "wat could not read it"}`;
 
 type TrashEntry = ToolOutput<"trash_list">["items"][number];
 
@@ -81,7 +83,7 @@ async function scanXdgTrash(trash: string, volume: string, deadline: number, hom
   let entries: Dirent[];
   try { entries = await fs.readdir(files, { withFileTypes: true }); } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
-    return { items: [], truncated: false, error: code === "ENOENT" ? "" : `${files}: ${errMessage(e)}` };
+    return { items: [], truncated: false, error: code === "ENOENT" ? "" : readProblem(files, e) };
   }
   let truncated = false;
   const items = await mapLimit(entries, 4, async (e): Promise<TrashEntry | null> => {
@@ -116,7 +118,7 @@ async function scanMacTrashDir(dir: string, volume: string, deadline: number, ho
   let entries: Dirent[];
   try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
-    return { items: [], truncated: false, error: code === "ENOENT" ? "" : `${dir}: ${errMessage(e)}` };
+    return { items: [], truncated: false, error: code === "ENOENT" ? "" : readProblem(dir, e) };
   }
   let truncated = false;
   const items = await mapLimit(entries.filter((e) => !e.name.startsWith(".DS_Store")), 4, async (e): Promise<TrashEntry | null> => {
@@ -184,7 +186,7 @@ end tell
 return out
 end run`;
   const r = await run("osascript", ["-e", script], { timeout: 8_000, maxBuffer: 2 * 1024 * 1024 });
-  if (!r.ok) return { items: [], error: r.stderr.trim() || "Finder could not read the Trash" };
+  if (!r.ok) return { items: [], error: "Finder could not read the Trash." };
   const items = r.stdout.split(/\r?\n/).filter(Boolean).map((line): TrashEntry | null => {
     const [name, size, kind, at] = line.split("\t");
     if (!name || !at || secretName(name)) return null;
@@ -228,7 +230,7 @@ export async function trashList(args: { sort: "size" | "date"; limit: number }, 
     const finder = await finderTrash(h);
     if (finder.items.length || !finder.error) {
       items = [...finder.items, ...items.filter((i) => i.volume !== path.join(h, ".Trash"))];
-      message = [message, finder.error].filter(Boolean).join("; ");
+      message = [...new Set(results.slice(1).map((r) => r.error).filter(Boolean))].join("; ");
     } else {
       message = `macOS would not let wat read the Trash (${results[0]!.error}). Grant the panel Full Disk Access in System Settings → Privacy & Security → Full Disk Access, or allow it to control Finder when macOS asks.`;
     }
@@ -265,7 +267,7 @@ async function walkFind(root: string, name: string, limit: number, deadline: num
   const needle = name.normalize("NFD").toLowerCase().replace(/[\u0300-\u036f]/g, "");
   const rootStat = await fs.stat(root).catch(() => null);
   if (!rootStat) return { paths: [], truncated: true };
-  try { await fs.readdir(root); } catch (e) { throw new Error(`${root}: ${errMessage(e)}`); }
+  try { await fs.readdir(root); } catch (e) { throw new Error(readProblem(root, e)); }
   const queue: Array<{ dir: string; depth: number; dev: number }> = [{ dir: root, depth: 0, dev: rootStat.dev }];
   const paths: string[] = [];
   let truncated = false;

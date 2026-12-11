@@ -400,7 +400,7 @@ export async function putBack(it: TrashItem, home?: string, opts: PutBackOptions
     await fs.rename(it.at, it.from);
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
-    return code === "ENOTEMPTY" || code === "EEXIST" ? "something is in its place again" : `it couldn't be moved (${code ?? (e as Error).message})`;
+    return code === "ENOTEMPTY" || code === "EEXIST" ? "something is in its place again" : "it couldn't be moved";
   }
   if (it.info) await fs.unlink(it.info).catch(() => {});
   invalidateDiskCache();
