@@ -28,7 +28,19 @@ recorded screens and its footer says "Recorded response". Set `WAT_API_KEY`, `WA
 
 ## Install
 
-There is no release to download yet, so build it from a checkout (Node 22, pnpm 10, git):
+**Download: [wat v0.1.0](https://github.com/ChloeVPin/Wat/releases/tag/v0.1.0)**, built and checked by `.github/workflows/release.yml`:
+
+- **macOS** (`arm64` for Apple silicon, `x64` for Intel): open the `.dmg` and drag wat to
+  Applications. It is signed ad hoc, not with an Apple Developer ID, and not notarized, so the first
+  launch says macOS can't verify it: click Done, then in System Settings → Privacy & Security click
+  **Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/wat.app` once).
+- **Linux** (x64): the `.deb` (`sudo apt install ./wat-*.deb`), the `.AppImage` (`chmod +x`, then run it;
+  Ubuntu 24.04 needs `sudo apt install libfuse2t64` for any AppImage), or the `.tar.gz` (run `wat-app`
+  inside). Ubuntu 24.04 and later keep apps without an AppArmor rule from Chromium's sandbox: the `.deb`
+  installs one and the AppImage's launcher copes, but for the `.tar.gz` make its sandbox helper setuid
+  once: `sudo chown root:root chrome-sandbox && sudo chmod 4755 chrome-sandbox`.
+
+Or build it from a checkout (Node 22, pnpm 10, git):
 
 ```sh
 git clone https://github.com/ChloeVPin/Wat && cd Wat
@@ -51,19 +63,6 @@ setup and says what to fix. `scripts/demo-setup.sh` builds a throwaway playgroun
 committed `.env`, stale build folders, merged branches); `scripts/demo-reset.sh` removes it.
 If Electron exits at start because its sandbox can't run (as root, or some Linux setups), start it
 with `pnpm --filter @wat/panel start --no-sandbox`.
-
-Once a version is tagged, [Releases](https://github.com/ChloeVPin/Wat/releases) has the same packages,
-built by `.github/workflows/release.yml`:
-
-- **macOS** (`arm64` for Apple silicon, `x64` for Intel): open the `.dmg` and drag wat to
-  Applications. It is signed ad hoc, not with an Apple Developer ID, and not notarized, so the first
-  launch says macOS can't verify it: click Done, then in System Settings → Privacy & Security click
-  **Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/wat.app` once).
-- **Linux** (x64): the `.deb` (`sudo apt install ./wat-*.deb`), the `.AppImage` (`chmod +x`, then run it;
-  Ubuntu 24.04 needs `sudo apt install libfuse2t64` for any AppImage), or the `.tar.gz` (run `wat-app`
-  inside). Ubuntu 24.04 and later keep apps without an AppArmor rule from Chromium's sandbox: the `.deb`
-  installs one and the AppImage's launcher copes, but for the `.tar.gz` make its sandbox helper setuid
-  once: `sudo chown root:root chrome-sandbox && sudo chmod 4755 chrome-sandbox`.
 
 The first time you open the app, Settings offers **wat in your terminal**. It shows exactly what it
 would do (`~/.local/bin/wat`, a link to the app's own `wat` command, and the lines it adds to
