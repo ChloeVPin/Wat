@@ -165,6 +165,15 @@ describe("folder_size", () => {
     expect(res.children.map((c) => c.kind)).toContain("folder");
   });
 
+  it("marks direct developer-junk children the existing disk cleanup flow can reclaim", async () => {
+    const { sb, tools } = make();
+    const proj = path.join(sb.root, "app");
+    write(path.join(proj, "package.json"), "{}");
+    write(path.join(proj, "node_modules/dep/index.js"), "x".repeat(2048));
+    const res = await tools.folder_size({ path: proj, top: 8 });
+    expect(res.children.find((c) => c.name === "node_modules")).toMatchObject({ kind: "folder", reclaimable: true });
+  });
+
   it("does not list or descend into denylisted children when measuring home", async () => {
     const { sb, tools } = make();
     write(path.join(sb.home, ".ssh/id_rsa"), "x".repeat(100_000));

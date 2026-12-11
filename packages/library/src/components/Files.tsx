@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { action, defineComponent, reactive, useIsStreaming, useStateField } from "@openuidev/react-lang";
+import { action, defineComponent, reactive, useIsStreaming, useStateField, useTriggerAction } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { formatBytes, tildify, trashPutBackHowTo } from "@wat/tools/format";
 import { cn } from "cn";
@@ -10,7 +10,7 @@ import { Tick, Underline } from "../ink/ink";
 
 type TrashItem = { name: string; kind: string; bytes: number; trashedAt: string; originalPath: string; volume: string; path: string };
 type FolderMatch = { path: string; name: string; modifiedAt: string; bytes: number; inCodeRoot: boolean };
-type SizeChild = { name: string; bytes: number; kind: string };
+type SizeChild = { name: string; bytes: number; kind: string; reclaimable: boolean };
 
 const dateWords = (iso: string) => {
   const t = Date.parse(iso);
@@ -40,7 +40,7 @@ function readMatches(v: unknown): FolderMatch[] {
 function readChildren(v: unknown): SizeChild[] {
   return arr(obj(v).children).map((x) => {
     const o = obj(x);
-    return { name: str(o.name), bytes: num(o.bytes), kind: str(o.kind, "other") };
+    return { name: str(o.name), bytes: num(o.bytes), kind: str(o.kind, "other"), reclaimable: bool(o.reclaimable) };
   }).filter((c) => c.name);
 }
 
@@ -254,6 +254,7 @@ export const FolderSizePanel = defineComponent({
     const partial = bool(data.partial);
     const message = str(data.message);
     const reveal = mutation(props.revealResult);
+    const trigger = useTriggerAction();
     const shownPath = tildify(str(data.path));
     const max = Math.max(1, ...children.map((c) => c.bytes));
     const [shown, unit] = formatBytes(bytes).split(" ");
@@ -287,6 +288,18 @@ export const FolderSizePanel = defineComponent({
           </div>
         )}
         {settled && !children.length && !bytes && <Lede>Nothing measurable is inside it.</Lede>}
+        {children.some((c) => c.reclaimable) && (
+          <button
+            type="button"
+            className="self-start text-left text-sm font-semibold text-pen underline decoration-dotted underline-offset-4 transition-colors hover:text-foreground"
+            onClick={() => trigger("what's eating my disk")}
+            data-wat-act=""
+          >
+            {children.filter((c) => c.reclaimable).length === 1
+              ? `${children.find((c) => c.reclaimable)!.name} is build junk. Open disk cleanup`
+              : `${children.filter((c) => c.reclaimable).length} of these are build junk. Open disk cleanup`}
+          </button>
+        )}
         <RunButton
           label={`Show in ${fileManagerFor(str(data.path))}`}
           command={str(data.path) ? `open -R ${tildify(str(data.path))}` : undefined}

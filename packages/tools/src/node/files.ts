@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { ToolOutput } from "../specs.ts";
-import { homeDir } from "./allowlist.ts";
+import { assertTrashable, homeDir, JUNK_BASENAMES } from "./allowlist.ts";
 import { putBack, putBackProblem, type TrashItem } from "./disk.ts";
 import { mapLimit, run, which } from "./exec.ts";
 import { assertReadPath, containsDeniedDescendant, inCodeRoot, isInside, readDenied, secretName, skipReadEntry } from "./readscope.ts";
@@ -451,6 +451,12 @@ export async function folderSize(args: { path: string; top: number }, home?: str
     partial ||= measured.partial;
     children = measured.children.sort((a, b) => b.bytes - a.bytes).slice(0, args.top);
   }
+  // A junk child never gets a delete button here: it points at the existing disk-cleanup flow.
+  children = await mapLimit(children, 4, async (c) => {
+    if (c.kind !== "folder" || !JUNK_BASENAMES[c.name as keyof typeof JUNK_BASENAMES]) return c;
+    const reclaimable = await assertTrashable(path.join(rp, c.name), home).then(() => true, () => false);
+    return reclaimable ? { ...c, reclaimable: true } : c;
+  });
   return {
     path: rp,
     bytes,

@@ -252,7 +252,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     },
     async folder_size({ path: p, top }) {
       await read(520);
-      const trees: Record<string, { bytes: number; files: number; children: { name: string; bytes: number; kind: "file" | "folder" | "other" }[] }> = {
+      const trees: Record<string, { bytes: number; files: number; children: { name: string; bytes: number; kind: "file" | "folder" | "other"; reclaimable?: boolean }[] }> = {
         [`${HOME}/Downloads`]: { bytes: 18.4 * GB, files: 812, children: [
           { name: "invoices-current.zip", bytes: 5.8 * GB, kind: "file" }, { name: "screen-recordings", bytes: 4.9 * GB, kind: "folder" },
           { name: "client-assets", bytes: 3.1 * GB, kind: "folder" }, { name: "installer-images", bytes: 2.2 * GB, kind: "folder" },
@@ -263,7 +263,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
         ] },
       };
       const found = trees[p] ?? (p.startsWith(`${CODE}/`) ? { bytes: 1.4 * GB, files: 4200, children: [
-        { name: "node_modules", bytes: 820 * MB, kind: "folder" as const }, { name: ".next", bytes: 310 * MB, kind: "folder" as const }, { name: "src", bytes: 42 * MB, kind: "folder" as const },
+        { name: "node_modules", bytes: 820 * MB, kind: "folder" as const, reclaimable: true }, { name: ".next", bytes: 310 * MB, kind: "folder" as const, reclaimable: true }, { name: "src", bytes: 42 * MB, kind: "folder" as const },
       ] } : null);
       if (!found || !p.startsWith(HOME + "/")) throw new Error(`${p} is not a folder in the demo home.`);
       return { path: p, bytes: Math.round(found.bytes), files: found.files, children: found.children.map((c) => ({ ...c, bytes: Math.round(c.bytes) })).slice(0, top), partial: false, message: "" };

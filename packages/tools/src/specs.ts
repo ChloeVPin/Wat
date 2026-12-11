@@ -287,7 +287,7 @@ export const TOOLS = {
     input: z.object({ path: scopedPath, top: z.number().int().min(1).max(12).default(8) }),
     output: z.object({
       path: z.string(), bytes, files: z.number(),
-      children: z.array(z.object({ name: z.string(), bytes, kind: z.enum(["file", "folder", "other"]) })),
+      children: z.array(z.object({ name: z.string(), bytes, kind: z.enum(["file", "folder", "other"]), reclaimable: z.boolean().optional().describe("true when this direct child is developer junk the existing DiskMap/trash_paths flow can reclaim") })),
       partial: z.boolean(),
       message: z.string(),
     }),
