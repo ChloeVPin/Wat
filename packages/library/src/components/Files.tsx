@@ -262,7 +262,7 @@ export const FolderSizePanel = defineComponent({
     const reveal = mutation(props.revealResult);
     const trigger = useTriggerAction();
     const shownPath = tildify(str(data.path));
-    const measured = !!str(data.path);
+    const measured = settled && !!str(data.path);
     const max = Math.max(1, ...children.map((c) => c.bytes));
     const [shown, unit] = formatBytes(bytes).split(" ");
     if (failure && !bytes && !streaming) return <ReadFailed title="Couldn't measure that folder" failure={failure} />;
@@ -273,7 +273,7 @@ export const FolderSizePanel = defineComponent({
             <Underline className="text-6xl leading-none font-extrabold tracking-tight tabular-nums">{measured ? shown : "…"}</Underline>
             <span className="text-2xl font-bold">{measured ? unit : ""}</span>
           </p>
-          <h1 className="sr-only">{formatBytes(bytes)} in {shownPath}</h1>
+          <h1 className="sr-only">{measured ? `${formatBytes(bytes)} in ${shownPath}` : `Measuring ${shownPath || "that folder"}`}</h1>
           <Lede>
             {shownPath || "That folder"}{files ? `, ${plural(files, "file")}` : ""}{partial && !message ? " — measured partially." : "."}
             {message ? ` ${message}` : ""}
