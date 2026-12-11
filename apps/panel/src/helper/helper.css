@@ -31,3 +31,10 @@ body[data-side="left"] .arrow { transform: scaleX(-1); right: -9px; }
 body[data-side="left"] h1 { padding-right: 26px; }
 body[data-side="none"] .arrow { display: none; }
 @media (prefers-reduced-motion: reduce) { button:hover, button:active { transform: none; } }
+/* Narrowed into Settings' sidebar on a small screen: buttons stacked, a little smaller. */
+@media (max-width: 240px) {
+  body { font-size: 13px; }
+  h1 { font-size: 15px; }
+  .buttons { flex-direction: column; align-items: stretch; }
+  button.primary { flex: none; }
+}

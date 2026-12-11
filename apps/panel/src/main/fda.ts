@@ -119,6 +119,9 @@ export type Placement = Rect & { side: "left" | "right" | "none" };
  * Where the note goes: beside the Settings window, on whichever side has room (right first), its
  * arrow pointing at the list. With no Settings window on screen: top right of the work area.
  */
+/** The note narrowed to fit inside Settings' sidebar (about 220 pt wide in macOS 13 to 26). */
+export const COMPACT_SIZE = { width: 206, height: 352 };
+
 export function helperPlacement(settings: Rect | null, workArea: Rect, size: { width: number; height: number }, gap = 4): Placement {
   const { width, height } = size;
   const clampY = (y: number) => Math.round(Math.min(Math.max(y, workArea.y), workArea.y + workArea.height - height));
@@ -129,10 +132,12 @@ export function helperPlacement(settings: Rect | null, workArea: Rect, size: { w
   if (rightX + width <= workArea.x + workArea.width) return { x: Math.round(rightX), y, width, height, side: "right" };
   const leftX = settings.x - width - gap;
   if (leftX >= workArea.x) return { x: Math.round(leftX), y, width, height, side: "left" };
-  // No room either side (a small screen): over Settings' own sidebar, never over the list's
-  // switches on its right, its arrow pointing across at them.
-  const overSidebar = Math.min(Math.max(settings.x + 8, workArea.x), workArea.x + workArea.width - width);
-  return { x: Math.round(overSidebar), y, width, height, side: "left" };
+  // No room either side (a small screen): narrowed into Settings' own sidebar, which this needs
+  // nothing from, so the list, its switches and its + button stay clear. Its arrow points at the list.
+  const c = COMPACT_SIZE;
+  const overSidebar = Math.min(Math.max(settings.x + 8, workArea.x), workArea.x + workArea.width - c.width);
+  const cy = Math.round(Math.min(Math.max(settings.y + 120, workArea.y), workArea.y + workArea.height - c.height));
+  return { x: Math.round(overSidebar), y: cy, width: c.width, height: c.height, side: "left" };
 }
 
 /**

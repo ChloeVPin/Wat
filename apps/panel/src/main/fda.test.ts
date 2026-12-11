@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import {
-  appBundlePath, canReadTrash, fdaUrl, FDA_URLS, freshProcessCanReadTrash, helperPlacement, markerPath, parseWatcherLine, restartArgs, RESUME_FLAG, RESUME_FOR_MS, takeMarker, writeMarker,
+  appBundlePath, canReadTrash, COMPACT_SIZE, fdaUrl, FDA_URLS, freshProcessCanReadTrash, helperPlacement, markerPath, parseWatcherLine, restartArgs, RESUME_FLAG, RESUME_FOR_MS, takeMarker, writeMarker,
 } from "./fda";
 
 const size = { width: 300, height: 268 };
@@ -29,9 +29,12 @@ test("no room either side: over Settings' sidebar, clear of the switches, arrow 
   const p = helperPlacement({ x: 150, y: 56, width: 723, height: 625 }, small, size);
   assert.equal(p.side, "left");
   assert.equal(p.x, 158);
-  assert.ok(p.x + p.width < 150 + 723 - 100, "the switch column stays uncovered");
+  // the sidebar ends about 222 pt in; the list (its + button at x≈404 there) starts after it
+  assert.ok(p.x + p.width <= 150 + 222, "inside the sidebar: list, switches and + stay uncovered");
+  assert.ok(p.y + p.height <= small.y + small.height);
   const full = helperPlacement({ x: 0, y: 25, width: 1512, height: 920 }, work, size);
   assert.ok(full.x >= work.x && full.x + full.width <= work.x + work.width);
+  assert.equal(full.width, COMPACT_SIZE.width);
 });
 
 test("kept on screen vertically, and parked top right with no Settings window", () => {

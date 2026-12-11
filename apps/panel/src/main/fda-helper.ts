@@ -17,6 +17,9 @@ import {
 } from "./fda";
 
 export const HELPER_SIZE = { width: 300, height: 268 };
+/** Taller by the wat.app tile when there is one to drag (a packaged app). */
+const canDrag = () => app.isPackaged && !!appBundlePath(process.execPath);
+const helperSize = () => (canDrag() ? { width: HELPER_SIZE.width, height: HELPER_SIZE.height + 50 } : HELPER_SIZE);
 /** It gives up after this: nobody is still in Settings. */
 const GIVE_UP_MS = 15 * 60_000;
 
@@ -45,7 +48,7 @@ export function startFdaHelper(opts: Options) {
     return;
   }
   const win = new BrowserWindow({
-    ...HELPER_SIZE,
+    ...helperSize(),
     show: false,
     frame: false,
     resizable: false,
@@ -87,15 +90,15 @@ export function startFdaHelper(opts: Options) {
 
 function send(h: Helper, status: HelperState["status"]) {
   if (h.win.isDestroyed()) return;
-  const state: HelperState = { side: h.last?.side ?? "none", draggable: !!appBundlePath(process.execPath) && app.isPackaged, status };
+  const state: HelperState = { side: h.last?.side ?? "none", draggable: canDrag(), status };
   h.win.webContents.send("fda:state", state);
 }
 
 function place(h: Helper, settings: Rect | null) {
   if (h.win.isDestroyed()) return;
   const display = settings ? screen.getDisplayMatching(settings) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  const p = helperPlacement(settings, display.workArea, HELPER_SIZE);
-  const moved = !h.last || p.x !== h.last.x || p.y !== h.last.y;
+  const p = helperPlacement(settings, display.workArea, helperSize());
+  const moved = !h.last || p.x !== h.last.x || p.y !== h.last.y || p.width !== h.last.width;
   const flipped = !h.last || p.side !== h.last.side;
   h.last = p;
   if (moved) h.win.setBounds({ x: p.x, y: p.y, width: p.width, height: p.height });
