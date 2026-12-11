@@ -233,7 +233,7 @@ export async function trashList(args: { sort: "size" | "date"; limit: number }, 
   const homeScanDenied = process.platform === "darwin" && results[0]?.denied && path.resolve(h) === path.resolve(os.userInfo().homedir);
   if (homeScanDenied) {
     const finder = await finderTrash(h);
-    if (finder.items.length || !finder.error) {
+    if (finder.items.length) {
       items = [...finder.items, ...items.filter((i) => i.volume !== path.join(h, ".Trash"))];
       message = [...new Set(results.slice(1).map((r) => r.error).filter(Boolean))].join("; ");
     } else {
