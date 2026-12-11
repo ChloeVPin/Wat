@@ -24,7 +24,7 @@ const fileManagerFor = (p: string) => (p.startsWith("/Users/") ? "Finder" : HOST
 const parentOf = (p: string) => p.slice(0, p.lastIndexOf("/")) || "/";
 const shellQuote = (p: string) => (/^[\w@%+=:,./~-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`);
 const revealCommandFor = (p: string, kind = "folder") => {
-  const target = fileManagerFor(p) === "Finder" ? `-R ${shellQuote(tildify(p))}` : shellQuote(tildify(kind === "file" ? parentOf(p) : p));
+  const target = fileManagerFor(p) === "Finder" ? `-R ${shellQuote(p)}` : shellQuote(kind === "file" ? parentOf(p) : p);
   return `${fileManagerFor(p) === "Finder" ? "open" : "xdg-open"} ${target}`;
 };
 const tildifyPlace = (text: string) => text.replace(/^([^\s()]+)(.*)$/, (_m, p: string, rest: string) => tildify(p) + rest);
@@ -150,7 +150,7 @@ export const TrashPanel = defineComponent({
             {props.putBackAction && (
               <RunButton
                 label={canPutBack ? "Put it back" : "Put Back unknown"}
-                command={canPutBack && picked ? `mv ${shellQuote(tildify(picked.path))} ${shellQuote(tildify(picked.originalPath))}` : undefined}
+                command={canPutBack && picked ? `mv ${shellQuote(picked.path)} ${shellQuote(picked.originalPath)}` : undefined}
                 action={props.putBackAction}
                 kind="primary"
                 primaryKey={canPutBack}
