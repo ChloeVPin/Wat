@@ -4,7 +4,8 @@
 #   git tag v0.1.0 && git push origin v0.1.0
 #
 # Run it by hand (Actions > release > Run workflow) to build and check without releasing: the
-# packages, and screenshots of each packaged app at work, are kept as the run's artifacts.
+# packages, and screenshots of each packaged app at work, are kept as the run's artifacts. Give the
+# run a tag (v0.1.0) and it also creates that tag on the commit it built and publishes the release.
 #
 # macOS builds are ad-hoc signed, not notarized (there is no Apple Developer ID here): the README's
 # Install section says how to open them the first time.
@@ -15,6 +16,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Publish a release with this new tag (e.g. v0.1.0); leave empty to only build and check
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -63,11 +69,13 @@ jobs:
 
       # The version comes from the tag: v0.1.0 -> 0.1.0, for the app and for `wat --version`.
       - name: Version from the tag
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.tag, 'v')
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           node -e '
             const fs = require("fs");
-            const version = process.env.GITHUB_REF_NAME.replace(/^v/, "");
+            const version = process.env.RELEASE_TAG.replace(/^v/, "");
             for (const f of ["apps/panel/package.json", "packages/cli/package.json"]) {
               const p = JSON.parse(fs.readFileSync(f, "utf8"));
               p.version = version;
@@ -183,7 +191,7 @@ jobs:
   release:
     name: GitHub Release
     needs: package
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.tag, 'v')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -202,7 +210,7 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           cat > notes.md <<'EOF'
           **macOS**: `wat-*-mac-arm64.dmg` (Apple Silicon) or `wat-*-mac-x64.dmg` (Intel). Drag wat to Applications. It isn't notarized, so the first time: open it, then System Settings > Privacy & Security > Open Anyway (or run `xattr -dr com.apple.quarantine /Applications/wat.app`).
@@ -213,4 +221,6 @@ jobs:
           EOF
           prerelease=""
           case "$TAG" in *-*) prerelease="--prerelease" ;; esac
-          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "wat $TAG" --notes-file notes.md --verify-tag $prerelease
+          # A pushed tag already exists; a tag given by hand is created here, on the commit just built.
+          if [ "$GITHUB_REF_NAME" = "$TAG" ]; then where="--verify-tag"; else where="--target $GITHUB_SHA"; fi
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "wat $TAG" --notes-file notes.md $where $prerelease
