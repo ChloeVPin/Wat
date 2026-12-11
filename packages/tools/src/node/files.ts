@@ -77,13 +77,13 @@ function decodeTrashInfo(text: string): { originalPath: string; trashedAt: strin
   return { originalPath, trashedAt: date && !Number.isNaN(date.getTime()) ? date.toISOString() : "" };
 }
 
-async function scanXdgTrash(trash: string, volume: string, deadline: number, home?: string): Promise<{ items: TrashEntry[]; truncated: boolean; error: string }> {
+async function scanXdgTrash(trash: string, volume: string, deadline: number, home?: string): Promise<{ items: TrashEntry[]; truncated: boolean; error: string; denied?: boolean }> {
   const files = path.join(trash, "files");
   const infoDir = path.join(trash, "info");
   let entries: Dirent[];
   try { entries = await fs.readdir(files, { withFileTypes: true }); } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
-    return { items: [], truncated: false, error: code === "ENOENT" ? "" : readProblem(files, e) };
+    return { items: [], truncated: false, error: code === "ENOENT" ? "" : readProblem(files, e), denied: permissionText(e) };
   }
   let truncated = false;
   const items = await mapLimit(entries, 4, async (e): Promise<TrashEntry | null> => {
@@ -114,11 +114,11 @@ async function scanXdgTrash(trash: string, volume: string, deadline: number, hom
   return { items: items.filter((i): i is TrashEntry => !!i), truncated, error: "" };
 }
 
-async function scanMacTrashDir(dir: string, volume: string, deadline: number, home?: string): Promise<{ items: TrashEntry[]; truncated: boolean; error: string }> {
+async function scanMacTrashDir(dir: string, volume: string, deadline: number, home?: string): Promise<{ items: TrashEntry[]; truncated: boolean; error: string; denied?: boolean }> {
   let entries: Dirent[];
   try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
-    return { items: [], truncated: false, error: code === "ENOENT" ? "" : readProblem(dir, e) };
+    return { items: [], truncated: false, error: code === "ENOENT" ? "" : readProblem(dir, e), denied: permissionText(e) };
   }
   let truncated = false;
   const items = await mapLimit(entries.filter((e) => !e.name.startsWith(".DS_Store")), 4, async (e): Promise<TrashEntry | null> => {
@@ -230,7 +230,7 @@ export async function trashList(args: { sort: "size" | "date"; limit: number }, 
   // macOS privacy protection: if ~/.Trash itself cannot be read, ask Finder through the
   // Automation permission wat already uses. Never present an unreadable Trash as empty.
   // Finder can only read the signed-in user's real Trash, never a test/sandbox HOME's.
-  const homeScanDenied = process.platform === "darwin" && results[0]?.error && permissionText(results[0].error) && path.resolve(h) === path.resolve(os.userInfo().homedir);
+  const homeScanDenied = process.platform === "darwin" && results[0]?.denied && path.resolve(h) === path.resolve(os.userInfo().homedir);
   if (homeScanDenied) {
     const finder = await finderTrash(h);
     if (finder.items.length || !finder.error) {
