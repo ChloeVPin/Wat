@@ -4,7 +4,9 @@ const FILM = "/launch/wat-launch.mp4";
 const POSTER = "/launch/poster.jpg";
 
 /**
- * The launch film in a macOS window. It loads lazily (poster first), plays
+ * The launch film in a macOS window. Only the poster comes with the page: the
+ * film itself starts once the frame is near the viewport and the page is idle,
+ * so it never competes with the hero for network or the main thread. It plays
  * muted and looped, and "Play with sound" restarts it from the beginning with
  * sound. With reduced motion nothing autoplays: the poster waits for a click.
  */
@@ -16,7 +18,6 @@ export function HeroFilm() {
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
-  const [loaded, setLoaded] = useState(false);
   const [withSound, setWithSound] = useState(false);
 
   useEffect(() => {
@@ -26,34 +27,45 @@ export function HeroFilm() {
     return () => query.removeEventListener("change", onChange);
   }, []);
 
-  // The video waits until the frame is near the viewport: only the poster is
-  // fetched with the page.
   useEffect(() => {
+    const video = videoRef.current;
     const stage = stageRef.current;
-    if (!stage) return;
+    if (!video || !stage || reduce) return;
+
+    let near = false;
+    let done = false;
+    const begin = () => {
+      if (done || !near) return;
+      done = true;
+      const play = () =>
+        video.play().catch(() => {
+          /* a browser that won't autoplay keeps the poster */
+        });
+      const whenIdle = () => {
+        if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(play, { timeout: 2500 });
+        else window.setTimeout(play, 400);
+      };
+      if (document.readyState === "complete") whenIdle();
+      else window.addEventListener("load", whenIdle, { once: true });
+    };
+
     if (!("IntersectionObserver" in window)) {
-      setLoaded(true);
+      near = true;
+      begin();
       return;
     }
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries.some((entry) => entry.isIntersecting)) return;
-        setLoaded(true);
+        near = true;
         observer.disconnect();
+        begin();
       },
-      { rootMargin: "400px" },
+      { rootMargin: "200px" },
     );
     observer.observe(stage);
     return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !loaded || reduce) return;
-    video.play().catch(() => {
-      /* a browser that won't autoplay keeps the poster */
-    });
-  }, [loaded, reduce]);
+  }, [reduce]);
 
   function toggleSound() {
     const video = videoRef.current;
@@ -63,12 +75,11 @@ export function HeroFilm() {
       setWithSound(false);
       return;
     }
-    if (!loaded) setLoaded(true);
     video.muted = false;
     try {
       video.currentTime = 0;
     } catch {
-      /* not loaded yet: playback starts from the beginning anyway */
+      /* no metadata yet: playback starts from the beginning anyway */
     }
     video.play().catch(() => {
       video.muted = true;
@@ -93,9 +104,8 @@ export function HeroFilm() {
           <video
             ref={videoRef}
             className="hero-video"
-            src={loaded ? FILM : undefined}
+            src={FILM}
             poster={POSTER}
-            autoPlay={!reduce}
             muted
             loop
             playsInline
