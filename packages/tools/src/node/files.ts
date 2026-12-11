@@ -160,6 +160,7 @@ async function finderTrash(home: string): Promise<{ items: TrashEntry[]; error: 
   if (process.platform !== "darwin") return { items: [], error: "" };
   const script = `on run argv
 set out to ""
+set nul to character id 0
 tell application "Finder"
   repeat with i in (get every item of trash)
     try
@@ -179,7 +180,7 @@ tell application "Finder"
       on error
         set pp to ""
       end try
-      if pp is not "" then set out to out & n & tab & z & tab & k & tab & pp & linefeed
+      if pp is not "" then set out to out & n & nul & z & nul & k & nul & pp & nul
     end try
   end repeat
 end tell
@@ -187,11 +188,15 @@ return out
 end run`;
   const r = await run("osascript", ["-e", script], { timeout: 8_000, maxBuffer: 2 * 1024 * 1024 });
   if (!r.ok) return { items: [], error: "Finder could not read the Trash." };
-  const items = r.stdout.split(/\r?\n/).filter(Boolean).map((line): TrashEntry | null => {
-    const [name, size, kind, at] = line.split("\t");
-    if (!name || !at || secretName(name)) return null;
-    return { name, kind: /folder/i.test(kind ?? "") ? "folder" : "file", bytes: Number(size) || 0, trashedAt: "", originalPath: "", volume: path.join(home, ".Trash"), path: at };
-  }).filter((i): i is TrashEntry => !!i);
+  // NUL is the one byte a POSIX filename can never carry; fields stay safe even for
+  // names with newlines or tabs. osascript adds one newline after the final delimiter.
+  const parts = r.stdout.replace(/\r?\n$/, "").split("\0");
+  const items: TrashEntry[] = [];
+  for (let x = 0; x + 3 < parts.length; x += 4) {
+    const [name, size, kind, at] = parts.slice(x, x + 4);
+    if (!name || !at || secretName(name)) continue;
+    items.push({ name, kind: /folder/i.test(kind ?? "") ? "folder" : "file", bytes: Number(size) || 0, trashedAt: "", originalPath: "", volume: path.join(home, ".Trash"), path: at });
+  }
   return { items, error: "" };
 }
 
