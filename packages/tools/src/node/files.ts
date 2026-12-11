@@ -340,27 +340,30 @@ export async function folderFind(args: { name: string; under?: string; withSize:
   return { matches, searched, truncated };
 }
 
-async function countFiles(root: string, deadline: number, home?: string): Promise<{ files: number; partial: boolean }> {
+async function countFiles(root: string, deadline: number, home?: string): Promise<{ files: number; partial: boolean; secrets: boolean }> {
   let files = 0;
   let entriesSeen = 0;
+  let secrets = false;
   const rootDev = (await fs.lstat(root).catch(() => null))?.dev;
   const stack = [root];
   while (stack.length) {
-    if (Date.now() > deadline || entriesSeen > 20_000) return { files, partial: true };
+    if (Date.now() > deadline || entriesSeen > 20_000) return { files, partial: true, secrets };
     const dir = stack.pop()!;
     let entries: Dirent[] = [];
-    try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch { return { files, partial: true }; }
+    try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch { return { files, partial: true, secrets }; }
     for (const e of entries) {
       entriesSeen++;
       const p = path.join(dir, e.name);
-      if (readDenied(p, home) || secretName(e.name)) continue;
+      const secret = secretName(e.name);
+      secrets ||= secret;
+      if (readDenied(p, home) || secret) continue;
       if (e.isDirectory() && !e.isSymbolicLink()) {
         const st = await fs.lstat(p).catch(() => null);
         if (st && (rootDev === undefined || st.dev === rootDev)) stack.push(p);
       } else files++;
     }
   }
-  return { files, partial: false };
+  return { files, partial: false, secrets };
 }
 
 /** `du -kx -d 1`: the folder's total and each direct child folder in one pass, cross-platform. */
@@ -428,12 +431,14 @@ export async function folderSize(args: { path: string; top: number }, home?: str
   if (!st.isDirectory()) throw new Error("path is not a folder");
   if (readDenied(rp, home)) throw new Error("inside a private folder wat never reads");
   const deadline = Date.now() + 8_000;
-  const duSafe = !containsDeniedDescendant(rp, home);
-  const [du, counted, entries] = await Promise.all([
-    duSafe ? duDepthOne(rp, 6_000) : Promise.resolve({ total: 0, dirs: new Map<string, number>(), partial: false, usable: false }),
+  // du is fast but cannot exclude secret-looking names. Only use it once a complete bounded
+  // walk has shown there are none; otherwise the walker below answers without touching them.
+  const [counted, entries] = await Promise.all([
     countFiles(rp, Math.min(deadline, Date.now() + 1_000), home),
     fs.readdir(rp, { withFileTypes: true }).catch(() => [] as Dirent[]),
   ]);
+  const duSafe = !containsDeniedDescendant(rp, home) && !counted.partial && !counted.secrets;
+  const du = duSafe ? await duDepthOne(rp, Math.min(6_000, Math.max(250, deadline - Date.now()))) : { total: 0, dirs: new Map<string, number>(), partial: false, usable: false };
   let bytes = du.total;
   let children: Array<{ name: string; bytes: number; kind: "file" | "folder" | "other" }> = [];
   let files = counted.files;
@@ -454,7 +459,7 @@ export async function folderSize(args: { path: string; top: number }, home?: str
     const measured = await measureFolder(rp, deadline, home);
     bytes = measured.bytes;
     files = measured.files;
-    partial ||= measured.partial;
+    partial = measured.partial;
     children = measured.children.sort((a, b) => b.bytes - a.bytes).slice(0, args.top);
   }
   // A junk child never gets a delete button here: it points at the existing disk-cleanup flow.

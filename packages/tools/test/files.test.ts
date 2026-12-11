@@ -153,13 +153,14 @@ describe("folder_size", () => {
     const dir = path.join(sb.home, "Downloads");
     write(path.join(dir, "big.bin"), "x".repeat(4096));
     write(path.join(dir, "small.txt"), "x");
-    write(path.join(dir, ".env"), "SECRET=1");
+    write(path.join(dir, ".env"), "x".repeat(100_000));
     mkdirSync(path.join(dir, "folder/nested"), { recursive: true });
     write(path.join(dir, "folder/nested/x.bin"), "x".repeat(2048));
     const res = await tools.folder_size({ path: dir, top: 3 });
     expect(res.path).toBe(await import("node:fs/promises").then((fs) => fs.realpath(dir)));
     expect(res.bytes).toBeGreaterThan(0);
-    expect(res.files).toBeGreaterThanOrEqual(3);
+    expect(res.files).toBe(3);
+    expect(res.bytes).toBeLessThan(50_000);
     expect(res.children.map((c) => c.name)).not.toContain(".env");
     expect(res.children[0]!.bytes).toBeGreaterThanOrEqual(res.children.at(-1)!.bytes);
     expect(res.children.map((c) => c.kind)).toContain("folder");
