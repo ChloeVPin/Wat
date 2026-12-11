@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { action, defineComponent, reactive, useIsStreaming, useStateField, useTriggerAction } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { formatBytes, tildify, trashPutBackHowTo } from "@wat/tools/format";
@@ -6,7 +6,7 @@ import { cn } from "cn";
 import { arr, bool, mutation, num, obj, plural, str } from "../util";
 import { Lede, Page, ReadFailed, Row, RunButton, Skeleton, Title, useReadFailure, useSettled } from "./shared";
 import { TrashCan } from "../ink/art";
-import { Tick, Underline } from "../ink/ink";
+import { InkBox, Tick, Underline } from "../ink/ink";
 
 type TrashItem = { name: string; kind: string; bytes: number; trashedAt: string; originalPath: string; volume: string; path: string };
 type FolderMatch = { path: string; name: string; modifiedAt: string; bytes: number; inCodeRoot: boolean };
@@ -50,6 +50,55 @@ function readChildren(v: unknown): SizeChild[] {
   }).filter((c) => c.name);
 }
 
+/**
+ * Opens macOS's Full Disk Access settings, beside a small card that shows where wat is in the list
+ * (Electron: src/main/fda-helper.ts). From the host, outside the screen's program: the model can't
+ * compose it, and only a click on the button below runs it. Without it (the web demo), not offered.
+ */
+export type OpenFullDiskAccess = () => Promise<{ ok: boolean; message: string }>;
+export const FullDiskAccess = createContext<OpenFullDiskAccess | null>(null);
+/** trash_list says this only when macOS refused wat the Trash (files.ts). */
+const NEEDS_FULL_DISK_ACCESS = /Full Disk Access/;
+
+/** The way out of "macOS would not let wat read the Trash": the setting itself, one click away. */
+function FullDiskAccessButton({ open }: { open: OpenFullDiskAccess }) {
+  const [state, setState] = useState<{ phase: "idle" | "opening" | "open" | "failed"; message: string }>({ phase: "idle", message: "" });
+  const press = async () => {
+    setState({ phase: "opening", message: "" });
+    try {
+      const r = await open();
+      setState(r.ok ? { phase: "open", message: "" } : { phase: "failed", message: r.message });
+    } catch (e) {
+      setState({ phase: "failed", message: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2" data-wat-fda={state.phase}>
+      <InkBox
+        as="button"
+        type="button"
+        radius={12}
+        weight={2}
+        fill="hatch"
+        className="flex min-h-12 items-center justify-between gap-2 px-4 py-2.5 text-left text-[17px] font-semibold transition-transform duration-100 active:translate-y-px disabled:opacity-60"
+        onClick={() => void press()}
+        disabled={state.phase === "opening"}
+        data-wat-act=""
+        data-wat-primary=""
+      >
+        {state.phase === "open" ? "Open it again" : "Open Full Disk Access settings"}
+      </InkBox>
+      <p className="text-sm text-pretty text-muted-foreground" role="status" aria-live="polite">
+        {state.phase === "open"
+          ? "Turn wat on in the list. A yellow note beside Settings shows where; wat reads the Trash again by itself once macOS lets it."
+          : state.phase === "failed"
+            ? state.message || "Couldn't open System Settings."
+            : "Turn wat on there; nothing else changes. wat comes back to the Trash once it can read it."}
+      </p>
+    </div>
+  );
+}
+
 function LoadingLines() {
   return <div className="flex flex-col gap-3" aria-busy="true"><Skeleton w="72%" h={18} /><Skeleton w="94%" /><Skeleton w="82%" /><Skeleton w="88%" /></div>;
 }
@@ -69,6 +118,7 @@ export const TrashPanel = defineComponent({
   }),
   component: ({ props }) => {
     const streaming = useIsStreaming();
+    const fullDiskAccess = useContext(FullDiskAccess);
     const settled = useSettled("trash_list");
     const failure = useReadFailure("trash_list");
     const data = obj(props.trash);
@@ -111,6 +161,7 @@ export const TrashPanel = defineComponent({
           <TrashCan open={false} full={count > 0} className="h-12 w-11 shrink-0" />
         </header>
         {message && <p className="rounded-lg border border-dashed border-ink-soft/50 px-3 py-2 text-sm text-muted-foreground">{message}</p>}
+        {unreadable && fullDiskAccess && NEEDS_FULL_DISK_ACCESS.test(message) && <FullDiskAccessButton open={fullDiskAccess} />}
         {!settled && !items.length ? <LoadingLines /> : items.length > 0 && (
           <ul aria-label="Trash items" className="flex flex-col">
             {items.map((i) => {

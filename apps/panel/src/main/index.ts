@@ -4,6 +4,8 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { canReadTrash, clearMarker, fdaUrl, RESUME_FLAG, RESUME_QUESTION, takeMarker, writeMarker } from "./fda";
+import { startFdaHelper } from "./fda-helper";
 import { createGuardedNodeTools, createNodeTools, inRun, passUndo, planUndo, runUndo } from "@wat/tools/node";
 import { isMutation, TOOL_NAMES, type ToolImpls } from "@wat/tools/specs";
 import { systemPrompt, watGuard } from "@wat/library/prompt";
@@ -335,6 +337,35 @@ ipcMain.handle("wat:undo:pass", async (e, id: unknown) => {
   return passUndo(id);
 });
 
+/* Full Disk Access (macOS): the Trash screen's button. Opens the setting and puts the note beside
+ * it (fda-helper.ts); from the panel only, and only on a click there (Files.tsx). Nothing on disk
+ * changes, so it is not a tool: the model can't put it in a program, and undo has nothing to do. */
+ipcMain.handle("wat:fda:open", async (e) => {
+  fromPanel(e);
+  if (process.platform !== "darwin") return { ok: false, message: "Full Disk Access is a macOS setting." };
+  try {
+    await shell.openExternal(fdaUrl(os.release()));
+  } catch {
+    return { ok: false, message: "Couldn't open System Settings. Open it, then Privacy & Security → Full Disk Access." };
+  }
+  try {
+    // So a restart from Settings itself ("Quit & Reopen") also comes back to the Trash.
+    writeMarker(WAT_HOME);
+  } catch {
+    /* the note still restarts wat with the flag */
+  }
+  startFdaHelper({ home: os.homedir(), watHome: WAT_HOME, outDir: __dirname, askAgain: () => askTrashAgain() });
+  return { ok: true, message: "Opened Full Disk Access." };
+});
+
+/** Ask the Trash question again (Full Disk Access just came on): the fixed question, nothing typed. */
+function askTrashAgain() {
+  show();
+  const send = () => win?.webContents.send("wat:ask", { question: RESUME_QUESTION });
+  if (!win || win.webContents.isLoading()) win?.webContents.once("did-finish-load", send);
+  else send();
+}
+
 ipcMain.on("wat:hide", (e) => {
   if (win && e.sender === win.webContents) hide();
 });
@@ -474,7 +505,12 @@ else {
     checkCommand();
     const hotkey = readConfig().hotkey || "Alt+Space";
     if (!globalShortcut.register(hotkey, summon)) console.warn(`wat: could not register ${hotkey}`);
-    if (process.argv.includes("--show")) show();
+    // Started again for Full Disk Access (fda-helper.ts), or by Settings' "Quit & Reopen" while wat waited for it.
+    const resumed = takeMarker(WAT_HOME) && canReadTrash(os.homedir());
+    if (process.argv.includes(RESUME_FLAG) || resumed) {
+      clearMarker(WAT_HOME);
+      askTrashAgain();
+    } else if (process.argv.includes("--show")) show();
     else if (app.isPackaged && !process.argv.includes("--from-cli")) openedByHand();
     // The panel is already loading, hidden. Once it has, build what the first ask would otherwise
     // build on its critical path (~40 ms): the screen guard, and Node's fetch (loaded lazily on first
