@@ -289,14 +289,14 @@ async function walkFind(root: string, name: string, limit: number, deadline: num
       if (readDenied(p, home)) continue;
       const normalized = e.name.normalize("NFD").toLowerCase().replace(/[\u0300-\u036f]/g, "");
       if (normalized.includes(needle)) paths.push(p);
-      if (paths.length >= limit) break;
+      if (paths.length >= limit) { truncated = true; break; }
       if (cur.depth < 7) {
         const st = await fs.stat(p).catch(() => null);
         if (st && st.dev === cur.dev) queue.push({ dir: p, depth: cur.depth + 1, dev: cur.dev });
       }
     }
   }
-  if (queue.length && paths.length >= limit) truncated = true;
+  if (paths.length >= limit) truncated = true;
   return { paths, truncated };
 }
 
@@ -314,7 +314,7 @@ export async function folderFind(args: { name: string; under?: string; withSize:
     const q = `kMDItemContentType == "public.folder" && kMDItemFSName == "*${escSpotlight(args.name)}*"cd`;
     const r = await run("mdfind", ["-onlyin", under, q], { timeout: 4_000, maxBuffer: 1024 * 1024 });
     if (r.ok) {
-      paths = r.stdout.split("\n").filter(Boolean).slice(0, args.limit);
+      paths = r.stdout.split("\n").filter(Boolean).slice(0, Math.max(50, args.limit * 5));
       truncated = r.stdout.split("\n").filter(Boolean).length > args.limit;
       searched = [`${under} (Spotlight; unindexed places can be missed)`];
     }
@@ -323,7 +323,7 @@ export async function folderFind(args: { name: string; under?: string; withSize:
     if (locate) {
       const r = await run(locate, ["-b", args.name], { timeout: 3_000, maxBuffer: 1024 * 1024 });
       if (r.ok) {
-        paths = r.stdout.split("\n").filter(Boolean).filter((p) => p === under || isInside(p, under)).slice(0, args.limit);
+        paths = r.stdout.split("\n").filter(Boolean).filter((p) => p === under || isInside(p, under)).slice(0, Math.max(50, args.limit * 5));
         truncated = r.stdout.split("\n").filter(Boolean).length > args.limit;
         searched = [`${under} (locate; results can be stale)`];
       }
@@ -338,11 +338,11 @@ export async function folderFind(args: { name: string; under?: string; withSize:
     searched = [under];
   }
 
-  const matches = (await mapLimit(paths.slice(0, args.limit), 3, (p) => statFolderMatch(p, args.withSize, home, deadline)))
+  const matches = (await mapLimit(paths, 3, (p) => statFolderMatch(p, args.withSize, home, deadline)))
     .filter((m): m is NonNullable<typeof m> => !!m)
     .filter((m) => m.name.toLowerCase().includes(args.name.toLowerCase()));
   matches.sort((a, b) => Date.parse(b.modifiedAt || "0") - Date.parse(a.modifiedAt || "0"));
-  return { matches, searched, truncated };
+  return { matches: matches.slice(0, args.limit), searched, truncated };
 }
 
 async function countFiles(root: string, deadline: number, home?: string): Promise<{ files: number; partial: boolean; secrets: boolean }> {
