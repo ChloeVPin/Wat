@@ -18,7 +18,7 @@ const permissionText = (e: unknown) => /EPERM|EACCES/.test(String((e as NodeJS.E
   || /Operation not permitted|Permission denied/i.test((e as Error)?.message ?? "");
 
 /** A read problem in words safe to show: never a raw errno or a piece of a file. */
-const readProblem = (place: string, e: unknown) => `${place}: ${permissionText(e) ? "wat does not have permission to read it" : "wat could not read it"}`;
+const readProblem = (place: string, e: unknown) => `${place}: ${permissionText(e) ? "permission denied" : "wat could not read it"}`;
 
 type TrashEntry = ToolOutput<"trash_list">["items"][number];
 
