@@ -277,7 +277,7 @@ async function walkFind(root: string, name: string, limit: number, deadline: num
     const cur = queue.shift()!;
     visited++;
     let entries: Dirent[] = [];
-    try { entries = await fs.readdir(cur.dir, { withFileTypes: true }); } catch { continue; }
+    try { entries = await fs.readdir(cur.dir, { withFileTypes: true }); } catch { truncated = true; continue; }
     for (const e of entries) {
       if (!e.isDirectory() || e.isSymbolicLink() || skipReadEntry(e.name)) continue;
       const p = path.join(cur.dir, e.name);
