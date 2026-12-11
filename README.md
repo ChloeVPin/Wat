@@ -2,6 +2,8 @@
 
 **A command fails. You type `wat`. One hand-drawn screen fixes it, with real buttons. Not a chat.**
 
+**Site: [ohwat.vercel.app](https://ohwat.vercel.app)** · the demo runs at [/demo](https://ohwat.vercel.app/demo).
+
 <picture><source srcset="https://raw.githubusercontent.com/ChloeVPin/Wat/main/docs/demo.webp" type="image/webp"><img src="docs/demo.gif" alt="The web demo. npm run dev failed because port 3000 is taken; wat's panel draws who holds it, old-landing, asleep on the port. Stop it and rerun asks &quot;Stop old-landing?&quot;, and one more click has the app running on :3000. Then wat why is my disk full, typed in the terminal: 41.2 GB of old build output, one more question, and it is in the Trash."></picture>
 
 _The web demo, recorded screens and real clicks: a taken port freed and the command run again, then a
@@ -10,8 +12,7 @@ first, naming what it touches. ([MP4](docs/demo.mp4))_
 
 ## Try it
 
-**In your browser: [the wat demo](https://DEMO-URL)**, a simulated machine. Nothing touches your computer.
-<!-- OWNER: replace https://DEMO-URL above with the deployed demo's address (docs/deploy.md). -->
+**In your browser: [the wat demo](https://ohwat.vercel.app/demo)**, a simulated machine. Nothing touches your computer.
 
 Or run the same demo locally (Node 22, pnpm 10: `corepack enable`):
 
@@ -190,7 +191,7 @@ packages/library   the OpenUI component library, prompt, guard, model client, pa
 packages/tools     typed tool specs (zod) and their guarded Node implementations
 packages/cli       `wat`: shell hooks, scrollback capture, doctor, the bridge to the app
 apps/panel         Electron: window, tray, 127.0.0.1 bridge with a bearer token, model stream, tool IPC
-apps/web-demo      the browser demo, its gallery, the hosted model route and its deploy scripts
+apps/web-demo      the landing page, the browser demo, its gallery, the hosted model route and its deploy scripts
 evals              fixtures, eval runner, visual/flow/e2e/perf checks, screenshots
 docs               safety rules, hosting the demo, the recording above
 ```

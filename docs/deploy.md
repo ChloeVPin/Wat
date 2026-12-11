@@ -3,7 +3,8 @@
 The demo is one static page and one route, `POST /api/ask`, which streams a screen from a model
 through the same guard and harness as the desktop app. With no model configured the route answers
 `{"recorded": true}` (200, so the browser logs no error), and the page replays recorded screens and
-says so in its footer ("Recorded response").
+says so in its footer ("Recorded response"). On Vercel the site is the landing page at `/` and the
+demo at `/demo`; `pnpm demo` keeps the demo at `/` locally.
 
 ## Vercel
 
@@ -39,12 +40,13 @@ you add a Redis REST store that every instance shares: Upstash from the Vercel M
 **What the build does.** It installs only the demo and the workspace packages it uses (no Electron
 download), then `pnpm --filter @wat/web-demo build:vercel`:
 
-- `vite build` makes the page in `apps/web-demo/dist`;
+- `vite build` makes the two pages (the demo and the landing page) in `apps/web-demo/dist`;
 - `scripts/build-route.mjs` bundles the route with everything it imports (guard, harness, redactor,
   model client, prompt) into one file with no dependencies, `apps/web-demo/server/dist/ask.js`;
 - `scripts/vercel-output.mjs` writes `.vercel/output` ([Build Output API](https://vercel.com/docs/build-output-api/v3)):
-  the page as static files, `/api/ask` as an edge function made from that same file, long caching
-  for hashed assets, and any other path without a file extension answered with the page.
+  the landing page at `/` and the demo at `/demo` as static files, `/api/ask` as an edge function
+  made from that same file, long caching for hashed assets, and any other path without a file
+  extension answered with the landing page.
 
 A reasoning model can think for a while before its first word; the stream sends a keep-alive comment
 every 15 seconds so nothing in between cuts it.
