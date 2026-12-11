@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'" />
+<title>wat: Full Disk Access</title>
+<link rel="stylesheet" href="helper.css" />
+</head>
+<body data-side="none" data-status="waiting">
+  <main class="note">
+    <svg class="arrow" viewBox="0 0 60 40" aria-hidden="true"><path d="M56 21c-12 1-30-1-48 0m9-11c-4 4-8 7-11 11 3 3 7 6 11 10" /></svg>
+    <h1>Turn wat on in this list</h1>
+    <ol>
+      <li id="step-add"><span class="drag-text">Drag wat into the list</span><span class="plus-text">Not listed? Press <b>+</b> and pick wat in Applications</span></li>
+      <li>Switch it on and type your Mac password</li>
+      <li>wat comes back to your Trash by itself</li>
+    </ol>
+    <div class="tile" id="tile" draggable="true" title="Drag into the Full Disk Access list">
+      <img src="../assets/icon.png" alt="" width="34" height="34" draggable="false" />
+      <span>wat</span>
+    </div>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+    <div class="buttons">
+      <button type="button" id="reopen" class="primary">wat is on: reopen it</button>
+      <button type="button" id="not-now">Not now</button>
+    </div>
+  </main>
+  <script src="helper.js"></script>
+</body>
+</html>

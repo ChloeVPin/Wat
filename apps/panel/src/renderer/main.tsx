@@ -13,6 +13,8 @@ type Bridge = SettingsBridge & {
   /** the tray menu's "Settings…" */
   onSettings?: (cb: () => void) => () => void;
   stream: (id: string, question: string | null, cb: (ev: AskEvent | { type: "end" }) => void) => () => void;
+  /** macOS only (src/main/fda-helper.ts) */
+  openFullDiskAccess?: () => Promise<{ ok: boolean; message: string }>;
 };
 const bridge = (window as unknown as { wat: Bridge }).wat;
 
@@ -61,7 +63,7 @@ function Panel() {
   const tools = useMemo(() => Object.fromEntries(TOOL_NAMES.map((n) => [n, (args: Record<string, unknown>) => bridge.tool(n, args, currentChain())])), []);
   useEffect(() => bridge.onAsk(({ question }) => void start(question)), [start]);
   useEffect(() => bridge.onSettings?.(() => window.dispatchEvent(new CustomEvent("wat:settings"))), []);
-  return <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void start(q || null)} onBack={back} onHide={bridge.hide} onUndo={bridge.undo} onState={saveState} settings={settings} />;
+  return <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void start(q || null)} onBack={back} onHide={bridge.hide} onUndo={bridge.undo} onState={saveState} settings={settings} openFullDiskAccess={bridge.openFullDiskAccess} />;
 }
 
 createRoot(document.getElementById("root")!).render(

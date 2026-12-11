@@ -72,6 +72,8 @@ const noLocales = {
 
 await esbuild({ ...node, entryPoints: [path.join(root, "src/main/index.ts")], outfile: path.join(root, "out/main.cjs"), plugins: [prebuilt, noLocales] });
 await esbuild({ ...node, entryPoints: [path.join(root, "src/preload/index.ts")], outfile: path.join(root, "out/preload.cjs") });
+// The Full Disk Access note (src/main/fda-helper.ts): its own preload and a page with no framework.
+await esbuild({ ...node, entryPoints: [path.join(root, "src/preload/fda.ts")], outfile: path.join(root, "out/fda-preload.cjs") });
 await vite({
   root: path.join(root, "src/renderer"),
   base: "./",
@@ -93,4 +95,5 @@ await vite({
   },
 });
 fs.cpSync(path.join(root, "assets"), path.join(root, "out/assets"), { recursive: true });
+fs.cpSync(path.join(root, "src/helper"), path.join(root, "out/fda-helper"), { recursive: true });
 console.log("panel built");

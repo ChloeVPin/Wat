@@ -13,6 +13,7 @@ import { FirstFrameView, KEEP_LINE_MS, ReadingDuck, useElapsed, waitWords } from
 import { firstFrameOf, foundRows, type FirstFrame, type FoundRow, type ReadNote } from "./firstFacts";
 import { Settings, type SettingsBridge } from "./Settings";
 import { AskAgain, LookUp } from "../components/FixCard";
+import { FullDiskAccess, type OpenFullDiskAccess } from "../components/Files";
 import { EarlyReads } from "../components/earlyReads";
 import { acts, focusOn, keyboardInUse, lastInputWasKey, NAV_KEYS, pressByKey, reveal, setKeyboardInUse, step, stops, typing, useFocusKeeper, useKeyboardInUse, useKeyGate } from "./keys";
 import { AskField, bumpLoop, KeyLayer, KeySheet } from "./KeyLayer";
@@ -41,6 +42,8 @@ export type PanelProps = {
   summoned?: number;
   /** A line above the footer, from the host (the web demo's way out of a slow model). */
   notice?: ReactNode;
+  /** macOS: opens Full Disk Access settings with wat's helper beside it, from the Trash screen's button. */
+  openFullDiskAccess?: OpenFullDiskAccess;
 };
 
 /** `fixed`: a fix on the screen worked, so the exit code is history, struck through in pencil. */
@@ -1211,6 +1214,7 @@ export function PanelView(p: PanelProps) {
       <EarlyReads.Provider value={earlyFor(s.reads)}>
       <LookUp.Provider value={lookUp}>
       <AskAgain.Provider value={askAgain}>
+      <FullDiskAccess.Provider value={p.openFullDiskAccess ?? null}>
       <ActionTools.Provider value={judgeFor(s.lang)}>
       <MachineOS.Provider value={s.context?.os ?? ""}>
       <MachineHome.Provider value={s.context?.home ?? ""}>
@@ -1237,6 +1241,7 @@ export function PanelView(p: PanelProps) {
       </MachineHome.Provider>
       </MachineOS.Provider>
       </ActionTools.Provider>
+      </FullDiskAccess.Provider>
       </AskAgain.Provider>
       </LookUp.Provider>
       </EarlyReads.Provider>

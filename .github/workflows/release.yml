@@ -6,6 +6,8 @@
 # Run it by hand (Actions > release > Run workflow) to build and check without releasing: the
 # packages, and screenshots of each packaged app at work, are kept as the run's artifacts. Give the
 # run a tag (v0.1.0) and it also creates that tag on the commit it built and publishes the release.
+# With "replace" ticked it first deletes that release and its tag, so the same version is published
+# again from this commit (only once every package above has built and passed its checks).
 #
 # macOS builds are ad-hoc signed, not notarized (there is no Apple Developer ID here): the README's
 # Install section says how to open them the first time.
@@ -21,6 +23,10 @@ on:
         description: Publish a release with this new tag (e.g. v0.1.0); leave empty to only build and check
         type: string
         default: ""
+      replace:
+        description: That release already exists; replace it (same version, new builds) and move its tag to this commit
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -211,6 +217,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
+          REPLACE: ${{ inputs.replace }}
         run: |
           cat > notes.md <<'EOF'
           **macOS**: `wat-*-mac-arm64.dmg` (Apple Silicon) or `wat-*-mac-x64.dmg` (Intel). Drag wat to Applications. It isn't notarized, so the first time: open it, then System Settings > Privacy & Security > Open Anyway (or run `xattr -dr com.apple.quarantine /Applications/wat.app`).
@@ -223,4 +230,9 @@ jobs:
           case "$TAG" in *-*) prerelease="--prerelease" ;; esac
           # A pushed tag already exists; a tag given by hand is created here, on the commit just built.
           if [ "$GITHUB_REF_NAME" = "$TAG" ]; then where="--verify-tag"; else where="--target $GITHUB_SHA"; fi
+          # Replacing: the old release and its tag go first, so the tag is made again on this commit.
+          if [ "$REPLACE" = "true" ] && [ "$GITHUB_REF_NAME" != "$TAG" ]; then
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+            git ls-remote --exit-code --tags "https://github.com/$GITHUB_REPOSITORY" "refs/tags/$TAG" >/dev/null && gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" || true
+          fi
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "wat $TAG" --notes-file notes.md $where $prerelease
