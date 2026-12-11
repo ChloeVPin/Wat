@@ -1,6 +1,9 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+
+const ROOT = fileURLToPath(new URL(".", import.meta.url));
 
 /** Serve /api/ask in dev with the same handler the edge function uses. */
 function devApi(env: Record<string, string>): Plugin {
@@ -41,6 +44,8 @@ function preloadFonts(): Plugin {
       base = c.base;
     },
     transformIndexHtml(_html, ctx) {
+      // Only the demo is written in those two fonts; the landing page has its own.
+      if (!ctx.filename.endsWith("index.html")) return;
       return Object.keys(ctx.bundle ?? {})
         .filter((f) => /\/(shantell-sans|geist-mono)-latin-wght-normal-[\w-]+\.woff2$/.test(f))
         .map((f) => ({ tag: "link", injectTo: "head" as const, attrs: { rel: "preload", as: "font", type: "font/woff2", crossorigin: "", href: base + f } }));
@@ -68,6 +73,13 @@ export default defineConfig(({ mode }) => ({
   server: { port: 5199, host: "127.0.0.1" },
   build: {
     rollupOptions: {
+      // Two pages: the demo at / in dev, and the landing page at /landing.html.
+      // The Vercel build swaps them (scripts/vercel-output.mjs) so the site is
+      // the landing page and the demo lives at /demo.
+      input: {
+        main: `${ROOT}index.html`,
+        landing: `${ROOT}landing.html`,
+      },
       output: {
         // Libraries in chunks of their own: fetched in parallel with the app, and still cached
         // after a deploy that only changes wat's own code.

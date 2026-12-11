@@ -1,0 +1,179 @@
+import { HeroFilm } from "./HeroFilm";
+import { LiveLogo } from "./LiveLogo";
+import { Pill } from "./Pill";
+import { useEntrance } from "./useEntrance";
+
+const REPO = "https://github.com/ChloeVPin/Wat";
+const MAC_ARM = `${REPO}/releases/download/v0.1.0/wat-0.1.0-mac-arm64.dmg`;
+const MAC_INTEL = `${REPO}/releases/download/v0.1.0/wat-0.1.0-mac-x64.dmg`;
+
+const SAFETY = [
+  "Only a click changes anything.",
+  "Risky steps confirm and name exactly what they touch.",
+  "Nothing is deleted for good: the Trash, backup refs, one undo.",
+  "It never sends what's inside your files; the \u201cWhat wat sent\u201d footer shows everything it did send.",
+  "Your API key never leaves the app's main process.",
+];
+
+const STEPS = [
+  <>
+    <code>wat</code> after a failure, or <code>wat &lt;question&gt;</code>.
+  </>,
+  <>It reads the error and your machine: ports, git, disk, Trash, folders.</>,
+  <>One screen; you click the fix, and anything risky asks first.</>,
+];
+
+function DownloadIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 4v11" />
+      <path d="m7.5 10.5 4.5 4.5 4.5-4.5" />
+      <path d="M5 19.5h14" />
+    </svg>
+  );
+}
+
+function BrowserIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="4.5" width="18" height="15" rx="2.5" />
+      <path d="M3 9h18" />
+      <path d="M6.5 6.8h.01M9.5 6.8h.01" />
+    </svg>
+  );
+}
+
+export function Landing() {
+  useEntrance();
+
+  return (
+    <>
+      <header className="hero" id="top">
+        <div className="icon-band">
+          <LiveLogo />
+        </div>
+
+        <div className="hero-headline-wrap">
+          <h1 className="hero-headline">wat</h1>
+        </div>
+
+        <p className="hero-desc">
+          Something broke in your terminal. Type wat. One screen shows what
+          happened, with buttons that fix it. Nothing changes until you click.
+        </p>
+      </header>
+
+      <section className="stage-wrap" aria-label="Launch film">
+        <HeroFilm />
+      </section>
+
+      <section className="intro">
+        wat isn't a chat. You never write a prompt or read a wall of text. It
+        reads the failure, checks your machine with typed read-only tools, and
+        draws one hand-drawn screen. The buttons on that screen are the fix.
+      </section>
+
+      <section className="download-section" id="download">
+        <div className="pill-row">
+          <Pill href={MAC_ARM} icon={<DownloadIcon />} label="Download for Mac" />
+          <a className="intel-link" href={MAC_INTEL}>
+            Intel
+          </a>
+          <Pill
+            href="/demo"
+            icon={<BrowserIcon />}
+            label="Try it in your browser"
+          />
+        </div>
+        <p className="download-note">
+          Not notarized yet. First open: System Settings → Privacy &amp;
+          Security → Open Anyway.
+        </p>
+      </section>
+
+      <main className="col">
+        <section className="how-section" id="how">
+          <h2 className="statement-heading">How it works</h2>
+          <ol className="how-steps">
+            {STEPS.map((step, i) => (
+              <li className="how-step" key={i}>
+                <span className="how-step-num" aria-hidden="true">
+                  {String(i + 1).padStart(2, "0")}
+                </span>
+                <span>{step}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="safety-section" id="safety">
+          <h2 className="statement-heading">Safety by default</h2>
+          <div className="safety-list">
+            {SAFETY.map((line) => (
+              <article className="safety-row" key={line}>
+                <div className="safety-rule" aria-hidden="true" />
+                <p className="safety-title">{line}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+      </main>
+
+      <section className="closing-section">
+        <h2 className="statement-heading">
+          When something breaks,
+          <br />
+          type wat.
+        </h2>
+        <div className="closing-pill-wrap">
+          <Pill href={MAC_ARM} icon={<DownloadIcon />} label="Download for Mac" />
+        </div>
+      </section>
+
+      <footer className="col site-footer" id="footer-links">
+        <div className="footer-links-col">
+          <p className="footer-label">Explore</p>
+          <nav className="footer-nav" aria-label="Footer links">
+            <a href="#download">Download</a>
+            <a href="/demo">Demo</a>
+            <a href="#safety">Safety</a>
+            <a href={REPO} target="_blank" rel="noopener noreferrer">
+              GitHub <span aria-hidden="true">↗</span>
+            </a>
+          </nav>
+        </div>
+
+        <div className="footer-legal-col">
+          <p className="footer-credit">
+            Made by{" "}
+            <a
+              href="https://x.com/chloevalesquez"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Chloe V
+            </a>
+          </p>
+          <p className="footer-copyright">© 2026 wat · MIT License · v0.1.0</p>
+          <p className="footer-disclaimer">Built for OpenUI's Burn The Chat.</p>
+        </div>
+      </footer>
+    </>
+  );
+}

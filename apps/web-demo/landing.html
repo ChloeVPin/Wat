@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <meta name="theme-color" content="#f8f6f6" />
+    <title>wat</title>
+    <meta
+      name="description"
+      content="Something broke in your terminal. Type wat. One screen shows what happened, with buttons that fix it. Nothing changes until you click."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="wat" />
+    <meta
+      property="og:description"
+      content="Something broke in your terminal. Type wat. One screen shows what happened, with buttons that fix it."
+    />
+    <meta property="og:image" content="/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="wat" />
+    <meta
+      name="twitter:description"
+      content="Something broke in your terminal. Type wat. One screen shows what happened, with buttons that fix it."
+    />
+    <meta name="twitter:image" content="/og.png" />
+    <link rel="preload" href="/launch/poster.jpg" as="image" />
+    <link rel="preload" href="/fonts/AlloVariable.woff2" as="font" type="font/woff2" crossorigin />
+    <script>
+      ;(function () {
+        try {
+          if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+          document.documentElement.classList.add('js-motion')
+          setTimeout(function () {
+            if (!document.documentElement.classList.contains('is-loaded')) {
+              document.documentElement.classList.remove('js-motion')
+            }
+          }, 2500)
+        } catch (e) {}
+      })()
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/landing/main.tsx"></script>
+  </body>
+</html>
