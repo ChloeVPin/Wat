@@ -23,6 +23,7 @@ type TrashEntry = ToolOutput<"trash_list">["items"][number];
 async function walkSizeBounded(root: string, deadline: number, home?: string): Promise<{ bytes: number; partial: boolean }> {
   let total = 0;
   const seen = new Set<string>();
+  const rootDev = (await fs.lstat(root).catch(() => null))?.dev;
   const stack = [root];
   let partial = false;
   while (stack.length) {
@@ -42,7 +43,7 @@ async function walkSizeBounded(root: string, deadline: number, home?: string): P
         if (st.nlink > 1) seen.add(key);
         total += st.blocks ? st.blocks * 512 : st.size;
       }
-      if (e.isDirectory() && !e.isSymbolicLink()) stack.push(p);
+      if (e.isDirectory() && !e.isSymbolicLink() && (rootDev === undefined || st.dev === rootDev)) stack.push(p);
     }
   }
   return { bytes: total, partial };
@@ -340,6 +341,7 @@ export async function folderFind(args: { name: string; under?: string; withSize:
 async function countFiles(root: string, deadline: number, home?: string): Promise<{ files: number; partial: boolean }> {
   let files = 0;
   let entriesSeen = 0;
+  const rootDev = (await fs.lstat(root).catch(() => null))?.dev;
   const stack = [root];
   while (stack.length) {
     if (Date.now() > deadline || entriesSeen > 20_000) return { files, partial: true };
@@ -350,8 +352,10 @@ async function countFiles(root: string, deadline: number, home?: string): Promis
       entriesSeen++;
       const p = path.join(dir, e.name);
       if (readDenied(p, home) || secretName(e.name)) continue;
-      if (e.isDirectory() && !e.isSymbolicLink()) stack.push(p);
-      else files++;
+      if (e.isDirectory() && !e.isSymbolicLink()) {
+        const st = await fs.lstat(p).catch(() => null);
+        if (st && (rootDev === undefined || st.dev === rootDev)) stack.push(p);
+      } else files++;
     }
   }
   return { files, partial: false };
@@ -409,7 +413,7 @@ async function measureFolder(root: string, deadline: number, home?: string): Pro
       const child = children.get(top);
       if (child) child.bytes += bytes;
       if (!isDir) files++;
-      else stack.push({ dir: p, child: top });
+      else if (!rootStat || st.dev === rootStat.dev) stack.push({ dir: p, child: top });
     }
   }
   return { bytes: total, files, children: [...children.values()], partial };
