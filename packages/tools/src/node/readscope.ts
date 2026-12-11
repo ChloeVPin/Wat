@@ -12,11 +12,15 @@ const DENIED = [
   "Library/Application Support/Google/Chrome", "Library/Application Support/Chromium",
   "Library/Application Support/BraveSoftware", "Library/Application Support/Microsoft Edge",
   "Library/Application Support/Firefox", "Library/Application Support/Arc", "Library/Application Support/Vivaldi",
-  "Library/Application Support/Opera", "Library/Application Support/Orion", "Library/Safari", "Library/Cookies",
+  "Library/Application Support/Opera", "Library/Application Support/Orion", "Library/Application Support/Mozilla",
+  "Library/Application Support/TorBrowser-Data", "Library/Application Support/zen", "Library/Application Support/LibreWolf",
+  "Library/Safari", "Library/Cookies",
   ".mozilla", ".librewolf", ".waterfox", ".floorp",
   ".config/google-chrome", ".config/google-chrome-beta", ".config/google-chrome-unstable", ".config/chromium",
   ".config/BraveSoftware", ".config/microsoft-edge", ".config/microsoft-edge-dev", ".config/vivaldi", ".config/opera",
-  ".config/zen", ".config/librewolf",
+  ".config/zen", ".config/librewolf", ".tor browser",
+  ".var/app/org.mozilla.firefox/.mozilla", ".var/app/org.chromium.Chromium/config/chromium", ".var/app/com.brave.Browser/config/BraveSoftware",
+  "snap/chromium/common/chromium", "snap/firefox/common/.mozilla",
 ];
 
 const clean = (p: string) => path.normalize(p);

@@ -98,11 +98,12 @@ describe("folder_find", () => {
     mkdirSync(path.join(sb.home, "Documents/Invoices"), { recursive: true });
     mkdirSync(path.join(sb.home, "Documents/invoices backup"), { recursive: true });
     mkdirSync(path.join(sb.home, ".ssh/invoices"), { recursive: true });
+    mkdirSync(path.join(sb.home, "Library/Application Support/Google/Chrome/invoices"), { recursive: true });
     mkdirSync(path.join(sb.home, "code/app/node_modules/invoices"), { recursive: true });
     write(path.join(sb.home, "Documents/invoices.txt"), "a file is not a match");
     const res = await tools.folder_find({ name: "invoice", withSize: false, limit: 10 });
     expect(res.matches.map((m) => path.relative(sb.home, m.path)).sort()).toEqual(["Documents/Invoices", "Documents/invoices backup"]);
-    expect(res.matches.every((m) => !m.path.includes(".ssh") && !m.path.includes("node_modules"))).toBe(true);
+    expect(res.matches.every((m) => !m.path.includes(".ssh") && !m.path.includes("Chrome") && !m.path.includes("node_modules"))).toBe(true);
     expect(res.searched[0]).toContain(sb.home);
   });
 
