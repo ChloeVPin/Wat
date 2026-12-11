@@ -1,0 +1,50 @@
+name: fda-mac
+on:
+  push:
+    branches: [ci/fda-mac]
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: brew install cliclick
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @wat/panel build
+      - name: bundle the note
+        working-directory: apps/panel
+        run: node -e 'require("esbuild").buildSync({entryPoints:["src/main/fda-helper.ts"],bundle:true,platform:"node",format:"cjs",external:["electron"],outfile:"../../.github/fda-check/fda-helper.cjs"})'
+      - name: open Full Disk Access
+        run: |
+          sw_vers
+          open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles"
+          sleep 8
+          node -e 'const {SETTINGS_WATCHER_JXA}=require("./.github/fda-check/fda-helper.cjs")' 2>/dev/null || true
+      - name: settings watcher alone
+        working-directory: apps/panel
+        run: |
+          node -e 'require("esbuild").buildSync({entryPoints:["src/main/fda.ts"],bundle:true,platform:"node",format:"cjs",outfile:"/tmp/fda.cjs"})'
+          node -e 'process.stdout.write(require("/tmp/fda.cjs").SETTINGS_WATCHER_JXA)' > /tmp/w.js
+          ( osascript -l JavaScript /tmp/w.js & P=$!; sleep 3; kill $P ) | head -5
+      - name: note, not now
+        run: .github/fda-check/run.sh not-now
+      - name: note, reopen
+        run: .github/fda-check/run.sh reopen
+      - name: note, access granted
+        run: .github/fda-check/run.sh grant
+      - name: move Settings, note follows
+        run: |
+          osascript -e 'tell application "System Settings" to activate' || true
+          screencapture -x .github/fda-check/out/settings-front.png || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: fda-mac
+          path: .github/fda-check/out/
