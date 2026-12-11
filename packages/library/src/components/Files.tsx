@@ -256,6 +256,7 @@ export const FolderSizePanel = defineComponent({
     const reveal = mutation(props.revealResult);
     const trigger = useTriggerAction();
     const shownPath = tildify(str(data.path));
+    const measured = !!str(data.path);
     const max = Math.max(1, ...children.map((c) => c.bytes));
     const [shown, unit] = formatBytes(bytes).split(" ");
     if (failure && !bytes && !streaming) return <ReadFailed title="Couldn't measure that folder" failure={failure} />;
@@ -263,8 +264,8 @@ export const FolderSizePanel = defineComponent({
       <Page data-tone="info">
         <header className="flex flex-col gap-1.5">
           <p className="flex flex-wrap items-baseline gap-x-2.5" aria-hidden="true">
-            <Underline className="text-6xl leading-none font-extrabold tracking-tight tabular-nums">{bytes ? shown : "…"}</Underline>
-            <span className="text-2xl font-bold">{bytes ? unit : ""}</span>
+            <Underline className="text-6xl leading-none font-extrabold tracking-tight tabular-nums">{measured ? shown : "…"}</Underline>
+            <span className="text-2xl font-bold">{measured ? unit : ""}</span>
           </p>
           <h1 className="sr-only">{formatBytes(bytes)} in {shownPath}</h1>
           <Lede>
