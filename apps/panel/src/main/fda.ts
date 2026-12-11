@@ -129,8 +129,10 @@ export function helperPlacement(settings: Rect | null, workArea: Rect, size: { w
   if (rightX + width <= workArea.x + workArea.width) return { x: Math.round(rightX), y, width, height, side: "right" };
   const leftX = settings.x - width - gap;
   if (leftX >= workArea.x) return { x: Math.round(leftX), y, width, height, side: "left" };
-  // No room either side (a full-width Settings window): inside its right edge.
-  return { x: Math.round(workArea.x + workArea.width - width - 8), y, width, height, side: "right" };
+  // No room either side (a small screen): over Settings' own sidebar, never over the list's
+  // switches on its right, its arrow pointing across at them.
+  const overSidebar = Math.min(Math.max(settings.x + 8, workArea.x), workArea.x + workArea.width - width);
+  return { x: Math.round(overSidebar), y, width, height, side: "left" };
 }
 
 /**

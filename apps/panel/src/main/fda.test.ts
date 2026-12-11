@@ -23,10 +23,15 @@ test("no room on the right: left of Settings", () => {
   assert.equal(p.x, 700 - 300 - 4);
 });
 
-test("Settings filling the screen: inside its right edge, on screen", () => {
-  const p = helperPlacement({ x: 0, y: 25, width: 1512, height: 920 }, work, size);
-  assert.ok(p.x + p.width <= work.x + work.width);
-  assert.ok(p.x >= work.x);
+test("no room either side: over Settings' sidebar, clear of the switches, arrow pointing at the list", () => {
+  // macOS 26 on a 1024-wide screen, as measured on a CI Mac
+  const small = { x: 0, y: 30, width: 1024, height: 738 };
+  const p = helperPlacement({ x: 150, y: 56, width: 723, height: 625 }, small, size);
+  assert.equal(p.side, "left");
+  assert.equal(p.x, 158);
+  assert.ok(p.x + p.width < 150 + 723 - 100, "the switch column stays uncovered");
+  const full = helperPlacement({ x: 0, y: 25, width: 1512, height: 920 }, work, size);
+  assert.ok(full.x >= work.x && full.x + full.width <= work.x + work.width);
 });
 
 test("kept on screen vertically, and parked top right with no Settings window", () => {
