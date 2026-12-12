@@ -9,11 +9,19 @@ export type TerminalPrefs = {
   drawAhead: boolean;
   /** start with one new tab at home instead of the tabs that were open */
   freshStart: boolean;
+  /** a long command that ends while wat is not in front sends a system notification */
+  notify: boolean;
+  /** how long a command has to have run for that, in seconds */
+  notifyAfterSec: number;
 };
 
-export const DEFAULT_PREFS: TerminalPrefs = { autoCatch: true, drawAhead: true, freshStart: false };
+/** The shortest and longest wait the notification setting takes, in seconds. */
+export const NOTIFY_AFTER = { min: 1, max: 3600 } as const;
+
+export const DEFAULT_PREFS: TerminalPrefs = { autoCatch: true, drawAhead: true, freshStart: false, notify: true, notifyAfterSec: 10 };
 
 const bool = (v: unknown, fallback: boolean) => (typeof v === "boolean" ? v : fallback);
+const seconds = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(NOTIFY_AFTER.max, Math.max(NOTIFY_AFTER.min, Math.round(v))) : fallback);
 
 /** The terminal's settings out of the whole config (anything missing or of the wrong type is the default). */
 export function terminalPrefs(config: unknown): TerminalPrefs {
@@ -23,6 +31,8 @@ export function terminalPrefs(config: unknown): TerminalPrefs {
     autoCatch: bool(o.autoCatch, DEFAULT_PREFS.autoCatch),
     drawAhead: bool(o.drawAhead, DEFAULT_PREFS.drawAhead),
     freshStart: bool(o.freshStart, DEFAULT_PREFS.freshStart),
+    notify: bool(o.notify, DEFAULT_PREFS.notify),
+    notifyAfterSec: seconds(o.notifyAfterSec, DEFAULT_PREFS.notifyAfterSec),
   };
 }
 

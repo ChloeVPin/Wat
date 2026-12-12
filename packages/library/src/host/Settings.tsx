@@ -63,7 +63,7 @@ export type CommandPlan = {
 };
 export type CommandResult = { ok: true; plan: CommandPlan; backup: string | null; did: string[] } | { ok: false; message: string; plan: CommandPlan; did: string[] };
 /** The switches of wat's own terminal (the desktop app only); a host shows a row for each one it has. */
-export type TerminalPrefs = { autoCatch?: boolean; drawAhead?: boolean; freshStart?: boolean };
+export type TerminalPrefs = { autoCatch?: boolean; drawAhead?: boolean; freshStart?: boolean; notify?: boolean; notifyAfterSec?: number };
 export type SettingsBridge = {
   /** Only the desktop app has these: the settings of wat's own terminal. */
   terminalPrefs?(): Promise<TerminalPrefs>;
@@ -1195,6 +1195,30 @@ function Switch({ name, on, onChange, title, children, disabled }: { name: strin
   );
 }
 
+/** A small box for a whole number of seconds, written in the line that explains it. Saved on leaving it, or Enter. */
+function Seconds({ value, onChange, disabled }: { value: number; onChange: (n: number) => void; disabled?: boolean }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const save = () => {
+    const n = Math.round(Number(text));
+    if (text.trim() && Number.isFinite(n) && n !== value) onChange(Math.min(3600, Math.max(1, n)));
+    else setText(String(value));
+  };
+  return (
+    <input
+      value={text}
+      inputMode="numeric"
+      aria-label="Seconds a command runs before wat tells you it finished"
+      data-terminal-seconds=""
+      disabled={disabled}
+      onChange={(e) => setText(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))}
+      onBlur={save}
+      onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), save())}
+      className="mx-0.5 inline-block h-[22px] w-[44px] rounded-[5px] border border-dashed border-ink-soft/60 bg-transparent text-center font-mono text-[12px] text-foreground outline-none focus:border-solid focus:border-ink"
+    />
+  );
+}
+
 function TerminalSwitches({ get, set }: { get: NonNullable<SettingsBridge["terminalPrefs"]>; set: NonNullable<SettingsBridge["setTerminalPrefs"]> }) {
   const [prefs, setPrefs] = useState<TerminalPrefs | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -1217,6 +1241,13 @@ function TerminalSwitches({ get, set }: { get: NonNullable<SettingsBridge["termi
         {prefs.drawAhead !== undefined && (
           <Switch name="drawAhead" on={!!prefs.autoCatch && prefs.drawAhead} onChange={(on) => change({ drawAhead: on })} title="Draw the fix ahead" disabled={!prefs.autoCatch}>
             The screen is drawn while you read the error, so it opens at once. Each caught failure asks your model once, with exactly what typing <code className="font-mono text-[12px]">wat</code> would send. Off: nothing is asked until you open the duck.
+          </Switch>
+        )}
+        {prefs.notify !== undefined && (
+          <Switch name="notify" on={prefs.notify} onChange={(on) => change({ notify: on })} title="Tell me when a long command finishes">
+            A notification when a command that ran for{" "}
+            <Seconds value={prefs.notifyAfterSec ?? 10} disabled={!prefs.notify} onChange={(n) => change({ notifyAfterSec: n })} />{" "}
+            seconds or more ends while you are somewhere else: another window, or another tab. Not for editors, pagers or ssh.
           </Switch>
         )}
         {prefs.freshStart !== undefined && (

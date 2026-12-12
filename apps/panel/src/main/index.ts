@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, safeStorage, screen, shell, systemPreferences, Tray } from "electron";
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, Notification, safeStorage, screen, shell, systemPreferences, Tray } from "electron";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -25,6 +25,7 @@ import { trustSystemCAs } from "./trust";
 import { writePrivate } from "./private-file";
 import { firstErrorLine } from "@wat/tools/practice";
 import { redactCommand } from "@wat/tools/redact";
+import { alertText, shouldNotify } from "./terminal/alerts";
 import { worthCatching } from "./terminal/catch";
 import { isWatLine, pipedInto, type CommandEntry, type CommandLog, type LogEvent } from "./terminal/log";
 import { terminalPrefs, withTerminalPrefs } from "./terminal/prefs";
@@ -448,6 +449,7 @@ function onTerminalCommand(s: TermSession, ev: Exclude<LogEvent, { type: "cwd" }
     return {};
   }
   const prefs = terminalPrefs(readConfig());
+  tellFinished(s, entry, prefs);
   if (!worthCatching(entry)) return {};
   // (its error line is a link in the terminal, whether or not wat catches failures by itself)
   const errorLine = firstErrorLine(entry.output);
@@ -469,6 +471,48 @@ function onTerminalCommand(s: TermSession, ev: Exclude<LogEvent, { type: "cwd" }
   }
   return { caught: true, errorLine };
 }
+/**
+ * A long command ended while the person was somewhere else: one system notification says so
+ * (the rule, and the words, are terminal/alerts.ts). It carries the command line with secrets taken
+ * out, how it ended and the folder; none of its output. Clicking it brings wat's terminal forward on
+ * that command's tab, and, where the command failed and wat caught it, opens the panel on its fix.
+ */
+type Alert = { title: string; body: string; session: string; entry: string; failed: boolean; shown: boolean; click: () => void };
+const alerts: Alert[] = [];
+/** (held so a notification still on screen is not collected, and its click lost) */
+const liveAlerts = new Set<Notification>();
+function tellFinished(s: TermSession, entry: CommandEntry, prefs: ReturnType<typeof terminalPrefs>) {
+  const when = { notify: prefs.notify, notifyAfterSec: prefs.notifyAfterSec, focused: terminalFocused(), visible: terminalVisible() && shownSession() === s };
+  if (!shouldNotify(entry, when)) return;
+  const { title, body } = alertText(entry, os.homedir());
+  const click = () => {
+    if (!terminalSession(s.id)) return void showTerminal();
+    showTerminal();
+    sendToTerminal("term:front", s.id);
+    if (entry.exitCode !== 0 && caughtIn.get(s.id) === entry.id) openCaught(entry.id);
+  };
+  const alert: Alert = { title, body, session: s.id, entry: entry.id, failed: entry.exitCode !== 0, shown: false, click };
+  alerts.push(alert);
+  if (alerts.length > 20) alerts.shift();
+  try {
+    if (!Notification.isSupported()) return;
+    const n = new Notification({ title, body, silent: false });
+    liveAlerts.add(n);
+    const done = () => liveAlerts.delete(n);
+    n.on("click", () => (done(), click()));
+    n.on("close", done);
+    n.on("failed", done);
+    n.show();
+    alert.shown = true;
+    setTimeout(done, 10 * 60_000).unref();
+  } catch {
+    // no notification service on this desktop: the terminal still shows how the command ended
+  }
+}
+(globalThis as { __watAlerts?: unknown }).__watAlerts = {
+  sent: () => alerts.map(({ click: _click, ...a }) => a),
+  click: (i: number) => alerts[i]?.click(),
+};
 /**
  * A port or a pid clicked in the terminal's output: the panel opens on a screen wat draws itself
  * (library/host/local.ts), from that one number. It reads who holds the port, or what the process

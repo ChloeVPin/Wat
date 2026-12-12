@@ -39,6 +39,7 @@ type Bridge = {
   link: (id: string, link: { kind: "port"; port: number } | { kind: "pid"; pid: number } | { kind: "path"; cwd: string; path: string; line: number; col: number | null }) => void;
   openCaught: (commandId: string) => void;
   onCatch: (cb: (id: string, ev: { id: string; state: DuckState }) => void) => () => void;
+  onFront: (cb: (id: string) => void) => () => void;
   onKey: (cb: (key: string) => void) => () => void;
   readClipboard: () => Promise<string>;
   writeClipboard: (text: string) => void;
@@ -620,6 +621,10 @@ function windowKey(e: KeyboardEvent) {
 }
 window.addEventListener("keydown", windowKey, true);
 api.onKey((key) => key === "close-tab" && active && closeTab(active));
+api.onFront((id) => {
+  const t = tabs.find((o) => o.session?.id === id);
+  if (t) activate(t);
+});
 document.getElementById("new-tab")!.addEventListener("click", newTab);
 document.getElementById("new-tab")!.title = `New tab (${keys.newTab})`;
 strip.prepend(ruleInk(5));

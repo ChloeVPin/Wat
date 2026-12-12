@@ -22,3 +22,24 @@ test("changing a setting keeps the rest of the config, and ignores keys that are
   assert.deepEqual(withTerminalPrefs(next, { freshStart: "no" }).terminal, { ...DEFAULT_PREFS, freshStart: true });
   assert.deepEqual(withTerminalPrefs(next, null).terminal, next.terminal);
 });
+
+test("finish alerts are on, after ten seconds, unless the config says otherwise", () => {
+  assert.equal(DEFAULT_PREFS.notify, true);
+  assert.equal(DEFAULT_PREFS.notifyAfterSec, 10);
+  assert.equal(terminalPrefs({ terminal: { notify: false } }).notify, false);
+  assert.equal(terminalPrefs({ terminal: { notifyAfterSec: 45 } }).notifyAfterSec, 45);
+});
+
+test("the wait is whole seconds between one second and an hour, whatever the file says", () => {
+  const after = (v: unknown) => terminalPrefs({ terminal: { notifyAfterSec: v } }).notifyAfterSec;
+  assert.equal(after(0), 1);
+  assert.equal(after(-30), 1);
+  assert.equal(after(2.6), 3);
+  assert.equal(after(1e9), 3600);
+  assert.equal(after("30"), 10);
+  assert.equal(after(NaN), 10);
+  assert.equal(after(Infinity), 10);
+  assert.equal(withTerminalPrefs({}, { notifyAfterSec: 120 }).terminal.notifyAfterSec, 120);
+  assert.equal(withTerminalPrefs({}, { notifyAfterSec: "120" }).terminal.notifyAfterSec, 10);
+  assert.equal(withTerminalPrefs({}, { notify: false }).terminal.notify, false);
+});
