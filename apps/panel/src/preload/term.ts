@@ -30,6 +30,8 @@ contextBridge.exposeInMainWorld("watTerm", {
   openCaught: (commandId: string) => ipcRenderer.send("term:catch:open", commandId),
   /** how far wat is with a caught command's screen */
   onCatch: (cb: (id: string, ev: { id: string; state: "drawing" | "ready" | "idle" }) => void) => on("term:catch", cb),
+  /** a notification was sent for a command of this terminal that finished while you were elsewhere */
+  onAlert: (cb: (id: string, alert: { title: string }) => void) => on("term:alert", cb),
   /** bring this tab to the front (its finished command's notification was clicked) */
   onFront: (cb: (id: string) => void) => on("term:front", cb),
   /** a key the app's menu would otherwise take (macOS: Cmd+W closes a tab) */

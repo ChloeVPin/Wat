@@ -494,6 +494,8 @@ function tellFinished(s: TermSession, entry: CommandEntry, prefs: ReturnType<typ
   const alert: Alert = { title, body, session: s.id, entry: entry.id, failed: entry.exitCode !== 0, shown: false, click };
   alerts.push(alert);
   if (alerts.length > 20) alerts.shift();
+  // (the terminal's page hears that its command was announced; it counts them for the checks)
+  sendToTerminal("term:alert", s.id, { title });
   try {
     if (!Notification.isSupported()) return;
     const n = new Notification({ title, body, silent: false });

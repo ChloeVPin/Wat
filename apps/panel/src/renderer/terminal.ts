@@ -39,6 +39,7 @@ type Bridge = {
   link: (id: string, link: { kind: "port"; port: number } | { kind: "pid"; pid: number } | { kind: "path"; cwd: string; path: string; line: number; col: number | null }) => void;
   openCaught: (commandId: string) => void;
   onCatch: (cb: (id: string, ev: { id: string; state: DuckState }) => void) => () => void;
+  onAlert: (cb: (id: string, alert: { title: string }) => void) => () => void;
   onFront: (cb: (id: string) => void) => () => void;
   onKey: (cb: (key: string) => void) => () => void;
   readClipboard: () => Promise<string>;
@@ -580,10 +581,17 @@ function closeTab(t: Tab, sure = false) {
 let asking: Tab | null = null;
 const ask = document.getElementById("ask")!;
 function askClose(t: Tab | null) {
+  const was = !ask.hidden;
   asking = t;
   ask.hidden = !t;
   ask.replaceChildren();
-  if (!t) return void (active && root.dataset.watPanel !== "open" && active.term.focus());
+  if (!t) {
+    if (was) {
+      stage.style.setProperty("--ask", "0px");
+      refit();
+    }
+    return void (active && root.dataset.watPanel !== "open" && active.term.focus());
+  }
   activate(t, false);
   asking = t;
   ask.hidden = false;
@@ -603,6 +611,8 @@ function askClose(t: Tab | null) {
   no.textContent = "Keep it";
   no.addEventListener("click", () => askClose(null));
   ask.append(said, yes, no);
+  stage.style.setProperty("--ask", `${ask.offsetHeight}px`);
+  refit();
   yes.focus();
 }
 ask.addEventListener("keydown", (e) => {
@@ -626,6 +636,10 @@ function windowKey(e: KeyboardEvent) {
 }
 window.addEventListener("keydown", windowKey, true);
 api.onKey((key) => key === "close-tab" && active && closeTab(active));
+api.onAlert((_id, alert) => {
+  root.dataset.watAlerts = String((Number(root.dataset.watAlerts) || 0) + 1);
+  root.dataset.watLastAlert = String(alert?.title ?? "").slice(0, 200);
+});
 api.onFront((id) => {
   const t = tabs.find((o) => o.session?.id === id);
   if (t) activate(t);

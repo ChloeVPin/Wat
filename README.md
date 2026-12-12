@@ -68,6 +68,35 @@ the panel away. `Ctrl+Shift+C` / `Ctrl+Shift+V` copy and paste (`Cmd+C` / `Cmd+V
 window comes back where you left it. In any other terminal, wat works as before: the hook below and
 the floating panel.
 
+What wat's terminal does on top of that (0.1.2 so far):
+
+- **It catches failures.** A command that fails gets a small duck beside its prompt, and its fix is
+  drawn behind the terminal while you read the error. Click the duck or press `Ctrl+.` (`Cmd+.` on a
+  Mac) and the panel opens on that screen, usually already finished. Not for `Ctrl+C`, `grep`
+  finding nothing, `test`, `diff`, a bare `false`, or leaving an editor or ssh. Only the latest
+  failure's screen is kept, and a new command cancels one still being drawn. What is sent to your
+  model is exactly what typing `wat` would send, once per caught failure; Settings has a switch for
+  the duck and one for drawing ahead (off: nothing is asked until you open the duck).
+- **Its output is clickable.** `file:line[:col]` paths that exist (from the folder the command ran
+  in) open in your editor at that line: `$VISUAL` / `$EDITOR` when it names a GUI editor wat knows
+  (VS Code, Cursor, Zed, Sublime, JetBrains, and a few more), started directly and never through a
+  shell; otherwise the file opens with your system's default app. A port opens the panel on who
+  holds it, a pid in an obvious place (`pid 4312`, `PID: 4312`) on what that process is, both read
+  from your machine with no model asked; stopping either still asks first. The error line of a
+  failed command opens its fix. `http` and `https` links open in the browser with `Ctrl`/`Cmd`+click.
+  Version numbers, times of day, hashes and IPv6 addresses are left alone.
+- **It tells you when a long command is done.** A command that ran 10 seconds or more and ends
+  while wat's window isn't focused, or in a tab that isn't in front, sends one notification:
+  `✓ npm test finished in 1m 12s` or `✗ npm test failed (exit 1)`. Clicking it brings that tab
+  forward, and opens the fix if the command failed. Never for full-screen programs (vim, less, htop,
+  ssh and the like). The switch and the seconds are in Settings.
+- **Tabs.** `Cmd+T` / `Cmd+W` / `Cmd+1`..`9` on a Mac; `Ctrl+Shift+T` / `Ctrl+Shift+W` / `Ctrl+1`..`9`
+  elsewhere (plain `Ctrl+T` and `Ctrl+W` stay your shell's), `Ctrl+Tab` to cycle, drag to reorder.
+  Each tab is its own shell with its own log, and `wat` typed in a tab is about that tab. The strip
+  shows each tab's folder and a dot when its last command failed or one is running; closing a tab
+  with something running asks first. On quit wat writes down each tab's folder and title (no
+  commands, no output) and opens them again next time; "Fresh start" in Settings turns that off.
+
 Then break something and type `wat` (in wat's terminal, or in your own once `wat setup` has run), or ask: `wat why is my disk full`. `wat doctor` checks the whole
 setup and says what to fix. Each fix wat runs draws a line in your field guide (`g` in the panel,
 or `wat open my field guide`). Under a fix that worked, `t` says you'll type that one yourself next
@@ -201,7 +230,10 @@ for before wat can read or type into iTerm2 and Terminal.app, the terminal makin
 panel, and the first launch of a downloaded copy. The ACP agents were run without a signed-in
 session. wat's own terminal (Dec 12, 2026) was checked here on Linux only, from the checkout and from
 the packaged tar.gz: on a Mac its pty binaries, its Dock icon, the window growing for the panel and
-bash 3.2 as a login shell have yet to run anywhere but in the release workflow's checks. What is
+bash 3.2 as a login shell have yet to run anywhere but in the release workflow's checks. The same
+goes for what 0.1.2 adds to it: the `Cmd` keys for tabs and the duck, system notifications (the
+checks here watch wat send one; no notification service runs under the test display, so none was
+seen on screen) and opening a file in a Mac's editor are unchecked on a Mac. What is
 verified, with times: [`PROGRESS.md`](PROGRESS.md).
 
 ## Layout

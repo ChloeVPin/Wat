@@ -179,7 +179,7 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
 
     // ── Opened by hand, the first time ──
     const appEnv = {
-      HOME, PATH: USER_PATH, LANG: "C.UTF-8", SHELL: ZSH,
+      HOME, PATH: USER_PATH, LANG: "C.UTF-8", SHELL: ZSH, EDITOR: "code",
       ...(MAC ? { USER: os.userInfo().username, TMPDIR: os.tmpdir() } : { DISPLAY: process.env.DISPLAY, XAUTHORITY: process.env.XAUTHORITY || "" }),
       ...(appImage && noFuse ? { APPIMAGE_EXTRACT_AND_RUN: "1", TMPDIR: tmp } : {}),
       // A live model needs this machine's network setup: a proxy and its CA, in sandboxes. Not
@@ -188,6 +188,11 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
       ...model,
     };
     const scale = process.env.WAT_SHOT_SCALE || "2";
+    // The app's own data (the tabs it reopens) in the scratch too: a Mac keeps it outside $HOME.
+    const userData = path.join(tmp, "user-data");
+    // The person's editor, by name in $EDITOR: a stand-in that writes down what it was asked to open.
+    const editorSaid = path.join(tmp, "editor-args.txt");
+    fs.writeFileSync(path.join(userBin, "code"), `#!/bin/sh\nprintf '%s\\n' "$@" > '${editorSaid}'\n`, { mode: 0o755 });
     const runtime = path.join(HOME, ".wat", "runtime.json");
     /**
      * The app's pages: wat's terminal ("terminal"), the panel inside that window ("dock"), and the
@@ -207,7 +212,7 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
       const cdp = await freePort();
       const t0 = Date.now();
       fs.rmSync(runtime, { force: true });
-      app = spawn(exe, [...(ROOT_USER ? ["--no-sandbox"] : []), `--remote-debugging-port=${cdp}`, ...(MAC ? [] : [`--force-device-scale-factor=${scale}`])], { env: appEnv, stdio: ["ignore", "pipe", "pipe"], detached: true });
+      app = spawn(exe, [...(ROOT_USER ? ["--no-sandbox"] : []), `--remote-debugging-port=${cdp}`, `--user-data-dir=${userData}`, ...(MAC ? [] : [`--force-device-scale-factor=${scale}`])], { env: appEnv, stdio: ["ignore", "pipe", "pipe"], detached: true });
       app.stdout.on("data", (d) => (appLog += d));
       app.stderr.on("data", (d) => (appLog += d));
       await until(() => fs.existsSync(runtime), 30000, 25);
@@ -391,6 +396,16 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
         await term.keyboard.type(line, { delay: 4 });
         await term.keyboard.press("Enter");
       };
+      const termTabs = () => term.evaluate(() => window.__watTerm.tabs()).catch(() => []);
+      const KEYS = { fix: MAC ? "Meta+." : "Control+.", newTab: MAC ? "Meta+t" : "Control+Shift+T" };
+      const dockOf = () => findPage(first.browser, "dock", 10000);
+      const dockSays = async () => { const d = await dockOf(); return d ? d.evaluate(() => document.body.innerText).catch(() => "") : ""; };
+      const putAway = async () => {
+        const d = await dockOf();
+        await d?.locator("[data-wat-close]").click().catch(() => {});
+        await until(async () => (await termData("watPanel")) !== "open", 5000);
+        await sleep(400);
+      };
       // Typed only once the shell is at its first prompt: until then its startup files are running,
       // and one of them may be asking something. Ubuntu's /etc/zsh/zshrc runs compinit, which asks
       // about completion directories others can write to (as on GitHub's runner) and takes the next
@@ -418,7 +433,17 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
       await until(async () => (Number(await termData("watCommands")) || 0) > ran && !(await termData("watRunning")), 10000);
       const logged = { command: await termData("watLastCommand"), exit: await termData("watLastExit") };
       check("the failed command is in the terminal's log with its exit code", logged.command === serve && logged.exit === "1", JSON.stringify(logged));
+      // The failure is caught: a duck beside it, its fix drawn behind the terminal, and one key to open it.
+      const duck = await until(async () => (await termTabs())[0]?.ducks.find((d) => d.state === "ready" && d.shown), MODEL_WAIT, 100);
+      check("the failed command gets a duck, its fix drawn behind the terminal with the panel still shut", !!duck && (await termData("watPanel")) !== "open" && !/wat → panel/.test((await termText()).split(serve).pop() ?? ""), `${JSON.stringify(duck)}, panel ${await panelState()}`);
+      await sleep(400);
       await term.screenshot({ path: path.join(SHOTS, "packaged-10-terminal-failed.png") }).catch(() => {});
+      await focusTerm();
+      const tKey = Date.now();
+      await term.keyboard.press(KEYS.fix);
+      const fromKey = await until(async () => /old-landing/.test(await dockSays()) && (await termData("watPanel")) === "open", MODEL_WAIT, 50);
+      check(`${MAC ? "Cmd+." : "Ctrl+."} opens the panel on that screen`, !!fromKey && /Port 3000/.test(await dockSays()), `${Date.now() - tKey} ms from the key`);
+      await putAway();
       // Without FUSE an AppImage unpacks itself for each run and removes that copy when the run
       // ends: the `wat` typed in tmux above took the running app's files with it. A mounted AppImage
       // (a desktop, the release workflow) keeps them for as long as the app runs.
@@ -440,7 +465,73 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
         await term.screenshot({ path: path.join(SHOTS, "packaged-11-terminal-wat.png") }).catch(() => {});
         await dock?.screenshot({ path: path.join(SHOTS, "packaged-11-terminal-panel.png") }).catch(() => {});
         screenShot("11-terminal-wat");
+        await putAway();
       }
+
+      // ── Links in the output: a file with a line opens in the editor, a port opens who holds it ──
+      fs.mkdirSync(path.join(project, "src"), { recursive: true });
+      fs.writeFileSync(path.join(project, "src", "app.ts"), "export const port: number = 'no';\n");
+      const at = (needle) => term.evaluate((needle) => {
+        const t = window.__watTerm.term, b = t.buffer.active;
+        for (let r = b.length - 1; r >= 0; r--) {
+          const line = b.getLine(r)?.translateToString(true) ?? "";
+          const i = line.indexOf(needle);
+          if (i < 0 || line.includes("echo")) continue;
+          const el = t.element.querySelector(".xterm-screen").getBoundingClientRect();
+          return { x: el.left + (i + needle.length / 2) * (el.width / t.cols), y: el.top + (r - b.viewportY + 0.5) * (el.height / t.rows) };
+        }
+        return null;
+      }, needle);
+      const tip = () => term.evaluate(() => document.querySelector(".wat-link .tip")?.textContent ?? null).catch(() => null);
+      const said0 = Number(await termData("watCommands")) || 0;
+      await key('echo "src/app.ts:1:14 - error TS2322; up on localhost:3000 since 12:30:45"');
+      await until(async () => (Number(await termData("watCommands")) || 0) > said0 && !(await termData("watRunning")), 8000);
+      await sleep(500);
+      const fileAt = await at("src/app.ts:1:14");
+      if (fileAt) { await term.mouse.move(fileAt.x, fileAt.y); await sleep(500); }
+      const fileTip = await tip();
+      await term.screenshot({ path: path.join(SHOTS, "packaged-12-terminal-link.png") }).catch(() => {});
+      if (fileAt) await term.mouse.click(fileAt.x, fileAt.y);
+      const given = await until(() => (fs.existsSync(editorSaid) ? fs.readFileSync(editorSaid, "utf8").trim().split("\n") : null), 6000);
+      check("a file with a line in the output is a link, and a click opens the editor there", !!fileTip && Array.isArray(given) && given.join(" ") === `--goto ${path.join(project, "src", "app.ts")}:1:14`, `tip ${JSON.stringify(fileTip)}, $EDITOR got ${JSON.stringify(given)}`);
+      const timeAt = await at("12:30:45");
+      if (timeAt) { await term.mouse.move(timeAt.x, timeAt.y); await sleep(400); }
+      const timeTip = await tip();
+      const portAt = await at("localhost:3000");
+      if (portAt) { await term.mouse.move(portAt.x, portAt.y); await sleep(400); }
+      const portTip = await tip();
+      if (portAt) await term.mouse.click(portAt.x, portAt.y);
+      const whoHolds = await until(async () => { const t = await dockSays(); return /old-landing/.test(t) && /Read from this machine/.test(t) ? t : null; }, 10000, 100);
+      check("a port in the output is a link (a time of day is not): a click opens who holds it, read from this machine", !!portTip && timeTip === null && !!whoHolds && alive(squatter.pid), `tip ${JSON.stringify(portTip)}: ${(whoHolds || (await dockSays())).replace(/\s+/g, " ").slice(0, 100)}`);
+      await sleep(600);
+      await term.screenshot({ path: path.join(SHOTS, "packaged-13-terminal-port.png") }).catch(() => {});
+      await putAway();
+
+      // ── A second tab: a long command in the first ends while it is behind, and is announced;
+      //    the second has its own shell and log, and the fix there is about its own failure ──
+      const apiDir = path.join(HOME, "code", "api");
+      fs.mkdirSync(apiDir, { recursive: true });
+      fs.writeFileSync(path.join(apiDir, "deploy.sh"), "#!/bin/sh\necho deployed\n", { mode: 0o644 });
+      await key("sleep 11");
+      await sleep(300);
+      await term.keyboard.press(KEYS.newTab);
+      const two = await until(async () => (await termData("watTabs")) === "2", 8000);
+      await shellReady();
+      await key("cd ~/code/api");
+      await until(async () => (await termTabs())[1]?.title === "api", 8000);
+      await key("./deploy.sh");
+      await until(async () => (await termData("watLastExit")) === "126", 10000);
+      const told = await until(async () => /sleep 11/.test(await termData("watLastAlert")), 20000);
+      check("a command that ran over 10 s and ended in the tab behind is announced, once", !!two && !!told && (await termData("watAlerts")) === "1" && /^✓ sleep 11 finished in 1\ds$/.test(await termData("watLastAlert")), `${await termData("watAlerts")} sent: ${await termData("watLastAlert")}`);
+      await until(async () => (await termTabs())[1]?.ducks.some((d) => d.state === "ready"), MODEL_WAIT, 100);
+      // (typed where the packaged `wat` can run; else the duck's key, which needs no command)
+      if (appImage && noFuse) { await focusTerm(); await term.keyboard.press(KEYS.fix); } else await key("wat");
+      const own = (await until(async () => { const t = await dockSays(); return /deploy\.sh/.test(t) && (await termData("watPanel")) === "open" ? t : null; }, MODEL_WAIT, 100)) || (await dockSays());
+      const strip = await termTabs();
+      check("the second tab has its own shell and log: the fix there is about its own failure", strip.length === 2 && strip[0].title === "site" && strip[1].title === "api" && strip[1].active && (live ? /deploy\.sh/.test(own) : /deploy\.sh isn't executable/.test(own)) && !/old-landing/.test(own), `${strip.map((t) => `${t.title} (${t.state})`).join(", ")}; panel: ${own.replace(/\s+/g, " ").slice(0, 70)}`);
+      await sleep(live ? 4000 : 1200);
+      await term.screenshot({ path: path.join(SHOTS, "packaged-14-terminal-tabs.png") }).catch(() => {});
+      await putAway();
     }
     console.log(`\ntimings: bridge up ${first.bridgeMs} ms, settings drawn ${settingsMs} ms after launch; wat → panel ${cliMs} ms; "Port 3000" ${firstMs} ms, holder named ${screenMs} ms\n`);
 
@@ -503,6 +594,15 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
       offered = ((await sec.innerText().catch(() => "")) || "").replace(/\s+/g, " ");
       await p2.waitForTimeout(2500); // the section is kept in view while the page above it settles
       await p2.screenshot({ path: path.join(SHOTS, "packaged-8-stale-offer.png") });
+    }
+    if (termReady) {
+      const term2 = await findPage(again.browser, "terminal");
+      const back = term2 && (await until(async () => { const t = await term2.evaluate(() => window.__watTerm.tabs()).catch(() => []); return t.length === 2 && t.every((x) => x.cwd) ? t : null; }, 15000));
+      check("opened again, the terminal has the tabs it had, each in its folder", !!back && back[0].cwd === path.join(HOME, "code", "site") && back[1].cwd === path.join(HOME, "code", "api") && back[1].active, JSON.stringify((back || []).map((t) => [t.title, t.cwd.replace(HOME, "~"), t.active])));
+      const kept = path.join(userData, "terminal-tabs.json");
+      const keptText = fs.existsSync(kept) ? fs.readFileSync(kept, "utf8") : "";
+      check("what was kept for that is folders and titles only", keptText.includes(path.join(HOME, "code", "api")) && !/deploy|http\.server|sleep|echo/.test(keptText) && (fs.statSync(kept).mode & 0o077) === 0, keptText.slice(0, 140));
+      await term2?.screenshot({ path: path.join(SHOTS, "packaged-15-terminal-restored.png") }).catch(() => {});
     }
     check("an out-of-date wat command: opened by hand, the app offers to replace it", /from an older copy of wat/.test(offered) && /Replace it/.test(offered), offered.slice(0, 120));
     if (p2) {

@@ -1,5 +1,112 @@
 # Progress
 
+## Dec 12, 2026: 0.1.2 so far: the terminal catches failures, links its output, tells you when a long command is done, and has tabs
+
+Four things on top of "wat is a terminal" (below), all in wat's own terminal window. Other
+terminals, the hook, the floating panel, `Alt+Space`, the tray and the web demo are as they were.
+
+- **Auto-catch.** A command that ends non-zero gets a small duck in the gutter beside its prompt,
+  next to the red stroke (and, when the failure was long enough to push its prompt off the top, also
+  where its output ended). 250 ms later the fix screen is asked for and drawn in the docked panel's
+  page while the panel stays shut; the duck is dim while that happens and full when it is ready.
+  `Ctrl+.` (`Cmd+.` on a Mac) or a click on the duck opens the panel on that screen: about 20 ms
+  here when it is ready, a fresh ask otherwise. Only the latest failure's screen is kept; a command that
+  starts while one is being drawn cancels it. Which failures count is one tested function
+  (`terminal/catch.ts`): not exit 130 or other signals from the keyboard or a closed pipe, not
+  `false` / `true` / `test` / `[` / `exit`, not exit 1 from `grep`, `rg`, `diff`, `cmp`, `pgrep`,
+  `which`, `git diff --quiet`, not editors, pagers or ssh, not `wat` itself. What is sent is the
+  context a typed `wat` sends, by the same code path, once per caught failure, and only when a
+  model is configured. Settings, "wat's terminal": **Catch failed commands** (on) and **Draw the fix
+  ahead** (on; off means nothing is asked until the duck is opened).
+- **Clickable output.** An xterm link provider over a pure detector (`terminal/links.ts`):
+  `file:line[:col]` paths that exist from the command's folder (asked of the main process, names
+  only), ports (`localhost:3000`, `:::3000`, `port 3000`), pids in plain contexts (`pid 4312`,
+  `PID: 4312`, `(pid=4312)`, `kill 4312`), and the first error line of a failed command. Hover draws a
+  hand-drawn yellow underline and a small label saying what a click does. A file opens in
+  `$VISUAL` / `$EDITOR` when its first word is a GUI editor wat knows (VS Code and its forks, Zed,
+  Sublime, JetBrains, TextMate, Kate, gedit), spawned directly with that editor's own line
+  argument, never through a shell; anything else (vim, an unknown name, a string with shell
+  syntax) falls back to the system's default app for the file. A port opens the panel on who holds
+  it; a pid on a new read-only `process_info` tool's facts (what it runs, where, memory, user). Both
+  screens are wat's own, drawn from the number with no model asked; their Stop button is the
+  existing one and still asks first. URLs stay with the web-links addon, `http`/`https` only, on
+  `Ctrl`/`Cmd`+click. Not links: `1.2.3`, `12:30:45`, IPv6 addresses, hashes, files that aren't there.
+- **Finish alerts.** A command that ran at least 10 s (Settings: any whole number of seconds from 1
+  to 3600) and ends while wat's window is not focused, or its tab is not the one in front, sends one
+  system notification: `✓ npm test finished in 1m 12s`, or `✗ npm test failed (exit 1)` with how
+  long and where. The command line in it has secrets redacted and is cut at 60 characters; no
+  output is in it. Clicking it shows the window, brings that tab forward, and opens the caught
+  failure's screen if there is one. Never for a command that drew on the alternate screen, or is by
+  name an editor, a pager, a monitor, a multiplexer, ssh, or an interpreter started bare; never
+  after `Ctrl+C`. Settings: **Tell me when a long command finishes** (on) with the seconds in the line.
+- **Tabs and restore.** Each tab is its own pty and its own log; `wat` in a tab, the duck and the
+  panel's own questions are about the tab in front. Keys: `Cmd+T`, `Cmd+W`, `Cmd+1`..`9`,
+  `Cmd+Shift+]` / `[` on a Mac; elsewhere `Ctrl+Shift+T`, `Ctrl+Shift+W`, `Ctrl+1`..`9`,
+  `Ctrl+PageDown` / `PageUp`; `Ctrl+Tab` / `Ctrl+Shift+Tab` everywhere; drag to reorder; 12 tabs at
+  most. Plain `Ctrl+T` and `Ctrl+W` are left to the shell (transpose, delete word), which is why
+  Linux has the Shift. The strip is hand-drawn (ink line, JetBrains Mono, the front tab outlined
+  with a yellow stroke under it), shows each tab's folder name, a hollow yellow dot while a command
+  runs and a red one when the last failed, and is hidden while there is one tab. Closing a tab with
+  something running asks in a line under the strip. On quit, and as tabs change, each window's tabs
+  are written to `terminal-tabs.json` in the app's user-data folder, mode 600: folder and title per
+  tab and which was in front, nothing else. The next launch opens them again, skipping folders
+  that are gone. Settings: **Fresh start** (off) opens one tab at home instead and deletes the file.
+- **The keys sheet** (`?` in the panel) lists the terminal's keys when the panel is the docked one.
+- **Rules kept:** the terminal's page still has only the pty bridge and the panel's page only the
+  panel's (both e2e scripts assert it, now also after ducks, links and tabs); nothing is typed into
+  a shell without a click on a button that shows the command; a link click never types.
+
+Checked here (Linux x64, as root, mock model):
+
+- Unit tests, `apps/panel`: 235 pass: the catch rule, link detection
+  with its false positives, editor resolution, the notify rule and durations, the settings, tab
+  serialization and validation, keys, the pty helper, session teardown. `packages/tools`: 437 of
+  441 (the 4 that need a non-root user), with `process_info`. `packages/cli` 203, `evals` 457.
+- `pnpm check` under xvfb: typecheck clean, eval gate 75/75, visual 322/322 (two baselines redrawn:
+  a port question cut mid-stream no longer shows the generic "error" drawing), flows 165/165, e2e
+  75/76 (the one failure needs a non-root user) with 14 new checks: the duck and its key, the
+  page isolation again, a file link into a stand-in `$EDITOR` (`--goto file:1:14`), non-links, the
+  port link, a notification for a 3 s command in a background tab (threshold set to 2 s) and its
+  click, the second tab's own log and `wat` there, the strip, a clean quit with shells open, what
+  the tabs file holds, the restart, and a quit after a shell exited by itself.
+- `pnpm package`, then `packaged-e2e.cjs` on the tar.gz: 34/34, 9 new (duck and key, file link,
+  port link, an 11 s `sleep` announced from the tab behind at the default 10 s, the second tab's
+  fix, the tabs back after a restart with only folders and titles on disk, a clean quit).
+- Not checked: everything Mac (the `Cmd` keys, `Cmd+W` taken from the menu, notifications and their
+  click, opening files in a Mac editor). No notification service runs under xvfb, so the checks
+  watch wat build and send each notification and call its click handler; none was seen on a
+  screen. `$EDITOR` is read from the app's environment, not from the shell inside the tab. Closing
+  the window with commands running does not ask (closing a tab does).
+
+## Dec 12, 2026: fixes for what CI found in the foundation commit
+
+- **macOS, no shell at all (`posix_spawnp failed`).** node-pty 1.1.0 ships its `spawn-helper`
+  without the execute bit. It is now made runnable before the first shell (`pty-helper.ts`), in
+  the app and in the unit tests. Separately, node-pty rewrites `app.asar` to `app.asar.unpacked`
+  in the helper's path with a plain replace, so loading it from the unpacked folder (as
+  `release.yml`'s pty step does) gave `app.asar.unpacked.unpacked`; the copy that ships is patched
+  at build to leave an unpacked path alone, the build fails if those lines ever change, and the
+  release step greps for the patch, checks the helper's architecture, and on failure prints the
+  helper path it tried and that file's mode. The app itself loads the pty from inside `app.asar`,
+  where the stock rewrite was already right. The `brew install tmux` step now runs even when an
+  earlier check failed. Reasoned from node-pty's source; not run on a Mac from here.
+- **zsh tests on Ubuntu runners.** Ubuntu's `/etc/zsh/zshrc` runs `compinit`, which on a runner
+  (world-writable completion folders) stops to ask "Ignore insecure directories and continue [y]
+  or abort compinit [n]?" and eats the next key. Reproduced here with a world-writable `fpath`
+  folder: the same `zsh: command not found: d`. The unit tests set `skip_global_compinit=1` in
+  their scratch `.zshenv`; the packaged check answers the question as its user would (it already
+  did in tmux) and waits for the shell's first prompt mark before typing.
+- **`Napi::Error` on quit.** node-pty reports a shell's exit into JavaScript from its own thread; one
+  that lands during the app's teardown aborts the process. The app now ends every shell before it
+  quits (`before-quit`: SIGHUP, SIGKILL after 400 ms, 1.5 s at most), saving the tabs first, and a
+  session takes write / resize / kill / end after exit without throwing. Unit tests for the
+  session, and both e2e scripts check exit code 0 and nothing thrown on quit.
+- **e2e on a small Mac screen.** The window grew 304 px, not 440, because the runner's screen is
+  1024 wide: the geometry is as designed (grow right, then left, then share). The check now states
+  that rule from the display's work area. The first terminal check read `rc=yes here=…` off the
+  screen, where a Mac's long temp path wraps; it reads the log entry instead. The terminal checks
+  run with a `--user-data-dir` of their own.
+
 ## Dec 12, 2026: wat is a terminal (0.1.2, the foundation)
 
 Opening the app opens a terminal: your own shell (`$SHELL`, login on macOS, your rc files, the
@@ -57,8 +164,8 @@ floating panel, unchanged.
 - **Not checked, said plainly:** nothing of this has run on a Mac (the prebuilt pty and its
   spawn-helper inside a signed app, the Dock icon with `LSUIElement`, the animated window growth,
   login shells, the system bash 3.2). fish 4 prints its own OSC 133 as well; the log takes each
-  command once (unit-tested with a simulated stream, not a real fish 4). One terminal per window,
-  no tabs or splits; no Windows.
+  command once (unit-tested with a simulated stream, not a real fish 4). No splits; no Windows.
+  (Tabs came next: see above.)
 
 ## Dec 12, 2026: Your turn
 

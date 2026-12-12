@@ -851,6 +851,205 @@ const portOpen = (port) =>
       }
     }
 
+    // 6u. wat's terminal, the rest of it: a failed command gets a duck and its fix is drawn behind
+    //     the terminal, one key opens it; a file with a line and a port in the output are links; a
+    //     long command that ends in a tab that isn't in front sends a notification, and clicking it
+    //     goes there; a second tab has its own shell and log; quitting with shells open is clean, and
+    //     the next launch opens the same tabs in their folders.
+    {
+      const mac = process.platform === "darwin";
+      const KEYS = { fix: mac ? "Meta+." : "Control+.", newTab: mac ? "Meta+t" : "Control+Shift+T", tab: (n) => `${mac ? "Meta" : "Control"}+${n}` };
+      const uHome = path.join(tmp, "tabs-home");
+      const site = path.join(uHome, "code", "site"), api = path.join(uHome, "code", "api"), oldDir = path.join(uHome, "code", "old-docs");
+      for (const d of [path.join(site, "src"), api, oldDir]) fs.mkdirSync(d, { recursive: true });
+      lendKeychains(uHome);
+      fs.writeFileSync(path.join(uHome, ".bashrc"), "PS1='\\W $ '\n");
+      fs.writeFileSync(path.join(uHome, ".bash_profile"), "[ -r ~/.bashrc ] && . ~/.bashrc\n");
+      const uPort = await freePort();
+      fs.writeFileSync(path.join(site, "package.json"), JSON.stringify({ name: "site", private: true }));
+      fs.writeFileSync(path.join(site, "serve.js"), `require("http").createServer((q, r) => r.end("site")).listen(${uPort}, "127.0.0.1", () => console.log("site ready"));\n`);
+      fs.writeFileSync(path.join(site, "slow.js"), 'setTimeout(() => require("./serve.js"), 3000);\n');
+      fs.writeFileSync(path.join(site, "src", "app.ts"), "export const port: number = 'no';\n");
+      fs.writeFileSync(path.join(api, "deploy.sh"), "#!/bin/sh\necho deployed\n", { mode: 0o644 });
+      const holder = spawn("python3", ["-m", "http.server", String(uPort), "--bind", "127.0.0.1"], { cwd: oldDir, stdio: "ignore" });
+      for (let i = 0; i < 60 && !(await portOpen(uPort)); i++) await sleep(100);
+      // The person's editor: a GUI one by name ($EDITOR), here a stand-in that writes down what it was given.
+      const uBin = path.join(tmp, "tabs-bin"), opened = path.join(tmp, "tabs-editor-args.txt");
+      fs.mkdirSync(uBin);
+      fs.writeFileSync(path.join(uBin, "code"), `#!/bin/sh\nprintf '%s\\n' "$@" > '${opened}'\n`, { mode: 0o755 });
+      const uWat = path.join(tmp, "tabs-wathome"), uData = path.join(tmp, "tabs-userdata");
+      fs.mkdirSync(uWat, { recursive: true });
+      fs.writeFileSync(path.join(uWat, "terminal.json"), JSON.stringify({ bounds: { x: 40, y: 40, width: 760, height: 520 }, cwd: site }));
+      // (a command counts as long after 2 s here, not 10)
+      fs.writeFileSync(path.join(uWat, "config.json"), JSON.stringify({ terminal: { notifyAfterSec: 2 } }));
+      const uEnv = { ...env, HOME: uHome, XDG_DATA_HOME: path.join(uHome, ".local/share"), XDG_CONFIG_HOME: path.join(uHome, ".config"), WAT_HOME: uWat, WAT_ROOTS: uHome, SHELL: "/bin/bash", WAT_NO_MOTION: "1", WAT_BASE_URL: `http://127.0.0.1:${mockPort}/v1`, WAT_API_KEY: "mock", WAT_MODEL: "mock", EDITOR: "code --wait", PATH: `${uBin}${path.delimiter}${env.PATH ?? process.env.PATH}` };
+      delete uEnv.TMUX; delete uEnv.TMUX_PANE; delete uEnv.VISUAL;
+      const open = async () => {
+        const a = await launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox", "--terminal", `--user-data-dir=${uData}`], env: uEnv });
+        let term;
+        for (let i = 0; i < 150 && !term; i++) { term = a.windows().find((w) => w.url().endsWith("terminal.html")); if (!term) await sleep(100); }
+        if (!term) throw new Error("no terminal window");
+        await term.waitForFunction(() => document.documentElement.dataset.watReady === "1", null, { timeout: 15000 });
+        const proc = a.process();
+        const out = { err: "" };
+        proc.stderr?.on("data", (d) => (out.err += d));
+        return { a, term, proc, out };
+      };
+      /** Quit as a log-out or the tray's Quit would, with whatever shells are open. */
+      const quit = async ({ proc, out }, shells) => {
+        const ended = new Promise((r) => proc.once("exit", (code, signal) => r({ code, signal })));
+        process.kill(proc.pid, "SIGTERM");
+        const how = await Promise.race([ended, sleep(10000).then(() => null)]);
+        if (!how) proc.kill("SIGKILL");
+        await sleep(200);
+        const left = shells.filter((pid) => { try { return process.kill(pid, 0); } catch { return false; } });
+        return { ok: !!how && how.code === 0 && !/Napi::Error|terminate called/.test(out.err) && left.length === 0, detail: `${how ? `exit ${how.code ?? how.signal}` : "still running after 10 s"}${/Napi::Error|terminate called/.test(out.err) ? ", the pty threw while quitting" : ""}${left.length ? `, ${left.length} shell(s) left behind` : ""}` };
+      };
+      let run = await open();
+      app = run.a;
+      try {
+        let term = run.term;
+        const state = () => app.evaluate(() => ({ sessions: globalThis.__watTerminal.sessions(), dock: globalThis.__watTerminal.dock(), caught: globalThis.__watCatch(), alerts: globalThis.__watAlerts.sent(), opened: globalThis.__watTerminal.opened() }));
+        const tabs = () => term.evaluate(() => window.__watTerm.tabs());
+        const screen = () => term.evaluate(() => window.__watTerm.text());
+        const until = async (f, ms = 8000) => { const end = Date.now() + ms; for (;;) { const v = await f().catch(() => null); if (v || Date.now() > end) return v; await sleep(100); } };
+        const atPrompt = () => term.waitForFunction(() => document.documentElement.dataset.watPrompt === "1" && !document.documentElement.dataset.watRunning, null, { timeout: 15000 }).catch(() => {});
+        const key = async (line) => { await term.evaluate(() => window.__watTerm.term.focus()); await term.keyboard.type(line, { delay: 4 }); await term.keyboard.press("Enter"); };
+        const dockPage = () => until(async () => { for (const w of app.windows()) if (w.url().endsWith("index.html") && (await w.evaluate(() => !!window.wat?.docked).catch(() => false))) return w; return null; }, 8000);
+        const dockText = async () => { const d = await dockPage(); return d ? d.evaluate(() => document.body.innerText).catch(() => "") : ""; };
+        const closeDock = async () => { const d = await dockPage(); await d?.locator("[data-wat-close]").click().catch(() => {}); await until(async () => !(await state()).dock.open, 5000); await sleep(300); };
+        /** Where a piece of the output is on the screen (not the line that typed it). */
+        const at = (needle) => term.evaluate((needle) => {
+          const t = window.__watTerm.term, b = t.buffer.active;
+          for (let r = b.length - 1; r >= 0; r--) {
+            const line = b.getLine(r)?.translateToString(true) ?? "";
+            const i = line.indexOf(needle);
+            if (i < 0 || line.includes("echo")) continue;
+            const el = t.element.querySelector(".xterm-screen").getBoundingClientRect();
+            return { x: el.left + (i + needle.length / 2) * (el.width / t.cols), y: el.top + (r - b.viewportY + 0.5) * (el.height / t.rows) };
+          }
+          return null;
+        }, needle);
+        const tip = () => term.evaluate(() => document.querySelector(".wat-link .tip")?.textContent ?? null);
+        const hover = async (needle) => { const p = await at(needle); if (!p) return null; await term.mouse.move(p.x, p.y); await sleep(450); return p; };
+
+        // ── a failed command: the duck, the screen drawn behind the terminal, the key ──
+        await atPrompt();
+        const serve = "node serve.js";
+        await key(serve);
+        const ready = await until(async () => (await tabs())[0].ducks.find((d) => d.state === "ready" && d.shown), MODEL_WAIT);
+        let st = await state();
+        const failed = st.sessions[0].entries.find((e) => e.command === serve);
+        check("a failed command gets a duck beside it, and its fix is drawn behind the terminal: nothing opens, nothing is typed", !!ready && ready.id === failed?.id && st.caught.drawnAhead === 1 && st.caught.drawing?.done === true && !st.dock.open && !/wat → panel/.test(await screen()) && st.sessions[0].entries.length === 1, `duck ${JSON.stringify(ready)}, drawn ahead ${st.caught.drawnAhead}, panel ${st.dock.open ? "open" : "closed"}`);
+        await sleep(400);
+        await term.screenshot({ path: path.join(SHOTS, "electron-t2-duck.png") }).catch(() => {});
+        await term.evaluate(() => window.__watTerm.term.focus());
+        const t0 = Date.now();
+        await term.keyboard.press(KEYS.fix);
+        await until(async () => (await state()).dock.open, 5000);
+        const shown = await until(async () => /old-docs/.test(await dockText()), 5000);
+        const openMs = Date.now() - t0;
+        st = await state();
+        const drawn = await dockText();
+        check(`${mac ? "Cmd+." : "Ctrl+."} opens the panel on the screen already drawn, without asking again`, st.dock.open && !!shown && drawn.includes(serve) && new RegExp(`Port ${uPort}`).test(drawn) && st.caught.drawnAhead === 1 && !/wat → panel/.test(await screen()), `${openMs} ms from the key to the screen; asked ${st.caught.drawnAhead} time(s)`);
+        const dock = await dockPage();
+        const reach = { dock: await dock.evaluate(() => ({ pty: "watTerm" in window, panel: "wat" in window, keys: Object.keys(window.wat ?? {}) })), term: await term.evaluate(() => ({ pty: "watTerm" in window, panel: "wat" in window, keys: Object.keys(window.watTerm ?? {}) })) };
+        const ptyWords = ["write", "resize", "start", "ack", "onData"], panelWords = ["tool", "stream", "setProvider", "setKey", "installCommand", "undo"];
+        check("with tabs, ducks and links: the panel's page still has no way to a pty, the terminal's page none to the panel's tools", !reach.dock.pty && reach.dock.panel && reach.term.pty && !reach.term.panel && !reach.dock.keys.some((k) => ptyWords.includes(k)) && !reach.term.keys.some((k) => panelWords.includes(k)) && ptyWords.every((k) => reach.term.keys.includes(k)), `terminal page: ${reach.term.keys.length} calls, panel page: ${reach.dock.keys.length}`);
+        await sleep(600);
+        await term.screenshot({ path: path.join(SHOTS, "electron-t2-duck-open.png") }).catch(() => {});
+        await closeDock();
+
+        // ── links in the output: a file with a line, a port; a time and a version are neither ──
+        await key(`echo "src/app.ts:1:14 - error TS2322, src/gone.ts:3 too; up on localhost:${uPort} since 12:30:45 with v1.2.3"`);
+        await until(async () => /TS2322, src/.test((await state()).sessions[0].entries.at(-1)?.output ?? ""), 5000);
+        await sleep(400);
+        const pathAt = await hover("src/app.ts:1:14");
+        const pathTip = await tip();
+        await term.screenshot({ path: path.join(SHOTS, "electron-t2-link.png") }).catch(() => {});
+        if (pathAt) await term.mouse.click(pathAt.x, pathAt.y);
+        const args = await until(async () => (fs.existsSync(opened) ? fs.readFileSync(opened, "utf8").trim().split("\n") : null), 5000);
+        check("a file with a line in the output is a link: a click opens it in the editor, at that line", !!pathTip && Array.isArray(args) && args.join(" ") === `--goto ${path.join(site, "src", "app.ts")}:1:14`, `tip ${JSON.stringify(pathTip)}, the editor got ${JSON.stringify(args)}`);
+        const notLinks = [];
+        for (const needle of ["src/gone.ts:3", "12:30:45", "v1.2.3"]) { await hover(needle); notLinks.push([needle, await tip()]); }
+        check("a file that isn't there, a time of day and a version number are not links", notLinks.every(([, t]) => t === null), JSON.stringify(notLinks));
+        const portAt = await hover(`localhost:${uPort}`);
+        const portTip = await tip();
+        const askedBefore = (await state()).caught.drawnAhead;
+        if (portAt) await term.mouse.click(portAt.x, portAt.y);
+        await until(async () => (await state()).dock.open, 5000);
+        const portScreen = (await until(async () => { const t = await dockText(); return /old-docs/.test(t) && /Read from this machine/.test(t) ? t : null; }, 8000)) ?? (await dockText());
+        check("a port in the output is a link: a click opens the panel on who holds it, read from this machine", !!portTip && /old-docs/.test(portScreen) && new RegExp(String(uPort)).test(portScreen) && /Read from this machine, no model/.test(portScreen) && (await state()).caught.drawnAhead === askedBefore && holder.exitCode === null, `tip ${JSON.stringify(portTip)}: ${portScreen.replace(/\s+/g, " ").slice(0, 110)}`);
+        await sleep(600);
+        await term.screenshot({ path: path.join(SHOTS, "electron-t2-port.png") }).catch(() => {});
+        await closeDock();
+
+        // ── a long command ends in a tab that isn't in front: one notification; clicking it goes there ──
+        const long = "node slow.js";
+        await key(long);
+        await sleep(300);
+        await term.keyboard.press(KEYS.newTab);
+        await until(async () => (await state()).sessions.length === 2, 8000);
+        const told = await until(async () => (await state()).alerts.find((n) => n.title.includes(long)), 12000);
+        st = await state();
+        check("a long command that ends in a tab that isn't in front sends one notification; quick ones, and ones in view, none", !!told && told.title === `✗ ${long} failed (exit 1)` && /after 3s in ~\/code\/site/.test(told.body) && st.alerts.length === 1 && st.sessions[1]?.active === true, JSON.stringify(st.alerts.map((n) => `${n.title} / ${n.body}`)));
+        await until(async () => (await tabs())[0].ducks.some((d) => d.state === "ready"), MODEL_WAIT);
+        await app.evaluate(() => globalThis.__watAlerts.click(0));
+        await until(async () => (await state()).dock.open, 5000);
+        const fromAlert = await until(async () => /old-docs/.test(await dockText()), MODEL_WAIT);
+        st = await state();
+        check("clicking the notification brings that tab forward and opens its fix", st.sessions[0].active === true && st.dock.open && !!fromAlert, `tab 1 ${st.sessions[0].active ? "in front" : "behind"}, panel ${st.dock.open ? "open" : "closed"}`);
+        await closeDock();
+
+        // ── the second tab: its own shell, its own log, and `wat` typed there is about its failure ──
+        await term.evaluate(() => window.__watTerm.term.focus());
+        await term.keyboard.press(KEYS.tab(2));
+        await until(async () => (await state()).sessions[1].active, 5000);
+        await atPrompt();
+        await key("cd ../api");
+        await until(async () => (await state()).sessions[1].cwd === api, 5000);
+        await key("./deploy.sh");
+        const denied = await until(async () => (await state()).sessions[1].entries.find((e) => e.command === "./deploy.sh" && e.exitCode !== null), 8000);
+        await until(async () => (await tabs())[1].ducks.length > 0, 5000);
+        await key("wat");
+        await until(async () => (await state()).dock.open, 8000);
+        const own = (await until(async () => { const t = await dockText(); return /deploy\.sh isn't executable/.test(t) && !/Writing the screen/.test(t) ? t : null; }, MODEL_WAIT)) ?? (await dockText());
+        st = await state();
+        const strip = await tabs();
+        check("a second tab has its own shell and its own log, and wat typed there is about that tab's failure", st.sessions[0].tty !== st.sessions[1].tty && denied?.exitCode === 126 && denied.cwd === api && !st.sessions[0].entries.some((e) => /deploy/.test(e.command)) && !st.sessions[1].entries.some((e) => e.command === serve) && /deploy\.sh isn't executable/.test(own) && !/old-docs/.test(own), `${st.sessions.map((x) => `${x.title}: ${x.entries.length} commands`).join(", ")}; panel: ${own.replace(/\s+/g, " ").slice(0, 60)}`);
+        check("the strip names each tab by its folder and marks the one whose last command failed", strip.length === 2 && strip[0].title === "site" && strip[1].title === "api" && strip[0].state === "failed" && strip[1].active, JSON.stringify(strip.map((x) => [x.title, x.state, x.active])));
+        await sleep(600);
+        await term.screenshot({ path: path.join(SHOTS, "electron-t2-tabs.png") }).catch(() => {});
+        await (await dockPage())?.screenshot({ path: path.join(SHOTS, "electron-t2-tabs-panel.png") }).catch(() => {});
+        await closeDock();
+
+        // ── quit with both shells open, and open again ──
+        const tabsFile = await app.evaluate(() => globalThis.__watTerminal.tabsFile());
+        const how = await quit(run, st.sessions.map((x) => x.pid).filter(Boolean));
+        check("quitting with shells open is clean: exit 0, nothing thrown by the pty, no shell left behind", how.ok, how.detail);
+        const saved = fs.existsSync(tabsFile) ? fs.readFileSync(tabsFile, "utf8") : "";
+        check("what is kept for next time is each tab's folder and title: no command, no output", saved.includes(site) && saved.includes(api) && !/serve\.js|slow\.js|deploy|EADDRINUSE/.test(saved) && (process.platform === "win32" || (fs.statSync(tabsFile).mode & 0o077) === 0), saved.slice(0, 160));
+        run = await open();
+        app = run.a;
+        term = run.term;
+        const back = await until(async () => { const x = (await state()).sessions; return x.length === 2 && x.every((y) => y.cwd) ? x : null; }, 10000);
+        await atPrompt();
+        const again = (await state()).sessions;
+        check("the next launch opens the same tabs, each in its folder, with nothing of what ran in them", !!back && again[0].cwd === site && again[1].cwd === api && again.every((x) => x.entries.length === 0) && (await tabs()).map((x) => x.title).join(",") === "site,api" && again[1].active, JSON.stringify(again.map((x) => [x.title, x.cwd.replace(uHome, "~"), x.active])));
+        await sleep(400);
+        await term.screenshot({ path: path.join(SHOTS, "electron-t2-restored.png") }).catch(() => {});
+        // one of the shells exits by itself (its tab closes), then the app quits with the other still open
+        await key("exit");
+        await until(async () => (await state()).sessions.length === 1, 8000);
+        const last = (await state()).sessions;
+        const how2 = await quit(run, [...again.map((x) => x.pid), ...last.map((x) => x.pid)].filter(Boolean));
+        check("and quitting after a shell has exited by itself is as clean", how2.ok && last.length === 1, how2.detail);
+      } finally {
+        holder.kill();
+        await app.close().catch(() => {});
+      }
+    }
+
     // 7. Control over the model: a scripted model answers with an unsafe screen (a Query that would
     //    kill a live process on render, an rm -rf button). The gate never lets those statements reach
     //    the renderer, the harness asks for one repair and shows the corrected screen; a model that

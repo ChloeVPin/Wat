@@ -13,7 +13,7 @@ html, body { height: 100%; margin: 0; background: var(--term-bg); overflow: hidd
 /* The panel's view covers the right-hand side when it is open (--panel, set by the main process):
    the terminal ends where the panel begins. The left padding is the gutter a failed command is
    marked in: a stroke of red pen, and wat's duck when wat caught it. */
-#terminal { position: absolute; inset: var(--strip) var(--panel) 0 0; box-sizing: border-box; padding: 10px 4px 8px 26px; }
+#terminal { position: absolute; inset: calc(var(--strip) + var(--ask, 0px)) var(--panel) 0 0; box-sizing: border-box; padding: 10px 4px 8px 26px; }
 .pane { width: 100%; height: 100%; }
 .pane[hidden] { display: none; }
 
@@ -57,7 +57,8 @@ html, body { height: 100%; margin: 0; background: var(--term-bg); overflow: hidd
 .tab .x:hover { opacity: 1; color: var(--term-pen); }
 #new-tab { opacity: 0.6; width: 24px; height: 26px; margin-left: 2px; font-size: 16px; }
 #new-tab:hover, #new-tab:focus-visible { opacity: 1; color: var(--term-hl); outline: none; }
-/* Closing a tab with something still running in it asks first, in a line under the tabs. */
+/* Closing a tab with something still running in it asks first, in a line under the tabs. The
+   terminal starts below the line while it is there (--ask), so nothing on it is covered. */
 #ask {
   position: absolute; inset: var(--strip) var(--panel) auto 0; z-index: 20; box-sizing: border-box;
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 8px 14px 9px 16px;
