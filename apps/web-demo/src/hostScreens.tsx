@@ -4,9 +4,12 @@
  *
  *   guard-push, guard-reset, guard-rm, guard-pipe, guard-prune   the agent guard's question
  *   guard-safe, guard-denied, guard-allowed, guard-timeout       …and how it ended
+ *   runthis-plan, runthis-midrun, runthis-failed, runthis-done   `wat run this` beside wat's terminal
+ *   runthis-copy                                                 …and with no terminal beside it
  */
 import { useMemo } from "react";
-import { PanelView, type GuardBridge, type GuardOver, type GuardView } from "@wat/library/host";
+import { PanelView, RunThisScreen, type GuardBridge, type GuardOver, type GuardView, type RunThisState, type RunThisView, type TopScreen } from "@wat/library/host";
+import { planRun } from "@wat/tools/runthis";
 import { classify, safeVersion } from "@wat/tools/risk";
 import { guardView, type PathFacts, type RiskFacts } from "@wat/tools/risk-view";
 
@@ -50,6 +53,27 @@ export function guardExample(name: string): { view: GuardView; over: GuardOver |
   return { view, over: end?.how ?? null };
 }
 
+/** `wat run this` with fixed data: a pnpm Next app beside wat's terminal, at four moments, and the same plan with no terminal beside it. */
+export function runThisExample(name: string): RunThisState | null {
+  const plan = planRun(
+    {
+      ".nvmrc": "20\n",
+      "package.json": JSON.stringify({ name: "storefront", packageManager: "pnpm@9.1.0", scripts: { dev: "next dev", "db:migrate": "prisma migrate dev" }, dependencies: { next: "14.2.0" } }),
+      ".env.example": "DATABASE_URL=\nSTRIPE_SECRET_KEY=\nNEXT_PUBLIC_URL=\n",
+      "compose.yaml": "services:\n  postgres:\n    image: postgres:16\n    ports:\n      - 5432:5432\n",
+    },
+    { dir: "/Users/sam/code/storefront", node: "20.11.1", programs: ["nvm", "pnpm", "docker"], present: ["pnpm-lock.yaml"] },
+  );
+  const view: RunThisView = { id: "rt_1", name: plan.name, where: "~/code/storefront", stack: plan.stack, read: plan.read, steps: plan.steps, notes: plan.notes, canType: name !== "copy" };
+  const ids = view.steps.map((s) => s.id);
+  const fine = Object.fromEntries(view.steps.filter((s) => s.fine).map((s) => [s.id, "fine" as const]));
+  if (name === "plan" || name === "copy") return { view, states: fine, exits: {}, busy: null };
+  if (name === "midrun") return { view, states: { ...fine, [ids[1]!]: "done", [ids[2]!]: "done", [ids[3]!]: "running" }, exits: {}, busy: null };
+  if (name === "failed") return { view, states: { ...fine, [ids[1]!]: "done", [ids[2]!]: "skipped", [ids[3]!]: "failed" }, exits: { [ids[3]!]: 1 }, busy: null };
+  if (name === "done") return { view, states: Object.fromEntries(ids.map((id) => [id, fine[id] ?? "done"])), exits: {}, busy: null };
+  return null;
+}
+
 export function HostScreen({ id, theme }: { id: string; theme: "light" | "dark" }) {
   const guard = useMemo((): GuardBridge | undefined => {
     const ex = id.startsWith("guard-") ? guardExample(id.slice(6)) : null;
@@ -64,10 +88,12 @@ export function HostScreen({ id, theme }: { id: string; theme: "light" | "dark" 
       },
     };
   }, [id]);
+  const run = id.startsWith("runthis-") ? runThisExample(id.slice(8)) : null;
+  const top: TopScreen | null = run ? { id: `runthis:${id}`, label: "run this", node: <RunThisScreen state={run} onRun={() => {}} onSet={() => {}} onFix={() => {}} />, onClose: () => {} } : null;
   return (
     <div className="demo demo--gallery" data-theme={theme}>
       <div className="demo-panel is-open">
-        <PanelView session={null} depth={1} toolProvider={{}} theme={theme} onAsk={() => {}} onBack={() => {}} guard={guard} />
+        <PanelView session={null} depth={1} toolProvider={{}} theme={theme} onAsk={() => {}} onBack={() => {}} guard={guard} top={top} />
       </div>
     </div>
   );

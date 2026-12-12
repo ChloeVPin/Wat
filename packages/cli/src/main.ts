@@ -83,6 +83,7 @@ usage
   wat <question…>          same, with a question     wat why is port 3000 taken
   cmd 2>&1 | wat [q…]      send cmd's full output (still printed as usual)
   wat run -- <cmd…>        run cmd, keeping its full output for the next wat
+  wat run this             what it takes to run the project in this folder, step by step
 
   wat setup                add the shell hook to your rc file (shows the diff, asks first)
   wat init                 print the line to add yourself

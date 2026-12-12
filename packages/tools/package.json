@@ -14,7 +14,8 @@
     "./risk": "./src/risk.ts",
     "./risk-view": "./src/risk-view.ts",
     "./claude-hook": "./src/claude-hook.ts",
-    "./services": "./src/services.ts"
+    "./services": "./src/services.ts",
+    "./runthis": "./src/runthis.ts"
   },
   "scripts": {
     "test": "vitest run"

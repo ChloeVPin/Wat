@@ -19,6 +19,19 @@ contextBridge.exposeInMainWorld("wat", {
     pass: (id: string) => ipcRenderer.invoke("wat:practice:pass", id),
     typed: (id: string, entryId: string) => ipcRenderer.invoke("wat:practice:typed", id, entryId),
   },
+  // `wat run this`: the plan for the folder the panel was asked from. This page names a plan and a
+  // step; the command a click types into wat's terminal is the main process's own.
+  runThis: {
+    plan: () => ipcRenderer.invoke("wat:runthis:plan"),
+    run: (plan: string, step: string) => ipcRenderer.invoke("wat:runthis:run", plan, step),
+    copy: (plan: string, step: string) => ipcRenderer.invoke("wat:runthis:copy", plan, step),
+    fix: (plan: string, step: string) => ipcRenderer.invoke("wat:runthis:fix", plan, step),
+    onStep: (cb: (ev: unknown) => void) => {
+      const f = (_e: unknown, ev: unknown) => cb(ev);
+      ipcRenderer.on("wat:runthis:step", f);
+      return () => ipcRenderer.removeListener("wat:runthis:step", f);
+    },
+  },
   hide: () => ipcRenderer.send("wat:hide"),
   onAsk: (cb: (req: { question: string | null }) => void) => {
     const f = (_e: unknown, req: { question: string | null }) => cb(req);

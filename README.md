@@ -210,6 +210,24 @@ is starting, up (and for how long) or crashed (with the exit code).
   stopped (`npm run dev`, `vite`, `tsc --watch`, `docker compose up`...). wat looks about once a
   second, and only while a tab is running something.
 
+## Run this
+
+In a project's folder, `wat run this` (or "how do I run this", or the row on the panel's first
+screen) draws the steps it takes to start it: the Node its version file asks for, the install its
+lockfile implies, the `.env` its example describes, the databases in its compose file, its setup
+script, its dev server.
+
+- Read from the manifest files only (`.nvmrc`, `.node-version`, `.tool-versions`, `package.json`,
+  compose files, `Makefile`, `justfile`, `pyproject.toml`, `requirements.txt`, `.python-version`), by
+  one tested function, [`runthis.ts`](packages/tools/src/runthis.ts). Lockfiles are only checked for
+  being there. Env files are read for their variable names, never their values. No model is asked
+  and nothing leaves the machine.
+- Each step runs only on its own click: wat types that one command into the terminal tab beside
+  the panel, where you can see it, and reads how it ended from the tab's log. A step that is
+  already true on this machine starts ticked.
+- A step that fails stops the plan and offers the fix screen for that command.
+- From another terminal (the floating panel) a click copies the step instead.
+
 ## Any model, or an agent you already use
 
 - **Your own API key**: OpenAI, Anthropic, Gemini, OpenRouter, Groq, Together, Mistral, DeepSeek, xAI,

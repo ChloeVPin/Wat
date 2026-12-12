@@ -148,3 +148,4 @@ export { inRun, listActions, passUndo, planUndo, runUndo, undoLast, type Action,
 export { allRiskFacts, riskFacts } from "./risk-facts.ts";
 export { guardPlan, installGuard, settingsFile, shellQuote, uninstallGuard, type GuardPlan, type GuardResult, type Scope as GuardScope } from "./claude-settings.ts";
 export { dockerRows, probeServices } from "./services.ts";
+export { installedPrograms, readManifests, runThisPlan } from "./runthis.ts";

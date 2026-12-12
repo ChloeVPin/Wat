@@ -1,5 +1,32 @@
 # Progress
 
+## Dec 12, 2026: 0.1.2, `wat run this`
+
+The steps to run the project in a folder, from its own manifest files, each on its own click.
+
+- **The reader** (`packages/tools/src/runthis.ts`, pure: a file map in, a plan out): Node from
+  `.nvmrc` / `.node-version` / `.tool-versions` / `engines` (ticked when this machine's Node fits);
+  the package manager from `packageManager` or the lockfile, `corepack enable` when it is missing;
+  the install; `.env` from its example (names only, and which names an existing `.env` lacks);
+  compose services that come as images, with their ports; `setup` / `db:migrate` scripts; the dev
+  script. Python: uv, Poetry, Pipenv, or a venv in the folder with `requirements.txt`; Django,
+  FastAPI and Flask start commands. `make` / `just` targets when that is all there is. Fixtures for
+  a pnpm Next app, npm with compose and postgres, Python with uv, bun, a turbo monorepo and a
+  Makefile-only repo.
+- **Commands are built, not copied**: each is a fixed shape with one checked word in it (a script
+  name, a target, a version, a service). A name with shell syntax in it is left out.
+- **The loader** (`node/runthis.ts`) reads the listed files only (256 KB each at most), cuts env
+  files down to their names before anything else sees them, and checks which programs are installed.
+- **The screen** (`RunThisScreen`, a host screen in the panel's top slot, drawn like a Plan): the
+  main process keeps the plan; the page names a plan and a step. A click has that step's command
+  typed into the tab (`cd` to the plan's folder first if the tab has moved), only at a prompt; the
+  tab's log says how it ended. A failed step offers the fix screen for that log entry.
+- "run this", "how do I run this", "set up this project" and the Ready screen's row all open it; in
+  a folder with nothing wat recognises the question goes to the model like any other.
+- Known gap: which Node the shell runs is asked with `node --version` from the app's own
+  environment, which on a Mac started from Finder may not be the shell's (nvm). The step is then
+  offered rather than ticked.
+
 ## Dec 12, 2026: 0.1.2, the services strip
 
 What the tabs have running, along the bottom of wat's terminal.

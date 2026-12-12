@@ -22,7 +22,8 @@ import { giveBackRoom, makeRoom } from "./room";
 import { clearNotice, nudgeRoute, watchTray } from "./nudge";
 import { commandPlan, installCommand } from "./command";
 import { GuardDesk, readGuardAsk } from "./guard";
-import { allRiskFacts, guardPlan, installGuard, settingsFile, shellQuote, uninstallGuard, type GuardScope } from "@wat/tools/node";
+import { allRiskFacts, guardPlan, installGuard, runThisPlan, settingsFile, shellQuote, uninstallGuard, type GuardScope } from "@wat/tools/node";
+import { RunThisDesk } from "./runthis";
 import { trustSystemCAs } from "./trust";
 import { writePrivate } from "./private-file";
 import { firstErrorLine } from "@wat/tools/practice";
@@ -92,6 +93,8 @@ type Surface = "float" | "dock";
 const lastCliOf: Record<Surface, CliContext | null> = { float: null, dock: null };
 /** the terminal session the docked panel was last asked from */
 let dockSession: string | null = null;
+/** the last `wat …` typed in a tab of wat's terminal: which tab, in which folder, when */
+let dockAsked: { session: string; cwd: string; at: number } | null = null;
 let system = "";
 const streams = new Map<string, AbortController>();
 
@@ -470,6 +473,7 @@ function askInTerminal(s: TermSession, question: string | null, sent: CliContext
   }
   lastCliOf.dock = terminalContext(s, sent);
   dockSession = s.id;
+  dockAsked = { session: s.id, cwd: typeof sent?.cwd === "string" ? sent.cwd : "", at: Date.now() };
   clearNotice();
   openDock({ focus: false });
   sendToDock("wat:ask", { question });
@@ -513,6 +517,9 @@ function cancelDrawing() {
 /** A command started or ended in one of wat's terminals. What it returns goes to that terminal's page with the event. */
 function onTerminalCommand(s: TermSession, ev: Exclude<LogEvent, { type: "cwd" }>): Record<string, unknown> {
   const entry = ev.entry;
+  // (a step of `wat run this` typed into this tab: its screen hears how it went)
+  const stepped = runThisDesk.onCommand(s.id, ev);
+  if (stepped) sendToDock("wat:runthis:step", stepped);
   if (ev.type === "start") {
     if (!isWatLine(entry.command)) cancelDrawing();
     return {};
@@ -634,6 +641,44 @@ function fromPanel(e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): Surf
   if (e.sender === dockContents()) return "dock";
   throw new Error("unknown sender");
 }
+
+// ── `wat run this` (runthis.ts): the plan is read and kept here; a click types one of its steps ──
+const runThisDesk = new RunThisDesk({ plan: (dir) => runThisPlan(dir), home: os.homedir(), quote: shellQuote });
+ipcMain.handle("wat:runthis:plan", async (e) => {
+  const surface = fromPanel(e);
+  if (surface === "float") return runThisDesk.open(lastCliOf.float?.cwd ?? "", null);
+  // `wat run this` typed in a tab a moment ago: that tab, and the folder the command was typed in
+  // (the tab's log hears of a `cd` on the same line only at its next prompt). Asked from the panel
+  // itself: the tab in front.
+  const typed = dockAsked && Date.now() - dockAsked.at < 5000 ? dockAsked : null;
+  const s = (typed && terminalSession(typed.session)) || shownSession();
+  if (!s) return null;
+  dockSession = s.id;
+  return runThisDesk.open((typed?.session === s.id && typed.cwd) || s.log.cwd, s.id);
+});
+ipcMain.handle("wat:runthis:run", (e, plan: unknown, step: unknown) => {
+  if (fromPanel(e) !== "dock" || typeof plan !== "string" || typeof step !== "string") return { ok: false, reason: "Steps are typed only into wat's own terminal." };
+  const s = dockSession ? terminalSession(dockSession) : null;
+  const what = s ? runThisDesk.line(plan, step, s.log.cwd) : null;
+  if (!s || !what || what.session !== s.id) return { ok: false, reason: "That terminal tab is gone. Ask again from the tab you want." };
+  if (s.log.busy) return { ok: false, reason: "That tab is running something. Wait for it or stop it (Ctrl+C), then click again." };
+  sendToTerminal("term:front", s.id);
+  if (!s.typeLine(what.line)) return { ok: false, reason: "wat couldn't type into that tab." };
+  runThisDesk.typed(plan, step, s.id, what.line);
+  return { ok: true };
+});
+ipcMain.handle("wat:runthis:copy", (e, plan: unknown, step: unknown) => {
+  fromPanel(e);
+  const command = runThisDesk.command(plan, step);
+  if (!command) return false;
+  clipboard.writeText(command);
+  return true;
+});
+ipcMain.handle("wat:runthis:fix", (e, plan: unknown, step: unknown) => {
+  if (fromPanel(e) !== "dock") return false;
+  const entry = runThisDesk.entryOf(plan, step);
+  return entry ? openCaught(entry) : false;
+});
 
 const LAUNCH = Date.now().toString(36);
 ipcMain.handle("wat:tool", async (e, name: unknown, args: unknown, run: unknown) => {

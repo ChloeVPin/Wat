@@ -47,6 +47,10 @@ describe("parseArgs", () => {
     expect(parseArgs(["run", "--"]).kind).toBe("error");
   });
 
+  it("`wat run this` is a question (the panel answers it with the folder's own steps), not `wat run --`", () => {
+    expect(parseArgs(["run", "this"])).toEqual({ kind: "ask", question: "run this" });
+  });
+
   it("help, version and unknown options", () => {
     expect(parseArgs(["--help"])).toEqual({ kind: "help" });
     expect(parseArgs(["-h"])).toEqual({ kind: "help" });

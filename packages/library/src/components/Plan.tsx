@@ -27,7 +27,7 @@ import { Go, Hint, platform } from "./FieldGuide";
 import { useKeyboardInUse } from "../host/keys";
 
 /** todo: not run yet. copied: a copy step whose text is on the clipboard, waiting for the person. marked: they said it is done. */
-type StepState = "todo" | "done" | "skipped" | "failed" | "fine" | "copied" | "marked";
+export type StepState = "todo" | "done" | "skipped" | "failed" | "fine" | "copied" | "marked";
 const isOpen = (s: StepState) => s === "todo" || s === "failed" || s === "copied";
 const ticked = (s: StepState) => s === "done" || s === "fine" || s === "marked";
 
@@ -39,7 +39,7 @@ type Kept = { states: Record<number, StepState>; said: Record<number, string>; c
 const kept = new Map<string, Kept>();
 
 /** The box at the head of a step: empty, ticked, crossed, or passed over. */
-function Mark({ state, current, n }: { state: StepState; current: boolean; n: number }) {
+export function Mark({ state, current, n }: { state: StepState; current: boolean; n: number }) {
   const shapes = useMemo(() => {
     const soft = state === "todo" && !current;
     const out = [draw.path(roundRect(2, 2, 18, 18, 4), { seed: 60 + n, roughness: 0.8, stroke: state === "failed" ? RED : soft || state === "skipped" ? SOFT : INK, strokeWidth: current ? 2 : 1.5, strokeLineDash: state === "skipped" ? [3, 3] : undefined })];
@@ -56,7 +56,7 @@ function Mark({ state, current, n }: { state: StepState; current: boolean; n: nu
 }
 
 /** The pencil line from one step's box down to the next: solid above the open step, dashed below. */
-function Trail({ dashed, n }: { dashed: boolean; n: number }) {
+export function Trail({ dashed, n }: { dashed: boolean; n: number }) {
   const shapes = useMemo(() => [draw.line(3, 2, 3, 98, { seed: 40 + n, roughness: 0.5, bowing: 0.6, stroke: SOFT, strokeWidth: 1.2, strokeLineDash: dashed ? [4, 5] : undefined, disableMultiStroke: true })], [dashed, n]);
   return (
     <div className="relative mt-1 min-h-3 w-1.5 flex-1" aria-hidden="true">

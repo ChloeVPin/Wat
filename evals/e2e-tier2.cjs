@@ -416,6 +416,117 @@ module.exports = async function tier2(ctx) {
       await h.close();
     }
   }
+
+  // ── 7c. `wat run this` ─────────────────────────────────────────────────────────────────────
+  // A repo with an .nvmrc, a package.json, an env example and a failing setup script. The plan is
+  // read from those files alone; each step is typed into the terminal only after its click.
+  if (wants("runthis")) {
+    const home = path.join(tmp, "runthis-home");
+    const repo = path.join(home, "code", "storefront");
+    fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+    lendKeychains(home);
+    const SECRET = ["sk", "live", "e2eRunThisSecret0123456789abcd"].join("_");
+    const port = await freePort();
+    fs.writeFileSync(path.join(repo, ".nvmrc"), `${process.versions.node.split(".")[0]}\n`);
+    fs.writeFileSync(path.join(repo, "package.json"), JSON.stringify({ name: "storefront", private: true, scripts: { setup: "node scripts/setup.js", dev: `node src/server.js ${port}` } }, null, 2));
+    fs.writeFileSync(path.join(repo, "package-lock.json"), JSON.stringify({ name: "storefront", lockfileVersion: 3, requires: true, packages: { "": { name: "storefront" } } }));
+    fs.writeFileSync(path.join(repo, ".env.example"), `DATABASE_URL=postgres://user:${SECRET}@localhost/shop\nSTRIPE_SECRET_KEY=${SECRET}\n`);
+    fs.writeFileSync(path.join(repo, "notes.txt"), `not a manifest: ${SECRET}\n`);
+    fs.mkdirSync(path.join(repo, "scripts"));
+    fs.writeFileSync(path.join(repo, "scripts", "setup.js"), `console.error("Error: connect ECONNREFUSED 127.0.0.1:5432 (is the database up?)"); process.exit(1);\n`);
+    fs.writeFileSync(path.join(repo, "src", "server.js"), `require("node:http").createServer((q, r) => r.end("ok")).listen(Number(process.argv[2]), "127.0.0.1", () => console.log("ready on http://localhost:" + process.argv[2]));\n`);
+    const h = await open("runthis", { cwd: repo, home, width: 1180, height: 760 });
+    const entries = async () => (await h.state()).sessions.flatMap((s) => s.entries);
+    const stepsOf = (dock) => dock.evaluate(() => [...document.querySelectorAll("[data-wat-runthis-steps] > li")].map((li) => ({ id: li.dataset.stepId, kind: li.dataset.stepKind, state: li.dataset.step, current: li.getAttribute("aria-current") === "step", command: li.querySelector("[data-wat-runthis-command], code")?.textContent.replace(/^\$ /, "") ?? null })));
+    const stepIs = (dock, kind, state) => until(async () => (await stepsOf(dock)).find((s) => s.kind === kind && s.state === state), 20000);
+    try {
+      const before = (await entries()).length;
+      await h.key("wat run this");
+      const dock = await h.dock();
+      await dock.locator("[data-wat-runthis]").waitFor({ timeout: 15000 }).catch(() => {});
+      await h.entry("wat run this");
+      const text = await dock.evaluate(() => document.querySelector("[data-wat-runthis]")?.innerText ?? "");
+      const steps = await stepsOf(dock);
+      check(
+        "run this: `wat run this` in a repo draws the plan from its manifest files: Node, install, env, setup, dev",
+        /Run storefront/.test(text) && /Read from \.nvmrc, package\.json and \.env\.example in ~\/code\/storefront/.test(text) && steps.map((s) => s.kind).join() === "runtime,install,env,setup,dev" && steps.map((s) => s.command).join("|") === `nvm install|npm install|cp .env.example .env|npm run setup|npm run dev`.replace(/^nvm install/, steps[0].command ?? ""),
+        JSON.stringify(steps.map((s) => `${s.kind}:${s.state}:${s.command}`)),
+      );
+      check("run this: the Node this machine already runs is ticked; the first open step is the install", steps[0].state === "fine" && steps[1].current && steps[1].state === "todo", JSON.stringify(steps.slice(0, 2)));
+      const asked = await h.app.evaluate(() => globalThis.__watCatch?.().drawnAhead ?? 0);
+      check("run this: nothing ran: the plan is on screen and the terminal has only the `wat run this` line", (await entries()).length === before + 1 && !fs.existsSync(path.join(repo, ".env")), `${(await entries()).length - before} command(s)`);
+      const reach = { dock: await dock.evaluate(() => ({ pty: "watTerm" in window, run: typeof window.wat.runThis?.run })), term: await h.term.evaluate(() => ({ panel: "wat" in window, keys: Object.keys(window.watTerm).filter((k) => /run|plan/i.test(k)) })) };
+      const bogus = await dock.evaluate(async () => [await window.wat.runThis.run("rt_1", "rm -rf ~"), await window.wat.runThis.run("rt_99", "s1"), await window.wat.runThis.run("rt_1", "s1; rm -rf ~")].map((r) => r.ok));
+      await sleep(400);
+      check("run this: the panel names a plan and a step, never a command: a made-up step types nothing; the terminal's page has no plan API", !reach.dock.pty && reach.dock.run === "function" && !reach.term.panel && reach.term.keys.length === 0 && bogus.every((ok) => ok === false) && (await entries()).length === before + 1, JSON.stringify({ reach, bogus }));
+      await shot(dock, "runthis-plan");
+
+      // one step, after its click, visibly in the tab
+      await dock.locator("[data-wat-runthis-go]").click();
+      const installed = await h.entry("npm install");
+      await stepIs(dock, "install", "done");
+      const screen1 = await h.screen();
+      check("run this: a click on Install types `npm install` into the tab, where it shows; exit 0 ticks the step", installed?.exitCode === 0 && /\$ npm install/.test(screen1) && (await stepsOf(dock)).find((s) => s.kind === "install").state === "done" && (await entries()).filter((e) => e.command === "npm install").length === 1, screen1.split("\n").filter((l) => /npm install/.test(l)).join(" / "));
+      // the env step: a file made by a command you clicked, with the example's own text
+      await sleep(300);
+      const envText = await dock.evaluate(() => document.querySelector("[data-wat-runthis]")?.innerText ?? "");
+      check("run this: env files are read for their names only; no value and no other file's text reaches the panel", /2 names to fill in: DATABASE_URL and STRIPE_SECRET_KEY/.test(envText) && !(await dock.evaluate(() => document.documentElement.innerHTML)).includes(SECRET) && !envText.includes("postgres://"), envText.match(/\d names[^.]*/)?.[0] ?? "");
+      await dock.locator("[data-wat-runthis-go]").click();
+      await stepIs(dock, "env", "done");
+      check("run this: the env step is the cp it shows; .env is the example, copied by the shell, not by wat", fs.existsSync(path.join(repo, ".env")) && fs.readFileSync(path.join(repo, ".env"), "utf8") === fs.readFileSync(path.join(repo, ".env.example"), "utf8") && !!(await h.entry("cp .env.example .env")));
+      // a step that fails: the plan stops there and offers the fix screen
+      await sleep(300);
+      await dock.locator("[data-wat-runthis-go]").click();
+      const failed = await stepIs(dock, "setup", "failed");
+      const failText = await dock.locator("[data-wat-runthis-failed]").innerText({ timeout: 3000 }).catch(() => "");
+      check("run this: a failed step is read from the terminal's log (exit 1); the plan stops there and nothing after it ran", !!failed && failed.current && /exit 1/.test(failText) && !(await entries()).some((e) => e.command === "npm run dev"), failText);
+      await sleep(400);
+      await shotWindow(h, "runthis-mid-run-window");
+      await shot(dock, "runthis-failed-step");
+      await dock.locator("[data-wat-runthis-fix]").click();
+      await dock.locator("[data-wat-runthis]").waitFor({ state: "detached", timeout: 8000 }).catch(() => {});
+      await dock.waitForFunction(() => /npm run setup/.test(document.body.innerText), null, { timeout: 15000 }).catch(() => {});
+      const fixText = await dock.evaluate(() => document.body.innerText.replace(/\s+/g, " "));
+      check("run this: \"see the fix\" opens the fix screen for that failed command", /npm run setup/.test(fixText) && !(await dock.locator("[data-wat-runthis]").count()) && (await h.app.evaluate(() => globalThis.__watCatch?.().drawnAhead ?? 0)) === asked, fixText.slice(0, 120));
+      // asked again: what is done is ticked from the files; skip the failing step, start the dev server
+      await h.closeDock();
+      await h.atPrompt();
+      await h.key("wat how do I run this");
+      const dock2 = await h.dock();
+      await dock2.locator("[data-wat-runthis]").waitFor({ timeout: 15000 }).catch(() => {});
+      const steps2 = await stepsOf(dock2);
+      check("run this: asked again (\"how do I run this\"), the .env that is now there is seen: that step starts ticked", steps2.find((s) => s.kind === "env").state === "fine" && steps2.find((s) => s.kind === "install").current, JSON.stringify(steps2.map((s) => `${s.kind}:${s.state}`)));
+      await dock2.locator("[data-wat-runthis-skip]").click();
+      await sleep(300);
+      await dock2.locator("[data-wat-runthis-skip]").click();
+      await sleep(300);
+      await dock2.locator("[data-wat-runthis-go]").click();
+      const running = await stepIs(dock2, "dev", "running");
+      const chip = await until(async () => (await h.term.evaluate(() => window.__watTerm.services())).find((c) => c.port === port && c.status === "up"), 15000);
+      check("run this: the dev step keeps running in the tab; its chip shows in the services strip with the port", !!running && !!chip && chip.name === "storefront" && (await portOpen(port)), JSON.stringify(chip && chip.text));
+      await sleep(500);
+      await shotWindow(h, "runthis-dev-running-window");
+      // while it runs, another step's click types nothing
+      await dock2.locator("li[data-step-kind=install] [data-wat-runthis-reopen]").click().catch(() => {});
+      await sleep(300);
+      const n1 = (await entries()).length;
+      await dock2.locator("[data-wat-runthis-go]").click().catch(() => {});
+      const busy = await dock2.locator("[data-wat-runthis-busy]").innerText({ timeout: 4000 }).catch(() => "");
+      check("run this: while the tab runs something a click types nothing and says so", /running something/.test(busy) && (await entries()).length === n1, busy);
+      await h.closeDock();
+      await h.term.evaluate(() => window.__watTerm.term.focus());
+      await h.term.keyboard.press("Control+c");
+      await h.atPrompt();
+      // the Ready screen's row
+      await h.key("cd ../.. && wat run this");
+      await h.entry("cd ../.. && wat run this");
+      const dock3 = await h.dock();
+      await sleep(1500);
+      check("run this: in a folder with nothing wat knows how to run it is a question like any other (no plan screen)", (await dock3.locator("[data-wat-runthis]").count()) === 0);
+    } finally {
+      await h.close();
+    }
+  }
 };
 
 if (require.main === module) {

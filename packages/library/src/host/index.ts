@@ -4,6 +4,7 @@ import "../styles.css";
 
 export { PanelView, Ready, type PanelProps, type TopScreen } from "./PanelView";
 export { GuardScreen, useGuard, type GuardBridge, type GuardChoice, type GuardOver, type GuardState, type GuardView } from "./GuardScreen";
+export { RunThisScreen, useRunThis, asksToRunThis, type RunThisBridge, type RunThisEvent, type RunThisState, type RunThisStep, type RunThisView } from "./RunThisScreen";
 export { localProgram, type LocalScreen } from "./local";
 export { useSessions, type AskFn, type AskEvent, type Session } from "./sessions";
 export {

@@ -1,7 +1,7 @@
 import "@wat/library/jitless";
-import { StrictMode, useEffect, useMemo } from "react";
+import { StrictMode, useCallback, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
-import { currentChain, localProgram, PanelView, useSessions, type AskEvent, type AskFn, type GuardBridge, type PracticeHost, type SettingsBridge, type UndoBridge } from "@wat/library/host";
+import { asksToRunThis, currentChain, localProgram, PanelView, RunThisScreen, useRunThis, useSessions, type AskEvent, type AskFn, type GuardBridge, type PracticeHost, type RunThisBridge, type SettingsBridge, type TopScreen, type UndoBridge } from "@wat/library/host";
 import { TOOL_NAMES } from "@wat/tools/specs";
 import "./panel.css";
 
@@ -25,6 +25,8 @@ type Bridge = SettingsBridge & {
   docked?: boolean;
   /** the agent guard: a risky command an agent wants to run, and this panel's answer (src/main/guard.ts) */
   guard?: GuardBridge;
+  /** `wat run this`: the steps to run the project in the folder the panel was asked from (src/main/runthis.ts) */
+  runThis?: RunThisBridge;
 };
 const bridge = (window as unknown as { wat: Bridge }).wat;
 // Docked beside the terminal, the panel is that window's right-hand side: square, edge to edge.
@@ -79,18 +81,37 @@ function Panel() {
   const { current, depth, start, startLocal, back, drop, saveState } = useSessions(ask, { persist: !bridge.docked });
   // (with the press each call is part of: the changes of one press are undone together)
   const tools = useMemo(() => Object.fromEntries(TOOL_NAMES.map((n) => [n, (args: Record<string, unknown>) => bridge.tool(n, args, currentChain())])), []);
-  useEffect(() => bridge.onAsk(({ question }) => void start(question)), [start]);
+  // "run this" is wat's own screen (the folder's manifest files, read on this machine, no model);
+  // in a folder with nothing wat knows how to run, it is a question like any other.
+  const runThis = useRunThis(bridge.runThis);
+  const { open: openRunThis, close: closeRunThis } = runThis;
+  const ask1 = useCallback(
+    async (question: string | null) => {
+      if (asksToRunThis(question) && (await openRunThis())) return;
+      closeRunThis();
+      void start(question);
+    },
+    [start, openRunThis, closeRunThis],
+  );
+  useEffect(() => bridge.onAsk(({ question }) => void ask1(question)), [ask1]);
   useEffect(() => bridge.onDrop?.(drop), [drop]);
   useEffect(
     () =>
       bridge.onShow?.((show) => {
         const local = localProgram(show);
-        if (local) startLocal(local.question, local.program);
+        if (!local) return;
+        closeRunThis();
+        startLocal(local.question, local.program);
       }),
-    [startLocal],
+    [startLocal, closeRunThis],
   );
   useEffect(() => bridge.onSettings?.(() => window.dispatchEvent(new CustomEvent("wat:settings"))), []);
-  return <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void start(q || null)} onBack={back} onHide={bridge.hide} onClose={bridge.docked ? bridge.hide : undefined} onUndo={bridge.undo} onState={saveState} settings={settings} openFullDiskAccess={bridge.openFullDiskAccess} practice={bridge.practice} terminal={bridge.docked} guard={bridge.guard} />;
+  const top: TopScreen | null = runThis.state
+    ? { id: `runthis:${runThis.state.view.id}`, label: "run this", node: <RunThisScreen state={runThis.state} onRun={(s) => void runThis.run(s)} onSet={runThis.set} onFix={(s) => void runThis.fix(s)} />, onClose: closeRunThis }
+    : null;
+  return (
+    <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void ask1(q || null)} onBack={back} onHide={bridge.hide} onClose={bridge.docked ? bridge.hide : undefined} onUndo={bridge.undo} onState={saveState} settings={settings} openFullDiskAccess={bridge.openFullDiskAccess} practice={bridge.practice} terminal={bridge.docked} guard={bridge.guard} top={top} onRunThis={bridge.runThis && bridge.docked ? () => void ask1("run this") : undefined} />
+  );
 }
 
 createRoot(document.getElementById("root")!).render(

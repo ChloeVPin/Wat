@@ -58,6 +58,13 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
   from a button you clicked, only the logged command the screen shows (the same guard as anywhere),
   and only while the shell sits at a prompt: if something is running there, the button says so and
   types nothing. A half-typed line is cleared first, never run.
+- **`wat run this` reads manifest files, on this machine.** The plan comes from a fixed list of files
+  in the folder (version files, `package.json`, compose files, `Makefile`, `justfile`, Python's
+  manifests); lockfiles are only checked for being there, and env files are cut down to their
+  variable names before the planner sees them. No model is asked, so none of it is sent anywhere.
+  Every command in a plan is a fixed shape with one checked word in it; the panel's page names a
+  plan and a step, and the main process types that step's own command into the terminal, after the
+  click, at a prompt.
 - **The services strip names chips, not commands.** The strip along the bottom of wat's terminal is
   drawn by the terminal's page, which can send the main process a chip's id and one of five buttons.
   Restart types the command that tab's own log holds, after the click, only at a prompt and only for
