@@ -11,7 +11,7 @@
 //
 // States, each in light and dark: every example id × (settled screen, half-streamed, cut off,
 // model failed, no key), the idle screen (it does not depend on the id), the screens a press leads
-// to (undo, the keys sheet), and the art sheet before and fixed. Output: evals/out/visual/ (current/, diff/, index.html side by side).
+// to (undo, the keys sheet, "how?" under a button), and the art sheet before and fixed. Output: evals/out/visual/ (current/, diff/, index.html side by side).
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -100,6 +100,29 @@ const ACTS = {
     await page.waitForTimeout(500);
     await ctrlZ(page, "plan");
   },
+  // "how?" under a button (its label): the drawn breakdown of its command, from wat's notes.
+  ...Object.fromEntries(
+    [
+      ["how-open", "Pull and replay your 2 commits"],
+      ["how-chain", "Stop it and rerun"],
+      ["how-docker", "Start Docker and rerun"],
+      ["how-none", "Copy the nvm commands"],
+      ["how-loading", "Stop it and rerun"],
+      ["how-env", "Use 3001 instead"],
+      ["how-chmod", "Make it executable and rerun"],
+    ].map(([name, label]) => [name, async (page) => {
+      const box = panel(page).locator("[data-wat-howbox]").filter({ has: page.getByRole("button", { name: label }) }).first();
+      await box.locator("[data-wat-how]").first().click();
+      await box.locator("[data-wat-howfold]").waitFor({ timeout: 5000 });
+    }]),
+  ),
+  // h opens the focused button's (the keyboard's way in)
+  "how-keys": async (page) => {
+    await keysLive(page);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("h");
+    await page.waitForSelector("main [data-current] [data-wat-howfold]", { timeout: 5000 });
+  },
   keys: async (page) => {
     await page.keyboard.press("?");
     await page.waitForSelector("[data-wat-key-rule]", { timeout: 5000 });
@@ -111,6 +134,14 @@ const ACTED = [
   ["undo.group-ask", "env"],
   ["undo.how", "port"],
   ["keys", "port"],
+  ["how.open", "push-rejected"],
+  ["how.chain", "port"],
+  ["how.docker", "docker"],
+  ["how.keys", "missing-module"],
+  ["how.none", "node-version"],
+  ["how.loading", "port", "&hang-tool=port_owner"],
+  ["how.env", "port"],
+  ["how.chmod", "permission"],
 ];
 
 function statesFor(ids) {
@@ -118,7 +149,7 @@ function statesFor(ids) {
   for (const theme of ["light", "dark"]) {
     for (const id of ids) for (const [v, q] of VARIANTS) out.push({ name: `${id}.${v}.${theme}`, query: `?gallery&still&log&id=${id}&theme=${theme}${q}` });
     out.push({ name: `idle.${theme}`, query: `?gallery&still&idle&theme=${theme}` });
-    for (const [name, id] of ACTED) out.push({ name: `${name}.${theme}`, query: `?gallery&still&log&id=${id}&theme=${theme}`, act: name.replace(".", "-") });
+    for (const [name, id, extra = ""] of ACTED) out.push({ name: `${name}.${theme}`, query: `?gallery&still&log&id=${id}&theme=${theme}${extra}`, act: name.replace(".", "-") });
     out.push({ name: `art.before.${theme}`, query: `?gallery&still&art&theme=${theme}`, full: true });
     out.push({ name: `art.fixed.${theme}`, query: `?gallery&still&art&fixed&theme=${theme}`, full: true });
   }

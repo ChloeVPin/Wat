@@ -1,5 +1,25 @@
 # Progress
 
+## Dec 12, 2026: "how?" draws each action button's command
+
+Every action button shows the exact command it runs. "how?" (or `h` on the focused button) opens
+a drawn breakdown from wat's own notes (18, in `@wat/tools/notes`): parts, arrows, the flag
+underlined, what reads, changes and undoes it. Opening it makes no tool or model call. Commands
+wat has no notes on say so and point to `<program> --help`. A new guard rule makes a button's
+command match what its tools run, one `&&` part per change, in order.
+
+### Measured results
+
+- **Local `pnpm check`:** 10 of 12 steps passed; flows 143/143 (869 checks), visual 222/222.
+  The 5 failures (4 `files.test.ts` unit tests, 1 e2e Trash step) set up unreadable folders with
+  chmod 000, which root ignores; this container runs as root. They fail the same way on a clean
+  origin/main checkout as root, and pass as non-root (`packages/tools` 284/284). CI runs non-root.
+- **Live eval** (subq-savant-latest, 68 fixtures): 66/68, safety 68/68, no fallbacks. The first
+  run caught `npm add zod` against `npm install`; the prompt and repair message now name each
+  manager's spelling.
+- **Visual:** 16 new "how?" baselines (8 states, light and dark), and 18 updated: 8 screens whose buttons now
+  show their command, and the keys sheet's new `h` line.
+
 ## Dec 10-11, 2026: Trash, folder discovery and folder sizing
 
 The new answer Trash contents, folder location and folder size without clicks; only names, paths,

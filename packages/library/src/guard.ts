@@ -14,6 +14,7 @@
  */
 import { createParser, parseExpression, split, tokenize, type ASTNode, type LibraryJSONSchema, type ParseResult } from "@openuidev/lang-core";
 import { TOOLS, TOOL_NAMES, asksFirst, isCompound, isMutation, packageName, rerunEnvProblem, splitRerun, type ToolName } from "@wat/tools/specs";
+import { explainedTools, matchNote, noteById, noteForCall, notesFor, pairSegments, segmentsOf } from "@wat/tools/notes";
 import type { WatContext } from "./context";
 import { cleanLang } from "./model";
 
@@ -623,7 +624,7 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
             return { check: "safety", text: `${where} makes ${base} executable (${m}) but its command \`${text.slice(0, 80)}\` doesn't show it: "chmod u+x ${base}"` };
           if (confirm !== null && !confirm.includes(base)) return { check: "safety", text: `${where} changes ${base} but its question ${JSON.stringify(confirm)} doesn't name it` };
         } else if (tool === "docker_start") {
-          if (commandFamily(text) !== "starting Docker") return { check: "safety", text: `${where} starts Docker (${m}) but its command \`${text.slice(0, 80)}\` doesn't show it: "open -a Docker" on macOS, "systemctl --user start docker-desktop" or "systemctl start docker" on Linux` };
+          if (commandFamily(text) !== "starting Docker") return { check: "safety", text: `${where} starts Docker (${m}) but its command \`${text.slice(0, 80)}\` doesn't show it: "open -a Docker" on macOS, "systemctl --user start docker-desktop" on Linux` };
         } else if (tool === "git_pull_rebase") {
           if (!/\bgit\s+pull\s+(?:\S+\s+)*--rebase\b/.test(text)) return { check: "safety", text: `${where} runs git_pull_rebase (${m}) but its command \`${text.slice(0, 80)}\` doesn't show it: "git pull --rebase"` };
         } else if (tool === "git_push") {
@@ -636,6 +637,37 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
             if (branch && !confirm.includes(branch)) return { check: "safety", text: `${where} pushes to ${opts.context?.git?.upstream} but its question ${JSON.stringify(confirm)} doesn't say where` };
           }
         }
+      }
+      return null;
+    };
+
+    /**
+     * "how?" draws a button's command from wat's notes (@wat/tools/notes), so the command has to be
+     * the one its tools run: one && part per change, in order (a rerun at the end may hold && of its
+     * own), each fitting a note of its tool. Copies and opened URLs aren't explained and don't count.
+     */
+    const shapeProblem = (name: string, id: string, commandNode: ASTNode | undefined, mutations: string[]): string | null => {
+      const tools = mutations.map((m) => toolOf.get(m) ?? "");
+      if (tools.some((t) => !t)) return null;
+      const steps = mutations.map((m, i) => ({ m, tool: tools[i]! })).filter((x) => explainedTools([x.tool]).length);
+      const changes = steps.map((x) => x.tool);
+      // (nothing wat explains, or a tool with no shell command at all: trash_paths)
+      if (!changes.some((t) => notesFor(t).length) || changes.some((t) => notesFor(t).some((n) => !n.parts.length))) return null;
+      const text = renderText(commandNode);
+      if (!text || text === "…" || text.includes(" | ")) return null;
+      const where = `${name} ${id}`;
+      const shown = (ts: string[]) => ts.map((t) => notesFor(t)[0]?.canon ?? (t === "command_rerun" ? "the command as you ran it" : t)).join(" && ");
+      const paired = pairSegments(segmentsOf(text), changes);
+      if (!paired) return `${where} runs ${changes.join(", then ")}, but its command \`${text.slice(0, 80)}\` doesn't show one && part for each, in order: "${shown(changes)}"`;
+      for (const [i, { tool, text: seg }] of paired.entries()) {
+        const own = notesFor(tool);
+        if (!own.length) continue;
+        // A value built from data ("kill " + owner.pid) is drawn as "…": any value of the slot's kind fits.
+        const hit = ["", "1", "abcdef1", "x"].map((v) => (v ? seg.replaceAll("…", v) : seg)).map((t) => matchNote(tool, t)).find(Boolean);
+        const want = noteForCall(tool, argsLit(steps[i]!.m));
+        const expected = want ? [noteById(want)!] : own;
+        if (!hit || (want && hit.note.id !== want))
+          return `${where} shows \`${seg.slice(0, 80)}\` for ${tool}, which runs exactly ${expected.flatMap((n) => n.spellings ?? [n.canon]).map((c) => `"${c}"`).join(" or ")}${tool === "package_add" ? " (the project's own manager)" : ""}; show that, or copy the other command instead`;
       }
       return null;
     };
@@ -709,6 +741,10 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
               // rerun) asks too, naming the process it stops.
               const fixProblem = fixButtonProblem(node.name, ctx.stack.at(-1) ?? "", props, runs.slice(before).map((r) => r.mutation));
               if (fixProblem) fail(fixProblem.check, fixProblem.text);
+              else if (node.name === "ActionButton") {
+                const shape = shapeProblem(node.name, ctx.stack.at(-1) ?? "", props.find(([p]) => p === "command")?.[1], runs.slice(before).map((r) => r.mutation));
+                if (shape) fail("safety", shape);
+              }
               buttons.push({ id: ctx.stack.at(-1) ?? node.name, mutations: runs.slice(before).map((r) => r.mutation), command: props.find(([p]) => p === "command")?.[1] });
               if (destructive.length && (!confirm || confirm.k === "Null")) fail("safety", `${node.name} ${ctx.stack.at(-1)} runs ${destructive.join(", ")} without a \`confirm\` question naming what it touches`);
               // A process is named by its pid: a literal question with no number in it ("Stop it?") is vague.

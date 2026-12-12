@@ -7,7 +7,8 @@
     "./specs": "./src/specs.ts",
     "./redact": "./src/redact.ts",
     "./format": "./src/format.ts",
-    "./node": "./src/node/index.ts"
+    "./node": "./src/node/index.ts",
+    "./notes": "./src/notes.ts"
   },
   "scripts": {
     "test": "vitest run"

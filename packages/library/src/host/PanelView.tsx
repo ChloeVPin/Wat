@@ -1096,6 +1096,17 @@ export function PanelView(p: PanelProps) {
         openAsk();
         return;
       }
+      // h: "how?" of the focused button, or of the yellow one when focus is on no button. It only
+      // opens wat's notes on the command (it changes nothing), so it is never held back.
+      if (e.key === "h") {
+        const at = document.activeElement?.closest("[data-wat-howbox]");
+        const box = at && screenEl?.contains(at) ? at : screenEl?.querySelector("[data-wat-primary]")?.closest("[data-wat-howbox]");
+        const how = box?.querySelector<HTMLElement>("[data-wat-how]");
+        if (!how) return;
+        e.preventDefault();
+        if (!e.repeat) how.click();
+        return;
+      }
       // 1-9 press the numbered buttons (a destructive one only arms: its confirm still asks).
       if (/^[1-9]$/.test(e.key)) {
         const b = acts(screenEl)[Number(e.key) - 1];

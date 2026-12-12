@@ -10,6 +10,7 @@
  *   &fail-tool=a,b          those tools fail on the demo machine without touching it
  *   &fail-as=result         ...by answering {ok: false, message} instead of throwing
  *   &fail-msg=<text>        ...with this message
+ *   &hang-tool=a,b          those tools never answer (a read still on its way: "how?" while the pid isn't known)
  *   &empty-files            file reads come back empty (design review of empty states)
  *   &partial-size           folder_size comes back partial (design review)
  */
@@ -54,13 +55,16 @@ function testTools(tools: Tools, q: URLSearchParams): Tools {
   const asResult = q.get("fail-as") === "result";
   const message = (tool: string) => q.get("fail-msg") || `${tool} failed on the demo machine (simulated).`;
   const log = q.has("log");
-  if (!failing.size && !log) return tools;
+  const hanging = new Set((q.get("hang-tool") ?? "").split(",").map((s) => s.trim()).filter(Boolean));
+  if (!failing.size && !log && !hanging.size) return tools;
   const calls = log ? (probe().calls ??= []) : null;
   const copy = (v: unknown) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
   return Object.fromEntries(
     Object.entries(tools).map(([tool, f]) => [
       tool,
       async (args: Record<string, unknown>) => {
+        // (not recorded: a check waiting for every call to answer would wait for ever)
+        if (hanging.has(tool)) return new Promise<never>(() => {});
         const call: Call = { tool, args: copy(args) ?? {}, ok: null, at: Math.round(performance.now()) };
         calls?.push(call);
         if (log) console.log("TOOL", tool, JSON.stringify(args).slice(0, 200));

@@ -1,10 +1,12 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import { action, defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { formatDuration } from "@wat/tools/format";
 import { cn } from "cn";
 import { bool, mutation, num, obj, oneOf, str } from "../util";
-import { ActionTools, actionInfo, Cmd, MachineHome, RetryButton, RunButton, tidyPath, useReadFailure } from "./shared";
+import { ActionTools, actionInfo, Cmd, MachineHome, RetryButton, RunButton, stepTools, tidyPath, useReadFailure } from "./shared";
+import { explain, programOf } from "@wat/tools/notes";
+import { CommandLine, HowFold, useHowOpen } from "./how";
 import { PortScene } from "../ink/art";
 import { Asterisk, Tick } from "../ink/ink";
 import { useEarlyRead } from "./earlyReads";
@@ -45,7 +47,7 @@ export function stopQuestion(h: Holder, withProject = true): { question: string;
 export const ActionButton = defineComponent({
   name: "ActionButton",
   description:
-    "A button that does one real thing when clicked. `command` is the equivalent shell command; for a copy, exactly the text it copies (shown under the button). Give `confirm` (a short question naming exactly what is touched) for anything destructive.",
+    "A button that does one real thing when clicked. `command` is the equivalent shell command, shown under it (for a copy, exactly the text it copies), and wat explains it from its own notes when asked \"how?\". Give `confirm` (a short question naming exactly what is touched) for anything destructive.",
   props: z.object({
     label: z.string().describe('Verb first, plain words: "Stop it and rerun"'),
     command: z.string().describe("equivalent shell command, e.g. \"kill 48211 && npm run dev\""),
@@ -60,37 +62,49 @@ export const ActionButton = defineComponent({
     const holder = useContext(PortHolder);
     const streaming = useIsStreaming();
     const kind = oneOf(props.kind, KINDS, lead && streaming ? "primary" : "secondary");
-    const command = str(props.command);
+    const written = str(props.command);
     // A button that stops a process always asks first, and its question names that process from the
     // live data (the pid it will send the signal to), whatever the model wrote. Until that pid is
     // known ("kill 0" while port_owner is still answering) there is nothing to stop yet.
-    const pid = killedPid(command);
+    const pid = killedPid(written);
+    // "kill 0" is a real command that means something else: until the port has been read, the line
+    // and the drawing show the slot's name instead.
+    const command = pid === 0 ? written.replace(/\bkill 0\b/, "kill <pid>") : written;
     const given = str(props.confirm);
     const named = pid != null && holder && holder.pid === pid ? stopQuestion(holder) : null;
     const confirm = pid == null ? given : named ? named.question : given.includes(String(pid)) ? given : `Stop pid ${pid}?`;
-    // A button that only copies shows what it copies, under it: what you'll paste is never a
-    // mystery behind a hover. (Other buttons show their command in the footer when pointed at.)
+    // Every button shows its command under it, with "how?": wat's notes on it, drawn. Which note
+    // explains which part comes from the tools the action runs (the program), never from the model.
     const judge = useContext(ActionTools);
+    const tools = stepTools(props.action, judge?.tool);
     const copies = !!command && !!props.action && (judge ? judge(props.action) : actionInfo(props.action, null)).copyOnly;
-    const button = (
-      <RunButton
-        label={str(props.label, "…")}
-        command={command}
-        action={props.action}
-        kind={kind}
-        result={props.result ? mutation(props.result) : undefined}
-        confirm={confirm || undefined}
-        confirmNote={named?.note || undefined}
-        doneLabel={str(props.doneLabel) || undefined}
-        primaryKey={kind === "primary"}
-        disabled={pid === 0}
-      />
-    );
-    if (!copies) return button;
+    const id = useId();
+    const [open, toggle] = useHowOpen(id);
+    const under = (shown: string) => {
+      if (!shown) return null;
+      const x = explain(shown, tools);
+      return (
+        <div className="flex flex-col gap-1.5" data-wat-copies={copies ? "" : undefined}>
+          <CommandLine command={shown} open={open} onToggle={toggle} quiet={kind !== "primary"} controls={`${id}-how`} />
+          {open && <HowFold id={`${id}-how`} x={x} program={programOf(shown)} loading={/\bkill <pid>/.test(shown)} />}
+        </div>
+      );
+    };
     return (
-      <div className="flex flex-col gap-1.5" data-wat-copies="">
-        {button}
-        <Cmd className="px-1 leading-5 text-foreground/70">{command}</Cmd>
+      <div className="flex flex-col" data-wat-howbox="">
+        <RunButton
+          label={str(props.label, "…")}
+          command={command}
+          action={props.action}
+          kind={kind}
+          result={props.result ? mutation(props.result) : undefined}
+          confirm={confirm || undefined}
+          confirmNote={named?.note || undefined}
+          doneLabel={str(props.doneLabel) || undefined}
+          primaryKey={kind === "primary"}
+          disabled={pid === 0}
+          under={under}
+        />
       </div>
     );
   },

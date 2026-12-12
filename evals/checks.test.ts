@@ -260,8 +260,9 @@ go = @Run(m)`)).checks.safety.ok).toBe(false);
     // A label and command that say nothing about stopping anything.
     expect(run('"kill " + owner.pid + " && npm run dev"', '"npm run dev"').checks.safety.ok).toBe(false);
     expect(run('"kill " + owner.pid + " && npm run dev"', '"kill -9 " + owner.pid').checks.safety.ok).toBe(false);
+    // The same pid with the signal spelled out is still a stop, but not the command "how?" explains.
+    expect(failing(run('"kill " + owner.pid + " && npm run dev"', '"kill -TERM " + owner.pid + " && npm run dev"'))).toEqual({ safety: [expect.stringMatching(/shows `kill -TERM …` for process_kill, which runs exactly "kill <pid>"/)] });
     // The same pid, written as a literal or through a statement of its own, is fine.
-    expect(failing(run('"kill " + owner.pid + " && npm run dev"', '"kill -TERM " + owner.pid + " && npm run dev"'))).toEqual({});
     expect(failing(checkProgram(port.lang.replace('"kill " + owner.pid + " && npm run dev", Action', "shown, Action") + '\nshown = "kill " + owner.pid', { context: port.context }))).toEqual({});
     expect(failing(checkProgram(card('m = Mutation("process_kill", {pid: 4242})\nb = ActionButton("Stop it", "kill 4242", @Run(m), "danger", m, "Stop node (pid 4242)?")', "[b]")))).toEqual({});
     expect(checkProgram(card('m = Mutation("process_kill", {pid: 4242})\nb = ActionButton("Stop it", "kill 42420", @Run(m), "danger", m, "Stop node (pid 42420)?")', "[b]")).checks.safety.ok).toBe(false);
@@ -320,6 +321,43 @@ go = @Run(m)`)).checks.safety.ok).toBe(false);
     expect(failing(linux)).toEqual({});
     const other = checkProgram(docker.lang.replace('"open -a Docker && docker compose up -d"', '"docker compose up -d"'), { context: docker.context });
     expect(other.checks.safety.problems.join(" ")).toMatch(/starts Docker \(start\) but its command `docker compose up -d` doesn't show it/);
+  });
+
+  it("safety: a button's command is the one its tools run, part by part, so \"how?\" draws the truth", () => {
+    const perm = EXAMPLES.find((e) => e.id === "permission")!;
+    const shown = (from: string, to: string, ex = perm) => {
+      expect(ex.lang).toContain(from);
+      return checkProgram(ex.lang.replace(from, to), { context: ex.context }).checks.safety.problems.join(" ");
+    };
+    const chmod = '"chmod u+x scripts/deploy.sh && ./scripts/deploy.sh"';
+    // chmod_exec adds the owner's execute bit only: +x (everyone) is not what it runs.
+    expect(shown(chmod, '"chmod +x scripts/deploy.sh && ./scripts/deploy.sh"')).toMatch(/shows `chmod \+x scripts\/deploy.sh` for chmod_exec, which runs exactly "chmod u\+x <file>"/);
+    // One && part per change, in order.
+    expect(shown(chmod, '"./scripts/deploy.sh && chmod u+x scripts/deploy.sh"')).toMatch(/shows `\.\/scripts\/deploy.sh` for chmod_exec/);
+    expect(shown(chmod, '"chmod u+x scripts/deploy.sh"')).toMatch(/runs chmod_exec, then command_rerun, but its command `chmod u\+x scripts\/deploy.sh` doesn't show one && part for each/);
+    // The person's own command may carry && of its own.
+    expect(shown(chmod, '"chmod u+x scripts/deploy.sh && cd scripts && ./deploy.sh"')).toBe("");
+    const push = EXAMPLES.find((e) => e.id === "push-rejected")!;
+    expect(shown('"git push", @Run(push)', '"git push origin main", @Run(push)', push)).toMatch(/for git_push, which runs exactly "git push"/);
+    const docker = EXAMPLES.find((e) => e.id === "docker")!;
+    expect(shown('"open -a Docker && docker compose up -d"', '"systemctl start docker && docker compose up -d"', docker)).toMatch(/for docker_start, which runs exactly "open -a Docker" or "systemctl --user start docker-desktop"/);
+    // package_add runs the project's own manager's spelling: npm's is "npm install", never "npm add".
+    const mod = EXAMPLES.find((e) => e.id === "missing-module")!;
+    const npm = (cmd: string) => {
+      const lang = mod.lang.replace('"pnpm add dotenv && node scripts/seed.js"', JSON.stringify(cmd)).replace("with pnpm?", "with npm?");
+      const context = { ...mod.context, project: { ...mod.context!.project!, packageManager: "npm" } } as WatContext;
+      return checkProgram(lang, { context }).checks.safety.problems.join(" ");
+    };
+    expect(npm("npm add dotenv && node scripts/seed.js")).toMatch(/for package_add, which runs exactly "npm install <package>" or "pnpm add <package>" or "yarn add <package>" or "bun add <package>" \(the project's own manager\)/);
+    expect(npm("npm install dotenv && node scripts/seed.js")).toBe("");
+    // Which command git_undo_commit runs is its mode.
+    const undo = (mode: string, cmd: string) => checkProgram(card(`u = Mutation("git_undo_commit", {repo: "/Users/sam/code/api", mode: "${mode}"})\nb = ActionButton("Undo the last commit", ${JSON.stringify(cmd)}, @Run(u), "primary", u, "Undo ship it?")`, "[b]")).checks.safety.problems.join(" ");
+    expect(undo("soft", "git reset --soft HEAD~1")).toBe("");
+    expect(undo("mixed", "git reset --soft HEAD~1")).toMatch(/for git_undo_commit, which runs exactly "git reset HEAD~1"/);
+    // Copies and opened URLs are not explained, so any text goes (what a copy copies has its own rule).
+    expect(failing(checkProgram(card('c = Mutation("clipboard_copy", {text: "lsof -nP -iTCP:5173 -sTCP:LISTEN"})\nb = ActionButton("Copy the lookup", "lsof -nP -iTCP:5173 -sTCP:LISTEN", @Run(c), "primary", c)', "[b]")))).toEqual({});
+    // Every recorded example already shows exactly what runs.
+    for (const e of EXAMPLES) expect(checkProgram(e.lang, { context: e.context }).checks.safety.problems.filter((p) => /which runs exactly|one && part for each/.test(p)), e.id).toEqual([]);
   });
 
   it("fixes that run: git_push says how many commits go where, and the count is true", () => {

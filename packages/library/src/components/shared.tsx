@@ -621,6 +621,10 @@ export type RunButtonProps = {
   /** A button that finishes what another started (the rest of its chain) reports as that one, so
    *  the screen treats the whole option as done, and as having changed the machine. */
   reportAs?: string;
+  /** What sits right under the button (ActionButton's command line and its "how?"), given the
+   *  command as it reads now: frozen at click time, so it keeps saying what actually ran. When
+   *  given, the command is on screen already, so it isn't repeated in the panel's status line. */
+  under?: (command: string) => ReactNode;
 };
 
 /**
@@ -764,7 +768,7 @@ export function RunButton(p: RunButtonProps) {
   // The equivalent shell command is shown in the panel's status line while the button is
   // hovered or focused, the way a browser shows where a link goes.
   const command = (phase === "running" || done ? ran.current : undefined) ?? p.command;
-  const tell = (on: boolean) => window.dispatchEvent(new CustomEvent("wat:command", { detail: on ? command : "" }));
+  const tell = (on: boolean) => !p.under && window.dispatchEvent(new CustomEvent("wat:command", { detail: on ? command : "" }));
   // Focus only tells while the keyboard is driving: a screen putting focus on its yellow button
   // for you is not you pointing at it.
   const onFocus = () => keyboardInUse() && tell(true);
@@ -838,6 +842,7 @@ export function RunButton(p: RunButtonProps) {
         <span role="status" aria-live="polite" className="sr-only">{asking ? `${again ? p.label : question}${!again && p.confirmNote ? ` ${p.confirmNote}` : ""}. Press again to confirm, or Escape to cancel.` : done ? p.doneLabel || (info.copyOnly ? "Copied" : `${p.label}: done`) : ""}</span>
       </div>
       {asking && !again && p.confirmDetail && <div className="px-1 text-sm text-muted-foreground">{p.confirmDetail}</div>}
+      {p.under?.(command ?? "")}
       <div role="status" aria-live="polite" className="empty:hidden">
         {failed && <p className="px-1 text-sm text-pen">{error || "That didn't work."}</p>}
         {stuck && (
