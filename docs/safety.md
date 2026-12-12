@@ -93,7 +93,44 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 | wat's terminal: marks and their nonce, the log (bounded, redacted, in memory), what the shell is started with | `apps/panel/src/main/terminal/` (`marks.ts`, `log.ts`, `shells.ts`, `session.ts`), `apps/panel/src/shell/` |
 | The panel beside the terminal is its own page without the pty; a rerun is typed only at a prompt | `apps/panel/src/main/terminal/window.ts`, `apps/panel/src/preload/term.ts`, `packages/tools/src/node/misc.ts` (`commandRerun`) |
 | Keys meant for the terminal never press a button | `packages/library/src/host/keys.ts` |
+| The agent guard: which commands are risky, the safe version of each | `packages/tools/src/risk.ts` |
+| The agent guard: facts are read-only (no fetch, no file contents), "allow" only from a click, everything else is "ask" | `packages/tools/src/node/risk-facts.ts`, `packages/tools/src/risk-view.ts`, `apps/panel/src/main/guard.ts`, `packages/cli/src/guard.ts` |
+| The guard's hook in Claude Code's settings: shown first, merged beside what is there, removed exactly | `packages/tools/src/claude-hook.ts`, `packages/tools/src/node/claude-settings.ts` |
 | The hosted demo: body cap, one context shape, rate limits | `apps/web-demo/server/` |
+
+## The agent guard
+
+`wat guard hook claude` is what Claude Code's `PreToolUse` hook runs before a shell command. It reads
+the hook's JSON on stdin and answers in Claude Code's own format.
+
+- A command `risk.ts` doesn't call risky: no output, exit 0, the app is not contacted. Claude Code
+  carries on as without wat.
+- A risky one: the CLI asks the running app over the local bridge (it never starts the app). The
+  app reads what the command would do, shows it on a panel that does not take the keys, and waits.
+- **Allow once** answers `allow` for that one command. **Deny** answers `deny` with what the command
+  would have done. **The safe version** answers `deny` with the exact command to run instead; the
+  agent runs it, and it comes back through the guard like any other.
+- wat not running, no click within the timeout (60 s by default, 5 to 300 in Settings), the panel
+  closed, a second question while one waits, a malformed reply, any error: `ask`. Claude Code's own
+  prompt then decides. There is no path that answers `allow` without the click.
+- Allow is never the yellow button and never Enter, and a click in the first 400 ms of a question
+  answers nothing. Only the panel's page can answer; the terminal's page has no such call.
+- What the screen shows has secrets redacted. The safe command the agent is told to run is its own
+  command, as it typed it.
+- The facts are names, counts and sizes: commit subjects, file and folder names, volume names. No
+  file's contents are read, nothing is fetched, and none of it goes to a model.
+
+The hook that Settings (or `wat guard install claude`) adds, with this app's own `wat` in it:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "/path/to/wat guard hook claude", "timeout": 330 }] }
+    ]
+  }
+}
+```
 
 ## The `wat` command in the app
 

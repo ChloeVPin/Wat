@@ -20,6 +20,7 @@ import { EarlyReads } from "../components/earlyReads";
 import { acts, focusOn, keyboardInUse, lastInputWasKey, NAV_KEYS, pressByKey, reveal, setKeyboardInUse, step, stops, typing, useFocusKeeper, useKeyboardInUse, useKeyGate } from "./keys";
 import { AskField, bumpLoop, KeyLayer, KeySheet } from "./KeyLayer";
 import { UndoScreen, useUndo, type UndoBridge } from "./UndoScreen";
+import { GuardScreen, useGuard, type GuardBridge } from "./GuardScreen";
 
 export type PanelProps = {
   session: Session | null;
@@ -53,7 +54,13 @@ export type PanelProps = {
   practice?: PracticeHost;
   /** this panel is docked in wat's own terminal window: the key sheet lists that window's keys too */
   terminal?: boolean;
+  /** The agent guard (Electron: the main process): a risky command a coding agent wants to run, shown on top of everything until answered. */
+  guard?: GuardBridge;
+  /** A screen of the host's own on top of the one showing (run this, a share card): Esc and the back arrow close it. */
+  top?: TopScreen | null;
 };
+/** `id` changes when the screen becomes another one (the keys wait again); `label` is what the header calls it. */
+export type TopScreen = { id: string; label: string; node: ReactNode; onClose: () => void };
 
 /** `fixed`: a fix on the screen worked, so the exit code is history, struck through in pencil. */
 function Trigger({ session, fixed }: { session: Session | null; fixed: boolean }) {
@@ -825,6 +832,17 @@ export function PanelView(p: PanelProps) {
     requestAnimationFrame(() => keeper.restore(askFrom.current));
   };
   useEffect(() => setSheetOpen(false), [session?.id]);
+  // The agent guard's question sits on top of everything until it is answered; then a host's own
+  // screen, if it has one up. Esc on a question puts the panel away, which hands the question back.
+  const guard = useGuard(p.guard);
+  const top: TopScreen | null = guard.state
+    ? {
+        id: `guard:${guard.state.view.id}:${guard.state.over ? "over" : "asking"}`,
+        label: "guard",
+        node: <GuardScreen state={guard.state} onAnswer={guard.answer} onDone={guard.dismiss} />,
+        onClose: () => (guard.state?.over ? guard.dismiss() : p.onHide?.()),
+      }
+    : (p.top ?? null);
   // Undo sits on top like the keys sheet: what it would put back, then what is back (UndoScreen).
   // The footer offers it once this panel has changed something undo keeps a record of.
   const [undoable, setUndoable] = useState(false);
@@ -975,7 +993,7 @@ export function PanelView(p: PanelProps) {
     };
   }, [swap]);
   // In settings the duck is about the settings: a failed screen underneath doesn't worry it.
-  const over = sheetOpen || undo.open || settingsOpen;
+  const over = !!top || sheetOpen || undo.open || settingsOpen;
   const duck = useDuck(over ? null : session, command);
   // The first frame is up until the screen takes over (Body): meanwhile the footer says what wat
   // is doing, and nothing about where the screen comes from, which there isn't one to say it of.
@@ -995,7 +1013,7 @@ export function PanelView(p: PanelProps) {
 
   // Focus never gets lost: a new screen hands it to its first control, a finished action to the
   // nearest thing still there, and going back to where it was (keys.ts).
-  const showing = sheetOpen ? "keys" : undo.open ? "undo" : settingsOpen ? "settings" : (session?.id ?? "ready");
+  const showing = top ? `top:${top.id}` : sheetOpen ? "keys" : undo.open ? "undo" : settingsOpen ? "settings" : (session?.id ?? "ready");
   const keeper = useFocusKeeper({ root, main: mainRef, screen: showing, depth: p.depth, streaming: !!session?.streaming });
   // Summoned: the keys come back to where they were in the panel, else to the screen's first control.
   const lastIn = useRef<Element | null>(null);
@@ -1018,7 +1036,7 @@ export function PanelView(p: PanelProps) {
   // typing meant for the terminal, or a key pressed just as a screen lands, does nothing. (The keys
   // sheet coming and going is not a new screen: the same buttons are back.)
   // (each step of undo is a new screen for the keys: its second Ctrl+Z waits like any press)
-  const keysLive = useKeyGate({ root, screen: undo.open ? `undo:${undo.view.phase}` : settingsOpen ? "settings" : (session?.id ?? "ready"), streaming: !!session?.streaming });
+  const keysLive = useKeyGate({ root, screen: top ? `top:${top.id}` : undo.open ? `undo:${undo.view.phase}` : settingsOpen ? "settings" : (session?.id ?? "ready"), streaming: !!session?.streaming });
   // The drawn focus loop and the number badges show while the keyboard is in use, not the mouse.
   const keys = useKeyboardInUse();
   useEffect(() => {
@@ -1075,6 +1093,7 @@ export function PanelView(p: PanelProps) {
       if (e.key === "Escape") {
         // One step at a time: a button waiting to be confirmed, then whatever sits on top of the
         // screen, then the panel itself.
+        if (top) return top.onClose();
         if (sheetOpen) return closeSheet();
         const armed = [...(screenEl?.querySelectorAll<HTMLElement>('[data-phase="confirm"] [data-wat-cancel]') ?? [])];
         if (armed.length) {
@@ -1092,6 +1111,8 @@ export function PanelView(p: PanelProps) {
         }
         return;
       }
+      // (a host's screen on top keeps the panel's own layers away until it is closed)
+      if (top && ((mod && (e.key === "," || e.key.toLowerCase() === "z")) || e.key === "?" || e.key === "/" || e.key === "g")) return;
       if (mod && e.key === ",") {
         e.preventDefault();
         if (settingsOpen) closeSettings();
@@ -1100,7 +1121,8 @@ export function PanelView(p: PanelProps) {
       }
       if (mod && e.key === "[") {
         e.preventDefault();
-        if (sheetOpen) closeSheet();
+        if (top) top.onClose();
+        else if (sheetOpen) closeSheet();
         else if (undo.open) closeUndo();
         else if (settingsOpen) closeSettings();
         else p.onBack();
@@ -1331,7 +1353,11 @@ export function PanelView(p: PanelProps) {
   return (
     <div className="wat-root wat-panel flex h-full flex-col overflow-hidden text-sm" data-theme={p.theme ?? system} data-wat-keys={keysLive ? "live" : "wait"} ref={root}>
       <header className="relative flex h-11 shrink-0 items-center gap-1.5 px-3">
-        {sheetOpen ? (
+        {top ? (
+          <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_ease-out_both]")} onClick={top.onClose} aria-label={guard.state && !guard.state.over ? "Put the panel away" : "Back to the screen"} title="Back  Esc">
+            <BackArrow />
+          </button>
+        ) : sheetOpen ? (
           <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_ease-out_both]")} onClick={closeSheet} aria-label="Back to the screen" title="Back  Esc">
             <BackArrow />
           </button>
@@ -1361,7 +1387,7 @@ export function PanelView(p: PanelProps) {
         {over ? (
           <span className="flex min-w-0 flex-1 items-center gap-2 font-mono text-xs">
             <span className="text-muted-foreground select-none">wat</span>
-            <span>{sheetOpen ? "keys" : undo.open ? "undo" : "settings"}</span>
+            <span>{top ? top.label : sheetOpen ? "keys" : undo.open ? "undo" : "settings"}</span>
           </span>
         ) : (
           <Trigger session={session} fixed={fixed} />
@@ -1376,7 +1402,8 @@ export function PanelView(p: PanelProps) {
             aria-pressed={settingsOpen}
             title={`Settings  ${MOD},`}
             onClick={() => (settingsOpen ? closeSettings() : openSettings())}
-            className={cn(HEAD_BTN, "relative -mr-1.5 aria-pressed:text-foreground")}
+            disabled={!!top}
+            className={cn(HEAD_BTN, "relative -mr-1.5 aria-pressed:text-foreground disabled:opacity-30")}
           >
             <Gear />
             {/* a red-pen dot until a model is chosen */}
@@ -1402,18 +1429,23 @@ export function PanelView(p: PanelProps) {
         {/* The page's heading until the screen has one of its own (while it is being drawn, or cut
             short before its title): what this panel is about. Hidden once there is another h1. */}
         <h1 className="wat-sr-title sr-only">{srTitle(session)}</h1>
+        {top && (
+          <div data-current="" data-screen={`top:${top.id}`} data-wat-top={top.label} className="animate-[wat-row-open_240ms_both]">
+            {top.node}
+          </div>
+        )}
         {sheetOpen && (
-          <div data-current="" data-screen="keys" className="animate-[wat-row-open_240ms_both] outline-none" ref={sheetRef} tabIndex={-1} role="region" aria-label="Keyboard shortcuts">
+          <div data-current={!top || undefined} hidden={!!top} inert={!!top || undefined} data-screen="keys" className="animate-[wat-row-open_240ms_both] outline-none" ref={sheetRef} tabIndex={-1} role="region" aria-label="Keyboard shortcuts">
             <KeySheet hasUndo={!!p.onUndo} terminal={p.terminal} />
           </div>
         )}
         {undo.open && (
-          <div data-current={!sheetOpen || undefined} data-screen="undo" className="animate-[wat-row-open_240ms_both]" hidden={sheetOpen} inert={sheetOpen || undefined}>
+          <div data-current={(!sheetOpen && !top) || undefined} data-screen="undo" className="animate-[wat-row-open_240ms_both]" hidden={sheetOpen || !!top} inert={sheetOpen || !!top || undefined}>
             <UndoScreen view={undo.view} onRun={undo.run} onPass={undo.pass} onClose={closeUndo} copy={copy} mod={MOD} />
           </div>
         )}
         {settingsOpen && p.settings && (
-          <div data-current={(!sheetOpen && !undo.open) || undefined} data-screen="settings" className="animate-[wat-row-open_240ms_both]" hidden={sheetOpen || undo.open} inert={sheetOpen || undo.open || undefined}>
+          <div data-current={(!sheetOpen && !undo.open && !top) || undefined} data-screen="settings" className="animate-[wat-row-open_240ms_both]" hidden={sheetOpen || undo.open || !!top} inert={sheetOpen || undo.open || !!top || undefined}>
             <Settings bridge={p.settings} readOnly={p.settingsReadOnly} copy={copy} onDone={settingsDone} doneLabel={waiting ? "Try again" : "Back to it"} />
           </div>
         )}

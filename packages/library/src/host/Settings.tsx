@@ -63,12 +63,21 @@ export type CommandPlan = {
 };
 export type CommandResult = { ok: true; plan: CommandPlan; backup: string | null; did: string[] } | { ok: false; message: string; plan: CommandPlan; did: string[] };
 /** The switches of wat's own terminal (the desktop app only); a host shows a row for each one it has. */
-export type TerminalPrefs = { autoCatch?: boolean; drawAhead?: boolean; freshStart?: boolean; notify?: boolean; notifyAfterSec?: number };
+export type TerminalPrefs = { autoCatch?: boolean; drawAhead?: boolean; freshStart?: boolean; notify?: boolean; notifyAfterSec?: number; guardTimeoutSec?: number };
+/** Where the agent guard's hook goes: your own Claude Code settings, or the project's. */
+export type GuardScope = "user" | "project";
+/** What "Guard coding agents" would add, and to which file (the same shape as @wat/tools' GuardPlan). */
+export type GuardSetupPlan = { scope: GuardScope; file: string; shown: string; exists: boolean; installed: boolean; stale: boolean; snippet: string; problem: string | null; token: string };
+export type GuardSetupResult = { ok: true; did: string; plan: GuardSetupPlan } | { ok: false; message: string; plan: GuardSetupPlan };
 export type SettingsBridge = {
   /** Only the desktop app has these: the settings of wat's own terminal. */
   terminalPrefs?(): Promise<TerminalPrefs>;
   setTerminalPrefs?(patch: TerminalPrefs): Promise<TerminalPrefs>;
   /** Only the installed desktop app has these: what putting `wat` in the terminal changes, and doing it. */
+  /** Only the desktop app has these: the agent guard's hook in Claude Code's settings file. */
+  guardPlan?(scope?: GuardScope): Promise<GuardSetupPlan>;
+  installGuard?(scope: GuardScope, token: string): Promise<GuardSetupResult>;
+  uninstallGuard?(scope: GuardScope, token: string): Promise<GuardSetupResult>;
   commandPlan?(shell?: CommandShell): Promise<CommandPlan>;
   installCommand?(shell: CommandShell, token: string, parts: { link: boolean; hook: boolean }): Promise<CommandResult>;
   getProviderState(): Promise<ProviderState>;
@@ -1176,6 +1185,9 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
 
       {!readOnly && bridge.commandPlan && bridge.installCommand && <TerminalSetup plan={bridge.commandPlan} install={bridge.installCommand} />}
       {!readOnly && bridge.terminalPrefs && bridge.setTerminalPrefs && <TerminalSwitches get={bridge.terminalPrefs} set={bridge.setTerminalPrefs} />}
+      {!readOnly && bridge.guardPlan && bridge.installGuard && bridge.uninstallGuard && (
+        <GuardSetup plan={bridge.guardPlan} install={bridge.installGuard} uninstall={bridge.uninstallGuard} prefs={bridge.terminalPrefs} setPrefs={bridge.setTerminalPrefs} />
+      )}
     </Page>
   );
 }
@@ -1196,20 +1208,21 @@ function Switch({ name, on, onChange, title, children, disabled }: { name: strin
 }
 
 /** A small box for a whole number of seconds, written in the line that explains it. Saved on leaving it, or Enter. */
-function Seconds({ value, onChange, disabled }: { value: number; onChange: (n: number) => void; disabled?: boolean }) {
+function Seconds({ value, onChange, disabled, min = 1, max = 3600, label = "Seconds a command runs before wat tells you it finished", name = "notify" }: { value: number; onChange: (n: number) => void; disabled?: boolean; min?: number; max?: number; label?: string; name?: string }) {
   const [text, setText] = useState(String(value));
   useEffect(() => setText(String(value)), [value]);
   const save = () => {
     const n = Math.round(Number(text));
-    if (text.trim() && Number.isFinite(n) && n !== value) onChange(Math.min(3600, Math.max(1, n)));
+    const next = Math.min(max, Math.max(min, n));
+    if (text.trim() && Number.isFinite(n) && next !== value) onChange(next);
     else setText(String(value));
   };
   return (
     <input
       value={text}
       inputMode="numeric"
-      aria-label="Seconds a command runs before wat tells you it finished"
-      data-terminal-seconds=""
+      aria-label={label}
+      data-terminal-seconds={name === "notify" ? "" : name}
       disabled={disabled}
       onChange={(e) => setText(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))}
       onBlur={save}
@@ -1257,6 +1270,140 @@ function TerminalSwitches({ get, set }: { get: NonNullable<SettingsBridge["termi
         )}
       </ul>
       {problem && <p className="text-[14px] text-pen" role="alert">{problem}</p>}
+    </section>
+  );
+}
+
+/* ---- Guard coding agents (the desktop app only) ---- */
+
+/**
+ * Puts wat's guard hook in Claude Code's settings file, or takes it out. Nothing is written until
+ * the file has been named and the exact JSON shown, and then only on the button under it. Removing
+ * takes out what was added and nothing else.
+ */
+function GuardSetup({ plan: getPlan, install, uninstall, prefs: getPrefs, setPrefs }: {
+  plan: NonNullable<SettingsBridge["guardPlan"]>;
+  install: NonNullable<SettingsBridge["installGuard"]>;
+  uninstall: NonNullable<SettingsBridge["uninstallGuard"]>;
+  prefs?: SettingsBridge["terminalPrefs"];
+  setPrefs?: SettingsBridge["setTerminalPrefs"];
+}) {
+  const [plan, setPlan] = useState<GuardSetupPlan | null>(null);
+  const [asking, setAsking] = useState<"add" | "remove" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const [wait, setWait] = useState<number | null>(null);
+  const section = useRef<HTMLElement | null>(null);
+  const load = useCallback((scope?: GuardScope) => getPlan(scope).then(setPlan, () => setPlan(null)), [getPlan]);
+  useEffect(() => void load(), [load]);
+  useEffect(() => void getPrefs?.().then((p) => setWait(p.guardTimeoutSec ?? null), () => {}), [getPrefs]);
+  if (!plan) return null;
+  const file = <code className="font-mono text-[13px] [overflow-wrap:anywhere]">{plan.shown || "the project's .claude/settings.json"}</code>;
+  const go = async () => {
+    if (!asking) return;
+    setBusy(true);
+    try {
+      const r = await (asking === "add" ? install : uninstall)(plan.scope, plan.token);
+      setPlan(r.plan);
+      setSaid(r.ok ? { ok: true, text: r.did } : { ok: false, text: r.message });
+      if (r.ok) setAsking(null);
+    } catch (e) {
+      setSaid({ ok: false, text: msg(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const ask = (what: "add" | "remove") => {
+    setSaid(null);
+    setAsking(what);
+    // (read again: the file may have changed since Settings opened; the JSON shown is what gets written)
+    void load(plan.scope).then(() => section.current && bringIntoView(section.current));
+  };
+  const scopes = (
+    <span className="flex items-center gap-2 text-[13px] text-muted-foreground" role="group" aria-label="Which settings file">
+      {(["user", "project"] as const).map((sc) => (
+        <button
+          key={sc}
+          type="button"
+          aria-pressed={sc === plan.scope}
+          data-guard-scope={sc}
+          className={cn("rounded px-1 underline-offset-4", sc === plan.scope ? "font-semibold text-foreground underline decoration-[var(--hl)] decoration-2" : "hover:text-foreground")}
+          onClick={() => sc !== plan.scope && (setSaid(null), setAsking(null), void load(sc))}
+        >
+          {sc === "user" ? "For you, everywhere" : "This project only"}
+        </button>
+      ))}
+    </span>
+  );
+  const ready = plan.installed && !plan.stale;
+  return (
+    <section ref={section} className="flex flex-col gap-3 border-t border-dashed border-current/15 pt-4" aria-label="Guard coding agents" data-guard-setup={asking ?? (ready ? "on" : plan.stale ? "stale" : "off")} data-guard-scope-now={plan.scope}>
+      <h2 className="text-[17px] font-semibold">Guard coding agents</h2>
+      <p className="text-[14px] leading-snug text-muted-foreground text-pretty">
+        Before Claude Code runs something risky (a force push, <code className="font-mono text-[12px]">rm -rf</code>, a script piped into a shell), wat shows what it would do and waits for your answer. Everything else runs as it always did.
+      </p>
+      {plan.problem && !asking ? (
+        <p className="text-[14px] leading-snug text-pen" role="alert" data-guard-problem="">
+          {plan.problem}
+        </p>
+      ) : asking === "add" ? (
+        <div className="flex flex-col gap-3" data-guard-asking="add">
+          <p className="text-[15px] leading-snug">
+            {plan.stale ? "This replaces the command in wat's hook in " : "This adds one hook to "}
+            {file}
+            {plan.exists ? ", beside whatever is there:" : " (a new file):"}
+          </p>
+          <InkBox dashed radius={8} weight={1.2} className="px-3 py-2">
+            <pre className="font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]" data-guard-snippet="">{plan.snippet}</pre>
+          </InkBox>
+          {plan.problem && <p className="text-[14px] text-pen" role="alert">{plan.problem}</p>}
+          <div className="flex items-center gap-4">
+            {/* (yellow, but not the screen's Enter: this one is only ever a click) */}
+            <Btn primary keyHint={false} data-wat-primary={undefined} onClick={() => void go()} busy={busy} disabled={busy || !!plan.problem} className="flex-1" data-guard-go="">
+              {plan.stale ? "Update the hook" : "Add the hook"}
+            </Btn>
+            <Link onClick={() => setAsking(null)} disabled={busy}>Cancel</Link>
+          </div>
+        </div>
+      ) : asking === "remove" ? (
+        <div className="flex flex-col gap-3" data-guard-asking="remove">
+          <p className="text-[15px] leading-snug">Take wat's hook out of {file}? Nothing else in the file changes.</p>
+          <div className="flex items-center gap-4">
+            <Btn keyHint={false} onClick={() => void go()} busy={busy} disabled={busy} className="flex-1" data-guard-go="">
+              Remove the hook
+            </Btn>
+            <Link onClick={() => setAsking(null)} disabled={busy}>Cancel</Link>
+          </div>
+        </div>
+      ) : ready ? (
+        <div className="flex items-center justify-between gap-3">
+          <p className="flex min-w-0 items-start gap-2 text-[15px] leading-snug">
+            <Tick size={16} className="mt-0.5 shrink-0" />
+            <span className="min-w-0">Claude Code asks wat first. The hook is in {file}.</span>
+          </p>
+          <Link onClick={() => ask("remove")} data-guard-remove="">Remove</Link>
+        </div>
+      ) : (
+        <div className="flex items-center justify-between gap-3">
+          <p className="min-w-0 text-[15px] leading-snug">{plan.stale ? <>The hook in {file} runs a wat that moved.</> : <>The hook isn't in {file} yet.</>}</p>
+          <Btn onClick={() => ask("add")} className="min-h-10 shrink-0 px-4 text-[15px]" data-guard-open="">
+            {plan.stale ? "Update it" : "Set it up"}
+          </Btn>
+        </div>
+      )}
+      {scopes}
+      {said && (
+        <p className={cn("text-[13px]", said.ok ? "text-muted-foreground" : "text-pen")} role={said.ok ? "status" : "alert"} data-guard-said="">
+          {said.text}
+        </p>
+      )}
+      {wait !== null && setPrefs && (
+        <p className="text-[14px] leading-snug text-muted-foreground text-pretty">
+          No answer in{" "}
+          <Seconds value={wait} min={5} max={300} name="guard" label="Seconds wat waits for your answer about a risky command" onChange={(n) => (setWait(n), void setPrefs({ guardTimeoutSec: n }).then((p) => setWait(p.guardTimeoutSec ?? n), () => {}))} />{" "}
+          seconds and the agent's own prompt asks instead. wat never allows a command by itself. Any other agent: <code className="font-mono text-[12px]">wat guard -- &lt;command&gt;</code> exits 0 to go ahead, 2 for no.
+        </p>
+      )}
     </section>
   );
 }

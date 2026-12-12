@@ -157,7 +157,7 @@ function scriptsDir(): string | null {
   return fs.existsSync(path.join(dir, "wat.zsh")) ? dir : null;
 }
 /** The `wat` command this terminal's `wat` runs: the app's own (packaged), or the checkout's. */
-function cliPath(): string | null {
+export function cliPath(): string | null {
   const candidates = app.isPackaged ? [path.join(process.resourcesPath, "cli", "wat")] : [process.env.WAT_TERMINAL_CLI ?? "", path.resolve(host!.dir, "../../../packages/cli/bin/wat.mjs")];
   for (const c of candidates) {
     try {

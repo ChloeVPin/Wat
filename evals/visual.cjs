@@ -277,12 +277,16 @@ const GUIDE = [
   ["plan-fine"],
 ];
 
+// Screens the desktop app draws itself, with fixed data (apps/web-demo/src/hostScreens.tsx).
+const HOST = ["guard-push", "guard-reset", "guard-rm", "guard-pipe", "guard-prune", "guard-safe", "guard-denied", "guard-allowed", "guard-timeout"];
+
 function statesFor(ids) {
   const out = [];
   for (const theme of ["light", "dark"]) {
     for (const id of ids) for (const [v, q] of VARIANTS) out.push({ name: `${id}.${v}.${theme}`, query: `?gallery&still&log&id=${id}&theme=${theme}${q}` });
     for (const [id, extra = ""] of GUIDE) out.push({ name: `${id}.${theme}`, query: `?gallery&still&log&id=${id}&theme=${theme}${extra}` });
     out.push({ name: `idle.${theme}`, query: `?gallery&still&idle&theme=${theme}` });
+    for (const id of HOST) out.push({ name: `host.${id}.${theme}`, query: `?gallery&still&host=${id}&theme=${theme}`, host: id });
     for (const [name, id, extra = ""] of ACTED) out.push({ name: `${name}.${theme}`, query: `?gallery&still&log&id=${id}&theme=${theme}${extra}`, act: name.replace(".", "-") });
     out.push({ name: `art.before.${theme}`, query: `?gallery&still&art&theme=${theme}`, full: true });
     out.push({ name: `art.fixed.${theme}`, query: `?gallery&still&art&fixed&theme=${theme}`, full: true });

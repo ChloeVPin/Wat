@@ -166,12 +166,33 @@ fix = ActionButton("Stop it and rerun", "kill " + owner.pid + " && npm run dev",
 - In wat's own terminal the panel is a separate page with no way to the shell: a rerun is typed
   there only by your click, and only at an empty prompt. The log of what ran stays in memory, redacted.
 - Keys typed for the terminal never press a button.
+- The agent guard only ever answers "allow" after a click on Allow, for that one command. It reads
+  (git's refs and status, sizes, docker's lists), never fetches, never runs the command itself.
 - wat never empties the Trash or deletes anything permanently.
 - `Ctrl+Z` (or Undo in the footer) names what it would put back, and a second press puts it back:
   from the Trash, from the backup ref, the line wat added. If anything changed since, it changes
   nothing and says how to do it by hand.
 
 Every rule, and the file that enforces it: [`docs/safety.md`](docs/safety.md).
+
+## Guard coding agents
+
+A coding agent in your terminal wants to run `git push --force`, `git reset --hard`, `rm -rf`, a
+script piped into a shell. wat shows what that command would do on this machine before it runs:
+the commits on the remote it would drop (from your clone's own refs; wat never fetches), the
+uncommitted files it would discard, what is in each folder and whether git ignores it. Then three
+buttons: **the safe version** where there is one (`--force-with-lease`, a stash first, the Trash
+instead of `rm -rf`, download the script and print it), **Deny**, **Allow once**.
+
+- **Claude Code**: Settings, "Guard coding agents" shows the file (`~/.claude/settings.json`, or the
+  project's) and the exact JSON, then adds one `PreToolUse` hook on a click; Remove takes out exactly
+  that. Or `wat guard install claude` / `wat guard uninstall claude`.
+- **Anything else**: `wat guard -- <command>` exits 0 to go ahead, 2 for no (the reason on stderr),
+  3 when wat couldn't ask.
+- A command that isn't risky is answered at once, with no screen. What counts is one tested function,
+  [`risk.ts`](packages/tools/src/risk.ts).
+- wat never allows by itself. Not running, no answer in 60 seconds (Settings), the panel closed, any
+  error: the agent's own permission prompt asks, as if wat weren't there.
 
 ## Any model, or an agent you already use
 

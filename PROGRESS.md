@@ -1,5 +1,43 @@
 # Progress
 
+## Dec 12, 2026: 0.1.2, the agent guard
+
+A coding agent asks before it runs something risky, and wat draws what it would do.
+
+- **What is risky** is one pure function, `classify` in `packages/tools/src/risk.ts`, with a
+  shell-aware reader in front of it (`&&`, `;`, pipes, `sudo`, `env X=1`, quotes, `$(…)`, `bash -c`,
+  heredocs fed to a shell). It knows: `git push --force` / `-f` / `+refspec` / `--mirror` (not
+  `--force-with-lease`), `git reset --hard`, `git checkout -- …` / `restore` / `switch --discard-changes`,
+  `git clean -f`, `rm -r` (also through `find -delete` and `xargs rm`), `curl … | sh` and its
+  cousins, `docker system prune` / `volume rm` / `compose down -v`, `chmod -R` / `chown -R` on broad
+  paths, `DROP TABLE` / `DROP DATABASE` / `TRUNCATE` handed to a database client, `dd` onto a device,
+  `mkfs`. `rm -rf node_modules` in a repo is still asked about, and shown as low stakes (ignored by
+  git, nothing tracked in it). The rule is written at the top of the file.
+- **The facts** (`node/risk-facts.ts`) are read-only: the remote-tracking ref for a force push (how
+  many commits are only there, their subjects, when you last fetched; never a fetch), `git status`
+  for a reset or a checkout, a dry run for `git clean`, a bounded walk for `rm -rf` (entries, bytes,
+  inside the repo or home or outside, tracked or ignored), docker's own lists. Four seconds at most;
+  what couldn't be read is said so.
+- **The screen** (`GuardScreen`, a host screen like Undo, not a model's): the command, one item per
+  risky part with a small drawing (the remote's commits struck out, the files or folders that would
+  go, a script going unread into a shell), the facts, and the three answers. It opens in the wat
+  terminal the agent runs in, or on the floating panel for an agent elsewhere, without the keys.
+- **The answer**: `allow` only from a click on Allow once. Deny and the safe version are `deny` with
+  a reason the agent reads. Everything else is `ask`.
+- **Safe versions**: `--force-with-lease`; `git stash push -m 'wat: before reset --hard' && …`;
+  `git clean -n`; `wat trash -- <paths>` (new: Finder on macOS, `gio trash` or the freedesktop
+  Trash by hand on Linux; it refuses `/`, home and anything home is inside); download the script to
+  `$TMPDIR` and `cat` it; `compose down` without `-v`. None for docker prune, `volume rm`, chmod,
+  SQL, dd, mkfs.
+- **Setup**: Settings, "Guard coding agents", or `wat guard install claude [--project] [--yes]`. The
+  merge (`claude-hook.ts`) adds one entry of its own beside whatever is there, keeps the file's
+  indentation, refuses a file it can't parse, and removal restores the file byte for byte.
+- Measured here (Linux, xvfb): tools 528 tests (the 4 chmod-000 ones fail as root, as before), CLI
+  225, panel 242, and 23 guard checks in the e2e.
+- Not verified here: macOS (the Finder Trash path of `wat trash`, the floating panel's
+  `showInactive` for a guard question), and a real Claude Code session calling the hook. The hook's
+  input and output follow Claude Code's documented format and are tested against that shape.
+
 ## Dec 12, 2026: 0.1.2 so far: the terminal catches failures, links its output, tells you when a long command is done, and has tabs
 
 Four things on top of "wat is a terminal" (below), all in wat's own terminal window. Other

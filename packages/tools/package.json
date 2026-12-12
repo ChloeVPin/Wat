@@ -10,7 +10,10 @@
     "./node": "./src/node/index.ts",
     "./notes": "./src/notes.ts",
     "./guide": "./src/guide.ts",
-    "./practice": "./src/practice.ts"
+    "./practice": "./src/practice.ts",
+    "./risk": "./src/risk.ts",
+    "./risk-view": "./src/risk-view.ts",
+    "./claude-hook": "./src/claude-hook.ts"
   },
   "scripts": {
     "test": "vitest run"

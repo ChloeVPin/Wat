@@ -7,7 +7,9 @@ import { currentTty, pickEntry, readHistory, type HistoryEntry } from "./history
 import { bashHook } from "./hooks/bash.ts";
 import { fishHook } from "./hooks/fish.ts";
 import { zshHook } from "./hooks/zsh.ts";
+import { GUARD_USAGE, parseGuardArgs, runGuard, type GuardArgs } from "./guard.ts";
 import { runCommand, TailBuffer } from "./run.ts";
+import { runTrash } from "./trash.ts";
 import { initInstructions, parseSetupArgs, runSetup, type SetupArgs, type Shell } from "./setup.ts";
 
 type Env = Record<string, string | undefined>;
@@ -20,6 +22,8 @@ export type Parsed =
   | { kind: "init"; shell: Shell }
   | { kind: "init-help" }
   | { kind: "setup"; args: SetupArgs }
+  | { kind: "guard"; args: GuardArgs }
+  | { kind: "trash"; paths: string[] }
   | { kind: "toggle" }
   | { kind: "status" }
   | { kind: "doctor" }
@@ -55,6 +59,13 @@ export function parseArgs(argv: string[]): Parsed {
     const args = parseSetupArgs(rest);
     if (args) return { kind: "setup", args };
   }
+  // `wat guard …` is only ever the subcommand: an agent's hook must never fall through to a question.
+  if (first === "guard" && rest.length > 0 && (rest[0] === "--" || rest[0] === "hook" || rest[0] === "install" || rest[0] === "uninstall")) {
+    const args = parseGuardArgs(rest);
+    return args ? { kind: "guard", args } : { kind: "error", message: GUARD_USAGE };
+  }
+  // (with its `--`, so "wat trash is full" stays a question)
+  if (first === "trash" && rest[0] === "--" && rest.length > 1) return { kind: "trash", paths: rest.slice(1) };
   if (first === "run" && rest[0] === "--") {
     if (rest.length < 2) return { kind: "error", message: "usage: wat run -- <command…>" };
     return { kind: "run", command: rest.slice(1) };
@@ -80,6 +91,10 @@ usage
   wat status               app, hook and last recorded command
   wat doctor               check the whole setup, including output capture
   wat forget               empty the field guide (the commands you've met)
+  wat guard -- <cmd…>      ask in wat before running a risky cmd: exit 0 go, 2 no, 3 couldn't ask
+  wat guard install claude   let Claude Code ask wat before risky shell commands (shows what it adds)
+  wat guard uninstall claude take that back out
+  wat trash -- <path…>     move files or folders to the Trash (what the guard offers instead of rm -rf)
   wat --help | --version
 
 setup (once)
@@ -291,6 +306,10 @@ export async function main(argv: string[], env: Env = process.env): Promise<numb
         return runSetup(parsed.args, env);
       case "run":
         return await runCommand(parsed.command, env);
+      case "guard":
+        return await runGuard(parsed.args, env);
+      case "trash":
+        return runTrash(parsed.paths, env);
       case "toggle":
         return await runToggle(env);
       case "status":

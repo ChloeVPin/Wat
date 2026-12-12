@@ -66,6 +66,25 @@ contextBridge.exposeInMainWorld("wat", {
   // wat's terminal: its settings (src/main/terminal/prefs.ts). Switches only; the shell is not reachable from here.
   terminalPrefs: () => ipcRenderer.invoke("wat:terminal:prefs"),
   setTerminalPrefs: (patch: unknown) => ipcRenderer.invoke("wat:terminal:set-prefs", patch),
+  // The agent guard (src/main/guard.ts): a risky command an agent wants to run, and the click that answers it.
+  guard: {
+    current: () => ipcRenderer.invoke("wat:guard:current"),
+    answer: (id: string, choice: string) => ipcRenderer.invoke("wat:guard:answer", id, choice),
+    onAsk: (cb: (view: unknown) => void) => {
+      const f = (_e: unknown, view: unknown) => cb(view);
+      ipcRenderer.on("wat:guard", f);
+      return () => ipcRenderer.removeListener("wat:guard", f);
+    },
+    onOver: (cb: (over: unknown) => void) => {
+      const f = (_e: unknown, over: unknown) => cb(over);
+      ipcRenderer.on("wat:guard:over", f);
+      return () => ipcRenderer.removeListener("wat:guard:over", f);
+    },
+  },
+  // "Guard coding agents" (Settings): what the hook would add to Claude Code's settings file, then exactly that.
+  guardPlan: (scope?: string) => ipcRenderer.invoke("wat:guard:plan", scope ?? "user"),
+  installGuard: (scope: string, token: string) => ipcRenderer.invoke("wat:guard:install", scope, token),
+  uninstallGuard: (scope: string, token: string) => ipcRenderer.invoke("wat:guard:uninstall", scope, token),
   // The Trash screen's "Open Full Disk Access settings" (src/main/fda-helper.ts). macOS only.
   ...(process.platform === "darwin" ? { openFullDiskAccess: () => ipcRenderer.invoke("wat:fda:open") } : {}),
 });

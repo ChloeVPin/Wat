@@ -1,7 +1,7 @@
 import "@wat/library/jitless";
 import { StrictMode, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
-import { currentChain, localProgram, PanelView, useSessions, type AskEvent, type AskFn, type PracticeHost, type SettingsBridge, type UndoBridge } from "@wat/library/host";
+import { currentChain, localProgram, PanelView, useSessions, type AskEvent, type AskFn, type GuardBridge, type PracticeHost, type SettingsBridge, type UndoBridge } from "@wat/library/host";
 import { TOOL_NAMES } from "@wat/tools/specs";
 import "./panel.css";
 
@@ -23,6 +23,8 @@ type Bridge = SettingsBridge & {
   practice?: PracticeHost;
   /** this page is the panel docked in wat's terminal window */
   docked?: boolean;
+  /** the agent guard: a risky command an agent wants to run, and this panel's answer (src/main/guard.ts) */
+  guard?: GuardBridge;
 };
 const bridge = (window as unknown as { wat: Bridge }).wat;
 // Docked beside the terminal, the panel is that window's right-hand side: square, edge to edge.
@@ -41,6 +43,9 @@ const settings: SettingsBridge = {
   installCommand: (shell, token, parts) => bridge.installCommand!(shell, token, parts),
   terminalPrefs: () => bridge.terminalPrefs!(),
   setTerminalPrefs: (patch) => bridge.setTerminalPrefs!(patch),
+  guardPlan: (scope) => bridge.guardPlan!(scope),
+  installGuard: (scope, token) => bridge.installGuard!(scope, token),
+  uninstallGuard: (scope, token) => bridge.uninstallGuard!(scope, token),
 };
 
 /** Turn the IPC event stream into the async iterable the shared host expects. */
@@ -85,7 +90,7 @@ function Panel() {
     [startLocal],
   );
   useEffect(() => bridge.onSettings?.(() => window.dispatchEvent(new CustomEvent("wat:settings"))), []);
-  return <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void start(q || null)} onBack={back} onHide={bridge.hide} onClose={bridge.docked ? bridge.hide : undefined} onUndo={bridge.undo} onState={saveState} settings={settings} openFullDiskAccess={bridge.openFullDiskAccess} practice={bridge.practice} terminal={bridge.docked} />;
+  return <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void start(q || null)} onBack={back} onHide={bridge.hide} onClose={bridge.docked ? bridge.hide : undefined} onUndo={bridge.undo} onState={saveState} settings={settings} openFullDiskAccess={bridge.openFullDiskAccess} practice={bridge.practice} terminal={bridge.docked} guard={bridge.guard} />;
 }
 
 createRoot(document.getElementById("root")!).render(

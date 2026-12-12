@@ -1165,6 +1165,11 @@ const portOpen = (port) =>
       model.close();
       sentinel.kill();
     }
+
+    // 7. The agent guard, the services strip, `wat run this`, share cards (e2e-tier2.cjs): each with
+    //    wat's terminal open on a scratch home of its own.
+    await app?.close().catch(() => {});
+    await require("./e2e-tier2.cjs")({ launch, check, tmp, env, mockPort, SHOTS, freePort, portOpen, lendKeychains });
   } catch (e) {
     check("no crash", false, e.stack?.split("\n").slice(0, 3).join(" | "));
   } finally {

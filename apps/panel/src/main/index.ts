@@ -21,6 +21,8 @@ import { lookMode, lookModule, plannedLooks, planReads, ReadCache, readKey, type
 import { giveBackRoom, makeRoom } from "./room";
 import { clearNotice, nudgeRoute, watchTray } from "./nudge";
 import { commandPlan, installCommand } from "./command";
+import { GuardDesk, readGuardAsk } from "./guard";
+import { allRiskFacts, guardPlan, installGuard, settingsFile, shellQuote, uninstallGuard, type GuardScope } from "@wat/tools/node";
 import { trustSystemCAs } from "./trust";
 import { writePrivate } from "./private-file";
 import { firstErrorLine } from "@wat/tools/practice";
@@ -30,7 +32,7 @@ import { worthCatching } from "./terminal/catch";
 import { isWatLine, pipedInto, type CommandEntry, type CommandLog, type LogEvent } from "./terminal/log";
 import { terminalPrefs, withTerminalPrefs } from "./terminal/prefs";
 import { sameTty, type TermSession } from "./terminal/session";
-import { closeDock, dockContents, dockFocused, dockOpen, endTerminals, hideTerminal, initTerminal, openDock, sendToDock, sendToTerminal, sessionOfCommand, showTerminal, shownSession, terminalFocused, terminalSession, terminalVisible, terminalWindow, terminalsLiving } from "./terminal/window";
+import { cliPath, closeDock, dockContents, dockFocused, dockOpen, endTerminals, hideTerminal, initTerminal, openDock, sendToDock, sendToTerminal, sessionOfCommand, showTerminal, shownSession, terminalFocused, terminalSession, terminalVisible, terminalWindow, terminalsLiving } from "./terminal/window";
 
 const WAT_HOME = process.env.WAT_HOME || path.join(os.homedir(), ".wat");
 const RUNTIME = path.join(WAT_HOME, "runtime.json");
@@ -200,6 +202,7 @@ function show({ focus = true }: { focus?: boolean } = {}) {
 }
 function hide() {
   if (!win?.isVisible() || hiding) return;
+  guardDesk.closed("float");
   if (roomWanted()) giveBackRoom();
   if (!slides()) return void win.hide();
   const at = win.getBounds();
@@ -325,6 +328,7 @@ function startBridge() {
     }
     // A command failed in a hooked terminal: the duck in the menu bar shows it noticed (see nudge.ts).
     if (req.method === "POST" && req.url === "/nudge") return nudgeRoute(req, reply, path.join(WAT_HOME, "history.jsonl"), () => !!win?.isVisible());
+    if (req.method === "POST" && req.url === "/guard") return guardRoute(req, res, reply);
     if (req.method === "POST" && req.url === "/ask") {
       let body = "";
       req.on("data", (c) => {
@@ -371,6 +375,71 @@ function startBridge() {
     }
   });
 }
+
+/* ── The agent guard (guard.ts) ────────────────────────────────────────────────────────────────
+ * `wat guard`, run by a coding agent's hook before a risky command, asks here and waits. The
+ * question goes on the panel of the wat terminal the agent runs in (that tab comes to the front),
+ * or on the floating panel for an agent in any other terminal. Neither takes the keys: Allow is a
+ * click (or its number key, once you have come to the panel), never the key you were already typing.
+ */
+/** The command that runs this wat's CLI, for a hook or for the agent to type: quoted for a shell. Null when there is none that stays put. */
+function watCommand(): string | null {
+  if (process.env.WAT_GUARD_SELF) return process.env.WAT_GUARD_SELF;
+  // An AppImage's files move with each run: the script Settings wrote in ~/.local/bin is its command.
+  if (app.isPackaged && process.env.APPIMAGE) {
+    try {
+      return commandPlan().link.state === "ours" ? shellQuote(commandPlan().link.path) : null;
+    } catch {
+      return null;
+    }
+  }
+  const cli = cliPath();
+  return cli ? shellQuote(cli) : null;
+}
+const guardDesk: GuardDesk<Surface> = new GuardDesk<Surface>({
+  home: os.homedir(),
+  timeoutSec: () => terminalPrefs(readConfig()).guardTimeoutSec,
+  wat: watCommand,
+  facts: (risks, cwd) => allRiskFacts(risks, cwd, os.homedir()),
+  show(view, session) {
+    clearNotice();
+    if (session && terminalSession(session) && terminalVisible()) {
+      sendToTerminal("term:front", session);
+      openDock({ focus: false });
+      sendToDock("wat:guard", view);
+      return "dock";
+    }
+    show({ focus: false });
+    if (!win) return null;
+    // (a page still loading asks for the waiting question itself once it is up: wat:guard:current)
+    if (!win.webContents.isLoading()) win.webContents.send("wat:guard", view);
+    return "float";
+  },
+  over(where, id, how) {
+    if (where === "dock") sendToDock("wat:guard:over", { id, how });
+    else win?.webContents.send("wat:guard:over", { id, how });
+  },
+});
+function guardRoute(req: http.IncomingMessage, res: http.ServerResponse, reply: (code: number, body: unknown) => void) {
+  let body = "";
+  req.on("data", (c) => {
+    body += c;
+    if (body.length > 400_000) req.destroy();
+  });
+  req.on("end", () => {
+    let asked: ReturnType<typeof readGuardAsk> = null;
+    try {
+      asked = readGuardAsk(JSON.parse(body));
+    } catch {
+      asked = null;
+    }
+    if (!asked) return reply(400, { ok: false });
+    // The agent stopped waiting (killed, or its own timeout): the question comes off the panel.
+    const gone = new Promise<void>((r) => res.on("close", () => res.writableFinished || r()));
+    void guardDesk.ask(asked, gone).then((a) => res.destroyed || reply(200, { ok: true, ...a }));
+  });
+}
+(globalThis as { __watGuard?: unknown }).__watGuard = () => ({ waiting: guardDesk.waiting(), dock: guardDesk.current("dock"), float: guardDesk.current("float") });
 
 /**
  * `wat` typed in wat's terminal. What the model is told comes from that terminal's command log:
@@ -854,6 +923,35 @@ ipcMain.handle("wat:terminal:set-prefs", (e, patch: unknown) => {
   return next.terminal;
 });
 
+// ── The agent guard: the panel's answer, and the hook in Claude Code's settings (Settings shows the file and the JSON first) ──
+ipcMain.handle("wat:guard:current", (e) => guardDesk.current(fromPanel(e)));
+ipcMain.handle("wat:guard:answer", (e, id: unknown, choice: unknown) => guardDesk.answer(id, choice, fromPanel(e)));
+/** The settings file for a scope: yours, or the project of the terminal tab in front (its folder's `.claude/settings.json`). */
+const guardFile = (scope: unknown): { scope: GuardScope; file: string | null } => {
+  const sc: GuardScope = scope === "project" ? "project" : "user";
+  return { scope: sc, file: settingsFile(sc, { home: os.homedir(), env: process.env, project: shownSession()?.log.cwd ?? null }) };
+};
+const guardSetup = (scope: unknown) => {
+  const { scope: sc, file } = guardFile(scope);
+  if (!file) return { scope: sc, file: "", shown: "", exists: false, installed: false, stale: false, snippet: "", problem: "Open a tab of wat's terminal in the project first.", token: "" };
+  const wat = watCommand();
+  const plan = guardPlan(file, sc, wat, os.homedir());
+  return !wat && !plan.problem ? { ...plan, problem: "Put wat in your terminal first (above): the hook needs a wat command that stays where it is." } : plan;
+};
+ipcMain.handle("wat:guard:plan", (e, scope: unknown) => (fromPanel(e), guardSetup(scope)));
+ipcMain.handle("wat:guard:install", (e, scope: unknown, token: unknown) => {
+  fromPanel(e);
+  const { scope: sc, file } = guardFile(scope);
+  if (!file) return { ok: false, message: "No project folder.", plan: guardSetup(scope) };
+  return installGuard(file, sc, watCommand(), token, os.homedir());
+});
+ipcMain.handle("wat:guard:uninstall", (e, scope: unknown, token: unknown) => {
+  fromPanel(e);
+  const { scope: sc, file } = guardFile(scope);
+  if (!file) return { ok: false, message: "No project folder.", plan: guardSetup(scope) };
+  return uninstallGuard(file, sc, watCommand(), token, os.homedir());
+});
+
 // ── "wat in your terminal" (Settings, installed app only): shows what it would change, then does that ──
 ipcMain.handle("wat:command:plan", (e, shell: unknown) => (fromPanel(e), commandPlan(shell)));
 ipcMain.handle("wat:command:install", (e, shell: unknown, token: unknown, parts: unknown) => (fromPanel(e), installCommand(shell, token, parts)));
@@ -891,6 +989,7 @@ else {
       onCommand: onTerminalCommand,
       openCaught,
       showLocal,
+      onDockClosed: () => void guardDesk.closed("dock"),
       onWindow: (open) => {
         if (process.platform !== "darwin") return;
         if (open) void app.dock?.show();

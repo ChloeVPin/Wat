@@ -43,3 +43,13 @@ test("the wait is whole seconds between one second and an hour, whatever the fil
   assert.equal(withTerminalPrefs({}, { notifyAfterSec: "120" }).terminal.notifyAfterSec, 10);
   assert.equal(withTerminalPrefs({}, { notify: false }).terminal.notify, false);
 });
+
+test("the agent guard waits 60 seconds for an answer, between 5 and 300 whatever the file says", () => {
+  const wait = (v: unknown) => terminalPrefs({ terminal: { guardTimeoutSec: v } }).guardTimeoutSec;
+  assert.equal(DEFAULT_PREFS.guardTimeoutSec, 60);
+  assert.equal(wait(0), 5);
+  assert.equal(wait(1e6), 300);
+  assert.equal(wait("90"), 60);
+  assert.equal(wait(90.4), 90);
+  assert.equal(withTerminalPrefs({}, { guardTimeoutSec: 120 }).terminal.guardTimeoutSec, 120);
+});

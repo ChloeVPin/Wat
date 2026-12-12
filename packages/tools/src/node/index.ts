@@ -143,3 +143,5 @@ export { parseLsof, parsePs } from "./ports.ts";
 export { captureTerminal, copyToClipboard, sendToTerminal } from "./terminal.ts";
 export { satisfiesNode } from "./toolchain.ts";
 export { inRun, listActions, passUndo, planUndo, runUndo, undoLast, type Action, type Inverse, type UndoDone, type UndoPlan, type UndoStep } from "./undo.ts";
+export { allRiskFacts, riskFacts } from "./risk-facts.ts";
+export { guardPlan, installGuard, settingsFile, shellQuote, uninstallGuard, type GuardPlan, type GuardResult, type Scope as GuardScope } from "./claude-settings.ts";

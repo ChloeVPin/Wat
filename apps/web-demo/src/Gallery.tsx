@@ -12,6 +12,8 @@
  * turn-again, turn-long, turn-keys (scenarios.ts TURN_STATES), gallery-only. Where the person types something,
  * it is typed into the demo terminal the first time the card looks, and the card hears it from the record.
  *
+ * ?gallery&host=<id> : the desktop app's own screens with fixed data (hostScreens.tsx): the agent guard.
+ *
  * Test switches (any page):
  *   &still                  every animation jumps to its last frame (html[data-still], styles.css)
  *   &log                    tool calls, asks and the demo machine's state on window.__watGallery
@@ -29,6 +31,7 @@ import { asksFirst, isMutation, TOOL_NAMES } from "@wat/tools/specs";
 import { createSim, memoryGuide, type Sim } from "./sim";
 import { GUIDE_EXAMPLES, guideSeed, HOW_EXAMPLES, PLAN_EXAMPLES, SCENARIOS, SCENE_EXAMPLES, TURN_EXAMPLES, turnState } from "./scenarios";
 import { showEntryOpen } from "@wat/library";
+import { HostScreen } from "./hostScreens";
 
 type Tools = Record<string, (args: Record<string, unknown>) => Promise<unknown>>;
 type Call = { tool: string; args: Record<string, unknown>; ok: boolean | null; error?: string; result?: unknown; at: number };
@@ -159,7 +162,9 @@ export function Gallery() {
     if (still) document.documentElement.setAttribute("data-still", "");
     else document.documentElement.removeAttribute("data-still");
   }, [still]);
-  return q.has("art") ? <ArtSheet theme={(q.get("theme") as "light" | "dark") ?? "light"} fixed={q.has("fixed")} /> : <Screen />;
+  const theme = (q.get("theme") as "light" | "dark") ?? "light";
+  if (q.has("host")) return <HostScreen id={q.get("host") ?? ""} theme={theme} />;
+  return q.has("art") ? <ArtSheet theme={theme} fixed={q.has("fixed")} /> : <Screen />;
 }
 
 function Screen() {

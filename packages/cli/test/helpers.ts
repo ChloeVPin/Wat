@@ -78,6 +78,8 @@ export interface FakeApp {
   port: number;
   token: string;
   seen: Seen[];
+  /** Extra routes ("POST /guard") and what they answer; `delayMs` holds the answer back. */
+  replies: Record<string, { status?: number; body: unknown; delayMs?: number }>;
   /** Writes `<home>/runtime.json` pointing at this server. */
   writeRuntime(home: string, overrides?: Record<string, unknown>, mode?: number): void;
   close(): Promise<void>;
@@ -94,6 +96,7 @@ function readBody(req: IncomingMessage): Promise<string> {
 /** A stand-in for the desktop app's local HTTP API. */
 export async function fakeApp(token = "tok_test_123"): Promise<FakeApp> {
   const seen: Seen[] = [];
+  const replies: FakeApp["replies"] = {};
   const server: Server = createServer((req, res) => {
     void readBody(req).then((text) => {
       let body: unknown = null;
@@ -110,6 +113,12 @@ export async function fakeApp(token = "tok_test_123"): Promise<FakeApp> {
         return;
       }
       const route = `${req.method} ${req.url}`;
+      const extra = replies[route];
+      if (extra) {
+        res.statusCode = extra.status ?? 200;
+        setTimeout(() => res.end(typeof extra.body === "string" ? extra.body : JSON.stringify(extra.body)), extra.delayMs ?? 0);
+        return;
+      }
       if (route === "GET /health" || route === "POST /ask" || route === "POST /toggle" || route === "POST /nudge") {
         res.end('{"ok":true}');
       } else {
@@ -124,6 +133,7 @@ export async function fakeApp(token = "tok_test_123"): Promise<FakeApp> {
     port,
     token,
     seen,
+    replies,
     writeRuntime(home, overrides = {}, mode = 0o600) {
       const file = join(home, "runtime.json");
       writeFileSync(file, JSON.stringify({ port, token, pid: process.pid, ...overrides }), { mode });

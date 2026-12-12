@@ -1,0 +1,343 @@
+// End-to-end for the agent guard, the services strip, `wat run this` and share cards: the real
+// Electron app with wat's terminal open, real shells, the real `wat` CLI. electron-e2e.cjs runs
+// these after its own; alone (to work on one of them):
+//
+//   pnpm --filter @wat/cli build && pnpm --filter @wat/panel build && xvfb-run -a node evals/e2e-tier2.cjs [--only=guard,services,runthis,share]
+//
+// WAT_SHOTS_DIR=<dir> keeps the screenshots; WAT_E2E_SCALE=2 takes them at 2x (needs a screen
+// twice as big: xvfb-run -s "-screen 0 2560x1600x24").
+const { spawn, spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const net = require("node:net");
+
+const ROOT = path.resolve(__dirname, "..");
+const PANEL = path.join(ROOT, "apps/panel");
+const CLI = path.join(ROOT, "packages/cli/bin/wat.mjs");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (f, ms = 8000, every = 100) => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await Promise.resolve().then(f).catch(() => null);
+    if (v || Date.now() > end) return v;
+    await sleep(every);
+  }
+};
+const git = (cwd, ...args) => spawnSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "wat demo", GIT_AUTHOR_EMAIL: "demo@example.invalid", GIT_COMMITTER_NAME: "wat demo", GIT_COMMITTER_EMAIL: "demo@example.invalid", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" } });
+
+/** Run the real CLI; resolves with its exit code and output once it ends. `child` is there to wait on meanwhile. */
+function cli(args, { env, cwd, input } = {}) {
+  const child = spawn(process.execPath, [CLI, ...args], { env, cwd, stdio: ["pipe", "pipe", "pipe"] });
+  let stdout = "", stderr = "";
+  child.stdout.on("data", (d) => (stdout += d));
+  child.stderr.on("data", (d) => (stderr += d));
+  child.stdin.end(input ?? "");
+  const done = new Promise((res) => child.on("close", (code) => res({ code, stdout, stderr })));
+  return { child, done, ended: () => child.exitCode !== null };
+}
+
+module.exports = async function tier2(ctx) {
+  const { launch, check, tmp, env, mockPort, SHOTS, freePort, portOpen, lendKeychains, only = null } = ctx;
+  const wants = (name) => !only || only.includes(name);
+  const scale = Number(process.env.WAT_E2E_SCALE) || 1;
+  const shot = async (page, name) => page?.screenshot({ path: path.join(SHOTS, `${name}.png`) }).catch(() => {});
+  /** The whole terminal window: the terminal's page with the docked panel's page laid over it where it sits (each is a page of its own). */
+  const shotWindow = async (h, name) => {
+    try {
+      const { PNG } = require("pngjs");
+      const base = PNG.sync.read(await h.term.screenshot());
+      const st = await h.state();
+      const dock = st.dock.open && st.dock.bounds ? await h.dock() : null;
+      if (dock) {
+        const over = PNG.sync.read(await dock.screenshot());
+        const k = base.width / st.dock.content.width;
+        PNG.bitblt(over, base, 0, 0, Math.min(over.width, base.width - Math.round(st.dock.bounds.x * k)), Math.min(over.height, base.height), Math.round(st.dock.bounds.x * k), Math.round(st.dock.bounds.y * k));
+      }
+      fs.writeFileSync(path.join(SHOTS, `${name}.png`), PNG.sync.write(base));
+    } catch {
+      /* a picture, not a check */
+    }
+  };
+
+  /** One app with wat's terminal open in `cwd`, and the handles the checks need. */
+  async function open(name, { cwd, home, config = {}, extraEnv = {}, width = 760, height = 560 }) {
+    const watHome = path.join(tmp, `${name}-wathome`), userData = path.join(tmp, `${name}-userdata`);
+    fs.mkdirSync(watHome, { recursive: true });
+    fs.writeFileSync(path.join(watHome, "terminal.json"), JSON.stringify({ bounds: { x: 20, y: 20, width, height }, cwd }));
+    fs.writeFileSync(path.join(watHome, "config.json"), JSON.stringify({ terminal: { ...config } }));
+    if (!fs.existsSync(path.join(home, ".bashrc"))) {
+      fs.writeFileSync(path.join(home, ".bashrc"), "PS1='\\W $ '\n");
+      fs.writeFileSync(path.join(home, ".bash_profile"), "[ -r ~/.bashrc ] && . ~/.bashrc\n");
+    }
+    const appEnv = { ...env, HOME: home, XDG_DATA_HOME: path.join(home, ".local/share"), XDG_CONFIG_HOME: path.join(home, ".config"), WAT_HOME: watHome, WAT_ROOTS: home, SHELL: "/bin/bash", WAT_NO_MOTION: "1", WAT_BASE_URL: `http://127.0.0.1:${mockPort}/v1`, WAT_API_KEY: "mock", WAT_MODEL: "mock", GIT_CONFIG_GLOBAL: "/dev/null", ...extraEnv };
+    for (const k of ["TMUX", "TMUX_PANE", "VISUAL", "WAT_TERMINAL_SESSION", "CLAUDE_CONFIG_DIR"]) delete appEnv[k];
+    const app = await launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox", "--terminal", `--user-data-dir=${userData}`, ...(scale !== 1 ? [`--force-device-scale-factor=${scale}`] : [])], env: appEnv });
+    const term = await until(() => app.windows().find((w) => w.url().endsWith("terminal.html")), 15000);
+    if (!term) throw new Error("no terminal window");
+    await term.waitForFunction(() => document.documentElement.dataset.watReady === "1", null, { timeout: 15000 });
+    await term.waitForFunction(() => document.documentElement.dataset.watPrompt === "1", null, { timeout: 15000 }).catch(() => {});
+    await until(() => fs.existsSync(path.join(watHome, "runtime.json")), 10000);
+    const h = {
+      app, term, watHome, appEnv,
+      /** the env an agent in some other terminal has: this wat, none of its terminal's ids */
+      outside: { ...appEnv },
+      state: () => app.evaluate(() => ({ sessions: globalThis.__watTerminal.sessions(), dock: globalThis.__watTerminal.dock(), guard: globalThis.__watGuard?.() ?? null })),
+      screen: () => term.evaluate(() => window.__watTerm.text()),
+      key: async (line) => { await term.evaluate(() => window.__watTerm.term.focus()); await term.keyboard.type(line, { delay: 3 }); await term.keyboard.press("Enter"); },
+      atPrompt: () => term.waitForFunction(() => document.documentElement.dataset.watPrompt === "1" && !document.documentElement.dataset.watRunning, null, { timeout: 15000 }).catch(() => {}),
+      dock: () => until(async () => { for (const w of app.windows()) if (w.url().endsWith("index.html") && (await w.evaluate(() => !!window.wat?.docked).catch(() => false))) return w; return null; }, 8000),
+      float: () => until(async () => { for (const w of app.windows()) if (w.url().endsWith("index.html") && (await w.evaluate(() => !!window.wat && !window.wat.docked).catch(() => false))) return w; return null; }, 8000),
+      wins: () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), top: w.isAlwaysOnTop(), focused: w.isFocused() }))),
+      entry: (command) => until(async () => (await h.state()).sessions.flatMap((s) => s.entries).find((e) => e.command === command && e.exitCode !== null), 15000),
+      closeDock: async () => { const d = await h.dock(); await d?.locator("[data-wat-close]").click().catch(() => {}); await until(async () => !(await h.state()).dock.open, 5000); await sleep(250); },
+      close: () => app.close().catch(() => {}),
+    };
+    return h;
+  }
+
+  // ── 7a. The agent guard ────────────────────────────────────────────────────────────────────
+  // A fake agent (the real `wat guard hook claude`, fed what Claude Code's PreToolUse hook sends)
+  // wants a force push, a reset, an rm -rf. wat shows what each would do, from this repo; the
+  // click is the answer the agent reads. No click, or no wat: "ask", never "allow".
+  if (wants("guard")) {
+    const home = path.join(tmp, "guard-home");
+    const repo = path.join(home, "code", "shop");
+    fs.mkdirSync(repo, { recursive: true });
+    lendKeychains(home);
+    // A clone whose remote has a commit this branch doesn't: the one a force push would drop.
+    git(home, "init", "-q", "--bare", "-b", "main", path.join(home, "shop.git"));
+    git(repo, "init", "-q", "-b", "main");
+    fs.writeFileSync(path.join(repo, "cart.js"), "export const cart = [];\n");
+    fs.writeFileSync(path.join(repo, "checkout.js"), "export const pay = () => 1;\n");
+    fs.writeFileSync(path.join(repo, ".gitignore"), "node_modules\ndist\n");
+    git(repo, "add", "."); git(repo, "commit", "-qm", "Start the shop");
+    git(repo, "remote", "add", "origin", path.join(home, "shop.git"));
+    git(repo, "push", "-q", "-u", "origin", "main");
+    fs.writeFileSync(path.join(repo, "coupons.js"), "export const coupons = {};\n");
+    git(repo, "add", "."); git(repo, "commit", "-qm", "Add coupons (from a teammate)");
+    git(repo, "push", "-q", "origin", "main");
+    git(repo, "reset", "-q", "--hard", "HEAD~1");
+    fs.writeFileSync(path.join(repo, "cart.js"), "export const cart = [];\nexport const total = () => 0;\n");
+    git(repo, "commit", "-qam", "Cart total");
+    // uncommitted work, and the folders an agent likes to delete
+    fs.writeFileSync(path.join(repo, "checkout.js"), "export const pay = () => 2;\n");
+    fs.writeFileSync(path.join(repo, "cart.js"), "export const cart = [];\nexport const total = () => 42;\n");
+    fs.writeFileSync(path.join(repo, "notes.md"), "ship friday\n");
+    fs.mkdirSync(path.join(repo, "node_modules", "left-pad"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "node_modules", "left-pad", "index.js"), "module.exports = (s) => s;\n".repeat(400));
+    fs.mkdirSync(path.join(repo, "dist"));
+    fs.writeFileSync(path.join(repo, "dist", "app.js"), "x".repeat(20000));
+    fs.mkdirSync(path.join(repo, "uploads"));
+    fs.writeFileSync(path.join(repo, "uploads", "receipt-1.pdf"), "pdf".repeat(3000));
+    fs.writeFileSync(path.join(repo, "uploads", "receipt-2.pdf"), "pdf".repeat(3000));
+    const hookIn = (command) => JSON.stringify({ session_id: "agent-1", transcript_path: "/dev/null", cwd: repo, permission_mode: "default", hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command, description: "from the e2e" }, tool_use_id: "toolu_1" });
+    const decisionOf = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput; } catch { return null; } };
+    const SECRET = "ghp_e2eGuardSecret0123456789abcdefghijkl";
+
+    // wat not running: the hook hands the question back at once.
+    {
+      const none = path.join(tmp, "guard-no-wat");
+      fs.mkdirSync(none, { recursive: true });
+      const t0 = Date.now();
+      const r = await cli(["guard", "hook", "claude"], { env: { ...env, HOME: home, WAT_HOME: none }, input: hookIn("git push --force origin main") }).done;
+      const d = decisionOf(r);
+      check("guard: with wat not running the hook answers ask, at once", r.code === 0 && d?.permissionDecision === "ask" && d.hookEventName === "PreToolUse" && Date.now() - t0 < 5000, `${d?.permissionDecision}: ${d?.permissionDecisionReason}`);
+      const quiet = await cli(["guard", "hook", "claude"], { env: { ...env, HOME: home, WAT_HOME: none }, input: hookIn("git status && npm test") }).done;
+      check("guard: a command that isn't risky gets no answer and no screen", quiet.code === 0 && quiet.stdout === "" && quiet.stderr === "", JSON.stringify(quiet));
+    }
+
+    const h = await open("guard", { cwd: repo, home, config: { guardTimeoutSec: 5 } });
+    try {
+      const headBefore = git(repo, "rev-parse", "HEAD").stdout.trim();
+      const remoteBefore = git(path.join(home, "shop.git"), "rev-parse", "main").stdout.trim();
+
+      // 1. An agent in some other terminal: the floating panel, without the keys. Deny.
+      let run = cli(["guard", "hook", "claude"], { env: h.outside, input: hookIn(`GITHUB_TOKEN=${SECRET} git push --force origin main`) });
+      const float = await h.float();
+      await float.locator("[data-wat-guard=asking]").waitFor({ timeout: 10000 }).catch(() => {});
+      const text1 = await float.evaluate(() => document.querySelector("[data-wat-guard]")?.innerText ?? "");
+      const w1 = await h.wins();
+      check(
+        "guard: a force push from an agent elsewhere opens the floating panel with what it would do, read from this clone",
+        /Claude Code wants to run this/.test(text1) && /Force push to origin\/main/.test(text1) && /Add coupons \(from a teammate\)/.test(text1) && /wat did not fetch/.test(text1) && /--force-with-lease/.test(text1) && w1.some((w) => w.top && w.visible),
+        text1.replace(/\s+/g, " ").slice(0, 200),
+      );
+      check("guard: the screen never shows a secret typed on the command line, and the agent is still waiting", !text1.includes(SECRET) && /GITHUB_TOKEN=/.test(text1) && !run.ended(), text1.match(/GITHUB_TOKEN=\S*/)?.[0] ?? "");
+      check("guard: the question takes no keys: the panel is shown, not focused", !w1.find((w) => w.top)?.focused, JSON.stringify(w1));
+      await sleep(500);
+      await shot(float, "guard-force-push");
+      await float.locator("[data-wat-guard-deny]").click();
+      let r = await run.done;
+      let d = decisionOf(r);
+      check("guard: Deny answers deny, with a reason the agent can read", r.code === 0 && d?.permissionDecision === "deny" && /^The user denied this in wat: it would overwrite origin\/main and drop 1 commit/.test(d.permissionDecisionReason), d?.permissionDecisionReason);
+      check("guard: nothing ran: the branch and the remote are where they were", git(repo, "rev-parse", "HEAD").stdout.trim() === headBefore && git(path.join(home, "shop.git"), "rev-parse", "main").stdout.trim() === remoteBefore);
+      const told = await float.evaluate(() => document.querySelector("[data-wat-guard]")?.getAttribute("data-wat-guard"));
+      check("guard: the panel says what it told the agent", told === "deny" && /Nothing ran/.test(await float.evaluate(() => document.body.innerText)));
+      await float.locator("[data-wat-guard-done]").click().catch(() => {});
+
+      // 2. No click: after the timeout (5 s here, 60 by default) the answer is ask.
+      const t0 = Date.now();
+      run = cli(["guard", "hook", "claude"], { env: h.outside, input: hookIn("git reset --hard HEAD~1") });
+      await float.locator("[data-wat-guard=asking]").waitFor({ timeout: 10000 }).catch(() => {});
+      const text2 = await float.evaluate(() => document.querySelector("[data-wat-guard]")?.innerText ?? "");
+      r = await run.done;
+      d = decisionOf(r);
+      const took = Date.now() - t0;
+      check("guard: a reset shows the uncommitted files it would discard", /cart\.js/.test(text2) && /checkout\.js/.test(text2) && /Stash first/.test(text2), text2.replace(/\s+/g, " ").slice(0, 160));
+      check("guard: no answer within the timeout is ask, never allow", d?.permissionDecision === "ask" && /no answer in 5 s/.test(d.permissionDecisionReason) && took >= 4500 && took < 15000, `${d?.permissionDecision} after ${took} ms`);
+      await float.locator("[data-wat-guard=timeout]").waitFor({ timeout: 5000 }).catch(() => {});
+      const late = await float.evaluate(() => window.wat.guard.answer("g_x", "allow")).catch(() => "threw");
+      check("guard: the panel says it was handed back, and a late click allows nothing", (await float.locator("[data-wat-guard=timeout]").count()) === 1 && late === false, String(late));
+      await float.locator("[data-wat-guard-done]").click().catch(() => {});
+      await h.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.isAlwaysOnTop())?.hide());
+
+      // 3. The agent runs in wat's own terminal: the question docks in that window. The safe version.
+      fs.writeFileSync(path.join(repo, ".ask.json"), hookIn("git push -f origin main"));
+      await h.key("wat guard hook claude < .ask.json > .answer.json");
+      const dock = await h.dock();
+      await dock.locator("[data-wat-guard=asking]").waitFor({ timeout: 10000 }).catch(() => {});
+      const w3 = await h.wins();
+      const st3 = await h.state();
+      check("guard: asked from wat's terminal, the question docks in that window; the floating panel stays away", st3.dock.open && !!st3.guard?.dock && !st3.guard.float && !w3.some((w) => w.top && w.visible), JSON.stringify({ dock: st3.dock.open, wins: w3 }));
+      const reach = { dock: await dock.evaluate(() => ({ pty: "watTerm" in window, guard: typeof window.wat?.guard?.answer })), term: await h.term.evaluate(() => ({ panel: "wat" in window, keys: Object.keys(window.watTerm).filter((k) => /guard/i.test(k)) })) };
+      check("guard: only the panel's page can answer; the terminal's page has no guard API, the panel's none to the pty", !reach.dock.pty && reach.dock.guard === "function" && !reach.term.panel && reach.term.keys.length === 0, JSON.stringify(reach));
+      await sleep(500); // (a click in the first 400 ms of a question answers nothing: it was on its way before the question was)
+      await dock.locator("[data-wat-guard-safe]").click();
+      await h.entry("wat guard hook claude < .ask.json > .answer.json");
+      const safe = decisionOf({ stdout: fs.readFileSync(path.join(repo, ".answer.json"), "utf8") });
+      check("guard: the safe version answers deny and tells the agent the exact command to run instead", safe?.permissionDecision === "deny" && /run this instead: git push --force-with-lease origin main$/.test(safe.permissionDecisionReason), safe?.permissionDecisionReason);
+      await dock.locator("[data-wat-guard=safe]").waitFor({ timeout: 5000 }).catch(() => {});
+      await sleep(500);
+      await shotWindow(h, "guard-safe-version-window");
+      await shot(dock, "guard-safe-version");
+      await dock.locator("[data-wat-guard-done]").click().catch(() => {});
+
+      // 4. rm -rf through the generic command: what is in each folder, and which are low stakes. Allow.
+      await h.key("wat guard -- rm -rf node_modules dist uploads; echo guard=$?");
+      await dock.locator("[data-wat-guard=asking]").waitFor({ timeout: 10000 }).catch(() => {});
+      const text4 = await dock.evaluate(() => document.querySelector("[data-wat-guard]")?.innerText ?? "");
+      check(
+        "guard: rm -rf shows each folder: how much is in it, where it is, whether git ignores it; and offers the Trash",
+        /node_modules[\s\S]*ignored by git/.test(text4) && /uploads[\s\S]*2 files[\s\S]*not tracked by git/.test(text4) && /Move to the Trash instead/.test(text4) && /An agent wants to run this/.test(text4),
+        text4.replace(/\s+/g, " ").slice(0, 220),
+      );
+      await sleep(500);
+      await shot(dock, "guard-rm-rf");
+      await shotWindow(h, "guard-rm-rf-window");
+      await dock.locator("[data-wat-guard-allow]").click();
+      const ran4 = await h.entry("wat guard -- rm -rf node_modules dist uploads; echo guard=$?");
+      check("guard: Allow lets that one command through (exit 0), and wat itself deleted nothing", /guard=0/.test(ran4?.output ?? "") && fs.existsSync(path.join(repo, "uploads", "receipt-1.pdf")) && fs.existsSync(path.join(repo, "node_modules")), ran4?.output);
+      await dock.locator("[data-wat-guard-done]").click().catch(() => {});
+      // …and the next one is asked about again: closing the panel is not an answer.
+      await h.key("wat guard -- rm -rf uploads; echo guard=$?");
+      await dock.locator("[data-wat-guard=asking]").waitFor({ timeout: 10000 }).catch(() => {});
+      await dock.locator("[data-wat-close]").click().catch(() => {});
+      const ran5 = await h.entry("wat guard -- rm -rf uploads; echo guard=$?");
+      check("guard: an earlier Allow allows nothing later, and closing the panel hands the question back (exit 3)", /guard=3/.test(ran5?.output ?? "") && /asked here instead/.test(ran5?.output ?? ""), ran5?.output);
+      await h.key("wat guard -- sudo chmod -R 777 /; echo guard=$?");
+      await dock.locator("[data-wat-guard=asking]").waitFor({ timeout: 10000 }).catch(() => {});
+      const text5 = await dock.evaluate(() => document.querySelector("[data-wat-guard]")?.innerText ?? "");
+      await sleep(500);
+      await dock.locator("[data-wat-guard-deny]").click();
+      const ran5b = await h.entry("wat guard -- sudo chmod -R 777 /; echo guard=$?");
+      check("guard: a chmod -R of the whole disk has no safe version on offer; denied is exit 2 with the reason on stderr", /Deny/.test(text5) && !/instead/.test(text5.split("Deny")[0].split("\n").slice(-4).join(" ")) && /guard=2/.test(ran5b?.output ?? "") && /The user denied this in wat/.test(ran5b?.output ?? ""), ran5b?.output);
+      await dock.locator("[data-wat-guard-done]").click().catch(() => {});
+
+      // 5. The Trash instead of rm -rf: the safe command the agent is told to run really is safe.
+      await h.key("wat trash -- uploads; echo trash=$?");
+      const ran6 = await h.entry("wat trash -- uploads; echo trash=$?");
+      const trashed = process.platform === "darwin" ? !fs.existsSync(path.join(repo, "uploads")) : fs.existsSync(path.join(home, ".local/share/Trash/files/uploads/receipt-1.pdf"));
+      check("guard: `wat trash --`, the safe version of rm -rf, moves the folder to the Trash where it can be put back", /trash=0/.test(ran6?.output ?? "") && !fs.existsSync(path.join(repo, "uploads")) && trashed, ran6?.output);
+
+      // 6. Settings: the hook goes into Claude Code's settings only after the file and the JSON were shown, and comes out exactly.
+      const claude = path.join(home, ".claude", "settings.json");
+      fs.mkdirSync(path.dirname(claude), { recursive: true });
+      const before = JSON.stringify({ model: "sonnet", permissions: { allow: ["Bash(npm test:*)"] }, hooks: { PreToolUse: [{ matcher: "Edit", hooks: [{ type: "command", command: "npx prettier --check ." }] }] } }, null, 2) + "\n";
+      fs.writeFileSync(claude, before);
+      await dock.locator('button[aria-label^="Settings"]').click().catch(() => {});
+      const setup = dock.locator("[data-guard-setup]");
+      await setup.waitFor({ timeout: 8000 }).catch(() => {});
+      await setup.scrollIntoViewIfNeeded().catch(() => {});
+      const off = await setup.getAttribute("data-guard-setup").catch(() => null);
+      await setup.locator("[data-guard-open]").click().catch(() => {});
+      await setup.locator("[data-guard-snippet]").waitFor({ timeout: 5000 }).catch(() => {});
+      const shown = await setup.innerText().catch(() => "");
+      const snippet = await setup.locator("[data-guard-snippet]").innerText().catch(() => "");
+      check(
+        "guard setup: Settings names the file and shows the exact JSON before anything is written",
+        off === "off" && /~\/\.claude\/settings\.json/.test(shown) && /"matcher": "Bash"/.test(snippet) && /wat\.mjs'? guard hook claude"/.test(snippet) && /"timeout": 330/.test(snippet) && fs.readFileSync(claude, "utf8") === before,
+        snippet.replace(/\s+/g, " ").slice(0, 160),
+      );
+      await sleep(400);
+      await shot(dock, "guard-settings-asking");
+      await setup.locator("[data-guard-go]").click().catch(() => {});
+      await dock.locator("[data-guard-setup=on]").waitFor({ timeout: 5000 }).catch(() => {});
+      const added = JSON.parse(fs.readFileSync(claude, "utf8"));
+      const ours = added.hooks.PreToolUse.filter((x) => x.hooks.some((k) => / guard hook claude$/.test(k.command)));
+      check(
+        "guard setup: the click adds one hook beside what was there, and the command in it is this wat's",
+        added.model === "sonnet" && added.permissions.allow.length === 1 && added.hooks.PreToolUse.length === 2 && added.hooks.PreToolUse[0].hooks[0].command === "npx prettier --check ." && ours.length === 1 && ours[0].matcher === "Bash" && ours[0].hooks[0].timeout === 330,
+        JSON.stringify(ours),
+      );
+      // The installed command works as Claude Code would run it: sh -c, the JSON on stdin.
+      {
+        const hook = ours[0]?.hooks[0]?.command ?? "false";
+        const p = spawn("sh", ["-c", hook], { env: h.outside, cwd: repo, stdio: ["pipe", "pipe", "pipe"] });
+        let out = "";
+        p.stdout.on("data", (x) => (out += x));
+        p.stdin.end(hookIn("ls -la"));
+        const code = await new Promise((res) => p.on("close", res));
+        check("guard setup: the installed hook command runs, and stays quiet for a safe command", code === 0 && out === "", `exit ${code} ${out}`);
+      }
+      await sleep(300);
+      await shot(dock, "guard-settings-on");
+      await setup.locator("[data-guard-remove]").click().catch(() => {});
+      const asksRemove = await setup.locator("[data-guard-asking=remove]").innerText({ timeout: 3000 }).catch(() => "");
+      const still = fs.readFileSync(claude, "utf8").includes("guard hook claude");
+      await setup.locator("[data-guard-go]").click().catch(() => {});
+      await dock.locator("[data-guard-setup=off]").waitFor({ timeout: 5000 }).catch(() => {});
+      check("guard setup: Remove asks first, then takes out exactly what was added: the file is byte for byte what it was", /Nothing else in the file changes/.test(asksRemove) && still && fs.readFileSync(claude, "utf8") === before, asksRemove.replace(/\s+/g, " ").slice(0, 80));
+    } finally {
+      await h.close();
+    }
+  }
+};
+
+if (require.main === module) {
+  (async () => {
+    const { _electron } = require("playwright");
+    const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7).split(",") ?? null;
+    const SHOTS = process.env.WAT_SHOTS_DIR || path.join(os.tmpdir(), "wat-e2e-shots");
+    fs.mkdirSync(SHOTS, { recursive: true });
+    const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "wat-e2e2-")));
+    const results = [];
+    const check = (name, ok, detail = "") => { results.push({ name, ok: !!ok }); console.log(`${ok ? "pass" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`); };
+    const freePort = () => new Promise((res) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
+    const portOpen = (port) => new Promise((res) => { const c = net.connect(port, "127.0.0.1"); c.on("connect", () => (c.destroy(), res(true))); c.on("error", () => res(false)); });
+    const lendKeychains = (home) => {
+      if (process.platform !== "darwin") return;
+      fs.mkdirSync(path.join(home, "Library"), { recursive: true });
+      fs.symlinkSync(path.join(os.homedir(), "Library/Keychains"), path.join(home, "Library/Keychains"));
+    };
+    const mockPort = await freePort();
+    const env = { ...process.env, GIT_AUTHOR_NAME: "wat demo", GIT_AUTHOR_EMAIL: "demo@example.invalid", GIT_COMMITTER_NAME: "wat demo", GIT_COMMITTER_EMAIL: "demo@example.invalid" };
+    const mock = spawn(path.join(ROOT, "evals/node_modules/.bin/tsx"), ["mock-model.ts"], { cwd: __dirname, env: { ...env, PORT: String(mockPort) }, stdio: ["ignore", "pipe", "pipe"] });
+    for (let i = 0; i < 40 && !(await portOpen(mockPort)); i++) await sleep(250);
+    const apps = [];
+    const launch = async (opts) => { const a = await _electron.launch(opts); apps.push(a); return a; };
+    setTimeout(() => { console.log("FAIL  timed out"); for (const a of apps) try { a.process().kill(); } catch {} mock.kill(); process.exit(1); }, 8 * 60_000).unref();
+    try {
+      await module.exports({ launch, check, tmp, env, mockPort, SHOTS, freePort, portOpen, lendKeychains, only });
+    } catch (e) {
+      check("no crash", false, e.stack?.split("\n").slice(0, 4).join(" | "));
+    } finally {
+      for (const a of apps) await a.close().catch(() => {});
+      mock.kill();
+      if (!process.argv.includes("--keep")) fs.rmSync(tmp, { recursive: true, force: true });
+      const failed = results.filter((r) => !r.ok).length;
+      console.log(`\n${results.length - failed}/${results.length} passed`);
+      process.exit(failed ? 1 : 0);
+    }
+  })();
+}
