@@ -23,6 +23,8 @@ import { editorStart, resolveShown } from "./editor";
 import { collapse, expand, onScreen, panelWidth, type Expansion } from "./geometry";
 import type { CommandEntry, LogEvent } from "./log";
 import type { TerminalPrefs } from "./prefs";
+import { redactCommand } from "@wat/tools/redact";
+import { serviceKeeper, type ServiceAction } from "./services";
 import { startSession, type TermSession } from "./session";
 import { isProgram, startDir, terminalEnv, userShell } from "./shells";
 import { MAX_TABS, parseTabs, serializeTabs, type SavedWindow } from "./tabs";
@@ -449,6 +451,8 @@ export function sessionOfCommand(commandId: string): { session: TermSession; ent
   return session && entry ? { session, entry } : null;
 }
 export const shownSession = (): TermSession | null => shown;
+/** The pids of the tabs' shells. */
+export const terminalShells = (): number[] => [...sessions.values()].map((s) => s.pid);
 
 /** Every shell that has not been heard to exit yet, whether or not its window is still there. */
 const living = new Set<TermSession>();
@@ -474,7 +478,13 @@ export async function endTerminals(): Promise<void> {
 }
 
 /** A page that loads (again): the shells an earlier load of it started are ended, and it starts over. */
+/** The long-running things the tabs started (services.ts), for the strip at the bottom of the page. */
+let keeper: ReturnType<typeof serviceKeeper> | null = null;
+/** wat's Stop is ending this pid (the panel's confirm): its service is "stopped", not crashed. `false`: it didn't after all. */
+export const serviceKilled = (pid: number, yes: boolean) => keeper?.killed(pid, yes);
+
 function init() {
+  keeper?.reset();
   for (const s of sessions.values()) (retired.add(s.id), s.kill());
   sessions.clear();
   order = [];
@@ -505,6 +515,7 @@ function start(wc: WebContents, size: { cols?: unknown; rows?: unknown }, opts: 
         if (ev.type === "cwd") return saveTabs(), send("term:cwd", s.id, ev.cwd);
         // the window marks a failed command; the command line itself is already on its screen
         const more = host?.onCommand?.(s, ev) ?? {};
+        keeper?.changed(s, ev.type === "end" ? ev.entry : undefined);
         send("term:command", s.id, { ...more, type: ev.type, id: ev.entry.id, exit: ev.entry.exitCode, command: ev.entry.command.slice(0, 200) });
       },
       exit: (code) => {
@@ -518,6 +529,7 @@ function start(wc: WebContents, size: { cols?: unknown; rows?: unknown }, opts: 
           shown = null;
         }
         saveTabs();
+        keeper?.changed();
         send("term:exit", s.id, code);
         // the last shell ended (`exit`, Ctrl+D): so does its window, as in any terminal
         const w = terminalWindow();
@@ -542,6 +554,21 @@ export function initTerminal(h: Host) {
   };
   const session = (id: unknown) => (typeof id === "string" ? sessions.get(id) : undefined);
   const record = (v: unknown) => (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  keeper = serviceKeeper({
+    tabs: openTabs,
+    send: (chips) => sendToTerminal("term:services", chips),
+    home: os.homedir(),
+    showLocal: (show) => host?.showLocal?.(show),
+    openCaught: (id) => void host?.openCaught?.(id),
+    front: (tab) => sendToTerminal("term:front", tab),
+    redact: (c) => redactCommand(c).text,
+    open: (url) => void shell.openExternal(url),
+  });
+  // A chip's button in the services strip: the page names the chip and the button, nothing else.
+  ipcMain.on("term:service", (e, id: unknown, action: unknown) => {
+    if (!fromTerminal(e) || typeof id !== "string" || id.length > 80) return;
+    if (action === "open" || action === "stop" || action === "restart" || action === "dismiss" || action === "fix") keeper?.act(id, action as ServiceAction);
+  });
   ipcMain.handle("term:init", (e) => {
     if (!fromTerminal(e)) throw new Error("unknown sender");
     return init();
@@ -637,6 +664,7 @@ export function initTerminal(h: Host) {
 
 /** For the checks (evals/electron-e2e.cjs): what the terminal's logs hold. */
 (globalThis as { __watTerminal?: unknown }).__watTerminal = {
+  services: () => keeper?.list() ?? [],
   sessions: () => openTabs().map((s) => ({ id: s.id, pid: s.pid, tty: s.tty, kind: s.kind, cwd: s.log.cwd, busy: s.log.busy, entries: s.log.entries(), active: s === shown, title: titles.get(s.id) ?? "" })),
   tabsFile: () => (host ? tabsFile() : null),
   opened: () => lastOpened,

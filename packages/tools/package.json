@@ -13,7 +13,8 @@
     "./practice": "./src/practice.ts",
     "./risk": "./src/risk.ts",
     "./risk-view": "./src/risk-view.ts",
-    "./claude-hook": "./src/claude-hook.ts"
+    "./claude-hook": "./src/claude-hook.ts",
+    "./services": "./src/services.ts"
   },
   "scripts": {
     "test": "vitest run"

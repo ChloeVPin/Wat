@@ -194,6 +194,22 @@ instead of `rm -rf`, download the script and print it), **Deny**, **Allow once**
 - wat never allows by itself. Not running, no answer in 60 seconds (Settings), the panel closed, any
   error: the agent's own permission prompt asks, as if wat weren't there.
 
+## What's running
+
+Start a dev server, a watcher or `docker compose up` in one of wat's tabs and a strip appears along
+the bottom of the terminal with a chip for it: the folder's name, the port it listens on, whether it
+is starting, up (and for how long) or crashed (with the exit code).
+
+- **Open** opens `http://localhost:<port>` in your browser.
+- **Stop** opens wat's panel on that program; stopping it asks first and names the pid.
+- **Restart**, on a chip that ended, types the same command back into its tab after your click,
+  where you can see it, and only when that tab is at a prompt.
+- A crash gets a duck: click it for the fix screen of that command.
+- What counts as a service is one tested rule, [`services.ts`](packages/tools/src/services.ts): the
+  tab's command once something under it listens on a TCP port, or a command line known to run until
+  stopped (`npm run dev`, `vite`, `tsc --watch`, `docker compose up`...). wat looks about once a
+  second, and only while a tab is running something.
+
 ## Any model, or an agent you already use
 
 - **Your own API key**: OpenAI, Anthropic, Gemini, OpenRouter, Groq, Together, Mistral, DeepSeek, xAI,

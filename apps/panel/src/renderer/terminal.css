@@ -13,7 +13,7 @@ html, body { height: 100%; margin: 0; background: var(--term-bg); overflow: hidd
 /* The panel's view covers the right-hand side when it is open (--panel, set by the main process):
    the terminal ends where the panel begins. The left padding is the gutter a failed command is
    marked in: a stroke of red pen, and wat's duck when wat caught it. */
-#terminal { position: absolute; inset: calc(var(--strip) + var(--ask, 0px)) var(--panel) 0 0; box-sizing: border-box; padding: 10px 4px 8px 26px; }
+#terminal { position: absolute; inset: calc(var(--strip) + var(--ask, 0px)) var(--panel) var(--services, 0px) 0; box-sizing: border-box; padding: 10px 4px 8px 26px; }
 .pane { width: 100%; height: 100%; }
 .pane[hidden] { display: none; }
 
@@ -118,4 +118,38 @@ html, body { height: 100%; margin: 0; background: var(--term-bg); overflow: hidd
 .wat-duck:hover { opacity: 1; transform: scale(1.25); }
 @keyframes wat-duck-bob { 50% { transform: translateY(-1.5px) rotate(-6deg); } }
 @media (prefers-reduced-motion: reduce) { .wat-duck[data-state="drawing"] { animation: none; } }
-#gone { position: absolute; left: 16px; bottom: 12px; margin: 0; font: 13px/1.4 "JetBrains Mono Variable", ui-monospace, monospace; color: #8f8d85; }
+#gone { position: absolute; left: 16px; bottom: calc(12px + var(--services, 0px)); margin: 0; font: 13px/1.4 "JetBrains Mono Variable", ui-monospace, monospace; color: #8f8d85; }
+/* The services strip: what the tabs have running (dev servers, watchers, containers), one chip
+   each, along the bottom. The terminal ends above it while it is there (--services). */
+#services {
+  position: absolute; inset: auto var(--panel) 0 0; height: 38px; box-sizing: border-box; z-index: 9;
+  display: flex; align-items: center; gap: 8px; padding: 0 10px 2px 12px; overflow: hidden;
+  border-top: 1.5px dashed #e9e7dd2e; background: var(--term-bg);
+  font: 500 11.5px/1 "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace; color: var(--term-dim);
+  user-select: none; -webkit-user-select: none;
+}
+#services[hidden] { display: none; }
+.chip { position: relative; flex: 0 1 auto; min-width: 0; height: 26px; box-sizing: border-box; display: flex; align-items: center; gap: 7px; padding: 0 8px 0 10px; cursor: default; white-space: nowrap; }
+.chip .chip-ink { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.chip .chip-ink path { fill: none; stroke: var(--term-chalk); stroke-opacity: 0.42; stroke-width: 1.1; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.chip:hover .chip-ink path { stroke-opacity: 0.7; }
+.chip[data-status="crashed"] .chip-ink path { stroke: var(--term-pen); stroke-opacity: 0.85; }
+.chip .dot { position: relative; flex: none; width: 7px; height: 7px; border-radius: 50% 46% 52% 48%; box-sizing: border-box; }
+.chip[data-status="up"] .dot { background: var(--term-hl); }
+.chip[data-status="starting"] .dot { border: 1.6px solid var(--term-hl); animation: wat-tab-running 1.4s ease-in-out infinite; }
+.chip[data-status="crashed"] .dot { background: var(--term-pen); }
+.chip[data-status="stopped"] .dot { border: 1.4px solid var(--term-dim); }
+.chip .name { position: relative; color: var(--term-chalk); min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+.chip .port { position: relative; color: var(--term-hl); }
+.chip .port:empty { display: none; }
+.chip .state { position: relative; }
+.chip[data-status="crashed"] .state { color: var(--term-pen); }
+.chip .acts { position: relative; display: flex; align-items: center; gap: 2px; margin-left: 3px; }
+.chip .act { appearance: none; border: 0; background: none; font: inherit; font-weight: 600; color: var(--term-chalk); opacity: 0.72; cursor: pointer; padding: 3px 5px; border-radius: 5px 6px 5px 7px; }
+.chip .act:hover { opacity: 1; background: #e9e7dd1c; }
+.chip .act.open:hover, .chip .act.restart:hover { color: var(--term-hl); }
+.chip .act.stop:hover { color: var(--term-pen); }
+.chip .act.sure { opacity: 1; color: #141413; background: var(--term-hl); }
+.chip .act.x { font-size: 13px; padding: 2px 4px; opacity: 0.5; }
+.chip .chip-duck { position: relative; left: auto; top: auto; margin: 0 0 1px; flex: none; }
+@media (prefers-reduced-motion: reduce) { .chip[data-status="starting"] .dot { animation: none; } }

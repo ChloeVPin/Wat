@@ -33,6 +33,8 @@ export type NodeToolsOptions = {
    * Without it only the calling process itself is protected (tests run servers as their children).
    */
   own?: number;
+  /** The shells of wat's own terminal: what runs under them is the person's, not wat's (the shells themselves stay wat's). */
+  guests?: () => number[];
   /** How to put text on the clipboard. The app passes Electron's clipboard; without it, pbcopy/xclip/xsel/wl-copy/clip. */
   clipboard?: Copy;
   /** wat's own terminal (the app passes it): the commands it logged, and typing one back into it. */
@@ -62,7 +64,7 @@ export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
   return {
     last_context: () => lastContext(home()),
     port_owner: (a) => portOwner(a.port, home()),
-    ports_list: () => portsList(home(), opts.own),
+    ports_list: () => portsList(home(), opts.own, opts.guests?.() ?? []),
     process_top: (a) => processTop(a, home()),
     process_info: (a) => processInfo(a.pid, home()),
     git_log: (a) => gitLog(a, home()),
@@ -79,7 +81,7 @@ export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
     folder_size: (a) => folderSize(a, home()),
     field_guide: () => readGuide(home()),
 
-    process_kill: (a) => processKill(a, opts.own),
+    process_kill: (a) => processKill(a, opts.own, opts.guests?.() ?? []),
     command_rerun: (a) => commandRerun(a, home(), opts.clipboard, opts.terminal),
     git_undo_commit: (a) => gitUndoCommit(a, home()),
     git_discard_last: (a) => gitDiscardLast(a, home()),
@@ -145,3 +147,4 @@ export { satisfiesNode } from "./toolchain.ts";
 export { inRun, listActions, passUndo, planUndo, runUndo, undoLast, type Action, type Inverse, type UndoDone, type UndoPlan, type UndoStep } from "./undo.ts";
 export { allRiskFacts, riskFacts } from "./risk-facts.ts";
 export { guardPlan, installGuard, settingsFile, shellQuote, uninstallGuard, type GuardPlan, type GuardResult, type Scope as GuardScope } from "./claude-settings.ts";
+export { dockerRows, probeServices } from "./services.ts";

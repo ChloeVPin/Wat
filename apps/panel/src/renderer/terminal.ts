@@ -15,6 +15,7 @@ import { errorSpan, findLinks, pathCandidates, type TermLink } from "../main/ter
 import { cwdFromOsc7 } from "../main/terminal/marks";
 import { cycleTab, moveTab, tabForKey, tabTitle } from "../main/terminal/tabs";
 import { ruleInk, stroke, svg, tabInk } from "./term-ink";
+import { mountServices, type Chip, type ChipAction } from "./term-services";
 
 type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string; cwd: string };
 type Init = { platform: string; home: string; restore: { titles: string[]; active: number } | null; maxTabs: number };
@@ -42,6 +43,8 @@ type Bridge = {
   onAlert: (cb: (id: string, alert: { title: string }) => void) => () => void;
   onFront: (cb: (id: string) => void) => () => void;
   onKey: (cb: (key: string) => void) => () => void;
+  onServices: (cb: (chips: Chip[]) => void) => () => void;
+  service: (id: string, action: ChipAction) => void;
   readClipboard: () => Promise<string>;
   writeClipboard: (text: string) => void;
   writeSelection: (text: string) => void;
@@ -716,6 +719,19 @@ api.onLayout(({ panel }) => {
   if (!panel && !asking) active?.term.focus();
 });
 
+// ── the services strip: what the tabs have running, along the bottom ──
+const services = mountServices({
+  el: document.getElementById("services")!,
+  resized: (h) => (stage.style.setProperty("--services", `${h}px`), refit()),
+  act: (id, action) => api.service(id, action),
+  front: (id) => {
+    const t = bySession.get(id);
+    if (t) activate(t);
+  },
+  atPrompt: (id) => bySession.get(id)?.running === null,
+});
+api.onServices((chips) => services.set(chips));
+
 /** For the checks (evals, packaged-e2e): what is on a terminal's screen, as text. */
 const text = (t: Tab | null = active) => {
   if (!t) return "";
@@ -728,6 +744,7 @@ const text = (t: Tab | null = active) => {
   text: () => text(),
   textOf: (i: number) => text(tabs[i] ?? null),
   tabs: () => tabs.map((t) => ({ id: t.session?.id ?? null, title: titleOf(t), cwd: t.cwd, state: t.button.dataset.state, active: t === active, caught: t.lastCaught, ducks: [...t.ducks].map(([id, f]) => ({ id, state: f.state, shown: f.spots.some((x) => !!x.duck?.isConnected) })) })),
+  services: () => services.list(),
   get term() { return active?.term; },
   get session() { return active?.session ?? null; },
 };

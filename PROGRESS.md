@@ -1,5 +1,28 @@
 # Progress
 
+## Dec 12, 2026: 0.1.2, the services strip
+
+What the tabs have running, along the bottom of wat's terminal.
+
+- **The rule** (`packages/tools/src/services.ts`, pure): the command running in a tab is a service
+  once a process under the tab's shell listens on a TCP port, or when its command line is one of
+  the long-running ones (`serviceLike`: `npm run dev`, `pnpm dev`, `vite`, `next dev`, `uvicorn`,
+  `tsc --watch`, `vitest`, a foreground `docker compose up`...). A server is "starting" until its
+  port shows. When it ends: stopped through wat is "stopped"; exit 0, Ctrl+C, a hangup or a plain
+  kill and the chip just goes; anything else is "crashed" with the exit code.
+- **Looking** (`node/services.ts`, `apps/panel/src/main/terminal/services.ts`): `ps` for the tree
+  and one `lsof` for the pids under the busy tabs, once a second while a tab runs a command, never
+  otherwise. A socket the command merely inherited from its shell or from wat is not its port.
+- **The strip** is the terminal page's own drawing. Its page can name a chip and a button, never a
+  command: Restart types the tab's own log entry back (with a `cd` when the tab has moved), Stop
+  opens the panel's port screen, whose confirm names the pid. `process_kill` used to refuse
+  everything wat had started; programs running under a terminal tab's shell are now the person's
+  (the shells themselves are still refused).
+- Containers started detached (`docker compose up -d`, `docker run -d`) are read from `docker ps`
+  and stopped by `docker stop <name>` typed in the tab after a two-click confirm on the chip.
+  This path is unit-tested only: there is no docker daemon where the checks run.
+- Not tracked: jobs sent to the background with `&`.
+
 ## Dec 12, 2026: 0.1.2, the agent guard
 
 A coding agent asks before it runs something risky, and wat draws what it would do.

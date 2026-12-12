@@ -58,6 +58,14 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
   from a button you clicked, only the logged command the screen shows (the same guard as anywhere),
   and only while the shell sits at a prompt: if something is running there, the button says so and
   types nothing. A half-typed line is cleared first, never run.
+- **The services strip names chips, not commands.** The strip along the bottom of wat's terminal is
+  drawn by the terminal's page, which can send the main process a chip's id and one of five buttons.
+  Restart types the command that tab's own log holds, after the click, only at a prompt and only for
+  a service that ended. Stop opens the panel's own screen for that port or pid, whose button asks
+  first and names the pid; the strip itself stops nothing (a detached container is the exception:
+  the chip asks, naming the container, then `docker stop <name>` is typed in its tab). The command
+  shown in a chip's tooltip is redacted first. wat's Stop refuses wat's own processes and the tabs'
+  shells, not what you run in a tab.
 - **The terminal's log stays in memory.** For each command wat's terminal keeps the line, the folder,
   the times, the exit code and the last lines of output (400 lines / 32 KB at most, colours stripped,
   secrets redacted as it is stored; what a full-screen program drew is dropped). At most 200

@@ -302,6 +302,120 @@ module.exports = async function tier2(ctx) {
       await h.close();
     }
   }
+
+  // ── 7b. The services strip ─────────────────────────────────────────────────────────────────
+  // Two servers started in two tabs become two chips with their ports. One crashes (its chip
+  // says so, with the exit code and a duck); Restart types its command back after the click.
+  // Stop goes through the panel's own confirm, which names the pid; then the chip says stopped.
+  if (wants("services")) {
+    const home = path.join(tmp, "services-home");
+    const site = path.join(home, "code", "site"), api = path.join(home, "code", "api");
+    fs.mkdirSync(site, { recursive: true });
+    fs.mkdirSync(api, { recursive: true });
+    lendKeychains(home);
+    const p1 = await freePort(), p2 = await freePort();
+    const server = (port) => `const http = require("node:http");\nhttp.createServer((q, r) => { if (q.url === "/crash") { r.end("bye"); console.error("Error: the database went away"); setTimeout(() => process.exit(3), 50); return; } r.end("ok"); }).listen(${port}, "127.0.0.1", () => console.log("listening on http://localhost:${port}"));\n`;
+    fs.writeFileSync(path.join(site, "package.json"), JSON.stringify({ name: "site", private: true }));
+    fs.writeFileSync(path.join(site, "server.js"), server(p1));
+    fs.writeFileSync(path.join(api, "package.json"), JSON.stringify({ name: "api", private: true }));
+    fs.writeFileSync(path.join(api, "server.js"), server(p2));
+    const h = await open("services", { cwd: site, home, width: 900, height: 560 });
+    const chips = () => h.term.evaluate(() => window.__watTerm.services());
+    const chip = (name, f = () => true) => until(async () => (await chips()).find((c) => c.name === name && f(c)), 12000);
+    const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    const opened = await h.app.evaluate(({ shell }) => { try { globalThis.__opened = []; shell.openExternal = async (u) => void globalThis.__opened.push(u); return true; } catch { return false; } });
+    try {
+      const hiddenFirst = await h.term.evaluate(() => document.getElementById("services").hidden);
+      const rows0 = await h.term.evaluate(() => window.__watTerm.term.rows);
+      // (a plain `sleep` is no service: nothing listens, and its name says nothing)
+      await h.key("sleep 2");
+      await sleep(1500);
+      const none = await chips();
+      await h.atPrompt();
+      await h.key("node server.js");
+      const up1 = await chip("site", (c) => c.status === "up");
+      const rows1 = await h.term.evaluate(() => window.__watTerm.term.rows);
+      check("services: nothing running, no strip; a sleep is not a service", hiddenFirst && none.length === 0, JSON.stringify(none));
+      check("services: a node server started in a tab shows as a chip with its port, up, by the folder's name", !!up1 && up1.port === p1 && /^site :\d+ up \d+s$/.test(up1.text) && up1.buttons.join() === "Open,Stop" && alive(up1.pid), JSON.stringify(up1 && { text: up1.text, buttons: up1.buttons, pid: up1.pid }));
+      check("services: the terminal ends above the strip (it lost rows, nothing is covered)", rows1 < rows0, `${rows0} → ${rows1} rows`);
+      // the second, in a second tab
+      await h.term.keyboard.press(process.platform === "darwin" ? "Meta+t" : "Control+Shift+T");
+      await until(async () => (await h.state()).sessions.length === 2, 8000);
+      await h.term.waitForFunction(() => document.documentElement.dataset.watPrompt === "1", null, { timeout: 15000 }).catch(() => {});
+      await h.key("cd ../api");
+      await h.atPrompt();
+      await h.key("node server.js");
+      const up2 = await chip("api", (c) => c.status === "up");
+      check("services: a second tab's server is a second chip", !!up2 && up2.port === p2 && (await chips()).length === 2, JSON.stringify((await chips()).map((c) => c.text)));
+      const t0 = (await chips()).find((c) => c.name === "site").text;
+      await sleep(2200);
+      const t1 = (await chips()).find((c) => c.name === "site").text;
+      check("services: the uptime counts on by itself", t0 !== t1 && /up \d+s/.test(t1), `${t0} → ${t1}`);
+      // Open
+      if (opened) {
+        await h.term.locator('.chip[data-port="' + p1 + '"] .act.open').click();
+        const urls = await until(async () => { const u = await h.app.evaluate(() => globalThis.__opened); return u.length ? u : null; }, 3000);
+        check("services: Open opens http://localhost:<port> in the browser", JSON.stringify(urls) === JSON.stringify([`http://localhost:${p1}`]), JSON.stringify(urls));
+      }
+      // the page can name a chip and a button, nothing else
+      const reach = { term: await h.term.evaluate(() => ({ panel: "wat" in window, service: typeof window.watTerm.service })), typedBefore: (await h.state()).sessions.flatMap((s) => s.entries).length };
+      await h.term.evaluate(() => { window.watTerm.service("t_nope_1", "restart"); window.watTerm.service("rm -rf ~", "restart"); window.watTerm.service(window.__watTerm.services()[0].id, "restart"); window.watTerm.service(window.__watTerm.services()[0].id, "rm -rf ~"); });
+      await sleep(600);
+      check("services: the terminal's page has no panel API; a made-up chip, a made-up button, or Restart on a running one types nothing", !reach.term.panel && reach.term.service === "function" && (await h.state()).sessions.flatMap((s) => s.entries).length === reach.typedBefore && (await chips()).length === 2);
+      // crash the api
+      await fetch(`http://127.0.0.1:${p2}/crash`).catch(() => {});
+      const crashed = await chip("api", (c) => c.status === "crashed");
+      check("services: a crash shows on the chip with the exit code, a duck, and Restart", !!crashed && crashed.exitCode === 3 && /^api :\d+ crashed, exit 3$/.test(crashed.text) && crashed.duck && crashed.buttons.join() === "Restart,×" && (await chips()).find((c) => c.name === "site").status === "up", JSON.stringify(crashed && { text: crashed.text, buttons: crashed.buttons, duck: crashed.duck }));
+      await sleep(400);
+      await shot(h.term, "services-two-one-crashed");
+      // the duck: the fix screen for that command
+      await h.term.locator(".chip[data-status=crashed] .chip-duck").click();
+      const dock = await h.dock();
+      const fixOpen = await until(async () => (await h.state()).dock.open, 8000);
+      await dock?.waitForFunction(() => document.body.innerText.length > 40, null, { timeout: 15000 }).catch(() => {});
+      const noPty = await dock?.evaluate(() => !("watTerm" in window));
+      check("services: the crashed chip's duck opens the panel on that command; the panel's page still has no pty API", !!fixOpen && noPty === true, (await dock?.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 90))) ?? "");
+      await sleep(600);
+      await shotWindow(h, "services-crashed-fix-window");
+      await h.closeDock();
+      // Restart: typed back into its tab, after the click
+      const ranBefore = (await h.state()).sessions.flatMap((s) => s.entries).filter((e) => e.command === "node server.js").length;
+      await h.term.locator(".chip[data-status=crashed] .act.restart").click();
+      const again = await chip("api", (c) => c.status === "up");
+      const st = await h.state();
+      const ranAfter = st.sessions.flatMap((s) => s.entries).filter((e) => e.command === "node server.js").length;
+      check("services: Restart types the same command back into that tab (once, visibly) and the chip is up again", !!again && again.port === p2 && ranAfter === ranBefore + 1 && (await chips()).length === 2 && /node server\.js[\s\S]*node server\.js/.test(await h.screen()), `${ranBefore} → ${ranAfter}`);
+      // Stop: the panel asks first, naming the pid
+      const site1 = (await chips()).find((c) => c.name === "site");
+      await h.term.locator('.chip[data-port="' + p1 + '"] .act.stop').click();
+      const dock2 = await h.dock();
+      const stop = dock2.getByRole("button", { name: /Stop it/ }).first();
+      await stop.waitFor({ timeout: 10000 }).catch(() => {});
+      const screen = await dock2.evaluate(() => document.body.innerText);
+      check("services: Stop opens the panel on who holds that port; nothing is stopped yet", new RegExp(`port ${p1}`).test(screen) && alive(site1.pid) && (await chips()).find((c) => c.name === "site").status === "up", screen.replace(/\s+/g, " ").slice(0, 100));
+      await sleep(500);
+      await stop.click().catch(() => {});
+      const ask = dock2.getByRole("button", { name: /^Stop site/ });
+      const askText = await ask.innerText({ timeout: 4000 }).catch(() => "");
+      check("services: the confirm names the project and the pid, and still nothing is stopped", askText.includes(`pid ${site1.pid}`) && alive(site1.pid), askText.replace(/\s+/g, " "));
+      await sleep(500);
+      await shotWindow(h, "services-stop-confirm-window");
+      await ask.click().catch(() => {});
+      const stopped = await chip("site", (c) => c.status === "stopped");
+      check("services: after the confirm the server is gone and its chip says stopped (not crashed), with Restart", !!stopped && !alive(site1.pid) && !(await portOpen(p1)) && stopped.buttons.join() === "Restart,×" && !stopped.duck, JSON.stringify({ chip: stopped && { text: stopped.text, buttons: stopped.buttons }, alive: alive(site1.pid), chips: (await chips()).map((c) => c.text), entries: (await h.state()).sessions.flatMap((x) => x.entries).map((e) => `${e.command}=${e.exitCode}`) }));
+      await h.closeDock();
+      await h.term.locator(".chip[data-status=stopped] .act.x").click();
+      const left = await until(async () => { const c = await chips(); return c.length === 1 ? c : null; }, 5000);
+      check("services: × dismisses a chip that ended", !!left && left[0].name === "api", JSON.stringify(left?.map((c) => c.text)));
+      // Ctrl+C in the tab: you ended it yourself, the chip just goes, and so does the strip
+      await h.term.evaluate(() => window.__watTerm.term.focus());
+      await h.term.keyboard.press("Control+c");
+      const gone = await until(async () => (await chips()).length === 0, 8000);
+      check("services: a server you end with Ctrl+C leaves no chip, and the strip goes with the last one", !!gone && (await h.term.evaluate(() => document.getElementById("services").hidden && getComputedStyle(document.getElementById("stage")).getPropertyValue("--services").trim())) === "0px", JSON.stringify((await chips()).map((c) => c.text)));
+    } finally {
+      await h.close();
+    }
+  }
 };
 
 if (require.main === module) {

@@ -32,7 +32,7 @@ import { worthCatching } from "./terminal/catch";
 import { isWatLine, pipedInto, type CommandEntry, type CommandLog, type LogEvent } from "./terminal/log";
 import { terminalPrefs, withTerminalPrefs } from "./terminal/prefs";
 import { sameTty, type TermSession } from "./terminal/session";
-import { cliPath, closeDock, dockContents, dockFocused, dockOpen, endTerminals, hideTerminal, initTerminal, openDock, sendToDock, sendToTerminal, sessionOfCommand, showTerminal, shownSession, terminalFocused, terminalSession, terminalVisible, terminalWindow, terminalsLiving } from "./terminal/window";
+import { cliPath, closeDock, dockContents, dockFocused, dockOpen, endTerminals, hideTerminal, initTerminal, openDock, sendToDock, sendToTerminal, serviceKilled, terminalShells, sessionOfCommand, showTerminal, shownSession, terminalFocused, terminalSession, terminalVisible, terminalWindow, terminalsLiving } from "./terminal/window";
 
 const WAT_HOME = process.env.WAT_HOME || path.join(os.homedir(), ".wat");
 const RUNTIME = path.join(WAT_HOME, "runtime.json");
@@ -74,8 +74,8 @@ const ownTerminal = {
       : { ok: false, method: "clipboard" as const, message: `${why}. Copy the command and run it yourself.` };
   },
 };
-const typed = createNodeTools({ own: process.pid, clipboard: copy, terminal: ownTerminal });
-const guarded = createGuardedNodeTools({ own: process.pid, clipboard: copy, terminal: ownTerminal });
+const typed = createNodeTools({ own: process.pid, guests: terminalShells, clipboard: copy, terminal: ownTerminal });
+const guarded = createGuardedNodeTools({ own: process.pid, guests: terminalShells, clipboard: copy, terminal: ownTerminal });
 /** Reads started while the model thinks, for the screen to take (prefetch.ts). WAT_PREFETCH=0 turns it off. */
 const reads = new ReadCache();
 const PREFETCH = process.env.WAT_PREFETCH !== "0";
@@ -641,6 +641,10 @@ ipcMain.handle("wat:tool", async (e, name: unknown, args: unknown, run: unknown)
   if (typeof name !== "string" || !(TOOL_NAMES as string[]).includes(name)) throw new Error("unknown tool");
   const a = (args ?? {}) as Record<string, unknown>;
   let out: unknown;
+  // A program wat's Stop is about to end: a service of the terminal's strip that it is will read
+  // "stopped", not crashed (said before the kill: its command ends while the kill is still looking).
+  const stopping = name === "process_kill" && typeof a.pid === "number" ? a.pid : null;
+  if (stopping !== null) serviceKilled(stopping, true);
   if (isMutation(name)) {
     // Nothing read before a change is served after it (nor anything read while it ran).
     reads.mutated(name);
@@ -648,9 +652,13 @@ ipcMain.handle("wat:tool", async (e, name: unknown, args: unknown, run: unknown)
       // `run`: the press of a button this call is part of; the changes of one press are undone together.
       // (the renderer counts its presses from 1 each launch, so each launch's are told apart)
       out = await inRun(typeof run === "string" && /^[\w-]{1,40}$/.test(run) ? `${LAUNCH}:${run}` : undefined, () => guarded[name](a));
+    } catch (e) {
+      if (stopping !== null) serviceKilled(stopping, false);
+      throw e;
     } finally {
       reads.mutated(name);
     }
+    if (stopping !== null && (out as { ok?: unknown })?.ok === false) serviceKilled(stopping, false);
   } else {
     // A read the screen asks for that started while the model was thinking: its answer, once.
     // (If that read failed, this one goes to the machine itself.)

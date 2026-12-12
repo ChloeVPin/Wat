@@ -151,15 +151,24 @@ export function descendants(kids: Map<number, number[]>, root: number): Set<numb
   return out;
 }
 
+/** `own` and what it started, without what runs under the `guests` among them (the guests themselves stay). */
+export function ownOf(kids: Map<number, number[]>, own: number, guests: readonly number[] = []): Set<number> {
+  const out = descendants(kids, own);
+  for (const g of guests) if (out.has(g)) for (const p of descendants(kids, g)) if (p !== g) out.delete(p);
+  return out;
+}
+
 /**
  * wat's own processes: `own` (the app's main process) and everything it started (Electron's
  * helpers, its bridge and DevTools listeners, a clipboard helper). wat never lists or stops these.
- * Without `own`, only this process.
+ * Without `own`, only this process. `guests` are the shells of wat's own terminal: wat started
+ * those, but what the person runs in them (a dev server, a watcher) is theirs, listed and
+ * stoppable like any other program of theirs.
  */
-export async function ownProcesses(own?: number): Promise<Set<number>> {
+export async function ownProcesses(own?: number, guests: readonly number[] = []): Promise<Set<number>> {
   if (!own) return new Set([process.pid]);
   const r = await run("ps", ["-axo", "pid=,ppid="], { timeout: 4_000 });
-  return descendants(r.ok ? parseTree(r.stdout) : new Map(), own);
+  return ownOf(r.ok ? parseTree(r.stdout) : new Map(), own, guests);
 }
 
 /** Programs a dev server runs as (the first word of its command, without its folder). */
@@ -182,8 +191,8 @@ export function isDevServer(p: Pick<PortInfo, "command" | "cwd" | "isDocker">, h
   return !SYSTEM_DIR.test(cwd);
 }
 
-export async function portsList(home: string = os.homedir(), self?: number): Promise<ToolOutput<"ports_list">> {
-  const [r, own] = await Promise.all([run("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pcnuL"], { timeout: 8_000 }), ownProcesses(self)]);
+export async function portsList(home: string = os.homedir(), self?: number, guests: readonly number[] = []): Promise<ToolOutput<"ports_list">> {
+  const [r, own] = await Promise.all([run("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pcnuL"], { timeout: 8_000 }), ownProcesses(self, guests)]);
   if (r.missing) throw new Error("lsof is not installed, so ports can't be inspected");
   const uid = myUid();
   const byPort = new Map<number, LsofListener>();
@@ -272,13 +281,13 @@ async function isZombieOrGone(pid: number): Promise<boolean> {
   return !r.ok || stat === "" || stat.startsWith("Z");
 }
 
-export async function processKill(args: { pid: number; signal?: "SIGTERM" | "SIGKILL" }, self?: number): Promise<ToolOutput<"process_kill">> {
+export async function processKill(args: { pid: number; signal?: "SIGTERM" | "SIGKILL" }, self?: number, guests: readonly number[] = []): Promise<ToolOutput<"process_kill">> {
   const { pid } = args;
   const signal = args.signal === "SIGKILL" ? "SIGKILL" : "SIGTERM";
   const no = (message: string, stillRunning = true) => ({ ok: false, pid, signal, stillRunning, message });
 
   if (!Number.isInteger(pid) || pid <= 1) return no("Refusing to stop pid 0 or 1.");
-  if (pid === process.pid || pid === process.ppid || (await ownProcesses(self)).has(pid)) return no("Refusing to stop wat itself.");
+  if (pid === process.pid || pid === process.ppid || (await ownProcesses(self, guests)).has(pid)) return no("Refusing to stop wat itself.");
   const uid = myUid();
   if (uid < 0) return no("Stopping processes is not supported on this platform.");
 

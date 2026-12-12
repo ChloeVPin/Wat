@@ -34,6 +34,10 @@ contextBridge.exposeInMainWorld("watTerm", {
   onAlert: (cb: (id: string, alert: { title: string }) => void) => on("term:alert", cb),
   /** bring this tab to the front (its finished command's notification was clicked) */
   onFront: (cb: (id: string) => void) => on("term:front", cb),
+  /** what the tabs have running (dev servers, watchers, containers), whenever that changes */
+  onServices: (cb: (chips: unknown[]) => void) => on("term:services", cb),
+  /** a button on a service's chip: wat names nothing but the chip and the button */
+  service: (id: string, action: "open" | "stop" | "restart" | "dismiss" | "fix") => ipcRenderer.send("term:service", id, action),
   /** a key the app's menu would otherwise take (macOS: Cmd+W closes a tab) */
   onKey: (cb: (key: string) => void) => on("term:key", cb),
   write: (id: string, data: string) => ipcRenderer.send("term:write", id, data),
