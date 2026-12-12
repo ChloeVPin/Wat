@@ -159,8 +159,10 @@ jobs:
           for a in arm64 x64; do ls -l apps/panel/dist/wat-*-mac-$a.dmg apps/panel/dist/wat-*-mac-$a.zip; done
 
       # The terminal's pty is the one native module: each app carries the binary for its own
-      # architecture, unpacked from the asar with its spawn-helper, and the shell scripts as files.
-      # Then a real shell through it, on the app's own runtime.
+      # architecture, unpacked from the asar with its spawn-helper (executable, and found where
+      # node-pty will look for it), and the shell scripts as files. Then a real shell through it, on
+      # the app's own runtime; when that fails, the helper it tried and that file's mode are printed.
+      # (The app itself loads the pty from inside app.asar: the next step starts shells that way.)
       - name: Check the terminal's pty in the macOS package
         if: matrix.target == 'mac'
         run: |
@@ -170,19 +172,44 @@ jobs:
             res="apps/panel/dist/$dir/wat.app/Contents/Resources"
             pty="$res/app.asar.unpacked/out/native/node-pty"
             lipo -archs "$pty/prebuilds/darwin-$a/pty.node" | grep -qw "$cpu"
+            ls -l "$pty/prebuilds/darwin-$a/spawn-helper"
             test -x "$pty/prebuilds/darwin-$a/spawn-helper"
+            lipo -archs "$pty/prebuilds/darwin-$a/spawn-helper" | grep -qw "$cpu"
             test "$(ls "$pty/prebuilds" | wc -l | tr -d ' ')" = 1
+            grep -qF 'app\.asar(?!\.unpacked)' "$pty/lib/unixTerminal.js"
             for f in wat.zsh wat.bash wat.fish zsh/.zshenv; do test -f "$res/shell/$f"; done
           done
           app="apps/panel/dist/mac-arm64/wat.app"
           [ "$(uname -m)" = arm64 ] || app="apps/panel/dist/mac/wat.app"
           ELECTRON_RUN_AS_NODE=1 "$app/Contents/MacOS/wat" -e '
-            const pty = require(process.argv[1] + "/Contents/Resources/app.asar.unpacked/out/native/node-pty");
-            const p = pty.spawn("/bin/zsh", ["-f", "-c", "echo pty-$((6 * 7))"], { name: "xterm-256color", cols: 80, rows: 24 });
+            const fs = require("fs"), path = require("path");
+            const root = process.argv[1] + "/Contents/Resources/app.asar.unpacked/out/native/node-pty";
+            const tell = (why) => {
+              console.error(why);
+              // what node-pty does to find its helper (lib/utils.js, lib/unixTerminal.js), step by step
+              const lib = path.join(root, "lib");
+              for (const d of ["build/Release", "build/Debug", `prebuilds/${process.platform}-${process.arch}`]) {
+                const helper = path.resolve(lib, `../${d}//spawn-helper`).replace(/app\.asar(?!\.unpacked)/, "app.asar.unpacked");
+                try {
+                  const st = fs.statSync(helper);
+                  console.error(`helper ${helper}: mode ${(st.mode & 0o777).toString(8)}, ${st.size} bytes, pty.node ${fs.existsSync(path.join(path.dirname(helper), "pty.node")) ? "beside it" : "missing"}`);
+                } catch (e) {
+                  console.error(`helper ${helper}: ${e.code || e}`);
+                }
+              }
+              console.error(fs.readFileSync(path.join(lib, "unixTerminal.js"), "utf8").split("\n").filter((l) => /helperPath\s*=/.test(l)).join("\n"));
+              process.exit(1);
+            };
+            let p;
+            try {
+              p = require(root).spawn("/bin/zsh", ["-f", "-c", "echo pty-$((6 * 7))"], { name: "xterm-256color", cols: 80, rows: 24 });
+            } catch (e) {
+              tell(`no shell through the pty: ${e && e.message || e}`);
+            }
             let out = "";
             p.onData((d) => (out += d));
-            p.onExit(({ exitCode }) => { console.log(out.trim()); process.exit(out.includes("pty-42") && exitCode === 0 ? 0 : 1); });
-            setTimeout(() => { console.error("no answer from the pty"); process.exit(1); }, 15000);
+            p.onExit(({ exitCode }) => { console.log(out.trim()); if (!(out.includes("pty-42") && exitCode === 0)) tell(`the shell said ${JSON.stringify(out)} and exited ${exitCode}`); process.exit(0); });
+            setTimeout(() => tell("no answer from the pty"), 15000);
           ' "$PWD/$app"
 
       # The packaged Mac app at work, from the zip as a user unpacks it: the same check as Linux's (the
@@ -190,7 +217,7 @@ jobs:
       # `wat`, `wat` starting the app through Launch Services, the out-of-date command offered), with
       # screenshots of the panel and of the whole screen (menu bar, docking, vibrancy) in light and dark.
       - name: Tools for the macOS check
-        if: matrix.target == 'mac'
+        if: ${{ !cancelled() && matrix.target == 'mac' }}
         run: brew install tmux
 
       - name: Check the macOS app at work

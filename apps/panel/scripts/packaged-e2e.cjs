@@ -385,11 +385,30 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
     if (termReady) {
       await page.keyboard.press("Escape").catch(() => {}); // the floating panel, out of the way
       await sleep(600);
+      const focusTerm = () => term.evaluate(() => window.__watTerm.term.focus());
       const key = async (line) => {
-        await term.locator(".xterm-helper-textarea").focus();
+        await focusTerm();
         await term.keyboard.type(line, { delay: 4 });
         await term.keyboard.press("Enter");
       };
+      // Typed only once the shell is at its first prompt: until then its startup files are running,
+      // and one of them may be asking something. Ubuntu's /etc/zsh/zshrc runs compinit, which asks
+      // about completion directories others can write to (as on GitHub's runner) and takes the next
+      // key as its answer; that is the system's question, answered as its user would.
+      const termLast = async () => (await termText()).trimEnd().split("\n").pop() ?? "";
+      let compinitNoted = false;
+      const shellReady = async () => {
+        await until(async () => (await termData("watPrompt")) === "1" || /\[n\]\?\s*$/.test(await termLast()), 15000);
+        if (/\[n\]\?\s*$/.test(await termLast())) {
+          if (!compinitNoted) note("this machine's zsh asked about insecure completion directories in wat's terminal too (its own compinit, not wat's): answered y");
+          compinitNoted = true;
+          await focusTerm();
+          await term.keyboard.type("y");
+        }
+        return until(async () => (await termData("watPrompt")) === "1", 15000);
+      };
+      const atPrompt = await shellReady();
+      check("wat's terminal is at the shell's first prompt before anything is typed", !!atPrompt, atPrompt ? "" : (await termText()).trim().split("\n").slice(-3).join(" / "));
       await key("cd ~/code/site && echo shell-$((6 * 7))");
       const answered = await until(async () => /shell-42/.test(await termText()), 10000);
       check("the terminal's shell runs what is typed", !!answered, (await termText()).trim().split("\n").slice(-2).join(" / "));
@@ -428,7 +447,11 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
     // ── The app isn't running: the packaged `wat` starts it (WAT_APP) ──
     await first.browser.close().catch(() => {});
     await stop(app.pid);
-    check("the app quits", !alive(app.pid));
+    // With its shells still open: each is ended before the app's own teardown, so the pty's native
+    // side has nothing left to report into a runtime that is going away (which aborts the process).
+    const crashed = /Napi::Error|terminate called/.test(appLog);
+    const quitCode = app.exitCode;
+    check("the app quits, cleanly, with its terminal's shells open", !alive(app.pid) && !crashed && (appImage || quitCode === 0), `exit ${quitCode ?? app.signalCode ?? "?"}${crashed ? `: ${appLog.split("\n").filter((l) => /Napi|terminate/.test(l)).join(" / ")}` : ""}`);
     app = null;
     if (ROOT_USER && !MAC) note("as root, the app can't start without --no-sandbox, which only a launcher by hand passes: skipping the cold start");
     else {

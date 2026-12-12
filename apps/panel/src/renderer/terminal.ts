@@ -160,6 +160,7 @@ function reflect() {
   d.watLastCommand = t.lastCommand;
   d.watLastExit = t.lastExit === null ? "" : String(t.lastExit);
   d.watCaught = t.lastCaught ?? "";
+  d.watPrompt = t.prompt ? "1" : "";
 }
 
 /** The strip is drawn again from the tabs; main hears their order and titles (for the next launch). */
@@ -297,8 +298,12 @@ function makeTab(remembered = ""): Tab {
   term.parser.registerOscHandler(133, (data) => {
     const [kind, ...rest] = data.split(";");
     if (!t.session || !rest.includes(`aid=${t.session.nonce}`)) return false;
-    if (kind === "A") t.prompt = term.registerMarker(0);
-    else if (kind === "C") {
+    if (kind === "A") {
+      const first = !t.prompt;
+      t.prompt = term.registerMarker(0);
+      // (the shell has read its startup files and is at its first prompt: what is typed now is typed there)
+      if (first && t === active) reflect();
+    } else if (kind === "C") {
       const marker = term.registerMarker(0);
       if (marker) t.regions.push({ marker, cwd: t.dir || t.cwd });
       if (t.regions.length > 300) t.regions.shift()?.marker.dispose();

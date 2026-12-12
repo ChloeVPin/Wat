@@ -30,7 +30,7 @@ import { worthCatching } from "./terminal/catch";
 import { isWatLine, pipedInto, type CommandEntry, type CommandLog, type LogEvent } from "./terminal/log";
 import { terminalPrefs, withTerminalPrefs } from "./terminal/prefs";
 import { sameTty, type TermSession } from "./terminal/session";
-import { closeDock, dockContents, dockFocused, dockOpen, hideTerminal, initTerminal, openDock, sendToDock, sendToTerminal, sessionOfCommand, showTerminal, shownSession, terminalFocused, terminalSession, terminalVisible, terminalWindow } from "./terminal/window";
+import { closeDock, dockContents, dockFocused, dockOpen, endTerminals, hideTerminal, initTerminal, openDock, sendToDock, sendToTerminal, sessionOfCommand, showTerminal, shownSession, terminalFocused, terminalSession, terminalVisible, terminalWindow, terminalsLiving } from "./terminal/window";
 
 const WAT_HOME = process.env.WAT_HOME || path.join(os.homedir(), ".wat");
 const RUNTIME = path.join(WAT_HOME, "runtime.json");
@@ -925,6 +925,17 @@ else {
   });
   app.on("window-all-closed", () => {
     /* keep running in the background; the CLI, the tray and the hotkey bring wat back */
+  });
+  // Quitting with shells open: they are ended first, and the app quits once each is gone (see
+  // endTerminals). However the quit was asked for: the tray, Cmd+Q, a signal, a log-out.
+  let shellsEnded = false;
+  app.on("before-quit", (e) => {
+    if (shellsEnded || !terminalsLiving()) return;
+    e.preventDefault();
+    void endTerminals().catch(() => {}).then(() => {
+      shellsEnded = true;
+      app.quit();
+    });
   });
   app.on("will-quit", () => {
     globalShortcut.unregisterAll();

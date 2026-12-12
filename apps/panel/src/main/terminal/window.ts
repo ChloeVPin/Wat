@@ -130,6 +130,8 @@ let savingTabs: NodeJS.Timeout | null = null;
 function saveTabs(now = false) {
   if (savingTabs) clearTimeout(savingTabs);
   savingTabs = null;
+  // (the app is quitting and its shells are being ended: what was open is already written down)
+  if (ending) return;
   const write = () => {
     savingTabs = null;
     if (!host) return;
@@ -448,6 +450,29 @@ export function sessionOfCommand(commandId: string): { session: TermSession; ent
 }
 export const shownSession = (): TermSession | null => shown;
 
+/** Every shell that has not been heard to exit yet, whether or not its window is still there. */
+const living = new Set<TermSession>();
+let ending = false;
+export const terminalsLiving = () => living.size;
+/**
+ * The app is about to quit: what is open is written down for next time, then every shell is ended
+ * and waited for. The pty's native side reports each exit back into JavaScript from a thread of its
+ * own, and one that lands while the app is being torn down brings the whole process down with an
+ * error instead of a clean exit; so no shell is left to end during the teardown.
+ */
+export async function endTerminals(): Promise<void> {
+  if (terminalWindow()) {
+    saveState(true);
+    saveTabs(true);
+  }
+  ending = true;
+  const all = [...living];
+  for (const s of all) retired.add(s.id);
+  await Promise.all(all.map((s) => s.end()));
+  // (one turn more: the exit of each has now been delivered and handled)
+  await new Promise((r) => setImmediate(r));
+}
+
 /** A page that loads (again): the shells an earlier load of it started are ended, and it starts over. */
 function init() {
   for (const s of sessions.values()) (retired.add(s.id), s.kill());
@@ -483,6 +508,7 @@ function start(wc: WebContents, size: { cols?: unknown; rows?: unknown }, opts: 
         send("term:command", s.id, { ...more, type: ev.type, id: ev.entry.id, exit: ev.entry.exitCode, command: ev.entry.command.slice(0, 200) });
       },
       exit: (code) => {
+        living.delete(s);
         if (retired.delete(s.id)) return;
         sessions.delete(s.id);
         titles.delete(s.id);
@@ -500,6 +526,7 @@ function start(wc: WebContents, size: { cols?: unknown; rows?: unknown }, opts: 
     },
   });
   sessions.set(s.id, s);
+  living.add(s);
   if (remembered) titles.set(s.id, remembered.title);
   shown ??= s;
   saveTabs();
@@ -610,7 +637,7 @@ export function initTerminal(h: Host) {
 
 /** For the checks (evals/electron-e2e.cjs): what the terminal's logs hold. */
 (globalThis as { __watTerminal?: unknown }).__watTerminal = {
-  sessions: () => openTabs().map((s) => ({ id: s.id, tty: s.tty, kind: s.kind, cwd: s.log.cwd, busy: s.log.busy, entries: s.log.entries(), active: s === shown, title: titles.get(s.id) ?? "" })),
+  sessions: () => openTabs().map((s) => ({ id: s.id, pid: s.pid, tty: s.tty, kind: s.kind, cwd: s.log.cwd, busy: s.log.busy, entries: s.log.entries(), active: s === shown, title: titles.get(s.id) ?? "" })),
   tabsFile: () => (host ? tabsFile() : null),
   opened: () => lastOpened,
   dock: () => ({ open, bounds: view && open ? view.getBounds() : null, window: terminalWindow()?.getBounds() ?? null, content: terminalWindow()?.getContentBounds() ?? null }),

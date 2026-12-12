@@ -7,13 +7,25 @@
  * rerun (see `typeLine`). Nothing a model writes reaches it.
  */
 import crypto from "node:crypto";
+import path from "node:path";
 import type * as Pty from "node-pty";
 import { CommandLog, type LogEvent } from "./log";
+import { helperPaths, makeRunnable } from "./pty-helper";
 import { shellStart, type ShellKind } from "./shells";
 
 // The pty is a native module (node-pty), loaded when the first terminal opens: an app that only
 // ever answers `wat` from another terminal never loads it.
-const nodePty = (): typeof Pty => require("node-pty") as typeof Pty;
+let loaded: typeof Pty | null = null;
+function nodePty(): typeof Pty {
+  if (loaded) return loaded;
+  // (on a Mac every shell starts through node-pty's helper, which a plain install leaves unrunnable: pty-helper.ts)
+  try {
+    makeRunnable(helperPaths(path.dirname(path.dirname(require.resolve("node-pty")))));
+  } catch {
+    /* node-pty says what is wrong below */
+  }
+  return (loaded = require("node-pty") as typeof Pty);
+}
 
 /** Printed but not yet drawn by the window: above this the shell's output is paused, below `LOW` it resumes. */
 const HIGH = 2 * 1024 * 1024;
@@ -44,6 +56,11 @@ export type TermSession = {
   /** Type one command line and Enter at the prompt. False (and nothing typed) while a command is running. */
   typeLine(line: string): boolean;
   kill(): void;
+  /**
+   * End the shell and wait until it is gone and that has been heard here: hung up, then killed
+   * if it holds on. Resolves either way (after `ms` at the latest), and never rejects.
+   */
+  end(ms?: number): Promise<void>;
 };
 
 export function startSession(o: {
@@ -79,9 +96,13 @@ export function startSession(o: {
     buf = "";
     unacked += chunk.length;
     o.sink.data(chunk);
-    if (!paused && unacked > HIGH) {
+    if (!paused && alive && unacked > HIGH) {
       paused = true;
-      p.pause();
+      try {
+        p.pause();
+      } catch {
+        paused = false;
+      }
     }
   };
   p.onData((d) => {
@@ -94,11 +115,25 @@ export function startSession(o: {
     } else if (buf.length > 64 * 1024) flush();
     else timer ??= setTimeout(flush, 4);
   });
+  const gone: (() => void)[] = [];
   p.onExit(({ exitCode, signal }) => {
+    if (!alive) return;
     alive = false;
-    flush();
-    o.sink.exit(exitCode, signal);
+    try {
+      flush();
+      o.sink.exit(exitCode, signal);
+    } finally {
+      for (const f of gone.splice(0)) f();
+    }
   });
+  const signal = (sig: NodeJS.Signals) => {
+    if (!alive) return;
+    try {
+      process.kill(p.pid, sig);
+    } catch {
+      /* already gone */
+    }
+  };
   const ptyName = (p as unknown as { ptsName?: string; _pty?: string }).ptsName ?? (p as unknown as { _pty?: string })._pty;
   return {
     id, nonce, kind: start.kind, shell: o.shell, log, pid: p.pid,
@@ -107,7 +142,12 @@ export function startSession(o: {
       return alive;
     },
     write(data) {
-      if (alive && typeof data === "string" && data.length <= 1_000_000) p.write(data);
+      if (!alive || typeof data !== "string" || data.length > 1_000_000) return;
+      try {
+        p.write(data);
+      } catch {
+        /* the shell went away between the check and the call */
+      }
     },
     resize(c, r) {
       if (!alive) return;
@@ -122,23 +162,41 @@ export function startSession(o: {
       unacked = Math.max(0, unacked - chars);
       if (paused && unacked < LOW) {
         paused = false;
-        if (alive) p.resume();
+        try {
+          if (alive) p.resume();
+        } catch {
+          /* gone */
+        }
       }
     },
     typeLine(line) {
       if (!alive || log.busy || !line.trim() || /[\0\r\n\x1b]/.test(line)) return false;
       // Something half-typed at the prompt would run glued to the command: clear the line first
       // (Ctrl+E, Ctrl+U), as the person would.
-      p.write(`${log.typing ? "\x05\x15" : ""}${line}\r`);
+      try {
+        p.write(`${log.typing ? "\x05\x15" : ""}${line}\r`);
+      } catch {
+        return false;
+      }
       return true;
     },
     kill() {
-      if (!alive) return;
-      try {
-        p.kill();
-      } catch {
-        /* already gone */
-      }
+      signal("SIGHUP");
+    },
+    end(ms = 1500) {
+      if (!alive) return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        // (a shell that ignores the hang-up, or is stuck, is killed; and nothing waits on it for ever)
+        const hard = setTimeout(() => signal("SIGKILL"), Math.min(400, ms / 2));
+        const late = setTimeout(done, ms);
+        function done() {
+          clearTimeout(hard);
+          clearTimeout(late);
+          resolve();
+        }
+        gone.push(done);
+        signal("SIGHUP");
+      });
     },
   };
 }

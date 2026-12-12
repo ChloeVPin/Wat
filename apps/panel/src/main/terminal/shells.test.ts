@@ -8,6 +8,10 @@ import * as pty from "node-pty";
 import { CommandLog, type CommandEntry } from "./log";
 import { shellKind, shellStart, startDir, terminalEnv, userShell } from "./shells";
 
+import { helperPaths, makeRunnable } from "./pty-helper";
+
+// (a Mac starts each shell through node-pty's helper, which an install leaves without its execute bit)
+makeRunnable(helperPaths(path.dirname(path.dirname(require.resolve("node-pty")))));
 const SCRIPTS = path.resolve(__dirname, "../../shell");
 const which = (bin: string) => spawnSync("sh", ["-c", `command -v ${bin}`], { encoding: "utf8" }).stdout.trim();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -200,10 +204,15 @@ async function session(sh: Shell, o: { and?: string; fromRc: string; spaced?: bo
 }
 
 const ZSH = which("zsh");
+// Debian's and Ubuntu's /etc/zsh/zshrc runs compinit for everyone, and compinit, finding a folder
+// of completions that others can write to (as on CI runners), stops to ask "Ignore insecure
+// directories and continue [y] or abort compinit [n]?" and takes the next key typed as its answer.
+// That is the system's question, not something these tests are about: this is its documented off switch.
+const NO_COMPINIT = "skip_global_compinit=1\n";
 test("zsh: the user's files run, and every command is logged", { skip: !ZSH && "no zsh here" }, async () => {
   const home = path.join(tmp, "zsh");
   fs.mkdirSync(home);
-  fs.writeFileSync(path.join(home, ".zshenv"), "export FROM_ZSHENV=yes\n");
+  fs.writeFileSync(path.join(home, ".zshenv"), `${NO_COMPINIT}export FROM_ZSHENV=yes\n`);
   fs.writeFileSync(path.join(home, ".zshrc"), "PS1='%~ %# '\nexport FROM_ZSHRC=$FROM_ZSHENV\nprecmd() { true }\nunsetopt nomatch 2>/dev/null; setopt nomatch\n");
   const sh = start(ZSH, home);
   try {
@@ -222,6 +231,7 @@ test("zsh: a ZDOTDIR of the user's own is kept, and its files are the ones read"
   fs.mkdirSync(zd, { recursive: true });
   fs.writeFileSync(path.join(home, ".zshrc"), "export WRONG=1\n");
   fs.writeFileSync(path.join(zd, ".zshrc"), "PS1='> '\nexport FROM_ZD=yes\n");
+  fs.writeFileSync(path.join(zd, ".zshenv"), NO_COMPINIT);
   const sh = start(ZSH, home, "darwin", { ZDOTDIR: zd });
   try {
     await sh.idle();

@@ -772,7 +772,7 @@ const portOpen = (port) =>
       fs.writeFileSync(path.join(tWat, "terminal.json"), JSON.stringify({ bounds: { x: 40, y: 40, width: 720, height: 520 }, cwd: site }));
       const tEnv = { ...env, HOME: tHome, XDG_DATA_HOME: path.join(tHome, ".local/share"), WAT_HOME: tWat, WAT_ROOTS: tHome, SHELL: "/bin/bash", WAT_NO_MOTION: "1", WAT_BASE_URL: `http://127.0.0.1:${mockPort}/v1`, WAT_API_KEY: "mock", WAT_MODEL: "mock" };
       delete tEnv.TMUX; delete tEnv.TMUX_PANE;
-      app = await launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox", "--terminal"], env: tEnv });
+      app = await launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox", "--terminal", `--user-data-dir=${path.join(tmp, "term-userdata")}`], env: tEnv });
       try {
         let term;
         for (let i = 0; i < 150 && !term; i++) { term = app.windows().find((w) => w.url().endsWith("terminal.html")); if (!term) await sleep(100); }
@@ -781,11 +781,16 @@ const portOpen = (port) =>
         const state = () => app.evaluate(() => ({ sessions: globalThis.__watTerminal.sessions(), dock: globalThis.__watTerminal.dock() }));
         const screen = () => term.evaluate(() => window.__watTerm.text());
         const key = async (line) => { await term.locator(".xterm-helper-textarea").focus(); await term.keyboard.type(line, { delay: 4 }); await term.keyboard.press("Enter"); };
-        const wins = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ title: w.getTitle(), visible: w.isVisible(), top: w.isAlwaysOnTop(), width: w.getBounds().width })));
-        await key("echo rc=$FROM_MY_RC here=$PWD");
-        for (let i = 0; i < 50 && !/rc=yes/.test(await screen()); i++) await sleep(100);
+        const wins = () => app.evaluate(({ BrowserWindow, screen }) => BrowserWindow.getAllWindows().map((w) => ({ title: w.getTitle(), visible: w.isVisible(), top: w.isAlwaysOnTop(), x: w.getBounds().x, width: w.getBounds().width, work: screen.getDisplayMatching(w.getBounds()).workArea })));
+        // (typed once the shell is at its first prompt: its startup files have been read)
+        await term.waitForFunction(() => document.documentElement.dataset.watPrompt === "1", null, { timeout: 15000 }).catch(() => {});
+        const hello = "echo rc=$FROM_MY_RC here=$PWD";
+        await key(hello);
+        // Read from the session's log, not the screen: a long folder (a Mac's temp dir) wraps there.
+        let said;
+        for (let i = 0; i < 100 && !said; i++) { said = (await state()).sessions[0]?.entries.find((e) => e.command === hello && e.exitCode !== null); if (!said) await sleep(100); }
         const s0 = (await state()).sessions[0];
-        check("--terminal opens wat's terminal: the user's bash, its own rc, in the folder it was last in", s0?.kind === "bash" && (await screen()).includes(`rc=yes here=${site}`) && s0.cwd === site, `${s0?.kind} in ${s0?.cwd}`);
+        check("--terminal opens wat's terminal: the user's bash, its own rc, in the folder it was last in", s0?.kind === "bash" && said?.output === `rc=yes here=${site}` && s0.cwd === site, `${s0?.kind} in ${s0?.cwd}, said ${JSON.stringify(said?.output ?? (await screen()).trim().split("\n").slice(-3).join(" / "))}`);
         const serve = "node serve.js";
         await key(serve);
         let failed;
@@ -805,8 +810,16 @@ const portOpen = (port) =>
         const drawn = await dock.evaluate(() => document.body.innerText);
         const after = await wins();
         const st = await state();
-        const grew = (after.find((w) => !w.top && w.visible)?.width ?? 0) - (before.find((w) => !w.top && w.visible)?.width ?? 0);
-        check("wat typed in the terminal opens the panel in that window, beside the terminal", /wat → panel/.test(await screen()) && st.dock.open && grew >= 340 && st.dock.bounds.x + st.dock.bounds.width === st.dock.content.width, `window +${grew} px, panel ${JSON.stringify(st.dock.bounds)}`);
+        // The rule (terminal/geometry.ts): the window grows by the panel's 440 px, to the right and
+        // then, where the screen ends, to the left; on a screen with room for neither the terminal
+        // gives up the rest, down to 300 px. The panel is whole, inside the window, on its right edge.
+        const w0 = before.find((w) => !w.top && w.visible), w1 = after.find((w) => !w.top && w.visible);
+        const grew = (w1?.width ?? 0) - (w0?.width ?? 0);
+        const room = w0 ? Math.max(0, w0.work.x + w0.work.width - (w0.x + w0.width)) + Math.max(0, w0.x - w0.work.x) : 0;
+        const fits = Math.abs(grew - Math.min(440, room)) <= 2;
+        const pb = st.dock.bounds;
+        const whole = !!pb && pb.x + pb.width === st.dock.content.width && pb.x >= 300 && pb.width === Math.max(340, Math.min(440, st.dock.content.width - 300)) && !!w1 && w1.x >= w1.work.x - 2 && w1.x + w1.width <= w1.work.x + w1.work.width + 2;
+        check("wat typed in the terminal opens the panel in that window, beside the terminal", /wat → panel/.test(await screen()) && st.dock.open && fits && whole, `window +${grew} px of ${Math.min(440, room)} the screen has room for, panel ${JSON.stringify(pb)} in ${st.dock.content.width}`);
         check("the floating panel stays away", !after.some((w) => w.top && w.visible), JSON.stringify(after));
         check("the screen is drawn from the terminal's log: the command, its exit code, who holds the port", drawn.includes("node serve.js") && /exit 1/.test(drawn) && new RegExp(`Port ${tPort}`).test(drawn) && drawn.includes("old-docs"), drawn.replace(/\s+/g, " ").slice(0, 120));
         const reach = { dock: await dock.evaluate(() => ({ pty: "watTerm" in window, panel: "wat" in window })), term: await term.evaluate(() => ({ pty: "watTerm" in window, panel: "wat" in window })) };

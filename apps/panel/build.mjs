@@ -88,6 +88,17 @@ function copyPty() {
   for (const f of fs.readdirSync(path.join(from, "lib"))) {
     if (f.endsWith(".js") && !f.endsWith(".test.js")) fs.copyFileSync(path.join(from, "lib", f), path.join(to, "lib", f));
   }
+  // node-pty works out where its macOS helper is from its own folder, and, for a packaged app,
+  // rewrites "app.asar" in that path to "app.asar.unpacked" with a plain replace: loaded from the
+  // unpacked folder itself, the path comes out as "app.asar.unpacked.unpacked" and no shell starts
+  // ("posix_spawnp failed"). The copy that ships rewrites only a path that is still inside the archive.
+  const unix = path.join(to, "lib/unixTerminal.js");
+  const before = fs.readFileSync(unix, "utf8");
+  const patched = before
+    .replace("helperPath.replace('app.asar', 'app.asar.unpacked')", "helperPath.replace(/app\\.asar(?!\\.unpacked)/, 'app.asar.unpacked')")
+    .replace("helperPath.replace('node_modules.asar', 'node_modules.asar.unpacked')", "helperPath.replace(/node_modules\\.asar(?!\\.unpacked)/, 'node_modules.asar.unpacked')");
+  if (!patched.includes("/app\\.asar(?!\\.unpacked)/") || !patched.includes("/node_modules\\.asar(?!\\.unpacked)/")) throw new Error("node-pty's unixTerminal.js no longer has the helper path lines build.mjs rewrites: look at copyPty");
+  fs.writeFileSync(unix, patched);
   // What node-pty itself looks for, in its order: a build on this machine (Linux builds it at
   // install), else the binaries it ships. On a Mac both of its shipped ones go in, so one build
   // makes the arm64 and the x64 app.
