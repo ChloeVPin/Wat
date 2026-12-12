@@ -117,6 +117,7 @@ export function HeroFilm() {
             className="sound-btn"
             onClick={toggleSound}
             aria-pressed={withSound}
+            aria-label={withSound ? "Mute" : "Play with sound"}
           >
             <svg
               viewBox="0 0 24 24"
@@ -137,7 +138,7 @@ export function HeroFilm() {
                 <path d="m16.5 9 5 5m0-5-5 5" />
               )}
             </svg>
-            {withSound ? "Mute" : "Play with sound"}
+            <span className="sound-label">{withSound ? "Mute" : "Play with sound"}</span>
           </button>
         </div>
       </div>

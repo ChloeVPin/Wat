@@ -776,6 +776,92 @@ button {
   }
 }
 
+/* Phones: one column of equal buttons, the browser demo first (a phone can't run the Mac app),
+   a calmer intro, tighter gaps, and an icon-only sound button that doesn't cover the film. */
+@media (max-width: 560px) {
+  .stage-wrap {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .sound-btn {
+    right: 8px;
+    bottom: 8px;
+    width: 32px;
+    min-height: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .sound-label {
+    display: none;
+  }
+
+  .intro {
+    margin-top: 64px;
+    padding: 0 28px;
+    font-size: 19px;
+    line-height: 26px;
+    letter-spacing: -0.4px;
+  }
+
+  .download-section {
+    margin-top: 32px;
+  }
+
+  .pill-row {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    max-width: 320px;
+    gap: 10px;
+  }
+
+  .pill-row .pill {
+    justify-content: center;
+    padding: 5px 20px;
+  }
+
+  .pill-row .pill:first-child {
+    order: 2;
+  }
+
+  .pill-row .pill:last-child {
+    order: 1;
+  }
+
+  .intel-link {
+    order: 3;
+    align-self: center;
+    margin-top: 2px;
+    font-size: 13px;
+  }
+
+  .download-note {
+    max-width: 300px;
+    margin-top: 14px;
+  }
+
+  .how-section,
+  .safety-section {
+    margin-top: 96px;
+  }
+
+  .closing-section {
+    margin: 112px auto 96px;
+  }
+
+  .closing-section .statement-heading {
+    font-size: 34px;
+    line-height: 36px;
+  }
+
+  .footer-nav a {
+    font-size: 24px;
+    line-height: 38px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

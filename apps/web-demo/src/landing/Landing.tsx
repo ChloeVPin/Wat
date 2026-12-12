@@ -93,7 +93,7 @@ export function Landing() {
         <div className="pill-row">
           <Pill href={MAC_ARM} icon={<DownloadIcon />} label="Download for Mac" />
           <a className="intel-link" href={MAC_INTEL}>
-            Intel
+            Intel Mac
           </a>
           <Pill
             href="/demo"
