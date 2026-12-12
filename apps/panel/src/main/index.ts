@@ -25,10 +25,11 @@ import { trustSystemCAs } from "./trust";
 import { writePrivate } from "./private-file";
 import { firstErrorLine } from "@wat/tools/practice";
 import { redactCommand } from "@wat/tools/redact";
-import { isWatLine, pipedInto, type CommandLog } from "./terminal/log";
+import { worthCatching } from "./terminal/catch";
+import { isWatLine, pipedInto, type CommandEntry, type CommandLog, type LogEvent } from "./terminal/log";
 import { terminalPrefs, withTerminalPrefs } from "./terminal/prefs";
 import { sameTty, type TermSession } from "./terminal/session";
-import { closeDock, dockContents, dockFocused, dockOpen, hideTerminal, initTerminal, openDock, sendToDock, sessionOfCommand, showTerminal, shownSession, terminalFocused, terminalSession, terminalVisible, terminalWindow } from "./terminal/window";
+import { closeDock, dockContents, dockFocused, dockOpen, hideTerminal, initTerminal, openDock, sendToDock, sendToTerminal, sessionOfCommand, showTerminal, shownSession, terminalFocused, terminalSession, terminalVisible, terminalWindow } from "./terminal/window";
 
 const WAT_HOME = process.env.WAT_HOME || path.join(os.homedir(), ".wat");
 const RUNTIME = path.join(WAT_HOME, "runtime.json");
@@ -377,11 +378,11 @@ function startBridge() {
  * (`cmd 2>&1 | wat`) is the output instead, as from any terminal. The panel opens beside the
  * terminal and the keys stay in the terminal.
  */
-function terminalContext(s: TermSession, sent?: CliContext): CliContext {
+function terminalContext(s: TermSession, sent?: CliContext, about?: CommandEntry): CliContext {
   const here = { tty: s.tty, tmuxPane: null, term: "wat" };
-  const cwd = (typeof sent?.cwd === "string" && sent.cwd) || s.log.cwd || os.homedir();
+  const cwd = (typeof sent?.cwd === "string" && sent.cwd) || about?.cwd || s.log.cwd || os.homedir();
   const piped = sent?.outputSource === "pipe" && typeof sent.output === "string" && sent.output ? sent.output : null;
-  const last = s.log.last();
+  const last = about ?? s.log.last();
   const running = s.log.current();
   return piped
     ? { historyId: null, cmd: (running && pipedInto(running.command)) ?? null, exit: null, cwd, output: piped, outputSource: "pipe", ...here, at: new Date().toISOString() }
@@ -390,12 +391,98 @@ function terminalContext(s: TermSession, sent?: CliContext): CliContext {
       : { historyId: null, cmd: null, exit: null, cwd, output: null, outputSource: "none", ...here, at: new Date().toISOString() };
 }
 function askInTerminal(s: TermSession, question: string | null, sent: CliContext | undefined) {
+  // A bare `wat` after a failure wat already caught: its screen is drawn (or being drawn) behind
+  // the terminal, from this same context. Show that one instead of asking twice.
+  const last = s.log.last();
+  if (question === null && sent?.outputSource !== "pipe" && last && !!last.exitCode && !dockOpen() && drawnFor(last.id) && !handled.has(last.id)) {
+    clearNotice();
+    return openDock({ focus: false });
+  }
   lastCliOf.dock = terminalContext(s, sent);
   dockSession = s.id;
   clearNotice();
   openDock({ focus: false });
   sendToDock("wat:ask", { question });
 }
+
+/* ── Auto-catch ────────────────────────────────────────────────────────────────────────────────
+ * A command fails in wat's terminal (terminal/catch.ts says which failures count): a duck appears
+ * beside its prompt, and its fix screen is drawn at once in the window's panel, which stays
+ * hidden. The ask is the one a bare `wat` typed there would make: the same context from the same
+ * log entry, through the same stream below, to the same model. Nothing more is ever sent, and
+ * with "draw ahead" off (Settings) nothing is sent until the duck is opened.
+ *
+ * One drawing is kept: the most recent failure's. A command that starts while it is still being
+ * drawn cancels it (the screen would be about something already left behind); a finished one
+ * stays until the next failure replaces it. The duck, or its key, opens the panel on that screen
+ * if it is still the one drawn, and asks afresh otherwise.
+ */
+/** What the docked panel's page is showing: the stream that drew it, and the log entry a bare ask was about. */
+let dockDrawing: { stream: string; entry: string | null; done: boolean } | null = null;
+/** the failure wat last caught, per terminal session */
+const caughtIn = new Map<string, string>();
+let catching: NodeJS.Timeout | null = null;
+/** How many screens were asked for ahead of a `wat` (for the checks). */
+let drawnAhead = 0;
+const drawnFor = (entryId: string) => dockDrawing?.entry === entryId;
+const tellDuck = (entryId: string, state: "drawing" | "ready" | "idle") => {
+  const hit = sessionOfCommand(entryId);
+  if (hit) sendToTerminal("term:catch", hit.session.id, { id: entryId, state });
+};
+/** Stop a screen that is still being drawn behind the terminal, and take it off the hidden panel. */
+function cancelDrawing() {
+  if (catching) clearTimeout(catching);
+  catching = null;
+  const d = dockDrawing;
+  if (!d || d.done || dockOpen()) return;
+  dockDrawing = null;
+  streams.get(d.stream)?.abort();
+  sendToDock("wat:drop");
+  if (d.entry) tellDuck(d.entry, "idle");
+}
+/** A command started or ended in one of wat's terminals. What it returns goes to that terminal's page with the event. */
+function onTerminalCommand(s: TermSession, ev: Exclude<LogEvent, { type: "cwd" }>): Record<string, unknown> {
+  const entry = ev.entry;
+  if (ev.type === "start") {
+    if (!isWatLine(entry.command)) cancelDrawing();
+    return {};
+  }
+  const prefs = terminalPrefs(readConfig());
+  if (!prefs.autoCatch || !worthCatching(entry)) return {};
+  caughtIn.set(s.id, entry.id);
+  // Drawn ahead only where a bare `wat` would have a model to ask, and never over a panel that is open.
+  if (prefs.drawAhead && !dockOpen() && ai().resolve().kind !== "none") {
+    if (catching) clearTimeout(catching);
+    // (a moment first: lines pasted together each end in turn, and only the last is worth drawing)
+    catching = setTimeout(() => {
+      catching = null;
+      if (dockOpen() || caughtIn.get(s.id) !== entry.id || !terminalSession(s.id) || s.log.busy) return;
+      drawnAhead++;
+      lastCliOf.dock = terminalContext(s, undefined, entry);
+      dockSession = s.id;
+      dockDrawing = null;
+      sendToDock("wat:ask", { question: null });
+    }, 250);
+  }
+  return { caught: true };
+}
+/** The duck was clicked, or its key pressed: the panel opens on that failure's screen. */
+function openCaught(entryId: string): boolean {
+  const hit = sessionOfCommand(entryId);
+  if (!hit || hit.entry.running) return false;
+  clearNotice();
+  if (catching) clearTimeout(catching);
+  catching = null;
+  if (!(drawnFor(entryId) && !handled.has(entryId))) {
+    lastCliOf.dock = terminalContext(hit.session, undefined, hit.entry);
+    dockSession = hit.session.id;
+    dockDrawing = null;
+    sendToDock("wat:ask", { question: null });
+  }
+  openDock({ focus: true });
+  return true;
+}
+(globalThis as { __watCatch?: unknown }).__watCatch = () => ({ caught: Object.fromEntries(caughtIn), drawing: dockDrawing, drawnAhead });
 /** The docked panel asked on its own (opened from the tray, a question typed in it): the terminal beside it is the context. */
 function dockContext(): CliContext | null {
   if (lastCliOf.dock && dockSession && terminalSession(dockSession)) return lastCliOf.dock;
@@ -581,6 +668,14 @@ ipcMain.on("wat:stream", async (e, id: string, question: string | null) => {
   const send = (ev: unknown) => !e.sender.isDestroyed() && e.sender.send(`wat:stream:${id}`, ev);
   const ctl = new AbortController();
   streams.set(id, ctl);
+  // (which failure the docked panel's screen is about, when it is a bare ask: see Auto-catch)
+  const drawing: NonNullable<typeof dockDrawing> | null = surface === "dock" ? { stream: id, entry: question === null && lastCli?.historyId && !handled.has(lastCli.historyId) ? lastCli.historyId : null, done: false } : null;
+  if (drawing) {
+    // (the screen this one replaces is gone from the panel: its duck is a plain duck again)
+    if (dockDrawing?.entry && dockDrawing.entry !== drawing.entry) tellDuck(dockDrawing.entry, "idle");
+    dockDrawing = drawing;
+  }
+  if (drawing?.entry) tellDuck(drawing.entry, "drawing");
   try {
     const blank: CliContext = { historyId: null, cmd: null, exit: null, cwd: lastCli?.cwd ?? os.homedir(), output: null, outputSource: "none", tty: lastCli?.tty ?? null, tmuxPane: lastCli?.tmuxPane ?? null, term: lastCli?.term ?? null, at: new Date().toISOString() };
     const cli: CliContext = lastCli && !(question === null && lastCli.historyId && handled.has(lastCli.historyId)) ? lastCli : blank;
@@ -650,6 +745,11 @@ ipcMain.on("wat:stream", async (e, id: string, question: string | null) => {
     if (!ctl.signal.aborted) send({ type: "error", message: err instanceof Error ? err.message : String(err) });
   } finally {
     streams.delete(id);
+    if (drawing && dockDrawing === drawing) {
+      drawing.done = true;
+      if (drawing.entry) tellDuck(drawing.entry, ctl.signal.aborted ? "idle" : "ready");
+      if (ctl.signal.aborted) dockDrawing = null;
+    }
     send({ type: "end" });
   }
 });
@@ -722,6 +822,8 @@ else {
       watHome: WAT_HOME,
       userData: app.getPath("userData"),
       prefs: () => terminalPrefs(readConfig()),
+      onCommand: onTerminalCommand,
+      openCaught,
       onWindow: (open) => {
         if (process.platform !== "darwin") return;
         if (open) void app.dock?.show();

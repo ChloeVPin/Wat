@@ -10,6 +10,8 @@ type Bridge = SettingsBridge & {
   undo: UndoBridge;
   hide: () => void;
   onAsk: (cb: (req: { question: string | null }) => void) => () => void;
+  /** a screen drawn ahead that is no longer wanted */
+  onDrop?: (cb: () => void) => () => void;
   /** the tray menu's "Settings…" */
   onSettings?: (cb: () => void) => () => void;
   stream: (id: string, question: string | null, cb: (ev: AskEvent | { type: "end" }) => void) => () => void;
@@ -67,10 +69,11 @@ const ask: AskFn = ({ question }, signal) => {
 
 function Panel() {
   // (the floating panel comes back to its last screen; the docked one opens on what was just asked)
-  const { current, depth, start, back, saveState } = useSessions(ask, { persist: !bridge.docked });
+  const { current, depth, start, back, drop, saveState } = useSessions(ask, { persist: !bridge.docked });
   // (with the press each call is part of: the changes of one press are undone together)
   const tools = useMemo(() => Object.fromEntries(TOOL_NAMES.map((n) => [n, (args: Record<string, unknown>) => bridge.tool(n, args, currentChain())])), []);
   useEffect(() => bridge.onAsk(({ question }) => void start(question)), [start]);
+  useEffect(() => bridge.onDrop?.(drop), [drop]);
   useEffect(() => bridge.onSettings?.(() => window.dispatchEvent(new CustomEvent("wat:settings"))), []);
   return <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void start(q || null)} onBack={back} onHide={bridge.hide} onClose={bridge.docked ? bridge.hide : undefined} onUndo={bridge.undo} onState={saveState} settings={settings} openFullDiskAccess={bridge.openFullDiskAccess} practice={bridge.practice} terminal={bridge.docked} />;
 }

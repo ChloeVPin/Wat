@@ -25,6 +25,12 @@ contextBridge.exposeInMainWorld("wat", {
     ipcRenderer.on("wat:ask", f);
     return () => ipcRenderer.removeListener("wat:ask", f);
   },
+  /** a screen drawn ahead that is no longer wanted: take it off (the docked panel, while hidden) */
+  onDrop: (cb: () => void) => {
+    const f = () => cb();
+    ipcRenderer.on("wat:drop", f);
+    return () => ipcRenderer.removeListener("wat:drop", f);
+  },
   onSettings: (cb: () => void) => {
     const f = () => cb();
     ipcRenderer.on("wat:settings", f);

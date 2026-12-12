@@ -177,6 +177,7 @@ export function KeySheet({ hasUndo, terminal }: { hasUndo: boolean; terminal?: b
   // take Shift off a Mac, where Ctrl+T and Ctrl+W are the shell's.
   const mac = MOD === "⌘";
   const inTerminal: Line[] = [
+    [k(MOD, "."), "the fix for the failed command wat caught"],
     [mac ? k(MOD, "T") : k(MOD, "Shift", "T"), "a new tab"],
     [mac ? k(MOD, "W") : k(MOD, "Shift", "W"), "close the tab (asks if something is running)"],
     [<>{k(MOD, "1")}<To />{k("9")}</>, "go to that tab"],

@@ -5,7 +5,7 @@ import "@fontsource-variable/jetbrains-mono/wght.css";
 import "@fontsource-variable/jetbrains-mono/wght-italic.css";
 import "@xterm/xterm/css/xterm.css";
 import "./terminal.css";
-import { Terminal, type IMarker, type ITheme } from "@xterm/xterm";
+import { Terminal, type IDecoration, type IMarker, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -16,7 +16,8 @@ import { ruleInk, tabInk } from "./term-ink";
 
 type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string; cwd: string };
 type Init = { platform: string; home: string; restore: { titles: string[]; active: number } | null; maxTabs: number };
-type CommandEvent = { type: "start" | "end"; id: string; exit: number | null; command: string };
+type CommandEvent = { type: "start" | "end"; id: string; exit: number | null; command: string; caught?: boolean };
+type DuckState = "drawing" | "ready" | "idle";
 type Bridge = {
   platform: string;
   init: () => Promise<Init>;
@@ -32,6 +33,8 @@ type Bridge = {
   onCwd: (cb: (id: string, cwd: string) => void) => () => void;
   onCommand: (cb: (id: string, ev: CommandEvent) => void) => () => void;
   onLayout: (cb: (layout: { panel: number }) => void) => () => void;
+  openCaught: (commandId: string) => void;
+  onCatch: (cb: (id: string, ev: { id: string; state: DuckState }) => void) => () => void;
   onKey: (cb: (key: string) => void) => () => void;
   readClipboard: () => Promise<string>;
   writeClipboard: (text: string) => void;
@@ -78,6 +81,15 @@ const stage = document.getElementById("stage")!;
 const host = document.getElementById("terminal")!;
 const strip = document.getElementById("tabs")!;
 
+/**
+ * A failed command's mark in the gutter: the stroke of red pen beside its prompt and, when wat
+ * caught it, the duck. The shell's own mark (in the output) says where; the main process says,
+ * a moment before or after, whether it was caught and which command of the log it is.
+ */
+type Failure = { code: number; spots: Spot[]; entry?: string; state: DuckState };
+/** One place a failure is marked: beside its prompt, and, when that has scrolled away by the time it ends, where its output ended. */
+type Spot = { deco: IDecoration; el?: HTMLElement; duck?: HTMLButtonElement; tail: boolean };
+
 // ── tabs: each its own shell, its own screen ──
 type Tab = {
   /** this page's own number for the tab (its shell's id comes later) */
@@ -97,6 +109,12 @@ type Tab = {
   lastCommand: string;
   lastExit: number | null;
   prompt?: IMarker;
+  /** failed commands the shell has marked, not yet matched with the news of how they ended, and the other way round */
+  marked: Failure[];
+  heard: { id: string; exit: number; caught: boolean }[];
+  /** caught failures by their command's id; the last one is what the duck's key opens */
+  ducks: Map<string, Failure>;
+  lastCaught: string | null;
   button: HTMLDivElement;
   label: HTMLSpanElement;
 };
@@ -124,6 +142,7 @@ function reflect() {
   d.watCommands = String(t.commands);
   d.watLastCommand = t.lastCommand;
   d.watLastExit = t.lastExit === null ? "" : String(t.lastExit);
+  d.watCaught = t.lastCaught ?? "";
 }
 
 /** The strip is drawn again from the tabs; main hears their order and titles (for the next launch). */
@@ -204,7 +223,7 @@ function makeTab(remembered = ""): Tab {
   x.title = `Close tab (${keys.closeTab})`;
   button.append(tabInk(nextKey * 13), dot, label, x);
 
-  const t: Tab = { key: nextKey++, pane, term, fit, session: null, cwd: "", said: "", remembered, running: null, failed: false, commands: 0, lastCommand: "", lastExit: null, button, label };
+  const t: Tab = { key: nextKey++, pane, term, fit, session: null, cwd: "", said: "", remembered, running: null, failed: false, commands: 0, lastCommand: "", lastExit: null, marked: [], heard: [], ducks: new Map(), lastCaught: null, button, label };
   button.dataset.key = String(t.key);
   button.addEventListener("click", (e) => (e.target === x ? closeTab(t) : activate(t)));
   button.addEventListener("auxclick", (e) => e.button === 1 && closeTab(t));
@@ -259,12 +278,31 @@ function makeTab(remembered = ""): Tab {
     if (kind === "A") t.prompt = term.registerMarker(0);
     else if (kind === "D") {
       const code = Number(rest[0]);
-      if (t.prompt && !t.prompt.isDisposed && Number.isInteger(code) && code !== 0 && code !== 130) {
-        const d = term.registerDecoration({ marker: t.prompt, x: 0, width: 1 });
-        d?.onRender((el) => {
-          el.classList.add("wat-failed");
-          el.title = `exit ${code}`;
-        });
+      if (Number.isInteger(code) && code !== 0 && code !== 130) {
+        const f: Failure = { code, spots: [], state: "idle" };
+        const mark = (marker: IMarker | undefined, tail: boolean) => {
+          const deco = marker && !marker.isDisposed ? term.registerDecoration({ marker, x: 0, width: 1 }) : undefined;
+          if (!deco) return;
+          const spot: Spot = { deco, tail };
+          f.spots.push(spot);
+          deco.onRender((el) => {
+            el.classList.add(tail ? "wat-failed-tail" : "wat-failed");
+            if (!tail) el.title = `exit ${code}`;
+            spot.el = el;
+            dress(f);
+          });
+          deco.onDispose(() => {
+            f.spots = f.spots.filter((x) => x !== spot);
+            if (!f.spots.length && f.entry) t.ducks.delete(f.entry);
+          });
+        };
+        mark(t.prompt, false);
+        // A long failure has pushed its own prompt off the top: the duck also stands where the output ended.
+        const b = term.buffer.active;
+        if (t.prompt && !t.prompt.isDisposed && t.prompt.line < b.baseY) mark(term.registerMarker(b.cursorX === 0 && b.cursorY > 0 ? -1 : 0), true);
+        const at = t.heard.findIndex((h) => h.exit === code);
+        if (at >= 0) claim(t, f, t.heard.splice(at, 1)[0]!);
+        else if (t.marked.push(f) > 8) t.marked.shift();
       }
       t.prompt = undefined;
     }
@@ -273,6 +311,50 @@ function makeTab(remembered = ""): Tab {
   return t;
 }
 let dragging: Tab | null = null;
+
+// ── the duck beside a failed command wat caught ──
+const DUCK =
+  '<svg viewBox="-34 -53 81 57" aria-hidden="true"><path class="body" d="M-31 -25C-25 -21 -15 -18 -5 -19C0 -19.5 2 -21 2 -25C-1 -37 5 -50 17 -50C28 -50 33 -42 32 -34C31.5 -29 29 -26 26 -24C33 -19 33 -6 24 -2C16 1.5 -12 1.5 -20 -1.5C-28 -5 -33 -14 -31 -25Z"/><path class="beak" d="M30.5 -38.5C35 -41.5 42 -40.5 44.5 -36C42.5 -31.5 36 -30.5 30.5 -31.5Z"/><path class="wing" d="M8 -13C3 -18.5 -9 -18.5 -17 -12C-9 -5.5 2 -6 8 -13Z"/><circle class="eye" cx="22" cy="-39" r="3.4"/></svg>';
+const duckSays = (f: Failure) =>
+  f.state === "ready" ? `wat has the fix drawn. Click, or ${keys.fix}` : f.state === "drawing" ? `wat is drawing the fix. Click, or ${keys.fix}` : `wat caught this (exit ${f.code}). Click, or ${keys.fix}`;
+/** Put the duck on a caught failure's mark, once the mark is on the page. */
+function dress(f: Failure) {
+  if (!f.entry) return;
+  for (const spot of f.spots) {
+    if (!spot.el) continue;
+    if (!spot.duck) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "wat-duck";
+      b.tabIndex = -1;
+      b.innerHTML = DUCK;
+      // (a press on the duck is not a press in the terminal: the keys stay where they are until it opens)
+      b.addEventListener("mousedown", (e) => (e.preventDefault(), e.stopPropagation()));
+      b.addEventListener("click", (e) => (e.stopPropagation(), f.entry && api.openCaught(f.entry)));
+      spot.duck = b;
+    }
+    if (spot.duck.parentElement !== spot.el) spot.el.append(spot.duck);
+    spot.el.classList.add("wat-caught");
+    spot.el.dataset.watEntry = f.entry;
+    spot.duck.dataset.state = f.state;
+    spot.duck.title = duckSays(f);
+    spot.duck.setAttribute("aria-label", duckSays(f));
+  }
+}
+/** A mark and the news of its command, matched. */
+function claim(t: Tab, f: Failure, h: { id: string; exit: number; caught: boolean }) {
+  if (!h.caught) return;
+  f.entry = h.id;
+  const told = early.get(h.id);
+  if (told) (f.state = told), early.delete(h.id);
+  t.ducks.set(h.id, f);
+  t.lastCaught = h.id;
+  if (t.ducks.size > 60) t.ducks.delete(t.ducks.keys().next().value!);
+  dress(f);
+  if (t === active) root.dataset.watCaught = h.id;
+}
+/** how far wat is with a screen, heard before the duck it belongs to was there */
+const early = new Map<string, DuckState>();
 
 /** Open one more tab and its shell. The pane is in front while it is measured. */
 async function addTab(opts: { restore?: number; like?: string; remembered?: string } = {}): Promise<Tab | null> {
@@ -376,7 +458,8 @@ function windowKey(e: KeyboardEvent) {
   if (!k) return;
   e.preventDefault();
   e.stopPropagation();
-  if (k.do === "new-tab") newTab();
+  if (k.do === "fix") active?.lastCaught && api.openCaught(active.lastCaught);
+  else if (k.do === "new-tab") newTab();
   else if (k.do === "close-tab") active && closeTab(active);
   else if (k.do === "tab") {
     const at = tabForKey(tabs.length, k.digit);
@@ -468,7 +551,7 @@ const text = (t: Tab | null = active) => {
 (window as unknown as { __watTerm: unknown }).__watTerm = {
   text: () => text(),
   textOf: (i: number) => text(tabs[i] ?? null),
-  tabs: () => tabs.map((t) => ({ id: t.session?.id ?? null, title: titleOf(t), cwd: t.cwd, state: t.button.dataset.state, active: t === active })),
+  tabs: () => tabs.map((t) => ({ id: t.session?.id ?? null, title: titleOf(t), cwd: t.cwd, state: t.button.dataset.state, active: t === active, caught: t.lastCaught, ducks: [...t.ducks].map(([id, f]) => ({ id, state: f.state, shown: f.spots.some((x) => !!x.duck?.isConnected) })) })),
   get term() { return active?.term; },
   get session() { return active?.session ?? null; },
 };
@@ -507,8 +590,22 @@ async function main() {
       t.lastExit = ev.exit;
       t.failed = ev.exit !== null && ev.exit !== 0 && ev.exit !== 130;
       if (asking === t) askClose(null);
+      if (t.failed) {
+        const h = { id: ev.id, exit: ev.exit!, caught: !!ev.caught };
+        const at = t.marked.findIndex((f) => f.code === h.exit);
+        if (at >= 0) claim(t, t.marked.splice(at, 1)[0]!, h);
+        else if (t.heard.push(h) > 8) t.heard.shift();
+      }
     }
     drawStrip();
+  });
+  api.onCatch((id, ev) => {
+    const t = bySession.get(id);
+    const f = t?.ducks.get(ev.id);
+    if (!t) return;
+    if (!f) return void early.set(ev.id, ev.state), void (early.size > 20 && early.delete(early.keys().next().value!));
+    f.state = ev.state;
+    dress(f);
   });
   api.onExit((id, code) => {
     const t = bySession.get(id);

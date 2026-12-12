@@ -180,7 +180,14 @@ export function useSessions(ask: AskFn, opts: { persist?: boolean } = {}) {
     setSessions((list) => (list.length > 1 ? list.slice(0, -1) : list));
   }, []);
 
+  /** Stop the screen being drawn and take it off: it was drawn ahead and is no longer wanted. */
+  const drop = useCallback(() => {
+    abort.current?.abort();
+    awaiting.current = null;
+    setSessions((list) => list.filter((s) => !s.streaming));
+  }, []);
+
   const saveState = useCallback((id: string, state: Record<string, unknown>) => patch(id, (s) => ({ ...s, state })), [patch]);
 
-  return { sessions, current: sessions[sessions.length - 1] ?? null, depth: sessions.length, start, back, saveState };
+  return { sessions, current: sessions[sessions.length - 1] ?? null, depth: sessions.length, start, back, drop, saveState };
 }

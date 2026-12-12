@@ -24,6 +24,8 @@ export type CommandEntry = {
   /** bounded, without escape codes, secrets redacted */
   output: string;
   running: boolean;
+  /** it drew on the alternate screen at some point: a full-screen program (an editor, a pager), not a job with output */
+  altScreen: boolean;
 };
 
 export type LogEvent = { type: "start"; entry: CommandEntry } | { type: "end"; entry: CommandEntry } | { type: "cwd"; cwd: string };
@@ -212,7 +214,7 @@ export class CommandLog {
   }
 
   private start(command: string, out: LogEvent[]) {
-    const entry: CommandEntry = { id: `t_${this.opts.session}_${++this.seq}`, command, cwd: this.dir, startedAt: this.now(), endedAt: null, exitCode: null, output: "", running: true };
+    const entry: CommandEntry = { id: `t_${this.opts.session}_${++this.seq}`, command, cwd: this.dir, startedAt: this.now(), endedAt: null, exitCode: null, output: "", running: true, altScreen: false };
     this.running = { entry, raw: "", alt: false, carry: "" };
     this.state = "running";
     this.typed = "";
@@ -244,6 +246,7 @@ export class CommandLog {
     for (let m; (m = ALT_SCREEN.exec(data)); ) {
       if (!r.alt) kept += data.slice(at, m.index);
       r.alt = m[1] === "h";
+      if (r.alt) r.entry.altScreen = true;
       at = m.index + m[0].length;
     }
     if (!r.alt) kept += data.slice(at);

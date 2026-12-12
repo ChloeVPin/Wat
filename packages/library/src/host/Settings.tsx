@@ -63,7 +63,7 @@ export type CommandPlan = {
 };
 export type CommandResult = { ok: true; plan: CommandPlan; backup: string | null; did: string[] } | { ok: false; message: string; plan: CommandPlan; did: string[] };
 /** The switches of wat's own terminal (the desktop app only); a host shows a row for each one it has. */
-export type TerminalPrefs = { freshStart?: boolean };
+export type TerminalPrefs = { autoCatch?: boolean; drawAhead?: boolean; freshStart?: boolean };
 export type SettingsBridge = {
   /** Only the desktop app has these: the settings of wat's own terminal. */
   terminalPrefs?(): Promise<TerminalPrefs>;
@@ -92,6 +92,7 @@ export type SettingsProps = {
   doneLabel?: string;
 };
 
+const MOD_KEY = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const hostOf = (url: string) => {
   try {
@@ -1208,6 +1209,16 @@ function TerminalSwitches({ get, set }: { get: NonNullable<SettingsBridge["termi
     <section className="flex flex-col gap-3 border-t border-dashed border-current/15 pt-4" aria-label="wat's terminal" data-terminal-prefs="">
       <h2 className="text-[17px] font-semibold">wat's terminal</h2>
       <ul className="flex flex-col gap-3">
+        {prefs.autoCatch !== undefined && (
+          <Switch name="autoCatch" on={prefs.autoCatch} onChange={(on) => change({ autoCatch: on })} title="Catch failed commands">
+            A duck stands beside a command that failed. Click it, or press <span className="font-mono text-[12px] whitespace-nowrap">{MOD_KEY}.</span>, for the fix.
+          </Switch>
+        )}
+        {prefs.drawAhead !== undefined && (
+          <Switch name="drawAhead" on={!!prefs.autoCatch && prefs.drawAhead} onChange={(on) => change({ drawAhead: on })} title="Draw the fix ahead" disabled={!prefs.autoCatch}>
+            The screen is drawn while you read the error, so it opens at once. Each caught failure asks your model once, with exactly what typing <code className="font-mono text-[12px]">wat</code> would send. Off: nothing is asked until you open the duck.
+          </Switch>
+        )}
         {prefs.freshStart !== undefined && (
           <Switch name="freshStart" on={prefs.freshStart} onChange={(on) => change({ freshStart: on })} title="Fresh start">
             Open with one new tab at home, instead of the tabs you had open and their folders.

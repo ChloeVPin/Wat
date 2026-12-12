@@ -37,6 +37,10 @@ type Host = {
   /** the app's own data folder: where the open tabs are remembered */
   userData: string;
   prefs: () => TerminalPrefs;
+  /** a command started or ended in a tab; what this returns is told to the terminal's page with it */
+  onCommand?: (s: TermSession, ev: Exclude<LogEvent, { type: "cwd" }>) => Record<string, unknown>;
+  /** the duck beside a failed command was clicked, or its key pressed */
+  openCaught?: (entryId: string) => boolean;
   /** the terminal window opened or closed (macOS shows the app in the Dock while it is open) */
   onWindow?: (open: boolean) => void;
   /** the panel in the window was closed (Esc, its close button) */
@@ -241,7 +245,8 @@ export function hideTerminal() {
 // ── the panel, docked in the window ──
 function createView(w: BrowserWindow) {
   view = new WebContentsView({
-    webPreferences: { preload: path.join(host!.dir, "preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true, additionalArguments: ["--wat-docked"] },
+    // (not slowed down while hidden: a failed command's screen is drawn there before it is shown)
+    webPreferences: { preload: path.join(host!.dir, "preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, additionalArguments: ["--wat-docked"] },
   });
   const v = view;
   viewLoaded = false;
@@ -265,6 +270,12 @@ function createView(w: BrowserWindow) {
 export const dockContents = (): WebContents | null => (view && !view.webContents.isDestroyed() ? view.webContents : null);
 export const dockOpen = () => open;
 export const dockFocused = () => open && !!dockContents()?.isFocused();
+
+/** Send to the terminal's own page (it hears only about its own shells). */
+export function sendToTerminal(channel: string, ...args: unknown[]) {
+  const w = terminalWindow();
+  if (w && !w.webContents.isDestroyed()) w.webContents.send(channel, ...args);
+}
 
 /** Send to the docked panel's page, once it has loaded. */
 export function sendToDock(channel: string, payload?: unknown) {
@@ -435,7 +446,8 @@ function start(wc: WebContents, size: { cols?: unknown; rows?: unknown }, opts: 
       event: (ev: LogEvent) => {
         if (ev.type === "cwd") return saveTabs(), send("term:cwd", s.id, ev.cwd);
         // the window marks a failed command; the command line itself is already on its screen
-        send("term:command", s.id, { type: ev.type, id: ev.entry.id, exit: ev.entry.exitCode, command: ev.entry.command.slice(0, 200) });
+        const more = host?.onCommand?.(s, ev) ?? {};
+        send("term:command", s.id, { ...more, type: ev.type, id: ev.entry.id, exit: ev.entry.exitCode, command: ev.entry.command.slice(0, 200) });
       },
       exit: (code) => {
         if (retired.delete(s.id)) return;
@@ -490,6 +502,11 @@ export function initTerminal(h: Host) {
     if (!s || s === shown) return;
     shown = s;
     saveTabs();
+  });
+  // The duck beside a failed command, or its key: the panel opens on that command's screen. Only
+  // for a command in one of this window's own logs, and it asks what `wat` typed there would.
+  ipcMain.on("term:catch:open", (e, id: unknown) => {
+    if (fromTerminal(e) && typeof id === "string" && sessionOfCommand(id)) host?.openCaught?.(id);
   });
   // The tabs, left to right, and their titles (remembered for the next launch; see tabs.ts).
   ipcMain.on("term:tabs", (e, list: unknown) => {

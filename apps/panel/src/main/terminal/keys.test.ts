@@ -42,6 +42,16 @@ test("elsewhere Ctrl+1..9 picks a tab and Ctrl+Tab or Ctrl+PageDown cycles", () 
   assert.equal(terminalKey(k("1", "ca"), false), null);
 });
 
+test("the fix for the last caught failure: Cmd+. on a Mac, Ctrl+. elsewhere, and nothing near it", () => {
+  assert.deepEqual(terminalKey(k(".", "m"), true), { do: "fix" });
+  assert.deepEqual(terminalKey(k(".", "c"), false), { do: "fix" });
+  assert.equal(terminalKey(k(".", "c"), true), null);
+  assert.equal(terminalKey(k(".", "m"), false), null);
+  assert.equal(terminalKey(k(".", "ca"), false), null);
+  assert.equal(terminalKey(k(">", "cs"), false), null);
+  assert.equal(terminalKey(k(".", "a"), false), null);
+});
+
 test("plain typing, and the shell's own keys, are nobody's but the shell's", () => {
   for (const mac of [true, false]) {
     for (const key of ["a", "1", "Tab", "Enter", "Escape", "ArrowUp", ".", "t", "w"]) assert.equal(terminalKey(k(key), mac), null, key);

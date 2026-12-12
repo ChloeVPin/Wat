@@ -28,7 +28,7 @@ test("a command that fails: its line, folder, times, exit code and output", () =
   const [e] = l.entries();
   assert.deepEqual(e, {
     id: "t_s1_1", command: "npm run dev", cwd: "/home/sam/code/site", startedAt: 1010, endedAt: 1020, exitCode: 1,
-    output: "Error: listen EADDRINUSE: address already in use :::3000", running: false,
+    output: "Error: listen EADDRINUSE: address already in use :::3000", running: false, altScreen: false,
   });
   assert.deepEqual(events.map((x) => x.type), ["cwd", "start", "end"]);
   assert.equal(l.busy, false);
@@ -155,6 +155,13 @@ test("a full-screen program's drawing is not kept, also when its switch arrives 
   l.push("49h\x1b[2J~ lots of editor ~\x1b[?1049");
   l.push("lafter\r\n" + D(0) + prompt());
   assert.equal(l.entries()[0]!.output, "before\nafter");
+  assert.equal(l.entries()[0]!.altScreen, true);
+});
+
+test("a command that never left the main screen is not marked full-screen; one that is still on the other screen is", () => {
+  const l = log();
+  l.push(prompt() + "make\r\n" + C("make") + "done\r\n" + D(0) + prompt() + "less x\r\n" + C("less x") + "\x1b[?1049hpage");
+  assert.deepEqual(l.entries().map((e) => [e.command, e.altScreen]), [["make", false], ["less x", true]]);
 });
 
 test("output is bounded: the last lines, whole", () => {

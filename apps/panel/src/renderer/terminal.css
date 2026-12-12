@@ -12,8 +12,8 @@ html, body { height: 100%; margin: 0; background: var(--term-bg); overflow: hidd
 #stage { position: fixed; inset: 0; background: var(--term-bg); }
 /* The panel's view covers the right-hand side when it is open (--panel, set by the main process):
    the terminal ends where the panel begins. The left padding is the gutter a failed command is
-   marked in. */
-#terminal { position: absolute; inset: var(--strip) var(--panel) 0 0; box-sizing: border-box; padding: 10px 4px 8px 16px; }
+   marked in: a stroke of red pen, and wat's duck when wat caught it. */
+#terminal { position: absolute; inset: var(--strip) var(--panel) 0 0; box-sizing: border-box; padding: 10px 4px 8px 26px; }
 .pane { width: 100%; height: 100%; }
 .pane[hidden] { display: none; }
 
@@ -79,15 +79,31 @@ html, body { height: 100%; margin: 0; background: var(--term-bg); overflow: hidd
 .xterm .xterm-scrollable-element > .scrollbar.vertical { width: 8px !important; }
 .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider { width: 6px !important; left: 1px !important; border-radius: 3px; }
 /* A command that failed: a short stroke of red pen in the gutter beside its prompt. */
-.wat-failed { pointer-events: auto; }
+.wat-failed, .wat-failed-tail { pointer-events: auto; }
 .wat-failed::before {
   content: "";
   position: absolute;
-  left: -11px;
+  left: -8px;
   top: 15%;
   width: 3px;
   height: 70%;
   border-radius: 2px 3px 2px 3px;
   background: var(--term-pen);
 }
+/* A failure wat caught: the duck stands in the gutter, left of the stroke. Faint until its screen
+   is being drawn (it bobs), whole once the screen is ready. */
+.wat-duck {
+  position: absolute; left: -24px; top: 50%; width: 15px; height: 11px; margin-top: -6px; padding: 0;
+  appearance: none; border: 0; background: none; cursor: pointer; opacity: 0.6; transition: opacity 160ms, transform 160ms;
+}
+.wat-duck svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.wat-duck .body { fill: var(--term-hl); }
+.wat-duck .beak { fill: #ff9d3d; }
+.wat-duck .wing { fill: #e0a800; }
+.wat-duck .eye { fill: #141413; }
+.wat-duck[data-state="ready"] { opacity: 1; }
+.wat-duck[data-state="drawing"] { opacity: 0.85; animation: wat-duck-bob 0.9s ease-in-out infinite; }
+.wat-duck:hover { opacity: 1; transform: scale(1.25); }
+@keyframes wat-duck-bob { 50% { transform: translateY(-1.5px) rotate(-6deg); } }
+@media (prefers-reduced-motion: reduce) { .wat-duck[data-state="drawing"] { animation: none; } }
 #gone { position: absolute; left: 16px; bottom: 12px; margin: 0; font: 13px/1.4 "JetBrains Mono Variable", ui-monospace, monospace; color: #8f8d85; }
