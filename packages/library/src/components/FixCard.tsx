@@ -446,7 +446,10 @@ export const FixCard = defineComponent({
     // (the port's own drawing) arrives a few statements after the evidence.
     // Not before the circled line is up either, so the line doesn't push the picture down.
     const settled = !streaming || !!named || (allEvidence.length > 0 && kind !== "other" && !markToCome);
-    const scene = !pictured && !!title && settled ? sceneData(kind, allEvidence, str(props.mark), `${title}\n${cause}`, facts) : null;
+    // A card with no output to show and nothing that names a failure (what a process is, opened from
+    // a pid) has no failure to draw.
+    const failed = allEvidence.length > 0 || !!str(props.mark) || !!named || kind !== "other";
+    const scene = !pictured && !!title && settled && failed ? sceneData(kind, allEvidence, str(props.mark), `${title}\n${cause}`, facts) : null;
     // A Fact whose value hasn't arrived (its Query answers after the stream) says nothing yet; it
     // is listed once it has a value, and only if the picture didn't take it.
     const listed = (scene ? facts.filter((f) => !scene.used.has(f)) : facts).filter((f) => f.typeName !== "Fact" || factText(f).trim() !== "");

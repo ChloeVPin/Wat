@@ -22,6 +22,10 @@ contextBridge.exposeInMainWorld("watTerm", {
   active: (id: string) => ipcRenderer.send("term:active", id),
   /** the tabs, left to right, with their titles */
   tabs: (list: { id: string; title: string }[]) => ipcRenderer.send("term:tabs", list),
+  /** which of these files (as the output named them, from the folder `cwd`) are there */
+  linksExist: (cwd: string, paths: string[]): Promise<boolean[]> => ipcRenderer.invoke("term:links:exist", cwd, paths),
+  /** a link in the output was clicked: a port or a pid (wat's panel shows who that is), or a file (your editor opens it) */
+  link: (id: string, link: { kind: "port"; port: number } | { kind: "pid"; pid: number } | { kind: "path"; cwd: string; path: string; line: number; col: number | null }) => ipcRenderer.send("term:link", id, link),
   /** open wat's panel on a failed command of this terminal (its duck, or the duck's key) */
   openCaught: (commandId: string) => ipcRenderer.send("term:catch:open", commandId),
   /** how far wat is with a caught command's screen */
@@ -36,7 +40,7 @@ contextBridge.exposeInMainWorld("watTerm", {
   onExit: (cb: (id: string, code: number) => void) => on("term:exit", cb),
   onCwd: (cb: (id: string, cwd: string) => void) => on("term:cwd", cb),
   /** a command started or ended (its exit code), from the shell's own marks */
-  onCommand: (cb: (id: string, ev: { type: "start" | "end"; id: string; exit: number | null; command: string; caught?: boolean }) => void) => on("term:command", cb),
+  onCommand: (cb: (id: string, ev: { type: "start" | "end"; id: string; exit: number | null; command: string; caught?: boolean; errorLine?: string }) => void) => on("term:command", cb),
   /** how much of the window's right side wat's panel takes */
   onLayout: (cb: (layout: { panel: number }) => void) => on("term:layout", cb),
   readClipboard: (): Promise<string> => ipcRenderer.invoke("term:clipboard:read"),

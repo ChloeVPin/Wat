@@ -1517,7 +1517,7 @@ export function PanelView(p: PanelProps) {
                   : session.source === "recorded"
                     ? "Recorded response"
                     : session.source === "local"
-                    ? "From your field guide, no model"
+                    ? /^FieldGuide\(|= FieldGuide\(/m.test(session.lang) ? "From your field guide, no model" : "Read from this machine, no model"
                     : session.source === "live"
                       ? `Live${session.firstPaintMs != null ? ` · ${seconds(session.firstPaintMs)}` : ""}${session.revised === "repair" ? ", redrawn after a check" : ""}`
                       : "")}

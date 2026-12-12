@@ -8,6 +8,7 @@ import { lastWorkday, localDate, type WatContext } from "@wat/library";
 import { emptyGuide, GuideError, metBy, parseGuide, recordMet, type Guide } from "@wat/tools/guide";
 import type { PracticeHost, UndoBridge, UndoDone, UndoPlan, UndoStep } from "@wat/library/host";
 import { matchNote, noteById, segmentsOf } from "@wat/tools/notes";
+import { formatBytes, formatDuration } from "@wat/tools/format";
 import { firstErrorLine, passOffer, practicable, recordTyped, setPledge, typedIn } from "@wat/tools/practice";
 
 const HOME = "/Users/sam";
@@ -259,6 +260,14 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     async ports_list() {
       await read(300);
       return { ports: state.ports.map((p) => portInfo(p.port)), hidden: 0 };
+    },
+    async process_info({ pid }) {
+      await read(120);
+      const p = state.ports.find((x) => x.pid === pid);
+      if (!p) return { pid, running: false, name: "", command: "", cwd: "", project: "", startedAt: "", uptimeSec: 0, rssBytes: 0, user: "", ports: [], since: "", memory: "", state: "No process has this pid now." };
+      const uptimeSec = Math.round((now() - Date.parse(p.startedAt)) / 1000);
+      const since = formatDuration(uptimeSec);
+      return { pid, running: true, name: p.command.split(" ")[0]!, command: p.command, cwd: p.cwd, project: p.project, startedAt: p.startedAt, uptimeSec, rssBytes: p.rssBytes, user: p.user, ports: [p.port], since, memory: formatBytes(p.rssBytes), state: `Running for ${since}` };
     },
     async process_top({ sort, limit }) {
       await read(200);

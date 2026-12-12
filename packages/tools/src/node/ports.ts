@@ -6,6 +6,7 @@ import { FREE_PORT, type PortInfo, type ToolOutput } from "../specs.ts";
 import { getRoots } from "./allowlist.ts";
 import { mapLimit, run, sleep } from "./exec.ts";
 import { withInverse } from "./inverse.ts";
+import { formatBytes, formatDuration } from "../format.ts";
 
 export type LsofListener = { pid: number; command: string; uid: number; user: string; port: number; address: string };
 
@@ -196,6 +197,25 @@ export async function portsList(home: string = os.homedir(), self?: number): Pro
   const roots = getRoots(home);
   const ports = all.filter((p) => isDevServer(p, home, roots)).sort((a, b) => a.port - b.port);
   return { ports, hidden: all.length - ports.length };
+}
+
+/** The program a command line runs, without its folder: `/usr/bin/node serve.js` → `node`. */
+export const programName = (command: string): string => path.basename(command.trim().split(/\s+/)[0] ?? "");
+
+/** One process by pid, for the card a pid in the terminal opens. Reads only; a pid that is gone says so. */
+export async function processInfo(pid: number, home: string = os.homedir()): Promise<ToolOutput<"process_info">> {
+  const gone = { pid, running: false, name: "", command: "", cwd: "", project: "", startedAt: "", uptimeSec: 0, rssBytes: 0, user: "", ports: [], since: "", memory: "", state: "No process has this pid now." };
+  const ps = await psInfo(pid);
+  if (!ps) return gone;
+  const [cwd, listening] = await Promise.all([processCwd(pid), run("lsof", ["-nP", "-a", "-p", String(pid), "-iTCP", "-sTCP:LISTEN", "-F", "pcnuL"], { timeout: 4_000 })]);
+  const uptimeSec = ps.startedAt ? Math.max(0, Math.round((Date.now() - Date.parse(ps.startedAt)) / 1000)) : 0;
+  const since = formatDuration(uptimeSec);
+  return {
+    pid, running: true, name: programName(ps.command), command: ps.command, cwd, project: await projectName(cwd, home),
+    startedAt: ps.startedAt, uptimeSec, rssBytes: ps.rssBytes, user: ps.user,
+    ports: [...new Set(parseLsof(listening.stdout).filter((l) => l.pid === pid).map((l) => l.port))].sort((a, b) => a - b),
+    since, memory: formatBytes(ps.rssBytes), state: since ? `Running for ${since}` : "Running",
+  };
 }
 
 export async function processTop(args: { sort: "cpu" | "mem"; limit: number }, home: string = os.homedir()): Promise<ToolOutput<"process_top">> {

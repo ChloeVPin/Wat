@@ -1,0 +1,48 @@
+/**
+ * Screens wat draws by itself, without a model: who holds a port, and what a process is. A port or
+ * a pid clicked in wat's terminal opens one. Each is a fixed program with one number in it, checked
+ * here to be a whole number in range, so nothing from the terminal's output is ever part of a
+ * program. Opening one only reads; stopping the process is the same button as on any screen, and
+ * asks first.
+ */
+export type LocalScreen = { kind: "port"; port: number } | { kind: "process"; pid: number };
+
+const whole = (n: unknown, min: number, max: number): n is number => typeof n === "number" && Number.isInteger(n) && n >= min && n <= max;
+
+/** The question shown above the screen and its program; null for anything that isn't one of the two. */
+export function localProgram(show: unknown): { question: string; program: string } | null {
+  const s = (show && typeof show === "object" ? show : {}) as { kind?: unknown; port?: unknown; pid?: unknown };
+  if (s.kind === "port" && whole(s.port, 1, 65535)) {
+    const port = s.port;
+    return {
+      question: `what's on port ${port}`,
+      program: [
+        "root = Screen([card])",
+        `owner = Query("port_owner", {port: ${port}}, {port: ${port}, free: false, pid: 0}, 3)`,
+        'kill = Mutation("process_kill", {pid: owner.pid})',
+        `card = FixCard("What's on port ${port}", "Stopping it asks first, then lets it shut down cleanly.", [], null, [who], [stop])`,
+        `who = PortOwner(${port}, owner)`,
+        'stop = ActionButton("Stop it", "kill " + owner.pid, Action([@Run(kill), @Run(owner)]), "primary", kill, "Stop " + owner.project + " (pid " + owner.pid + ")?", "Stopped")',
+      ].join("\n"),
+    };
+  }
+  if (s.kind === "process" && whole(s.pid, 1, 99_999_999)) {
+    const pid = s.pid;
+    return {
+      question: `what is pid ${pid}`,
+      program: [
+        "root = Screen([card])",
+        `p = Query("process_info", {pid: ${pid}}, {pid: ${pid}, running: true, name: "", command: "", cwd: "", project: "", memory: "", user: "", state: "Looking…"}, 5)`,
+        `kill = Mutation("process_kill", {pid: ${pid}})`,
+        `card = FixCard("Process ${pid}", p.state, [], null, [runs, dir, project, memory, user], [stop])`,
+        'runs = Fact("Runs", p.command, true)',
+        'dir = Fact("Started in", p.cwd, true)',
+        'project = Fact("Project", p.project)',
+        'memory = Fact("Memory", p.memory)',
+        'user = Fact("User", p.user)',
+        `stop = ActionButton("Stop it", "kill ${pid}", Action([@Run(kill), @Run(p)]), "primary", kill, "Stop " + p.name + " (pid ${pid})?", "Stopped")`,
+      ].join("\n"),
+    };
+  }
+  return null;
+}

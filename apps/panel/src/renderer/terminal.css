@@ -90,6 +90,17 @@ html, body { height: 100%; margin: 0; background: var(--term-bg); overflow: hidd
   border-radius: 2px 3px 2px 3px;
   background: var(--term-pen);
 }
+/* A link under the pointer: a hand-drawn stroke of the duck's yellow under it, and a line of
+   chalk above saying what a click does. */
+.wat-link { position: absolute; inset: 0; pointer-events: none; z-index: 8; }
+.wat-link .under { position: absolute; height: 6px; overflow: visible; }
+.wat-link .under path { fill: none; stroke: var(--term-hl); stroke-width: 1.6; stroke-linecap: round; }
+.wat-link .tip {
+  position: absolute; max-width: 280px; padding: 3px 9px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font: 500 11px/1.5 "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace; color: var(--term-chalk);
+  background: #232220; border: 1.2px solid #e9e7dd70; border-radius: 7px 9px 6px 10px / 9px 6px 10px 7px;
+  box-shadow: 1.5px 2px 0 #00000055;
+}
 /* A failure wat caught: the duck stands in the gutter, left of the stroke. Faint until its screen
    is being drawn (it bobs), whole once the screen is ready. */
 .wat-duck {

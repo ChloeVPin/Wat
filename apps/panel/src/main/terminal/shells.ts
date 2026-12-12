@@ -38,7 +38,7 @@ function accountShell(): string | undefined {
     return undefined;
   }
 }
-function isProgram(p: string): boolean {
+export function isProgram(p: string): boolean {
   try {
     fs.accessSync(p, fs.constants.X_OK);
     return fs.statSync(p).isFile();

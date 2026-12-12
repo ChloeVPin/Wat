@@ -19,7 +19,7 @@ import type { Copy, SendResult } from "./terminal.ts";
 import { inverseOf, type Inverse } from "./inverse.ts";
 import { mediaConvert, mediaProbe } from "./media.ts";
 import { clipboardCopy, commandRerun, openUrl } from "./misc.ts";
-import { portOwner, portsList, processKill, processTop } from "./ports.ts";
+import { portOwner, portsList, processInfo, processKill, processTop } from "./ports.ts";
 import { readGuide } from "./guide.ts";
 import { toolchain } from "./toolchain.ts";
 import { logAction } from "./undo.ts";
@@ -64,6 +64,7 @@ export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
     port_owner: (a) => portOwner(a.port, home()),
     ports_list: () => portsList(home(), opts.own),
     process_top: (a) => processTop(a, home()),
+    process_info: (a) => processInfo(a.pid, home()),
     git_log: (a) => gitLog(a, home()),
     git_status: (a) => gitStatus(a, home()),
     git_branches: (a) => gitBranches(a, home()),

@@ -175,6 +175,19 @@ export function useSessions(ask: AskFn, opts: { persist?: boolean } = {}) {
     [ask, patch],
   );
 
+  /** A screen wat draws itself from a fixed program (local.ts): no model, nothing sent anywhere. */
+  const startLocal = useCallback((question: string, program: string) => {
+    abort.current?.abort();
+    abort.current = null;
+    const id = `s_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const startedAt = performance.now();
+    awaiting.current = { id, startedAt };
+    setSessions((list) => [
+      ...list.filter((s) => (s.lang || s.error) && !s.streaming).slice(-(MAX - 1)),
+      { id, question, context: null, raw: program, lang: program, streaming: false, source: "local", model: null, error: null, startedAt, firstPaintMs: null, state: undefined },
+    ]);
+  }, []);
+
   const back = useCallback(() => {
     abort.current?.abort();
     setSessions((list) => (list.length > 1 ? list.slice(0, -1) : list));
@@ -189,5 +202,5 @@ export function useSessions(ask: AskFn, opts: { persist?: boolean } = {}) {
 
   const saveState = useCallback((id: string, state: Record<string, unknown>) => patch(id, (s) => ({ ...s, state })), [patch]);
 
-  return { sessions, current: sessions[sessions.length - 1] ?? null, depth: sessions.length, start, back, drop, saveState };
+  return { sessions, current: sessions[sessions.length - 1] ?? null, depth: sessions.length, start, startLocal, back, drop, saveState };
 }

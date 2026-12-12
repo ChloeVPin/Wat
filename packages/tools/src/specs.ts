@@ -180,6 +180,17 @@ export const TOOLS = {
       pid: z.number(), name: z.string(), command: z.string(), cpu: z.number(), memBytes: bytes, project: z.string(),
     })) }),
   }),
+  process_info: def({
+    description: "One process by its pid: what it runs, the folder it was started from, its project, how long it has been running, its memory, the ports it listens on. `running` is false when there is no such process (the other fields are then empty).",
+    input: z.object({ pid: z.number().int().positive().max(99_999_999) }),
+    output: z.object({
+      pid: z.number(), running: z.boolean(), name: z.string().describe("the program, without its folder"), command: z.string().describe("full command line"),
+      cwd: z.string(), project: z.string(), startedAt: iso, uptimeSec: z.number(), rssBytes: bytes, user: z.string(),
+      ports: z.array(z.number()).describe("TCP ports it listens on"),
+      since: z.string().describe("how long it has been running, in words"), memory: z.string().describe("its memory, in words"),
+      state: z.string().describe("one line: running for how long, or that it is gone"),
+    }),
+  }),
   git_log: def({
     description: "Recent commits of a repo with per-commit file list, pushed/unpushed status and secret-looking files flagged.",
     input: z.object({ repo: z.string().describe("absolute repo path"), n: z.number().int().min(1).max(30).default(5) }),

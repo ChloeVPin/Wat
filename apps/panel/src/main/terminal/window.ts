@@ -14,15 +14,17 @@
  * when they change and read back once, at the first window of the next launch.
  */
 import { app, BrowserWindow, clipboard, ipcMain, screen, shell, systemPreferences, WebContentsView, type Rectangle, type WebContents } from "electron";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { writePrivate } from "../private-file";
+import { editorStart, resolveShown } from "./editor";
 import { collapse, expand, onScreen, panelWidth, type Expansion } from "./geometry";
 import type { CommandEntry, LogEvent } from "./log";
 import type { TerminalPrefs } from "./prefs";
 import { startSession, type TermSession } from "./session";
-import { startDir, userShell } from "./shells";
+import { isProgram, startDir, terminalEnv, userShell } from "./shells";
 import { MAX_TABS, parseTabs, serializeTabs, type SavedWindow } from "./tabs";
 
 const MIN = { width: 420, height: 240 };
@@ -39,6 +41,8 @@ type Host = {
   prefs: () => TerminalPrefs;
   /** a command started or ended in a tab; what this returns is told to the terminal's page with it */
   onCommand?: (s: TermSession, ev: Exclude<LogEvent, { type: "cwd" }>) => Record<string, unknown>;
+  /** a port or a pid in the output was clicked: the panel shows who that is (reads only) */
+  showLocal?: (show: { kind: "port"; port: number } | { kind: "process"; pid: number }) => void;
   /** the duck beside a failed command was clicked, or its key pressed */
   openCaught?: (entryId: string) => boolean;
   /** the terminal window opened or closed (macOS shows the app in the Dock while it is open) */
@@ -404,6 +408,35 @@ function showOrKeep(): BrowserWindow {
   return showTerminal();
 }
 
+// ── a file in the output, clicked: the person's editor at that line (editor.ts), else the system's way ──
+/** Where a bare editor name is looked for besides PATH (an app opened from the Dock has a short one). */
+const EDITOR_DIRS = () => ["/usr/local/bin", "/opt/homebrew/bin", path.join(os.homedir(), ".local/bin"), "/snap/bin", "/usr/bin"];
+let lastOpened: { file: string; line: number; col: number | null; with: string; args: string[] } | null = null;
+const isFile = async (p: string) => {
+  try {
+    return (await fs.promises.stat(p)).isFile();
+  } catch {
+    return false;
+  }
+};
+async function openFile(file: string, line: number, col: number | null) {
+  if (!(await isFile(file))) return;
+  const start = editorStart(process.env, { path: file, line, col }, isProgram, EDITOR_DIRS());
+  lastOpened = { file, line, col, with: start?.name ?? "system", args: start?.args ?? [] };
+  if (start) {
+    try {
+      // the editor's own program, started directly with arguments built in editor.ts: no shell
+      const child = spawn(start.bin, start.args, { detached: true, stdio: "ignore", cwd: path.dirname(file), env: terminalEnv(process.env, {}) });
+      child.on("error", () => void shell.openPath(file));
+      child.unref();
+      return;
+    } catch {
+      /* the system's way instead */
+    }
+  }
+  void shell.openPath(file);
+}
+
 // ── sessions ──
 export const terminalSession = (id: string): TermSession | null => sessions.get(id) ?? null;
 /** The session whose log holds this command (ids are `t_<session>_<n>`). */
@@ -503,6 +536,29 @@ export function initTerminal(h: Host) {
     shown = s;
     saveTabs();
   });
+  // Which of the files a line of output names are really there, from the folder its command ran in
+  // (so only those become links). Names in, yes or no out; nothing is read.
+  ipcMain.handle("term:links:exist", async (e, cwd: unknown, list: unknown) => {
+    if (!fromTerminal(e)) throw new Error("unknown sender");
+    if (!Array.isArray(list)) return [];
+    return Promise.all(list.slice(0, 32).map((p) => {
+      const file = resolveShown(p, cwd, os.homedir());
+      return file ? isFile(file) : false;
+    }));
+  });
+  // A link in the output was clicked. A port or a pid: wat's panel shows who that is. A file: the
+  // person's editor opens it at that line. Each is checked again here; nothing is typed anywhere.
+  ipcMain.on("term:link", (e, id: unknown, link: unknown) => {
+    if (!fromTerminal(e) || !session(id)) return;
+    const l = record(link);
+    const whole = (n: unknown, min: number, max: number): n is number => typeof n === "number" && Number.isInteger(n) && n >= min && n <= max;
+    if (l.kind === "port" && whole(l.port, 1, 65535)) host?.showLocal?.({ kind: "port", port: l.port });
+    else if (l.kind === "pid" && whole(l.pid, 1, 99_999_999)) host?.showLocal?.({ kind: "process", pid: l.pid });
+    else if (l.kind === "path" && whole(l.line, 1, 9_999_999)) {
+      const file = resolveShown(l.path, l.cwd, os.homedir());
+      if (file) void openFile(file, l.line, whole(l.col, 1, 99_999) ? l.col : null);
+    }
+  });
   // The duck beside a failed command, or its key: the panel opens on that command's screen. Only
   // for a command in one of this window's own logs, and it asks what `wat` typed there would.
   ipcMain.on("term:catch:open", (e, id: unknown) => {
@@ -556,5 +612,6 @@ export function initTerminal(h: Host) {
 (globalThis as { __watTerminal?: unknown }).__watTerminal = {
   sessions: () => openTabs().map((s) => ({ id: s.id, tty: s.tty, kind: s.kind, cwd: s.log.cwd, busy: s.log.busy, entries: s.log.entries(), active: s === shown, title: titles.get(s.id) ?? "" })),
   tabsFile: () => (host ? tabsFile() : null),
+  opened: () => lastOpened,
   dock: () => ({ open, bounds: view && open ? view.getBounds() : null, window: terminalWindow()?.getBounds() ?? null, content: terminalWindow()?.getContentBounds() ?? null }),
 };

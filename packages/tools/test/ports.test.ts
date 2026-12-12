@@ -35,6 +35,22 @@ async function freePort(): Promise<number> {
   return port;
 }
 
+describe("process_info", () => {
+  it("says a pid that is gone is gone, with nothing made up", async () => {
+    const child = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+    const pid = child.pid!;
+    await exited(child);
+    const info = await tools.process_info({ pid });
+    expect(info).toMatchObject({ pid, running: false, name: "", command: "", cwd: "", ports: [], rssBytes: 0 });
+    expect(info.state).toMatch(/No process/);
+  });
+  it("refuses what is not a pid", async () => {
+    const guarded = createGuardedNodeTools();
+    await expect(guarded.process_info({ pid: -1 } as never)).rejects.toThrow();
+    await expect(guarded.process_info({ pid: "1; rm -rf /" } as never)).rejects.toThrow();
+  });
+});
+
 describe("port_owner + process_kill round trip", () => {
   it("finds the process behind a port, then stops it", async () => {
     const cwd = path.join(sb.root, "my-api");
@@ -53,6 +69,13 @@ describe("port_owner + process_kill round trip", () => {
     const list = await tools.ports_list({});
     expect(list.ports.find((p) => p.port === port)).toMatchObject({ pid: child.pid, project: "@acme/my-api" });
     expect([...list.ports].sort((a, b) => a.port - b.port)).toEqual(list.ports);
+
+    const proc = await tools.process_info({ pid: child.pid! });
+    expect(proc).toMatchObject({ pid: child.pid, running: true, name: "node", cwd: path.join(cwd, "src"), project: "@acme/my-api", ports: [port] });
+    expect(proc.command).toContain("createServer");
+    expect(proc.rssBytes).toBeGreaterThan(1_000_000);
+    expect(proc.memory).toMatch(/MB$/);
+    expect(proc.state).toMatch(/^Running/);
 
     const top = await tools.process_top({ sort: "mem", limit: 50 });
     expect(top.processes.length).toBeGreaterThan(0);

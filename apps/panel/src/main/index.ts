@@ -448,7 +448,10 @@ function onTerminalCommand(s: TermSession, ev: Exclude<LogEvent, { type: "cwd" }
     return {};
   }
   const prefs = terminalPrefs(readConfig());
-  if (!prefs.autoCatch || !worthCatching(entry)) return {};
+  if (!worthCatching(entry)) return {};
+  // (its error line is a link in the terminal, whether or not wat catches failures by itself)
+  const errorLine = firstErrorLine(entry.output);
+  if (!prefs.autoCatch) return { errorLine };
   caughtIn.set(s.id, entry.id);
   // Drawn ahead only where a bare `wat` would have a model to ask, and never over a panel that is open.
   if (prefs.drawAhead && !dockOpen() && ai().resolve().kind !== "none") {
@@ -464,7 +467,24 @@ function onTerminalCommand(s: TermSession, ev: Exclude<LogEvent, { type: "cwd" }
       sendToDock("wat:ask", { question: null });
     }, 250);
   }
-  return { caught: true };
+  return { caught: true, errorLine };
+}
+/**
+ * A port or a pid clicked in the terminal's output: the panel opens on a screen wat draws itself
+ * (library/host/local.ts), from that one number. It reads who holds the port, or what the process
+ * is; no model is asked and nothing changes. Stopping the process is a button there, which asks first.
+ */
+function showLocal(show: { kind: "port"; port: number } | { kind: "process"; pid: number }) {
+  clearNotice();
+  if (catching) clearTimeout(catching);
+  catching = null;
+  // (the panel no longer shows a failure's screen: a drawing in progress stops, its duck is a plain duck)
+  const d = dockDrawing;
+  dockDrawing = null;
+  if (d && !d.done) streams.get(d.stream)?.abort();
+  if (d?.entry) tellDuck(d.entry, "idle");
+  openDock({ focus: true });
+  sendToDock("wat:show", show);
 }
 /** The duck was clicked, or its key pressed: the panel opens on that failure's screen. */
 function openCaught(entryId: string): boolean {
@@ -824,6 +844,7 @@ else {
       prefs: () => terminalPrefs(readConfig()),
       onCommand: onTerminalCommand,
       openCaught,
+      showLocal,
       onWindow: (open) => {
         if (process.platform !== "darwin") return;
         if (open) void app.dock?.show();

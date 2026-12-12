@@ -25,6 +25,12 @@ contextBridge.exposeInMainWorld("wat", {
     ipcRenderer.on("wat:ask", f);
     return () => ipcRenderer.removeListener("wat:ask", f);
   },
+  /** a screen wat draws itself (a port or a pid clicked in wat's terminal): the kind and one number */
+  onShow: (cb: (show: unknown) => void) => {
+    const f = (_e: unknown, show: unknown) => cb(show);
+    ipcRenderer.on("wat:show", f);
+    return () => ipcRenderer.removeListener("wat:show", f);
+  },
   /** a screen drawn ahead that is no longer wanted: take it off (the docked panel, while hidden) */
   onDrop: (cb: () => void) => {
     const f = () => cb();
