@@ -1,5 +1,6 @@
 import { DOCKER_OUT, EXAMPLES, PUSH_OUT, SEED_OUT, type Example } from "@wat/library";
 import type { Sim, TermLine } from "./sim";
+import { guideProgram, type Guide } from "@wat/tools/guide";
 
 export type Scenario = {
   id: string;
@@ -76,6 +77,52 @@ export const HOW_EXAMPLES: Example[] = [
     "aws can't find your credentials", "The AWS command line has no account to use. See which one it picks up.", "Unable to locate credentials.",
     "Copy: check who you are", "aws sts get-caller-identity"),
 ];
+/* ---- The field guide, for the gallery only: ?gallery&id=guide-cover and the rest ----------------
+ * Each id is the guide screen (or Home) over a guide seeded below. The sample is a few weeks of fixes
+ * on the demo machine; two of its commands were typed by hand (Your turn writes that, later). */
+const guideCtx = (question: string | null) => ({ ...base, question, last: { historyId: null, cmd: null, exit: null, cwd: "/Users/sam/code/api", output: null, outputSource: "none" as const, secondsAgo: null }, project: null, git: null });
+const day = (d: string) => `${d}T09:30:00.000Z`;
+export const GUIDE_SAMPLE: Guide = {
+  v: 1,
+  since: "2026-11-28",
+  pledges: [],
+  passed: {},
+  entries: [
+    { id: "git.pull-rebase", runs: 3, typed: 1, firstAt: day("2026-12-01"), lastAt: day("2026-12-09"), typedAt: day("2026-12-09"), lastDid: "Brought in 3 commits from origin/main and replayed your 2 on top.", lastIn: "api" },
+    { id: "git.push", runs: 2, typed: 0, firstAt: day("2026-12-01"), lastAt: day("2026-12-08"), lastDid: "Pushed 2 commits to origin/main.", lastIn: "api" },
+    { id: "git.reset-soft", runs: 1, typed: 0, firstAt: day("2026-12-04"), lastAt: day("2026-12-04"), lastDid: "Undid “ship it” and kept its 3 files staged.", lastIn: "api" },
+    { id: "git.rm-cached", runs: 1, typed: 0, firstAt: day("2026-12-04"), lastAt: day("2026-12-04"), lastDid: "Stopped tracking .env. The file stayed on disk.", lastIn: "api" },
+    { id: "git.ignore", runs: 1, typed: 0, firstAt: day("2026-12-04"), lastAt: day("2026-12-04"), lastDid: "Added .env to .gitignore.", lastIn: "api" },
+    { id: "git.branch-d", runs: 1, typed: 0, firstAt: day("2026-12-02"), lastAt: day("2026-12-02"), lastDid: "Deleted 3 merged branches.", lastIn: "api" },
+    { id: "ports.kill", runs: 4, typed: 2, firstAt: day("2026-11-28"), lastAt: day("2026-12-09"), typedAt: day("2026-12-05"), lastDid: "Stopped old-landing (pid 48211). Port 3000 came free.", lastIn: "new-app" },
+    { id: "node.add", runs: 1, typed: 0, firstAt: day("2026-12-08"), lastAt: day("2026-12-08"), lastDid: "Added dotenv to api with pnpm.", lastIn: "api" },
+    { id: "docker.start-mac", runs: 2, typed: 0, firstAt: day("2026-12-03"), lastAt: day("2026-12-08"), lastDid: "Started Docker Desktop.", lastIn: "api" },
+    { id: "files.chmod", runs: 1, typed: 0, firstAt: day("2026-12-06"), lastAt: day("2026-12-06"), lastDid: "Let you run scripts/deploy.sh.", lastIn: "api" },
+  ],
+};
+const guideLang = (page?: string) => guideProgram(page ? `open my field guide at ${page}` : "open my field guide")!;
+const guideEx = (id: string, label: string, lang: string, question: string | null = "open my field guide"): Example => ({ id, label, screen: lang.includes("Home(") ? "Home" : "FieldGuide", context: guideCtx(question), lang });
+export const GUIDE_EXAMPLES: Example[] = [
+  guideEx("guide-home", "Home with the field guide row", EXAMPLES.find((e) => e.id === "home")!.lang, null),
+  guideEx("guide-cover", "the field guide's cover", guideLang()),
+  guideEx("guide-page", "its git page", guideLang("git")),
+  guideEx("guide-entry", "an entry opened", guideLang("git")),
+  guideEx("guide-empty", "an empty guide", guideLang()),
+  guideEx("guide-empty-page", "a page with nothing on it", guideLang("ffmpeg")),
+  guideEx("guide-done", "a page all typed by hand", guideLang("ports")),
+  guideEx("guide-error", "a guide that couldn't be read", guideLang()),
+  guideEx("guide-loading", "still reading it", guideLang()),
+  guideEx("guide-more", "a page beyond the six", guideLang()),
+];
+/** What each gallery state's guide holds (undefined: none yet). */
+export function guideSeed(id: string): Guide | string | undefined {
+  if (id === "guide-empty" || id === "guide-empty-page") return { ...GUIDE_SAMPLE, entries: [] };
+  if (id === "guide-error") return "{ \"v\": 1, \"entries\": [ {";
+  if (id === "guide-more") return { ...GUIDE_SAMPLE, entries: [...GUIDE_SAMPLE.entries, { id: "shell.venv", runs: 0, typed: 1, firstAt: day("2026-12-07"), lastAt: day("2026-12-07"), typedAt: day("2026-12-07"), lastDid: "Made .venv for api.", lastIn: "api" }] };
+  if (id.startsWith("guide-")) return GUIDE_SAMPLE;
+  return undefined;
+}
+
 const sceneExample = (id: string) => (EXAMPLES.find((e) => e.id === id) ?? SCENE_EXAMPLES.find((e) => e.id === id))!;
 /** A scenario that replays one of the failures above in the demo terminal. */
 const failure = (id: string, chip: string, shown: string, output: string): Scenario => ({

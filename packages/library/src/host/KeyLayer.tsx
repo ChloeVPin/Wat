@@ -160,6 +160,7 @@ export function KeySheet({ hasUndo }: { hasUndo: boolean }) {
     [k("Space"), "tick or untick"],
     [<Keycap key="enter" seed={seed++}><ReturnKey label="Enter" /></Keycap>, "the yellow button"],
     [k("h"), "how? for that button's command"],
+    [k("g"), "your field guide"],
     [k("Esc"), "cancel, close, tuck away"],
   ];
   const anywhere: Line[] = [

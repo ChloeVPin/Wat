@@ -42,6 +42,12 @@ export function answer(ctx: WatContext): string {
   if (sizePath && /how big|what(?:'s| is)\s+(?:the\s+)?size|taking space|space in/.test(q)) return ex("folder-size").replaceAll("/Users/sam/Downloads", sizePath);
   if (/disk|space|eating/.test(q)) return ex("disk");
   if (/branch/.test(q)) return ex("branches");
+  // The field guide: the cover, or the page of the tool the question names.
+  if (/field guide|what have i learned|what did i learn/.test(q)) {
+    const page = /\b(git|docker|ffmpeg|npm|node|ports?|processe?s?|files?|disk)\b/.exec(q)?.[1];
+    const id = !page ? null : page === "git" || page === "docker" || page === "ffmpeg" ? page : /npm|node/.test(page) ? "node" : /port|process/.test(page) ? "ports" : "files";
+    return id ? ex("guide-git").replace('"git"', JSON.stringify(id)) : ex("guide-git").replace(', "git")', ")");
+  }
   if (/yesterday|standup/.test(q)) return ex("standup").replaceAll("2026-12-08", ctx.lastWorkday);
   const one = /\b(?:kill|stop|free)\b/.test(q) ? /\b(\d{2,5})\b/.exec(q)?.[1] : undefined;
   if (one) return ex("stop-port").replaceAll("5173", one);

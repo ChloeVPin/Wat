@@ -30,6 +30,14 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 - **No silent reruns.** wat never re-runs a failed command to get its output: it reads the terminal's
   scrollback (tmux, Zellij, WezTerm, kitty, iTerm2, Terminal.app), a pipe (`cmd 2>&1 | wat`) or
   `wat run -- cmd`.
+- **The field guide keeps shapes, not your work.** `~/.wat/field-guide.json` (mode 600) records
+  which of wat's commands a button ran: the note's id (`git.pull-rebase`), how often, the first and
+  last date, the folder's name only (`api`, never its path), and the tool's one-line result with
+  secrets redacted and your home shown as `~`. No command output beyond
+  that line, nothing you typed. Only the main process writes it, after a mutation you clicked worked;
+  the model can only read it through the `field_guide` read tool and never writes it. A file it can't
+  read is renamed aside (`field-guide.bad-*.json`), never deleted. `wat forget` empties it. The web
+  demo keeps its own in the browser (`wat.field-guide.v1` in localStorage).
 - **Keys typed for the terminal never press a button** (below).
 
 ## Where each rule lives
@@ -45,6 +53,7 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 | What the model is sent (no file contents) | `packages/library/src/context.ts` |
 | Keys never reach the panel | `apps/panel/src/main/ai/secrets.ts` |
 | ACP agents: no files, no terminal, every permission refused | `apps/panel/src/main/ai/acp.ts` |
+| The field guide: what is kept, written only after a clicked fix worked, set aside not deleted | `packages/tools/src/guide.ts`, `packages/tools/src/node/guide.ts` |
 | Keys meant for the terminal never press a button | `packages/library/src/host/keys.ts` |
 | The hosted demo: body cap, one context shape, rate limits | `apps/web-demo/server/` |
 

@@ -20,6 +20,7 @@ import { inverseOf, type Inverse } from "./inverse.ts";
 import { mediaConvert, mediaProbe } from "./media.ts";
 import { clipboardCopy, commandRerun, openUrl } from "./misc.ts";
 import { portOwner, portsList, processKill, processTop } from "./ports.ts";
+import { readGuide } from "./guide.ts";
 import { toolchain } from "./toolchain.ts";
 import { logAction } from "./undo.ts";
 
@@ -63,6 +64,7 @@ export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
     trash_list: (a) => trashList(a, home()),
     folder_find: (a) => folderFind(a, home()),
     folder_size: (a) => folderSize(a, home()),
+    field_guide: () => readGuide(home()),
 
     process_kill: (a) => processKill(a, opts.own),
     command_rerun: (a) => commandRerun(a, home(), opts.clipboard),
@@ -120,6 +122,7 @@ export function createGuardedNodeTools(opts: NodeToolsOptions = {}) {
 
 export { assertRepo, assertTrashable, getRoots, knownCacheDirs, knownCaches, loadConfig, watHome } from "./allowlist.ts";
 export { invalidateDiskCache } from "./disk.ts";
+export { forgetGuide, guideFile, platformNow, readGuide, recordToolRun, updateGuide } from "./guide.ts";
 export { addCommand, detectManager, findBinary, findProject } from "./fixes.ts";
 export { findHistory, readHistory, type HistoryEntry } from "./history.ts";
 export { parseLsof, parsePs } from "./ports.ts";

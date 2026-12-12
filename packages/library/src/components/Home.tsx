@@ -8,6 +8,7 @@ import { draw, InkBox, Sketch, SOFT } from "../ink/ink";
 import { Duck, RowIcon, type RowIconKind } from "../ink/art";
 import { Page, RetryButton, Skeleton, Title, useReadFailure, useSettled } from "./shared";
 import { sincePhrase } from "./Standup";
+import { GuideRow } from "./FieldGuide";
 
 /** A small pencil arrow at the end of anything that opens another screen. It leans in on hover. */
 function Go() {
@@ -97,12 +98,13 @@ function useRowState(tool: string, value: unknown, some: boolean) {
 export const Home = defineComponent({
   name: "Home",
   description:
-    "The screen when nothing is broken: the machine today as four tiles (dev servers running, reclaimable disk, merged branches, commits since the last workday). Each tile opens its full screen. Pass the four Query results.",
+    "The screen when nothing is broken: the machine today as four tiles (dev servers running, reclaimable disk, merged branches, commits since the last workday), and a quiet row that opens the field guide. Each opens its full screen. Pass the five Query results.",
   props: z.object({
     ports: z.any().optional().describe('Query("ports_list", {}, {ports: []})'),
     junk: z.any().optional().describe('Query("disk_junk", {}, {totalBytes: 0, items: []})'),
     branches: z.any().optional().describe('Query("git_branches", {mergedOnly: true}, {branches: []})'),
     work: z.any().optional().describe('Query("commits_since", {since: "yesterday"}, {total: 0, repos: []})'),
+    guide: z.any().optional().describe('Query("field_guide", {}, {v: 1, since: "", entries: [], pledges: [], passed: {}})'),
   }),
   component: ({ props }) => {
     const ports = arr(obj(props.ports).ports).map(obj).filter((p) => num(p.port) > 0);
@@ -135,6 +137,8 @@ export const Home = defineComponent({
           <Row icon="branches" ask="which branches can I delete" big={merged.length ? String(merged.length) : ""} label={merged.length ? (merged.length === 1 ? "merged branch to tidy" : "merged branches to tidy") : said(b, "Couldn't read branches", "Branches", "Branches are tidy")} loading={b.waiting} quiet={!b.waiting && !merged.length} failed={b.failed} />
           {/* (said by the calendar, as the standup says it: a count since yesterday includes today's) */}
           <Row icon="commits" ask="what did I do yesterday" big={commits ? String(commits) : ""} label={commits ? `${commits === 1 ? "commit" : "commits"} ${since}` : said(w, "Couldn't read commits", "Recent commits", `No commits ${since}`)} loading={w.waiting} quiet={!w.waiting && !commits} failed={w.failed} />
+          {/* Soft: not a problem to fix. There from day one. */}
+          <GuideRow guide={props.guide} />
         </div>
         {failure && (p.failed || j.failed || b.failed || w.failed) && <RetryButton failure={failure} small />}
       </Page>

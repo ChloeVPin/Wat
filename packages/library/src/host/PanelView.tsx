@@ -7,6 +7,7 @@ import { draw, InkBox, ReturnKey, Sketch, SOFT, Strike } from "../ink/ink";
 import { Duck, Eraser, Mascot, ReadyScene, type MascotState } from "../ink/art";
 import { WORDS_EVENT, type Session } from "./sessions";
 import { isMutation } from "@wat/tools/specs";
+import { guideAsk } from "@wat/tools/guide";
 import { ActionTools, actionInfo, Lede, MachineHome, MachineOS, mutationTools, onToolEvent, Page, ReadScope, Title, watchTools, type ActionJudge, type Mood } from "../components/shared";
 import { wordsShown } from "../components/Screen";
 import { FirstFrameView, KEEP_LINE_MS, ReadingDuck, useElapsed, waitWords } from "./FirstFrame";
@@ -1107,6 +1108,15 @@ export function PanelView(p: PanelProps) {
         if (!e.repeat) how.click();
         return;
       }
+      // g: the field guide, at the page a fix just drew on when the screen offers one. It only reads.
+      if (e.key === "g") {
+        if (screenEl?.querySelector("[data-wat-guide]")) return;
+        e.preventDefault();
+        if (e.repeat) return;
+        const page = screenEl?.querySelector("[data-wat-guide-page]")?.getAttribute("data-wat-guide-page") ?? undefined;
+        p.onAsk(guideAsk(page));
+        return;
+      }
       // 1-9 press the numbered buttons (a destructive one only arms: its confirm still asks).
       if (/^[1-9]$/.test(e.key)) {
         const b = acts(screenEl)[Number(e.key) - 1];
@@ -1444,6 +1454,8 @@ export function PanelView(p: PanelProps) {
                   ? "Fallback: the model's screen failed wat's checks"
                   : session.source === "recorded"
                     ? "Recorded response"
+                    : session.source === "local"
+                    ? "From your field guide, no model"
                     : session.source === "live"
                       ? `Live${session.firstPaintMs != null ? ` · ${seconds(session.firstPaintMs)}` : ""}${session.revised === "repair" ? ", redrawn after a check" : ""}`
                       : "")}

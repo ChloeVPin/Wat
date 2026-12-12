@@ -151,7 +151,22 @@ ports = Query("ports_list", {}, {ports: []})
 junk = Query("disk_junk", {}, {totalBytes: 0, items: []})
 merged = Query("git_branches", {mergedOnly: true}, {branches: []})
 work = Query("commits_since", {since: "2026-12-08"}, {total: 0, repos: []})
-home = Home(ports, junk, merged, work)`,
+guide = Query("field_guide", {}, {v: 1, since: "", entries: [], pledges: [], passed: {}})
+home = Home(ports, junk, merged, work, guide)`,
+  },
+  {
+    id: "guide-git",
+    label: "wat what have I learned about git",
+    screen: "FieldGuide",
+    context: {
+      ...base,
+      question: "what have I learned about git",
+      last: { historyId: null, cmd: null, exit: null, cwd: "/Users/sam/code/api", output: null, outputSource: "none", secondsAgo: null },
+      project: null, git: null,
+    },
+    lang: `root = Screen([fg])
+guide = Query("field_guide", {}, {v: 1, since: "", entries: [], pledges: [], passed: {}})
+fg = FieldGuide(guide, "git")`,
   },
   {
     id: "standup",

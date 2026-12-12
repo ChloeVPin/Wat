@@ -1,5 +1,30 @@
 # Progress
 
+## Dec 12, 2026: the field guide
+
+Every fix wat runs now draws a line in a field guide: a sketchbook of the commands you have met,
+one page per tool (git, ports & processes, node & npm, docker, files & disk, ffmpeg; python,
+system and shell pages appear once they have something on them). Each entry is the command's
+shape (`git pull --rebase`), how often wat ran it, when, in which folder (by name) and what it did
+the last time, and unfolds into the same drawing "how?" makes. Opened by `g`, the quiet row on
+Home, the line under a fix that worked ("New in your field guide: git pull --rebase →") and
+`wat open my field guide`. Those four open a fixed OpenUI program (`FieldGuide(g, page?)` over
+`Query("field_guide", …)`) without asking a model; any other question about it ("what have I
+learned about git") goes to the model, which the library notes and a new example teach.
+
+- **Storage:** `~/.wat/field-guide.json` (mode 600, written atomically by the main process only,
+  after a clicked mutation worked; queued so parallel runs don't lose a count). A file wat can't
+  read is set aside as `field-guide.bad-<time>.json`, never deleted; one from a newer wat is left
+  alone. `wat forget` empties it. The web demo keeps it in localStorage (`wat.field-guide.v1`).
+  What it holds is in `docs/safety.md`.
+- **Not built yet, on purpose:** "typed it yourself" counts and pledges are in the schema but
+  nothing writes them, so the stamp and "typed by hand" stay hidden; no ghost stamps.
+- **Checks:** 18 unit tests (mapping, pages per platform, the file: mode, atomic writes, 20 runs at
+  once, set aside, newer, forget), CLI `forget` tests, 5 new flows (Home row, cover/page/keys, an
+  entry, the error state, and in the web demo: a fix runs, the line says it is new, `g` opens the
+  page, Esc the cover), an e2e check of the file the real app writes, 24 visual states (10 guide
+  screens, the keys and the after-fix line, light and dark), and 2 eval fixtures.
+
 ## Dec 12, 2026: "how?" on copy and open buttons
 
 "how?" now draws the commands wat only copies or opens, from 90 hand-written shell notes in

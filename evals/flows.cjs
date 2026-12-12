@@ -1258,6 +1258,81 @@ flow("home: each row opens its screen", HOME.map(([, n]) => ["home", n]), async 
   const text = (await g.text()).replace(/\s+/g, " ");
   for (const s of [/4 ?servers running/, /6 ?merged branches to tidy/, /9 ?commits since yesterday/, /41\.2 GB ?of old junk/]) t.ok(s.test(text), `shows ${s} in ${JSON.stringify(text.slice(0, 160))}`);
 });
+flow("home: the field guide row opens the field guide (it only reads)", [["home", /^Field guide/]], async (t, g) => {
+  t.ok(await g.sees("empty so far"), "an empty guide says so");
+  await g.button(/^Field guide/).click();
+  t.eq(await g.asks(), ["open my field guide"], "asks for the field guide");
+  t.eq(await g.mutations(), [], "nothing changed");
+});
+
+/* The field guide: pages, entries and the way back, from the clicks and from the keys. */
+flow("guide-cover: a page card opens its page; Esc on a page goes back to the cover; arrows turn pages", [], async (t, g) => {
+  const card = g.screen.locator("[data-wat-page=git]").first();
+  t.ok(/^git: [1-9]\d* of \d+ commands met$/.test((await card.getAttribute("aria-label")) ?? ""), "the git card says how many are met, of how many");
+  await card.click();
+  t.ok(await g.screen.locator("[data-wat-guide=git]").waitFor({ timeout: 4000 }).then(() => true, () => false), "the git page shows");
+  t.ok(await g.sees("git pull --rebase"), "with what wat ran there");
+  await g.page.keyboard.press("ArrowRight");
+  t.ok(await g.screen.locator("[data-wat-guide=ports]").waitFor({ timeout: 4000 }).then(() => true, () => false), "→ turns to the next page");
+  await g.page.keyboard.press("Escape");
+  t.ok(await g.screen.locator("[data-wat-guide=cover]").waitFor({ timeout: 4000 }).then(() => true, () => false), "Esc goes back to the cover");
+  t.ok(await g.page.locator("main [data-current]").first().isVisible(), "and the panel stays open");
+  t.eq(await g.asks(), [], "no new question was asked");
+});
+flow("guide-page: an entry unfolds its drawing and notes; ← field guide goes back", [], async (t, g) => {
+  const entry = g.screen.locator("[data-wat-act][aria-expanded]").first();
+  t.eq(await entry.getAttribute("aria-expanded"), "false", "folded at first");
+  await entry.click();
+  t.eq(await entry.getAttribute("aria-expanded"), "true", "a click unfolds it");
+  t.ok(await g.sees("Undo"), "with what undoes it");
+  await g.screen.locator("[data-wat-guide-back]").click();
+  t.ok(await g.screen.locator("[data-wat-guide=cover]").waitFor({ timeout: 4000 }).then(() => true, () => false), "← field guide goes to the cover");
+  t.eq(await g.mutations(), [], "nothing changed");
+});
+flow("guide-error: a field guide that isn't readable says so and what it did", [], async (t, g) => {
+  t.ok(await g.sees("Couldn't open the field guide"), "it says it couldn't open it");
+  t.ok(await g.sees("Set aside as field-guide.bad.json"), "and where the old one went");
+  t.ok(await g.sees("Only wat's own notes are affected"), "and that nothing else is");
+});
+
+/* The demo page itself: a fix that runs draws a line in the field guide, and g opens it there. */
+flow("port: a fix that ran is new in the field guide; g opens the page, Esc the cover", [], async (t, g) => {
+  const back = g.page.url();
+  await g.page.goto(`${new URL(back).origin}/?recorded`);
+  await g.page.waitForTimeout(400);
+  await g.page.keyboard.type("wat");
+  await g.page.keyboard.press("Enter");
+  const side = g.page.locator("#demo-side main [data-current]").first();
+  await side.waitFor({ timeout: 8000 });
+  const fix = side.getByRole("button", { name: /^Stop it and rerun/ }).first();
+  await fix.waitFor({ timeout: 8000 });
+  await g.page.waitForFunction(() => !document.querySelector("#demo-side main [data-current] [data-streaming]"), null, { timeout: 15_000 }).catch(() => {});
+  t.eq(await g.page.evaluate(() => localStorage.getItem("wat.field-guide.v1")), null, "no field guide before a fix runs");
+  await fix.click();
+  await g.page.waitForTimeout(420);
+  await side.locator("[data-phase=confirm] button").first().click();
+  const line = side.locator("[data-wat-afterfix]");
+  t.ok(await line.waitFor({ timeout: 10_000 }).then(() => true, () => false), "the after-fix line shows");
+  const said = (await line.innerText().catch(() => "")).replace(/\s+/g, " ");
+  t.ok(/New in your field guide: kill <pid>/.test(said), `it says what is new (${said})`);
+  const stored = JSON.parse((await g.page.evaluate(() => localStorage.getItem("wat.field-guide.v1"))) ?? "null");
+  const e = stored?.entries?.find((x) => x.id === "ports.kill");
+  t.has(e, { runs: 1, typed: 0, lastIn: "new-app" }, "stored: one run, in the folder by name");
+  t.ok(!JSON.stringify(stored ?? {}).includes("/Users/"), "no full paths are kept");
+  await line.locator("button").focus();
+  await g.page.waitForSelector("[data-wat-keys=live]", { timeout: 5000 }).catch(() => {});
+  await g.page.keyboard.press("g");
+  const pageEl = g.page.locator("#demo-side main [data-current] [data-wat-guide=ports]");
+  t.ok(await pageEl.waitFor({ timeout: 8000 }).then(() => true, () => false), "g opens the ports page");
+  t.ok(await pageEl.getByText("kill <pid>").first().isVisible().catch(() => false), "with the command on it");
+  t.ok(/From your field guide, no model/.test(await g.page.locator("#demo-side footer").innerText().catch(() => "")), "no model was asked");
+  await g.page.keyboard.press("Escape");
+  const cover = g.page.locator("#demo-side main [data-current] [data-wat-guide=cover]");
+  t.ok(await cover.waitFor({ timeout: 4000 }).then(() => true, () => false), "Esc goes back to the cover");
+  t.ok(/1 command met/.test(await cover.innerText()), "the cover counts it");
+  await g.page.goto(back);
+  await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
+});
 const CHOICES = [["Disk space", "what's eating my disk"], ["Old branches", "which branches can I delete"], ["Running servers", "what's running"]];
 flow("ambiguous: each choice asks its question", CHOICES.map(([l]) => ["ambiguous", new RegExp(`^${l}`)]), async (t, g) => {
   for (const [label] of CHOICES) await g.button(new RegExp(`^${label}`)).click();
@@ -1588,7 +1663,7 @@ flow("home: a program cut off inside a Query's arguments runs it as if they were
   const call = await g.settled("git_branches");
   t.ok(call.ok, `git_branches answered (${call.error ?? ""})`);
   t.eq(call.args.mergedOnly ?? null, null, "the half-written argument");
-}).query = "&error=cut";
+}).query = "&error=cut&cut=0.42"; // (cut inside git_branches' {mergedOnly: …})
 flow("ports: a failed Stop is the button's to say; the footer doesn't blame the live data", [], async (t, g) => {
   const row = g.screen.locator("li").filter({ hasText: "old-landing" });
   const h = await row.getByRole("button", { name: "Stop" }).locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
@@ -1774,9 +1849,11 @@ flow("app: an ask cut off by a second one is not kept to go back to; picking chi
           const labels = await g.screen.locator("button.isolate, button[aria-label^='Open localhost']").evaluateAll((els) =>
             els.filter((e) => e.offsetParent !== null).map((e) => e.getAttribute("aria-label") || e.textContent.replace("↵", "").trim()),
           );
+          // (the field guide only reads: its pages have entries to unfold, no action buttons)
+          const reading = (await g.screen.locator("[data-wat-guide]").count()) > 0;
           await g.close();
           seen += new Set(labels).size;
-          if (!labels.length) missing.push(`${id}: no action buttons found at all (has the markup changed?)`);
+          if (!labels.length && !reading) missing.push(`${id}: no action buttons found at all (has the markup changed?)`);
           for (const l of new Set(labels)) if (!covered.some(([cid, want]) => cid === id && (want instanceof RegExp ? want.test(l) : l.startsWith(want)))) missing.push(`${id}: "${l}"`);
         }),
       );

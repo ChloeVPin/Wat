@@ -1,6 +1,8 @@
 import { ask, ensureApp, toggle, unavailableMessage, type AskBody } from "./client.ts";
 import { captureOutput, detectReader, MAX_OUTPUT_BYTES, shortCmd, terminalName, type CaptureResult, type OutputSource } from "./capture.ts";
 import { doctor, status } from "./diagnose.ts";
+import { guideFile } from "./paths.ts";
+import { rmSync, existsSync } from "node:fs";
 import { currentTty, pickEntry, readHistory, type HistoryEntry } from "./history.ts";
 import { bashHook } from "./hooks/bash.ts";
 import { fishHook } from "./hooks/fish.ts";
@@ -21,6 +23,7 @@ export type Parsed =
   | { kind: "toggle" }
   | { kind: "status" }
   | { kind: "doctor" }
+  | { kind: "forget" }
   | { kind: "help" }
   | { kind: "version" }
   | { kind: "error"; message: string };
@@ -41,7 +44,7 @@ export function parseArgs(argv: string[]): Parsed {
   if (rest.length === 0) {
     if (first === "--help" || first === "-h" || first === "help") return { kind: "help" };
     if (first === "--version" || first === "-v" || first === "-V") return { kind: "version" };
-    if (first === "toggle" || first === "status" || first === "doctor") return { kind: first };
+    if (first === "toggle" || first === "status" || first === "doctor" || first === "forget") return { kind: first };
     if (first === "init") return { kind: "init-help" };
     if (first === "run") return { kind: "error", message: "usage: wat run -- <command…>" };
   }
@@ -76,6 +79,7 @@ usage
   wat toggle               show / hide the panel
   wat status               app, hook and last recorded command
   wat doctor               check the whole setup, including output capture
+  wat forget               empty the field guide (the commands you've met)
   wat --help | --version
 
 setup (once)
@@ -90,6 +94,18 @@ notes
   Quote questions containing ' or shell characters:  wat "what's eating my disk"
   Files live in $WAT_HOME (default ~/.wat).
 `;
+
+/** `wat forget`: the field guide is emptied (its file deleted); nothing else depends on it. */
+function forget(env: Env): number {
+  const file = guideFile(env);
+  if (!existsSync(file)) {
+    process.stdout.write("The field guide is already empty.\n");
+    return 0;
+  }
+  rmSync(file, { force: true });
+  process.stdout.write("Field guide emptied. The next fix wat runs starts a new one.\n");
+  return 0;
+}
 
 function dim(text: string, stream: NodeJS.WriteStream, env: Env): string {
   return stream.isTTY && env.NO_COLOR === undefined && env.TERM !== "dumb" ? `\x1b[2m${text}\x1b[0m` : text;
@@ -255,6 +271,8 @@ export async function main(argv: string[], env: Env = process.env): Promise<numb
         return await status(env);
       case "doctor":
         return await doctor(env);
+      case "forget":
+        return forget(env);
       case "ask":
         return await runAsk(parsed.question, env);
     }

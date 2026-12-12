@@ -17,6 +17,11 @@ export function historyFile(env: Env = process.env): string {
   return join(watHome(env), "history.jsonl");
 }
 
+/** The field guide (the panel writes it; `wat forget` deletes it). */
+export function guideFile(env: Env = process.env): string {
+  return join(watHome(env), "field-guide.json");
+}
+
 export function captureDir(env: Env = process.env): string {
   return join(watHome(env), "capture");
 }

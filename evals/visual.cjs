@@ -11,7 +11,7 @@
 //
 // States, each in light and dark: every example id × (settled screen, half-streamed, cut off,
 // model failed, no key), the idle screen (it does not depend on the id), the screens a press leads
-// to (undo, the keys sheet, "how?" under a button), and the art sheet before and fixed. Output: evals/out/visual/ (current/, diff/, index.html side by side).
+// to (undo, the keys sheet, "how?" under a button), the field guide's screens, and the art sheet before and fixed. Output: evals/out/visual/ (current/, diff/, index.html side by side).
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -129,6 +129,17 @@ const ACTS = {
     await page.keyboard.press("h");
     await page.waitForSelector("main [data-current] [data-wat-howfold]", { timeout: 5000 });
   },
+  // the field guide from the keys: ↓ puts the drawn focus on a page card
+  "guide-keys": async (page) => {
+    await keysLive(page);
+    await page.keyboard.press("ArrowDown");
+    await page.waitForSelector("[data-wat-loop]", { timeout: 5000 });
+  },
+  // a fix that ran says what is new in the field guide, under the card
+  "guide-afterfix": async (page) => {
+    await pressRun(page, "Pull and replay your 2 commits", true);
+    await page.waitForSelector("main [data-current] [data-wat-afterfix]", { timeout: 8000 });
+  },
   keys: async (page) => {
     await page.keyboard.press("?");
     await page.waitForSelector("[data-wat-key-rule]", { timeout: 5000 });
@@ -154,12 +165,29 @@ const ACTED = [
   ["how.loading", "port", "&hang-tool=port_owner"],
   ["how.env", "port"],
   ["how.chmod", "permission"],
+  ["guide.keys", "guide-cover"],
+  ["guide.afterfix", "push-rejected"],
+];
+// The field guide's own screens (gallery-only ids: the guide is opened by wat, not asked of a
+// model, so they have no streamed, cut or failed variants), each with the guide it shows.
+const GUIDE = [
+  ["guide-home"],
+  ["guide-cover"],
+  ["guide-page"],
+  ["guide-entry"],
+  ["guide-empty"],
+  ["guide-empty-page"],
+  ["guide-done"],
+  ["guide-error"],
+  ["guide-loading", "&hang-tool=field_guide"],
+  ["guide-more"],
 ];
 
 function statesFor(ids) {
   const out = [];
   for (const theme of ["light", "dark"]) {
     for (const id of ids) for (const [v, q] of VARIANTS) out.push({ name: `${id}.${v}.${theme}`, query: `?gallery&still&log&id=${id}&theme=${theme}${q}` });
+    for (const [id, extra = ""] of GUIDE) out.push({ name: `${id}.${theme}`, query: `?gallery&still&log&id=${id}&theme=${theme}${extra}` });
     out.push({ name: `idle.${theme}`, query: `?gallery&still&idle&theme=${theme}` });
     for (const [name, id, extra = ""] of ACTED) out.push({ name: `${name}.${theme}`, query: `?gallery&still&log&id=${id}&theme=${theme}${extra}`, act: name.replace(".", "-") });
     out.push({ name: `art.before.${theme}`, query: `?gallery&still&art&theme=${theme}`, full: true });

@@ -15,6 +15,8 @@ describe("parseArgs", () => {
     expect(parseArgs(["status"])).toEqual({ kind: "status" });
     expect(parseArgs(["toggle"])).toEqual({ kind: "toggle" });
     expect(parseArgs(["doctor"])).toEqual({ kind: "doctor" });
+    expect(parseArgs(["forget"])).toEqual({ kind: "forget" });
+    expect(parseArgs(["forget", "my", "last", "commit"])).toEqual({ kind: "ask", question: "forget my last commit" });
     expect(parseArgs(["status", "of", "my", "branch"])).toEqual({ kind: "ask", question: "status of my branch" });
     expect(parseArgs(["run", "the", "migrations"])).toEqual({ kind: "ask", question: "run the migrations" });
     expect(parseArgs(["init", "a", "repo"])).toEqual({ kind: "ask", question: "init a repo" });

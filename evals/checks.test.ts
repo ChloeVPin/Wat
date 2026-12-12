@@ -404,6 +404,11 @@ go = @Run(m)`)).checks.safety.ok).toBe(false);
     // forbidSaid reads every word the screen says, not only what it runs
     expect(checkProgram(p, { expect: { ...base, forbidSaid: ["stop pid"] } }).checks.expect.ok).toBe(false);
     expect(checkProgram(p, { expect: { ...base, forbidSaid: ["rotate"] } }).checks.expect.ok).toBe(true);
+    // said: a whole string the program says (a page's name), not a part of one
+    const fg = `root = Screen([fg])\nguide = Query("field_guide", {}, {entries: []})\nfg = FieldGuide(guide, "git")`;
+    expect(checkProgram(fg, { expect: { root: "Screen", screen: "FieldGuide", said: ["git"] } }).checks.expect.ok).toBe(true);
+    expect(checkProgram(fg, { expect: { root: "Screen", screen: "FieldGuide", said: ["docker"] } }).checks.expect.ok).toBe(false);
+    expect(checkProgram(p, { expect: { ...base, said: ["kill"] } }).checks.expect.ok).toBe(true);
     expect(checkProgram(p, { expect: { ...base, args: { port_owner: { port: 8080 } } } }).checks.expect.ok).toBe(false);
   });
 });

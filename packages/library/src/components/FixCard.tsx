@@ -7,6 +7,7 @@ import { PenCircle } from "../ink/ink";
 import { DockerScene, MissingModuleScene, NodeVersionScene, OtherScene, PermissionScene, PushRejectedScene, SCENES, type SceneKind } from "../ink/art";
 import { ActionTools, RunOutcome, type Outcome, Check, Lede, onToolEvent, Page, setMood, Skeleton, stepTools, Title } from "./shared";
 import { ActionButton, Fact, LeadAction, Notice, PortHolder, PortOwner, type Holder } from "./basics";
+import { AfterFix, useMetByFix } from "./FieldGuide";
 
 /** A port already taken, said any of the usual ways. */
 const PORT = /EADDRINUSE|address already in use|\bport\b[^\n]{0,24}\b(?:in use|taken|busy)\b/i;
@@ -504,6 +505,8 @@ export const FixCard = defineComponent({
         }),
       [],
     );
+    // The note the fix ran, for the field guide's line under it.
+    const metNote = useMetByFix();
     const [reran, setReran] = useState<Rerun | null>(null);
     const ownerPort = num(facts.find((f) => f.typeName === "PortOwner")?.props.port) || num(owner.port);
     useEffect(() => {
@@ -671,6 +674,7 @@ export const FixCard = defineComponent({
         ) : streaming ? (
           <InkPlaceholder className="h-12 w-full" />
         ) : null}
+        {worked && !typedOnly && metNote && <AfterFix key={`${metNote}.${outcome?.label ?? ""}`} id={metNote} />}
       </Page>
       </RunOutcome.Provider>
     );

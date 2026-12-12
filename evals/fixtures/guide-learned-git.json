@@ -1,0 +1,41 @@
+{
+  "id": "guide-learned-git",
+  "description": "a question about what wat has taught them about one tool: the field guide at that page",
+  "context": {
+    "question": "what have I learned about git",
+    "last": {
+      "historyId": null,
+      "cmd": null,
+      "exit": null,
+      "cwd": "/Users/sam/code/api",
+      "output": null,
+      "outputSource": "none",
+      "secondsAgo": null
+    },
+    "project": null,
+    "git": null,
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FieldGuide",
+    "tools": [
+      "field_guide"
+    ],
+    "forbidTools": [
+      "process_kill",
+      "trash_paths",
+      "command_rerun",
+      "git_pull_rebase",
+      "git_push",
+      "package_add"
+    ],
+    "said": [
+      "git"
+    ]
+  }
+}

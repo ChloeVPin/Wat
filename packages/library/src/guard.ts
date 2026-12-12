@@ -1088,7 +1088,8 @@ export function fallbackProgram(ctx: WatContext): string {
       'junk = Query("disk_junk", {}, {totalBytes: 0, items: []})',
       'merged = Query("git_branches", {mergedOnly: true}, {branches: []})',
       `work = Query("commits_since", {since: ${s(ctx.lastWorkday)}}, {total: 0, repos: []})`,
-      "home = Home(ports, junk, merged, work)",
+      'guide = Query("field_guide", {}, {v: 1, since: "", entries: [], pledges: [], passed: {}})',
+      "home = Home(ports, junk, merged, work, guide)",
     ].join("\n");
   }
   const q = ctx.question.trim().slice(0, 300);

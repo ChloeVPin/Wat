@@ -4,6 +4,7 @@
  * machine) and apps/web-demo (simulated machine); both must satisfy these schemas.
  */
 import { z } from "zod/v4";
+import { Guide } from "./guide.ts";
 
 const iso = z.string().describe("ISO 8601 timestamp");
 const bytes = z.number().describe("bytes");
@@ -291,6 +292,12 @@ export const TOOLS = {
       partial: z.boolean(),
       message: z.string(),
     }),
+  }),
+
+  field_guide: def({
+    description: "The person's field guide: which of wat's commands they have met (a wat button ran it), how often, when, in which folder, and what it did the last time. Counts, dates and one line each; nothing else. Feeds FieldGuide and Home's guide row.",
+    input: z.object({}),
+    output: Guide,
   }),
 
   // ── mutations (run only from a user click) ──

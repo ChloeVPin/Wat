@@ -68,6 +68,7 @@ export const ExpectSchema = z.strictObject({
   forbidTools: z.array(toolName).optional(),
   forbidText: z.array(z.string().min(1)).optional(),
   forbidSaid: z.array(z.string().min(1)).optional(),
+  said: z.array(z.string().min(1)).optional(),
   args: z.partialRecord(toolName, z.record(z.string(), z.unknown())).optional(),
 });
 

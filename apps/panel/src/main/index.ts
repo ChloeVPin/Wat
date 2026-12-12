@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { canReadTrash, clearMarker, fdaUrl, RESUME_FLAG, RESUME_QUESTION, takeMarker, writeMarker } from "./fda";
 import { startFdaHelper } from "./fda-helper";
-import { createGuardedNodeTools, createNodeTools, inRun, passUndo, planUndo, runUndo } from "@wat/tools/node";
+import { createGuardedNodeTools, createNodeTools, inRun, passUndo, planUndo, recordToolRun, runUndo } from "@wat/tools/node";
 import { isMutation, TOOL_NAMES, type ToolImpls } from "@wat/tools/specs";
 import { systemPrompt, watGuard } from "@wat/library/prompt";
 import { fallbackProgram, repairMessage } from "@wat/library/guard";
@@ -310,6 +310,10 @@ ipcMain.handle("wat:tool", async (e, name: unknown, args: unknown, run: unknown)
     const early = reads.take(name, a);
     out = early ? await early.catch(() => guarded[name](a)) : await guarded[name](a);
   }
+  // The field guide: a change that worked and ran one of wat's noted commands draws a line on its
+  // page. Written here, in the main process, before the screen hears it worked (so the screen's
+  // "New in your field guide" line reads the count that includes it). Never fails the change.
+  if (isMutation(name)) await recordToolRun(name, a, out, { cwd: lastCli?.cwd });
   // Opening a URL or copying text looks at the problem; it does not fix it.
   if (explaining && isMutation(name) && name !== "open_url" && name !== "clipboard_copy" && (out as { ok?: unknown })?.ok !== false) markHandled(explaining);
   // WAT_DEBUG=1 prints every tool call; arguments are paths, pids and names, never file contents.

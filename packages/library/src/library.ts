@@ -11,17 +11,18 @@ import { BranchCleaner } from "./components/BranchCleaner";
 import { PortMap } from "./components/PortMap";
 import { MediaPanel } from "./components/MediaPanel";
 import { makeScreen } from "./components/Screen";
+import { FieldGuide } from "./components/FieldGuide";
 
-export const SCREENS = ["FixCard", "CommitUndo", "DiskMap", "TrashPanel", "FolderFindPanel", "FolderSizePanel", "Home", "Standup", "BranchCleaner", "MediaPanel", "PortMap", "Chooser"] as const;
+export const SCREENS = ["FixCard", "CommitUndo", "DiskMap", "TrashPanel", "FolderFindPanel", "FolderSizePanel", "Home", "Standup", "BranchCleaner", "MediaPanel", "PortMap", "FieldGuide", "Chooser"] as const;
 export type ScreenName = (typeof SCREENS)[number];
 
 const Screen = makeScreen(
-  z.union([FixCard.ref, CommitUndo.ref, DiskMap.ref, TrashPanel.ref, FolderFindPanel.ref, FolderSizePanel.ref, Home.ref, Standup.ref, BranchCleaner.ref, MediaPanel.ref, PortMap.ref, Chooser.ref]),
+  z.union([FixCard.ref, CommitUndo.ref, DiskMap.ref, TrashPanel.ref, FolderFindPanel.ref, FolderSizePanel.ref, Home.ref, Standup.ref, BranchCleaner.ref, MediaPanel.ref, PortMap.ref, FieldGuide.ref, Chooser.ref]),
 );
 
 export const watLibrary = createLibrary({
   root: "Screen",
-  components: [Screen, FixCard, PortOwner, Fact, Notice, ActionButton, CommitUndo, UndoOption, DiskMap, TrashPanel, FolderFindPanel, FolderSizePanel, Home, Standup, BranchCleaner, MediaPanel, PortMap, Chooser, Choice],
+  components: [Screen, FixCard, PortOwner, Fact, Notice, ActionButton, CommitUndo, UndoOption, DiskMap, TrashPanel, FolderFindPanel, FolderSizePanel, Home, Standup, BranchCleaner, MediaPanel, PortMap, FieldGuide, Chooser, Choice],
   componentGroups: [
     { name: "Root", components: ["Screen"], notes: ["- root = Screen([x]) where x is exactly ONE of the screens below. Write this line first."] },
     {
@@ -61,7 +62,14 @@ export const watLibrary = createLibrary({
         "- \"how big is <path>\" or \"what is taking space in <path>\": FolderSizePanel with one folder_size Query. Both file screens use reveal_path only from a click for \"Show in Finder/Files\"; never read file contents, and never offer emptying or permanently deleting the Trash.",
       ],
     },
-    { name: "Everyday", components: ["Home", "Standup", "PortMap", "MediaPanel"] },
+    {
+      name: "Everyday",
+      components: ["Home", "Standup", "PortMap", "MediaPanel", "FieldGuide"],
+      notes: [
+        '- Home takes a fifth Query for its field guide row: guide = Query("field_guide", {}, {v: 1, since: "", entries: [], pledges: [], passed: {}}), then Home(ports, junk, merged, work, guide).',
+        '- "open my field guide", "what have I learned", "what commands do I know": FieldGuide(guide) with that same Query. About one tool ("what have I learned about git", "my docker page"): FieldGuide(guide, "git"). Pages: git, ports, node, docker, files, ffmpeg. It only reads: no buttons, no other components.',
+      ],
+    },
     {
       name: "Ambiguity",
       components: ["Chooser", "Choice"],

@@ -4,6 +4,9 @@
  * (evals/flows.cjs) and for design review.
  * The failure scenes have their own ids: missing-module, permission, push-rejected, docker, other.
  * "how?" on copy buttons has gallery-only ids (not in __watGallery.ids): how-venv, how-sudo, how-pipe, how-list, how-unknown, how-none.
+ * So has the field guide: guide-home, guide-cover, guide-page, guide-entry, guide-empty, guide-empty-page,
+ * guide-done, guide-error, guide-loading (with &hang-tool=field_guide), guide-more. Every state's guide is
+ * its own, in memory (scenarios.ts guideSeed): the gallery never reads or writes the page's.
  *
  * Test switches (any page):
  *   &still                  every animation jumps to its last frame (html[data-still], styles.css)
@@ -19,8 +22,9 @@ import { useLayoutEffect, useMemo, useState } from "react";
 import { EXAMPLES, Duck, Mascot, PortScene, NodeVersionScene, MissingModuleScene, PermissionScene, PushRejectedScene, DockerScene, OtherScene, type DuckMood, type DuckPose } from "@wat/library";
 import { currentChain, PanelView, type Session } from "@wat/library/host";
 import { asksFirst, isMutation, TOOL_NAMES } from "@wat/tools/specs";
-import { createSim, type Sim } from "./sim";
-import { HOW_EXAMPLES, SCENARIOS, SCENE_EXAMPLES } from "./scenarios";
+import { createSim, memoryGuide, type Sim } from "./sim";
+import { GUIDE_EXAMPLES, guideSeed, HOW_EXAMPLES, SCENARIOS, SCENE_EXAMPLES } from "./scenarios";
+import { showEntryOpen } from "@wat/library";
 
 type Tools = Record<string, (args: Record<string, unknown>) => Promise<unknown>>;
 type Call = { tool: string; args: Record<string, unknown>; ok: boolean | null; error?: string; result?: unknown; at: number };
@@ -159,9 +163,10 @@ function Screen() {
   const id = q.get("id") ?? "port";
   const theme = (q.get("theme") as "light" | "dark") ?? "light";
   const cut = Number(q.get("cut") ?? "1"); // 0..1 fraction of the program, to inspect mid-stream states
-  const example = EXAMPLES.find((e) => e.id === id) ?? SCENE_EXAMPLES.find((e) => e.id === id) ?? HOW_EXAMPLES.find((e) => e.id === id) ?? EXAMPLES[0]!;
+  const example = EXAMPLES.find((e) => e.id === id) ?? SCENE_EXAMPLES.find((e) => e.id === id) ?? HOW_EXAMPLES.find((e) => e.id === id) ?? GUIDE_EXAMPLES.find((e) => e.id === id) ?? EXAMPLES[0]!;
   const sim = useMemo(() => {
-    const s = createSim(undefined, currentChain);
+    const s = createSim(undefined, currentChain, memoryGuide(guideSeed(id)));
+    showEntryOpen(id === "guide-entry" ? "git.pull-rebase" : "");
     SCENARIOS.find((x) => x.id === id)?.setup(s);
     // A failure screen can rerun its command, so the demo machine needs it in its history.
     const last = example.context.last;
@@ -198,13 +203,16 @@ function Screen() {
   // &error=nokey | fail | cut : the screens for a missing key, a failed request, a stream cut short.
   const error = q.get("error");
   const cutShort = error === "cut";
-  const lang = error && !cutShort ? "" : cutShort ? example.lang.slice(0, Math.floor(example.lang.length * 0.55)) : cut >= 1 ? example.lang : example.lang.slice(0, Math.floor(example.lang.length * cut));
+  const lang = error && !cutShort ? "" : cutShort ? example.lang.slice(0, Math.floor(example.lang.length * (cut < 1 ? cut : 0.55))) : cut >= 1 ? example.lang : example.lang.slice(0, Math.floor(example.lang.length * cut));
   const message =
     error === "nokey" ? 'No API key yet. Add {"apiKey": "…", "model": "…"} to ~/.wat/config.json and try again, or set WAT_API_KEY and WAT_MODEL and restart wat.'
     : error === "fail" ? "The model didn't answer (HTTP 502). Nothing on your machine changed."
     : error ? "The stream ended early." : null;
+  // The field guide's own screens open without a model (`g`, the Home row); guide-git is a model's answer.
+  const ownGuide = id !== "guide-home" && GUIDE_EXAMPLES.some((e) => e.id === id);
   const session: Session | null = q.has("idle") ? null : {
-    id: `g_${id}`, question: example.context.question, context: example.context, raw: lang, lang, streaming: !error && cut < 1, source: "recorded", model: null, error: message, startedAt: 0, firstPaintMs: null, state: undefined,
+    // (the field guide's screens are wat's own: nothing went to a model, so there is no context to show)
+    id: `g_${id}`, question: example.context.question, context: ownGuide ? null : example.context, raw: lang, lang, streaming: !error && cut < 1, source: ownGuide ? "local" : "recorded", model: null, error: message, startedAt: 0, firstPaintMs: null, state: undefined,
   };
   return (
     // (not an aside: the panel's own header and main are the page's landmarks)

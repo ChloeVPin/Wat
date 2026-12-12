@@ -227,6 +227,17 @@ describe("other commands", () => {
     expect(down.stdout).toMatch(/app: {3}not running/);
   });
 
+  it("forget empties the field guide and says so", async () => {
+    const wh = tmpDir();
+    writeFileSync(join(wh, "field-guide.json"), '{"v":1,"since":"","entries":[],"pledges":[],"passed":{}}');
+    const r = await runCli(["forget"], { env: cleanEnv({ WAT_HOME: wh }) });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toMatch(/Field guide emptied/);
+    expect(existsSync(join(wh, "field-guide.json"))).toBe(false);
+    const again = await runCli(["forget"], { env: cleanEnv({ WAT_HOME: wh }) });
+    expect(again.stdout).toMatch(/already empty/);
+  });
+
   it("doctor lists every check and fails when something is broken", async () => {
     const r = await runCli(["doctor"], { env });
     expect(r.code).toBe(1); // hook is not installed in this sandbox

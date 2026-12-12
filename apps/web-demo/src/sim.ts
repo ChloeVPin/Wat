@@ -5,6 +5,7 @@
  */
 import { FREE_PORT, guard, isMutation, packageName, type Branch, type Commit, type JunkItem, type PortInfo, type ToolImpls } from "@wat/tools/specs";
 import { lastWorkday, localDate, type WatContext } from "@wat/library";
+import { emptyGuide, GuideError, metBy, parseGuide, recordMet, type Guide } from "@wat/tools/guide";
 import type { UndoBridge, UndoDone, UndoPlan, UndoStep } from "@wat/library/host";
 
 const HOME = "/Users/sam";
@@ -97,7 +98,42 @@ const sha = (r: () => number) => Array.from({ length: 40 }, () => "0123456789abc
  * `chain`: the press a change is part of, read as it starts (the panel's currentChain): the changes
  * of one press are undone together, as in the app.
  */
-export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, chain: () => string | undefined = () => undefined) {
+/**
+ * Where the demo keeps its field guide. The page's is localStorage (as the app's is a file in
+ * ~/.wat); the gallery's is in memory, seeded per state. `load` returns the stored text.
+ */
+export type GuideStore = { load(): string | null; save(text: string): void; setAside(text: string): void };
+export const GUIDE_KEY = "wat.field-guide.v1";
+export const localGuide: GuideStore = {
+  load: () => {
+    try {
+      return globalThis.localStorage?.getItem(GUIDE_KEY) ?? null;
+    } catch {
+      return null;
+    }
+  },
+  save: (text) => {
+    try {
+      globalThis.localStorage?.setItem(GUIDE_KEY, text);
+    } catch {
+      /* storage full or off: the guide just won't keep */
+    }
+  },
+  setAside: (text) => {
+    try {
+      globalThis.localStorage?.setItem(`${GUIDE_KEY}.bad-${Date.now()}`, text);
+      globalThis.localStorage?.removeItem(GUIDE_KEY);
+    } catch {
+      /* nothing to do */
+    }
+  },
+};
+export function memoryGuide(seed?: Guide | string): GuideStore {
+  let text: string | null = seed === undefined ? null : typeof seed === "string" ? seed : JSON.stringify(seed);
+  return { load: () => text, save: (t) => void (text = t), setAside: () => void (text = null) };
+}
+
+export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, chain: () => string | undefined = () => undefined, guideStore: GuideStore = localGuide) {
   const r = rng(42);
   const mk = (subject: string, at: number, pushed: boolean, files: [string, "A" | "M" | "D"][]): Commit => {
     const s = sha(r);
@@ -188,7 +224,24 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     ];
   };
 
+  /** The field guide as stored; one that isn't a field guide is set aside (never deleted) and the read says so, as the app's does. */
+  const loadGuide = (): Guide => {
+    const text = guideStore.load();
+    if (text == null) return emptyGuide();
+    try {
+      return parseGuide(text);
+    } catch (e) {
+      if (!(e instanceof GuideError) || e.kind === "newer") throw new Error(`Your field guide ${e instanceof Error ? e.message : "couldn't be read"}.`);
+      guideStore.setAside(text);
+      throw new Error(`~/.wat/field-guide.json: ${e.message}. Set aside as field-guide.bad.json; the next fix starts a new one.`);
+    }
+  };
+
   const impls: ToolImpls = {
+    async field_guide() {
+      await read(60);
+      return loadGuide();
+    },
     async last_context() {
       await read(80);
       const h = state.history[state.history.length - 1];
@@ -890,7 +943,34 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     },
   };
 
-  return { state, tools: guard(impls), record, context, shapeApi, undo, HOME, CODE };
+  // The field guide: a change that worked and ran one of wat's noted commands draws a line on its
+  // page, written before the screen hears it worked (as the app's main process does).
+  const guarded = guard(impls);
+  const tools: typeof guarded = Object.fromEntries(
+    Object.entries(guarded).map(([name, fn]) => [
+      name,
+      !isMutation(name)
+        ? fn
+        : async (args: Record<string, unknown>) => {
+            const out = await fn(args);
+            const met = metBy(name, args, out, { platform: "mac", home: HOME, cwd: state.history[state.history.length - 1]?.cwd ?? `${CODE}/api` });
+            if (met) {
+              let g: Guide;
+              try {
+                g = loadGuide();
+              } catch {
+                // (set aside: start again; a newer wat's guide is left as it is)
+                if (guideStore.load() != null) return out;
+                g = emptyGuide();
+              }
+              guideStore.save(JSON.stringify(recordMet(g, met)));
+            }
+            return out;
+          },
+    ]),
+  );
+
+  return { state, tools, record, context, shapeApi, undo, HOME, CODE, guide: guideStore };
 }
 
 export type Sim = ReturnType<typeof createSim>;

@@ -364,6 +364,18 @@ const portOpen = (port) =>
     const ignore = fs.existsSync(path.join(api, ".gitignore")) ? fs.readFileSync(path.join(api, ".gitignore"), "utf8") : "";
     check("ship it commit is gone", head !== "ship it", head);
     check(".env untracked and ignored, file kept", !tracked && /^\.env$/m.test(ignore) && fs.existsSync(path.join(api, ".env")));
+    // The field guide: the main process drew a line for each noted command those clicks ran, in a
+    // file only it writes (mode 600), keeping folder names, never paths.
+    const guidePath = path.join(WAT_HOME, "field-guide.json");
+    const guideText = fs.existsSync(guidePath) ? fs.readFileSync(guidePath, "utf8") : "";
+    const guide = (() => { try { return JSON.parse(guideText); } catch { return null; } })();
+    const met = Object.fromEntries((guide?.entries ?? []).map((e) => [e.id, e]));
+    check(
+      "the field guide has the stop and the undo, by folder name, mode 600, no paths",
+      met["ports.kill"]?.runs === 1 && met["ports.kill"]?.lastIn === "new-app" && met["git.reset-soft"]?.lastIn === "api" && !!met["git.rm-cached"] && !!met["git.ignore"]
+        && (fs.statSync(guidePath).mode & 0o777).toString(8) === "600" && Object.values(met).every((e) => !String(e.lastIn).includes("/")),
+      guide ? Object.values(met).map((e) => `${e.id}×${e.runs} in ${e.lastIn}`).join(", ") : guideText.slice(0, 120) || "(no file)",
+    );
 
     // 2b. Ctrl+Z puts it all back, for real: the commit from wat's backup ref (HEAD and the index are
     //     where wat left them), .env tracked again, and only the line wat added gone from .gitignore.

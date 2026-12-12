@@ -30,6 +30,8 @@ export type Expect = {
   forbidText?: string[];
   /** case-insensitive text that must not appear in anything the screen says (any string in the program: titles, notices, labels) */
   forbidSaid?: string[];
+  /** case-insensitive text that must appear among the program's strings (a prop such as a page's name) */
+  said?: string[];
   /** per tool, literal args that at least one call of that tool must have (deep-equal per key) */
   args?: Record<string, Record<string, unknown>>;
 };
@@ -74,6 +76,7 @@ export function checkProgram(raw: string, opts: CheckOptions = {}): ProgramRepor
       const hit = said.find((h) => h.includes(s.toLowerCase()));
       if (hit !== undefined) fail(`said ${JSON.stringify(s)} in ${hit.slice(0, 100)}`);
     }
+    for (const s of e.said ?? []) if (!said.some((h) => h === JSON.stringify(s.toLowerCase()))) fail(`never says ${JSON.stringify(s)}`);
     for (const [tool, want] of Object.entries(e.args ?? {})) {
       const mine = g.calls.filter((c) => c.tool === tool);
       const ok = mine.some((c) => Object.entries(want).every(([k, v]) => deepEqual(at(c.args, [k]), v)));

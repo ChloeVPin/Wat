@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WatContext } from "../context";
 import { cleanLang } from "../model";
+import { guideProgram } from "@wat/tools/guide";
 import type { Look, ReadNote } from "./firstFacts";
 
 export type AskEvent =
@@ -13,7 +14,7 @@ export type AskEvent =
   /** something wat looked at on the disk itself for the first frame (a package's folder, a script's mode) */
   | { type: "look"; look: Look }
   | { type: "text"; delta: string }
-  | { type: "source"; source: "live" | "recorded"; model?: string }
+  | { type: "source"; source: "live" | "recorded" | "local"; model?: string }
   | { type: "error"; message: string }
   /** the screen text so far, replacing what came before (the guard held a statement back) */
   | { type: "program"; text: string }
@@ -39,7 +40,8 @@ export type Session = {
   raw: string;
   lang: string;
   streaming: boolean;
-  source: "live" | "recorded" | null;
+  /** local: drawn by wat itself from a fixed program (the field guide), no model */
+  source: "live" | "recorded" | "local" | null;
   model: string | null;
   error: string | null;
   startedAt: number;
@@ -127,6 +129,12 @@ export function useSessions(ask: AskFn, opts: { persist?: boolean } = {}) {
       // above and never finishes): it would wait on the back stack as a skeleton forever. Only
       // finished screens stay to go back to.
       setSessions((list) => [...list.filter((s) => (s.lang || s.error) && !s.streaming).slice(-(MAX - 1)), session]);
+      // The field guide opens without a model: its screen is a fixed program, read from the guide.
+      const local = guideProgram(question);
+      if (local) {
+        patch(id, (s) => ({ ...s, raw: local, lang: local, source: "local", streaming: false }));
+        return;
+      }
       try {
         for await (const ev of ask({ question, context }, ctl.signal)) {
           if (ctl.signal.aborted) return;
