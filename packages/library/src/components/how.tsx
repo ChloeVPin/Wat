@@ -97,8 +97,11 @@ function arrow(from: [number, number], to: [number, number], seed: number, color
  * and a pen arrow from each part to what it means. With one or two parts the labels sit under the
  * command; with three or four, the second and fourth sit above it. Four parts at most: the notes
  * see to that. A part wat has no notes on is drawn whole, with no stroke, and says so.
+ *
+ * `hide`: Your turn. The parts marked are left out: a pencil gap of their own width where the
+ * words would be, the label and arrow still there, so what to type is read off what each part means.
  */
-export function SegmentDrawing({ seg, delay = 0 }: { seg: Drawn; delay?: number }) {
+export function SegmentDrawing({ seg, delay = 0, hide }: { seg: Drawn; delay?: number; hide?: boolean[] }) {
   const parts = seg.parts;
   const above = parts.length >= 2 && !seg.yours ? parts.map((_, i) => i).filter((i) => i % 2 === 1) : [];
   const below = parts.map((_, i) => i).filter((i) => !above.includes(i) && (parts[i]!.says || parts[i]!.unknown));
@@ -140,7 +143,8 @@ export function SegmentDrawing({ seg, delay = 0 }: { seg: Drawn; delay?: number 
       if (!t || !t.w || p.unknown) return;
       const y = t.y + t.h + 1;
       const seed = 300 + i * 17 + p.text.length;
-      if (p.role === "flag") under.push(draw.line(t.x - 1, y, t.x + t.w + 1, y - 0.5, { seed, roughness: 1.3, stroke: HL, strokeWidth: 5 }));
+      if (hide?.[i]) under.push(draw.line(t.x, y - 3, t.x + t.w, y - 3.5, { seed, roughness: 0.9, stroke: SOFT, strokeWidth: 1.5 }));
+      else if (p.role === "flag") under.push(draw.line(t.x - 1, y, t.x + t.w + 1, y - 0.5, { seed, roughness: 1.3, stroke: HL, strokeWidth: 5 }));
       else under.push(draw.line(t.x, y, t.x + t.w, y - 0.5, { seed, roughness: 0.8, disableMultiStroke: true, stroke: p.role === "value" || seg.yours ? SOFT : INK, strokeWidth: 1.3 }));
       const l = laid.labels[i];
       if (!l || !l.w) return;
@@ -154,7 +158,7 @@ export function SegmentDrawing({ seg, delay = 0 }: { seg: Drawn; delay?: number 
       arrows.push(...arrow(from, to, seed + 5, SOFT));
     });
     return { under, arrows };
-  }, [laid, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [laid, key, hide?.join()]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Each label starts just left of its part's middle, as far as the row and its neighbour allow.
   const place = (ids: number[]): number[] => {
@@ -197,13 +201,13 @@ export function SegmentDrawing({ seg, delay = 0 }: { seg: Drawn; delay?: number 
     });
   };
   const animate = !STILL();
-  if (parts.length > 4 || wrapped) return <SegmentList seg={seg} delay={delay} />;
+  if (parts.length > 4 || wrapped) return <SegmentList seg={seg} delay={delay} hide={hide} />;
   return (
     <div ref={box} className="relative" data-how-segment="">
       {above.length > 0 && <div className="grid items-end pb-[22px]">{row(above)}</div>}
-      <div className="flex flex-wrap items-baseline gap-x-[0.6em] gap-y-3 font-mono text-[16px] leading-6 font-semibold [overflow-wrap:anywhere]" aria-label={key}>
+      <div className="flex flex-wrap items-baseline gap-x-[0.6em] gap-y-3 font-mono text-[16px] leading-6 font-semibold [overflow-wrap:anywhere]" aria-label={hide?.some(Boolean) ? parts.map((p, i) => (hide[i] ? "blank" : p.text)).join(" ") : key}>
         {parts.map((p, i) => (
-          <span key={i} ref={(e) => void (tokenRefs.current[i] = e)} className={cn("wat-git-write", !p.unknown && "whitespace-pre")} style={{ animationDelay: `${delay + i * 60}ms`, animationDuration: "320ms" }}>
+          <span key={i} ref={(e) => void (tokenRefs.current[i] = e)} className={cn(hide?.[i] ? "text-transparent select-none" : "wat-git-write", !p.unknown && "whitespace-pre")} style={{ animationDelay: `${delay + i * 60}ms`, animationDuration: "320ms" }} aria-hidden={hide?.[i] || undefined} data-how-blank={hide?.[i] ? "" : undefined}>
             {p.text}
           </span>
         ))}
@@ -218,14 +222,14 @@ export function SegmentDrawing({ seg, delay = 0 }: { seg: Drawn; delay?: number 
 }
 
 /** A segment with more parts than fit on one line: each part beside what it means, in order. */
-function SegmentList({ seg, delay }: { seg: Drawn; delay: number }) {
+function SegmentList({ seg, delay, hide }: { seg: Drawn; delay: number; hide?: boolean[] }) {
   return (
-    <ol className="flex flex-col gap-2.5" data-how-segment="" data-how-list="" aria-label={seg.parts.map((p) => p.text).join(" ")}>
+    <ol className="flex flex-col gap-2.5" data-how-segment="" data-how-list="" aria-label={seg.parts.map((p, i) => (hide?.[i] ? "blank" : p.text)).join(" ")}>
       {seg.parts.map((p, i) => (
         <li key={i} className="wat-settle grid grid-cols-[minmax(4.5rem,42%)_1fr] items-baseline gap-x-3" style={{ animationDelay: `${delay + i * 90}ms` }}>
           <code
-            className="justify-self-start font-mono text-[15px] leading-6 font-semibold [overflow-wrap:anywhere]"
-            style={p.role === "flag" ? { textDecorationLine: "underline", textDecorationColor: HL, textDecorationThickness: 5, textUnderlineOffset: 4, textDecorationSkipInk: "none" } : undefined}
+            className={cn("justify-self-start font-mono text-[15px] leading-6 font-semibold [overflow-wrap:anywhere]", hide?.[i] && "text-transparent select-none")}
+            style={hide?.[i] ? { textDecorationLine: "underline", textDecorationColor: SOFT, textDecorationThickness: 1.5, textUnderlineOffset: 2 } : p.role === "flag" ? { textDecorationLine: "underline", textDecorationColor: HL, textDecorationThickness: 5, textUnderlineOffset: 4, textDecorationSkipInk: "none" } : undefined}
           >
             {p.text}
           </code>
@@ -240,7 +244,7 @@ function SegmentList({ seg, delay }: { seg: Drawn; delay: number }) {
 }
 
 /** The join between two segments (&&, ||, ;, |), said in words. */
-function Then({ join = "&&" }: { join?: Join }) {
+export function Then({ join = "&&" }: { join?: Join }) {
   return (
     <p className="flex items-baseline gap-2.5 py-3 pl-0.5" data-how-then={join}>
       <span className="font-mono text-[16px] leading-6 font-semibold text-muted-foreground">{join}</span>

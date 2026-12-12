@@ -5,9 +5,10 @@ import { bool, nodes, num, obj, str, strs, type Node } from "../util";
 import { InkBox, InkPlaceholder } from "../ink/ink";
 import { PenCircle } from "../ink/ink";
 import { DockerScene, MissingModuleScene, NodeVersionScene, OtherScene, PermissionScene, PushRejectedScene, SCENES, type SceneKind } from "../ink/art";
-import { ActionTools, RunOutcome, type Outcome, Check, Lede, onToolEvent, Page, setMood, Skeleton, stepTools, Title } from "./shared";
+import { ActionTools, LookUp, RunOutcome, type Outcome, Check, Lede, onToolEvent, Page, setMood, Skeleton, stepTools, Title } from "./shared";
 import { ActionButton, Fact, LeadAction, Notice, PortHolder, PortOwner, type Holder } from "./basics";
 import { AfterFix, useMetByFix } from "./FieldGuide";
+import { PracticeSlot } from "./YourTurn";
 
 /** A port already taken, said any of the usual ways. */
 const PORT = /EADDRINUSE|address already in use|\bport\b[^\n]{0,24}\b(?:in use|taken|busy)\b/i;
@@ -245,7 +246,7 @@ function FailureScene({ d, fixed }: { d: SceneData; fixed: boolean }) {
  * command it typed back into the terminal ended. The host hands over reads only (PanelView refuses
  * anything that changes the machine); without one, the card says what it did and nothing it can't know.
  */
-export const LookUp = createContext<((tool: string, args: Record<string, unknown>) => Promise<unknown>) | null>(null);
+export { LookUp } from "./shared";
 /** Ask wat again about whatever failed last (a bare `wat`). From the host; without it, not offered. */
 export const AskAgain = createContext<(() => void) | null>(null);
 
@@ -477,6 +478,8 @@ export const FixCard = defineComponent({
     // is a fix once wat sees it work (the port comes up, or it ends with exit 0), and the problem
     // stays the title until then.
     const typedOnly = !!acted && !!outcome?.typedOnly;
+    // Your turn: the person typed the fix's command and the hook saw it end well.
+    const byHand = acted ? outcome?.byHand ?? null : null;
     // A fix that stopped part way after changing something (the process stopped, then the rerun
     // failed): the problem as first written may no longer be true, and the other fixes were for it.
     // The card says it stopped, and only that fix stays, offering what is left of it.
@@ -570,7 +573,7 @@ export const FixCard = defineComponent({
             <>
               <Title key="done" className="flex items-start gap-2 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_both]">
                 <Check className="mt-1 size-6 shrink-0" />
-                {typedOnly ? "It ran without errors" : doneTitle}
+                {typedOnly ? "It ran without errors" : byHand?.rest ? "Typed by hand" : doneTitle}
               </Title>
               {(outcome?.told || outcome?.note) && (
                 <Unfold>
@@ -579,7 +582,18 @@ export const FixCard = defineComponent({
                   </Lede>
                 </Unfold>
               )}
-              {typedOnly ? (
+              {byHand ? (
+                <Unfold>
+                  <Lede className="pt-1.5 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_120ms_both]" data-wat-byhand="">
+                    You typed it in your terminal, and it ended with exit 0.
+                    {byHand.rest && (
+                      <>
+                        {" "}Next there: <code className="font-mono text-[13px] text-foreground">{byHand.rest}</code>
+                      </>
+                    )}
+                  </Lede>
+                </Unfold>
+              ) : typedOnly ? (
                 <Lede className="pt-1.5">Typed into your terminal, and it ended with exit 0.</Lede>
               ) : reran ? (
                 <Unfold>
@@ -599,7 +613,7 @@ export const FixCard = defineComponent({
           )}
           {/* What the fix did, said once from a region that was there before it (the title stays a
               heading; the button that said it folds away with the problem). */}
-          <p role="status" className="sr-only">{worked ? (typedOnly ? "It ran without errors" : doneTitle) : failedAgain ? "Still failing" : ""}</p>
+          <p role="status" className="sr-only">{worked ? (typedOnly ? "It ran without errors" : byHand?.rest ? "Typed by hand" : doneTitle) : failedAgain ? "Still failing" : ""}</p>
           {cause && !quiet ? (
             <Fold gone={!!worked || !!halted || !!failedAgain}>
               <Lede className="pt-1.5">{cause}</Lede>
@@ -663,7 +677,7 @@ export const FixCard = defineComponent({
                   halted && str(a.props.label) !== halted ? null : (
                     // The first fix is the primary one; it is drawn that way before its kind has streamed in.
                     <LeadAction.Provider key={`${a.statementId ?? i}.${fails.current.n}`} value={i === 0}>
-                      {renderNode(a)}
+                      <PracticeSlot.Provider value={i === 0 && !halted}>{renderNode(a)}</PracticeSlot.Provider>
                     </LeadAction.Provider>
                   ),
                 )}
@@ -674,7 +688,11 @@ export const FixCard = defineComponent({
         ) : streaming ? (
           <InkPlaceholder className="h-12 w-full" />
         ) : null}
-        {worked && !typedOnly && metNote && <AfterFix key={`${metNote}.${outcome?.label ?? ""}`} id={metNote} />}
+        {worked && byHand ? (
+          <AfterFix key={`${byHand.id}.hand`} id={byHand.id} typed={byHand.ran} />
+        ) : (
+          worked && !typedOnly && metNote && <AfterFix key={`${metNote}.${outcome?.label ?? ""}`} id={metNote} />
+        )}
       </Page>
       </RunOutcome.Provider>
     );

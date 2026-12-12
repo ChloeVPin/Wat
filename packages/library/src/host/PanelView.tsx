@@ -14,6 +14,7 @@ import { FirstFrameView, KEEP_LINE_MS, ReadingDuck, useElapsed, waitWords } from
 import { firstFrameOf, foundRows, type FirstFrame, type FoundRow, type ReadNote } from "./firstFacts";
 import { Settings, type SettingsBridge } from "./Settings";
 import { AskAgain, LookUp } from "../components/FixCard";
+import { Practice, type PracticeHost } from "../components/YourTurn";
 import { FullDiskAccess, type OpenFullDiskAccess } from "../components/Files";
 import { EarlyReads } from "../components/earlyReads";
 import { acts, focusOn, keyboardInUse, lastInputWasKey, NAV_KEYS, pressByKey, reveal, setKeyboardInUse, step, stops, typing, useFocusKeeper, useKeyboardInUse, useKeyGate } from "./keys";
@@ -45,6 +46,9 @@ export type PanelProps = {
   notice?: ReactNode;
   /** macOS: opens Full Disk Access settings with wat's helper beside it, from the Trash screen's button. */
   openFullDiskAccess?: OpenFullDiskAccess;
+  /** Your turn: what the shell hook saw in the terminal wat was called from, and the field guide's
+   *  pledges (Electron: the main process; the web demo: its demo machine). Without it, no offer and no card. */
+  practice?: PracticeHost;
 };
 
 /** `fixed`: a fix on the screen worked, so the exit code is history, struck through in pencil. */
@@ -1061,7 +1065,12 @@ export function PanelView(p: PanelProps) {
         if (undo.open) return closeUndo();
         if (settingsOpen) closeSettings();
         else if (showSent) setShowSent(false);
-        else p.onHide?.();
+        else {
+          // A Your turn card waiting: "not now" first (the fix is then the yellow one again).
+          const turn = screenEl?.querySelector<HTMLElement>('[data-wat-turn]:not([data-wat-turn="away"]) [data-wat-turn-skip]');
+          if (turn) turn.click();
+          else p.onHide?.();
+        }
         return;
       }
       if (mod && e.key === ",") {
@@ -1101,6 +1110,14 @@ export function PanelView(p: PanelProps) {
       // opens wat's notes on the command (it changes nothing), so it is never held back.
       if (e.key === "h") {
         const at = document.activeElement?.closest("[data-wat-howbox]");
+        // A Your turn card with its command left out: h writes it in (it is that card's "how?", and
+        // the fix under it, focused or not, shows no command while the card waits).
+        const blank = screenEl?.querySelector<HTMLElement>('[data-wat-turn]:not([data-wat-turn="away"]) [data-wat-turn-show]');
+        if (blank && (!(at && screenEl?.contains(at)) || blank.closest("[data-wat-turn]")!.contains(at))) {
+          e.preventDefault();
+          if (!e.repeat) blank.click();
+          return;
+        }
         const box = at && screenEl?.contains(at) ? at : screenEl?.querySelector("[data-wat-primary]")?.closest("[data-wat-howbox]");
         const how = box?.querySelector<HTMLElement>("[data-wat-how]");
         if (!how) return;
@@ -1114,6 +1131,15 @@ export function PanelView(p: PanelProps) {
         if (!skip) return;
         e.preventDefault();
         if (!e.repeat) skip.click();
+        return;
+      }
+      // t: "Next time, type it yourself?" under a fix that worked, answered (or the answer taken
+      // back). It only writes wat's own field guide; held back like s.
+      if (e.key === "t") {
+        const pledge = screenEl?.querySelector<HTMLElement>("[data-wat-pledge]");
+        if (!pledge) return;
+        e.preventDefault();
+        if (!e.repeat) pledge.click();
         return;
       }
       // g: the field guide, at the page a fix just drew on when the screen offers one. It only reads.
@@ -1242,6 +1268,7 @@ export function PanelView(p: PanelProps) {
       >
       <EarlyReads.Provider value={earlyFor(s.reads)}>
       <LookUp.Provider value={lookUp}>
+      <Practice.Provider value={p.practice ?? null}>
       <AskAgain.Provider value={askAgain}>
       <FullDiskAccess.Provider value={p.openFullDiskAccess ?? null}>
       <ActionTools.Provider value={judgeFor(s.lang)}>
@@ -1274,6 +1301,7 @@ export function PanelView(p: PanelProps) {
       </ActionTools.Provider>
       </FullDiskAccess.Provider>
       </AskAgain.Provider>
+      </Practice.Provider>
       </LookUp.Provider>
       </EarlyReads.Provider>
       </Body>

@@ -9,6 +9,14 @@ contextBridge.exposeInMainWorld("wat", {
     run: (id: string) => ipcRenderer.invoke("wat:undo:run", id),
     pass: (id: string) => ipcRenderer.invoke("wat:undo:pass", id),
   },
+  // Your turn: what the hook saw in the terminal wat was called from, and the field guide's pledges.
+  practice: {
+    can: () => ipcRenderer.invoke("wat:practice:can"),
+    seen: (since: number) => ipcRenderer.invoke("wat:practice:seen", since),
+    pledge: (id: string, on: boolean) => ipcRenderer.invoke("wat:practice:pledge", id, on),
+    pass: (id: string) => ipcRenderer.invoke("wat:practice:pass", id),
+    typed: (id: string, entryId: string) => ipcRenderer.invoke("wat:practice:typed", id, entryId),
+  },
   hide: () => ipcRenderer.send("wat:hide"),
   onAsk: (cb: (req: { question: string | null }) => void) => {
     const f = (_e: unknown, req: { question: string | null }) => cb(req);

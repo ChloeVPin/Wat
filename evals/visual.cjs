@@ -189,6 +189,38 @@ const ACTS = {
     await pressRun(page, "Pull and replay your 2 commits", true);
     await page.waitForSelector("main [data-current] [data-wat-afterfix]", { timeout: 8000 });
   },
+  // Your turn (scenarios.ts TURN_STATES): the offer under a fix that worked, the pledge, the card
+  // waiting, written in, and what it says about a line the gallery types into the demo terminal.
+  "turn-offer": async (page) => {
+    await pressRun(page, "Pull and replay your 2 commits", true);
+    await page.waitForSelector("main [data-current] [data-wat-offer]", { timeout: 8000 });
+  },
+  "turn-pledged": async (page) => {
+    await ACTS["turn-offer"](page);
+    await panel(page).locator("[data-wat-pledge]").click();
+    await page.waitForSelector("main [data-current] [data-wat-pledged]", { timeout: 5000 });
+  },
+  "turn-card": (page) => page.waitForSelector('main [data-current] [data-wat-turn="waiting"]', { timeout: 8000 }),
+  "turn-shown": async (page) => {
+    await ACTS["turn-card"](page);
+    await panel(page).locator("[data-wat-turn-show]").click();
+    await page.waitForSelector('main [data-current] [data-wat-turn="shown"]', { timeout: 5000 });
+  },
+  "turn-missed": (page) => page.waitForSelector('main [data-current] [data-wat-turn="missed"]', { timeout: 8000 }),
+  "turn-wrong": (page) => page.waitForSelector('main [data-current] [data-wat-turn="wrong"]', { timeout: 8000 }),
+  "turn-failed": (page) => page.waitForSelector('main [data-current] [data-wat-turn="failed"]', { timeout: 8000 }),
+  "turn-typed": (page) => page.waitForSelector('main [data-current] [data-wat-afterfix="typed"]', { timeout: 8000 }),
+  "turn-again": async (page) => {
+    await pressRun(page, "Stop it and rerun", true);
+    await page.waitForSelector("main [data-current] [data-wat-offer]", { timeout: 8000 });
+  },
+  "turn-long": (page) => ACTS["turn-card"](page),
+  "turn-keys": async (page) => {
+    await ACTS["turn-card"](page);
+    await keysLive(page);
+    await page.keyboard.press("ArrowDown");
+    await page.waitForSelector("[data-wat-loop]", { timeout: 5000 });
+  },
   keys: async (page) => {
     await page.keyboard.press("?");
     await page.waitForSelector("[data-wat-key-rule]", { timeout: 5000 });
@@ -216,6 +248,7 @@ const ACTED = [
   ["how.chmod", "permission"],
   ["guide.keys", "guide-cover"],
   ["guide.afterfix", "push-rejected"],
+  ...["offer", "pledged", "card", "shown", "missed", "wrong", "failed", "typed", "again", "long", "keys"].map((t) => [`turn.${t}`, `turn-${t}`]),
   ["plan.copied", "plan"],
   ["plan.confirm", "plan"],
   ["plan.how", "plan"],

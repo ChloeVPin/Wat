@@ -4,6 +4,7 @@ import path from "node:path";
 import { redact, redactCommand } from "../redact.ts";
 import type { ToolOutput } from "../specs.ts";
 import { watHome } from "./allowlist.ts";
+import { firstErrorLine } from "../practice.ts";
 
 export type HistoryEntry = {
   id: string; cmd: string; cwd: string; exit: number;
@@ -12,6 +13,8 @@ export type HistoryEntry = {
   /** seconds */
   duration: number;
   tty: string;
+  /** the tmux pane it was typed in ("" outside tmux) */
+  tmuxPane: string;
 };
 
 const MAX_HISTORY_BYTES = 512 * 1024;
@@ -67,6 +70,7 @@ export async function readHistory(home?: string): Promise<HistoryEntry[]> {
         started,
         duration: typeof o.duration === "number" ? o.duration : Number(o.duration) || 0,
         tty: typeof o.tty === "string" ? o.tty : "",
+        tmuxPane: typeof o.tmuxPane === "string" ? o.tmuxPane : "",
       });
     } catch { /* skip */ }
   }
@@ -123,4 +127,38 @@ export async function lastContext(home?: string): Promise<ToolOutput<"last_conte
     at: startedToIso(entry.started),
     captured: raw !== null,
   };
+}
+
+/** A terminal, as the shell hook names it: its tty and, inside tmux, its pane. */
+export type Terminal = { tty: string | null; tmuxPane: string | null };
+
+/** Whether a recorded line was typed in `t` (the same rule `wat` uses to find its own terminal's last command). */
+export function inTerminal(e: Pick<HistoryEntry, "tty" | "tmuxPane">, t: Terminal): boolean {
+  if (t.tmuxPane) return e.tmuxPane === t.tmuxPane && (!t.tty || !e.tty || e.tty === t.tty);
+  return !!t.tty && e.tty === t.tty;
+}
+
+export { firstErrorLine };
+
+/**
+ * What the shell hook recorded in terminal `t` after `since` (ms), oldest first, as Your turn reads
+ * it: the command line (redacted), its exit and when. The hook records a line once it has ended.
+ * Output is only there when something captured it (`wat run`, or wat's own capture for that line):
+ * then its first error line comes too, else none. Nothing without a terminal to match.
+ */
+export async function seenSince(since: number, t: Terminal, home?: string): Promise<{ id: string; cmd: string; exit: number; at: number; cwd: string; line?: string }[]> {
+  if (!t.tty && !t.tmuxPane) return [];
+  const all = await readHistory(home);
+  const out = [];
+  for (const e of all) {
+    const at = Date.parse(startedToIso(e.started));
+    if (!(at > since) || isWatCommand(e.cmd) || !inTerminal(e, t)) continue;
+    let line: string | undefined;
+    if (e.exit !== 0 && /^[A-Za-z0-9_.:-]+$/.test(e.id)) {
+      const raw = await readTail(path.join(watHome(home), "capture", `${e.id}.log`), 64 * 1024);
+      if (raw) line = firstErrorLine(tailOutput(raw)) || undefined;
+    }
+    out.push({ id: e.id, cmd: redactCommand(e.cmd).text, exit: e.exit, at, cwd: e.cwd, ...(line ? { line } : {}) });
+  }
+  return out.slice(-20);
 }

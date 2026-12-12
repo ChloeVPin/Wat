@@ -38,6 +38,19 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
   the model can only read it through the `field_guide` read tool and never writes it. A file it can't
   read is renamed aside (`field-guide.bad-*.json`), never deleted. `wat forget` empties it. The web
   demo keeps its own in the browser (`wat.field-guide.v1` in localStorage).
+- **Your turn reads, it never runs.** Under a fix that worked, "Next time, type it yourself?" (`t`)
+  stores a pledge. The next time that fix comes up, the panel waits while you type its command in
+  your own terminal and reads only what the shell hook already records there: the command line
+  (redacted), its exit code, when, the tty / tmux pane, and the first error line of its output only
+  if something captured it (`wat run`, wat's own capture). It looks only at the terminal `wat` was
+  called from, only at lines after the card appeared, and wat itself runs nothing. A line counts as
+  typed only if the main process finds it again in the history, from that terminal, exit 0, and it
+  is the note's command. Typed by hand, wat's guards don't apply (no backup ref before
+  `git pull --rebase`, no secrets check before `git push`); the card says so. Never offered where a
+  typo can lose work or wat couldn't undo it (`git reset`, `git rm --cached`, `git push --delete`,
+  `>> .gitignore`, `docker image rm`, the Trash) nor for ffmpeg. The field guide keeps `pledges`,
+  `passed` (offers left alone, at most 3) and per command `typed` / `typedAt`; `wat forget` clears them
+  with the rest.
 - **Keys typed for the terminal never press a button** (below).
 
 ## Where each rule lives
@@ -54,6 +67,7 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 | Keys never reach the panel | `apps/panel/src/main/ai/secrets.ts` |
 | ACP agents: no files, no terminal, every permission refused | `apps/panel/src/main/ai/acp.ts` |
 | The field guide: what is kept, written only after a clicked fix worked, set aside not deleted | `packages/tools/src/guide.ts`, `packages/tools/src/node/guide.ts` |
+| Your turn: what the hook's record means, which commands are offered, counted only on a re-checked exit 0 | `packages/tools/src/practice.ts`, `packages/tools/src/node/history.ts` (`seenSince`), `apps/panel/src/main/index.ts` (`wat:practice:*`) |
 | Keys meant for the terminal never press a button | `packages/library/src/host/keys.ts` |
 | The hosted demo: body cap, one context shape, rate limits | `apps/web-demo/server/` |
 

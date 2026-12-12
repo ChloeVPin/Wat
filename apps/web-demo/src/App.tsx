@@ -230,7 +230,12 @@ export function App() {
       clearTimeout(pending.current);
       setActive(null);
       runWat(m[1]?.trim() || null);
-    } else print([{ kind: "cmd", text }, { kind: "dim", text: "This is a demo machine: only `wat` runs here. Try: wat why is my disk full" }]);
+    } else {
+      // A few of the commands wat's fixes run can be typed here too (Your turn); anything else isn't on this machine.
+      const ran = sim.shell(text);
+      if (ran) print([{ kind: "cmd", text }, ...ran.lines]);
+      else print([{ kind: "cmd", text }, { kind: "dim", text: "This is a demo machine: only `wat` and a few of the commands its fixes run work here. Try: wat why is my disk full" }]);
+    }
   };
 
   const next = theme === "dark" ? "light" : "dark";
@@ -314,6 +319,7 @@ export function App() {
                 onHide={hide}
                 onState={saveState}
                 onUndo={sim.undo}
+                practice={sim.practice}
                 summoned={summoned}
                 notice={
                   slow ? (

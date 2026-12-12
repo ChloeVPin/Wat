@@ -11,6 +11,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { emptyGuide, GuideError, metBy, parseGuide, recordMet, type Guide, type Met, type Platform } from "../guide.ts";
+import { passOffer, practicable, recordTyped, setPledge, typedIn } from "../practice.ts";
 import { watHome } from "./allowlist.ts";
 
 export const guideFile = (home?: string) => path.join(watHome(home), "field-guide.json");
@@ -99,6 +100,24 @@ export async function recordToolRun(tool: string, args: unknown, out: unknown, w
   } catch {
     return null;
   }
+}
+
+/**
+ * Your turn's writes, each one read-change-write like a fix's (and never by a screen's program):
+ * the pledge made or taken back, an offer passed over, a command the shell hook saw typed and end
+ * with exit 0. Each returns the guide as now stored. A note that isn't practised changes nothing.
+ */
+export async function pledgeInGuide(id: string, on: boolean, home?: string): Promise<Guide> {
+  if (!practicable(id)) throw new Error("wat doesn't ask you to type that one");
+  return updateGuide((g) => setPledge(g, id, on), home);
+}
+export async function passInGuide(id: string, home?: string): Promise<Guide> {
+  if (!practicable(id)) throw new Error("wat doesn't ask you to type that one");
+  return updateGuide((g) => passOffer(g, id), home);
+}
+export async function typedInGuide(id: string, cwd: string, home?: string, at = new Date().toISOString()): Promise<Guide> {
+  if (!practicable(id)) throw new Error("wat doesn't ask you to type that one");
+  return updateGuide((g) => recordTyped(g, { id, at, in: typedIn(cwd, home ?? os.homedir()) }), home);
 }
 
 /** `wat forget`: the guide is gone; the next fix starts a new one. */

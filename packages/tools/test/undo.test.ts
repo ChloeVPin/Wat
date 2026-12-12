@@ -8,6 +8,12 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createNodeTools, inRun, listActions, passUndo, planUndo, runUndo } from "../src/node/index.ts";
 import { commit, makeRepo, sandbox, sh, write, type Sandbox } from "./helpers.ts";
 
+// Each git test spawns a few dozen git processes. Alone that is well under a second; inside
+// `pnpm check` on a 4-core CI runner, beside the visual, flow and e2e browsers, one test was seen
+// to take over 30 s (the whole file 83 s). The git describes get room for that; what they check is
+// the same.
+const GIT = { timeout: 120_000 };
+
 let sb: Sandbox;
 let tools: ReturnType<typeof createNodeTools>;
 const head = (repo: string) => sh(repo, "git", "rev-parse", "HEAD");
@@ -144,7 +150,7 @@ describe.skipIf(!linux)("trash: put back from exactly where wat put it", () => {
   });
 });
 
-describe("commits: back from refs/wat/backup only while HEAD and the index are where wat left them", () => {
+describe("commits: back from refs/wat/backup only while HEAD and the index are where wat left them", GIT, () => {
   it("soft: names the commit, restores it, and the second undo finds nothing", async () => {
     await clearLog();
     const repo = makeRepo(sb.root, "u-soft");
@@ -213,7 +219,7 @@ describe("commits: back from refs/wat/backup only while HEAD and the index are w
     expect(status(repo)).toBe("A  a.txt\n?? .gitignore");
   });
 
-  it("a discarded commit comes back only on a clean tree; a pull goes back with --keep", async () => {
+  it("a discarded commit comes back only on a clean tree", async () => {
     await clearLog();
     const repo = makeRepo(sb.root, "u-discard");
     const second = commit(repo, "a.txt", "precious", "add a");
@@ -243,7 +249,7 @@ describe("commits: back from refs/wat/backup only while HEAD and the index are w
   });
 });
 
-describe(".gitignore, tracking, branches", () => {
+describe(".gitignore, tracking, branches", GIT, () => {
   it("takes out exactly the line wat added, and only while .gitignore is as wat left it", async () => {
     await clearLog();
     const repo = makeRepo(sb.root, "u-ignore");
@@ -310,7 +316,7 @@ describe(".gitignore, tracking, branches", () => {
   });
 });
 
-describe("a button's changes go back together", () => {
+describe("a button's changes go back together", GIT, () => {
   it("the .env fix (undo commit, untrack, ignore): one plan, newest first, all three undone", async () => {
     await clearLog();
     const repo = makeRepo(sb.root, "u-env");
@@ -407,7 +413,7 @@ describe("chmod, packages and a stopped process", () => {
   });
 });
 
-describe("pull and push", () => {
+describe("pull and push", GIT, () => {
   function pair(name: string): { repo: string; other: string } {
     const repo = makeRepo(sb.root, name);
     const remote = path.join(sb.base, `${name}.git`);

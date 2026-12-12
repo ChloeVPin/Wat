@@ -1319,7 +1319,7 @@ flow("port: a fix that ran is new in the field guide; g opens the page, Esc the 
   const e = stored?.entries?.find((x) => x.id === "ports.kill");
   t.has(e, { runs: 1, typed: 0, lastIn: "new-app" }, "stored: one run, in the folder by name");
   t.ok(!JSON.stringify(stored ?? {}).includes("/Users/"), "no full paths are kept");
-  await line.locator("button").focus();
+  await line.locator("[data-wat-guide-page]").focus();
   await g.page.waitForSelector("[data-wat-keys=live]", { timeout: 5000 }).catch(() => {});
   await g.page.keyboard.press("g");
   const pageEl = g.page.locator("#demo-side main [data-current] [data-wat-guide=ports]");
@@ -1332,6 +1332,155 @@ flow("port: a fix that ran is new in the field guide; g opens the page, Esc the 
   t.ok(/1 command met/.test(await cover.innerText()), "the cover counts it");
   await g.page.goto(back);
   await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
+});
+/* Your turn on the demo page: the offer under a fix, left alone (counted), taken (t), the card the
+ * next time, a wrong line typed in the demo terminal, the right one (stamped, counted, nothing run
+ * by wat), and a command typed three times that stops being offered. The guide is the page's own
+ * (localStorage), as the app's is a file. */
+const GUIDE_KEY = "wat.field-guide.v1";
+/** The demo page with its terminal beside the panel: `wat` typed, the port fix on screen. */
+async function demoWat(g, origin) {
+  await g.page.goto(`${origin}/?recorded`);
+  await g.page.waitForTimeout(400);
+  await g.page.locator("#demo-input").fill("wat");
+  await g.page.locator("#demo-input").press("Enter");
+  const side = g.page.locator("#demo-side main [data-current]").first();
+  await side.waitFor({ timeout: 8000 });
+  await side.getByRole("button", { name: /^Stop it and rerun/ }).first().waitFor({ timeout: 8000 });
+  await g.page.waitForFunction(() => !document.querySelector("#demo-side main [data-current] [data-streaming]"), null, { timeout: 15_000 }).catch(() => {});
+  return side;
+}
+const stored = async (g) => JSON.parse((await g.page.evaluate((k) => localStorage.getItem(k), GUIDE_KEY)) ?? "null");
+async function typeInTerminal(g, line) {
+  await g.page.locator("#demo-input").fill(line);
+  await g.page.locator("#demo-input").press("Enter");
+}
+async function runPortFix(side, g) {
+  await side.getByRole("button", { name: /^Stop it and rerun/ }).first().click();
+  await g.page.waitForTimeout(420);
+  await side.locator("[data-phase=confirm] button").first().click();
+  return side.locator("[data-wat-afterfix]").waitFor({ timeout: 10_000 }).then(() => true, () => false);
+}
+flow("port: Your turn: offer, left alone, taken; the card; a wrong pid, then the right one typed and stamped", [], async (t, g) => {
+  const back = g.page.url();
+  const origin = new URL(back).origin;
+  await g.page.setViewportSize({ width: 1280, height: 900 });
+  await g.page.goto(`${origin}/?recorded`);
+  await g.page.evaluate((k) => localStorage.removeItem(k), GUIDE_KEY);
+
+  // 1. wat runs the fix: the offer shows under it.
+  let side = await demoWat(g, origin);
+  t.ok(await runPortFix(side, g), "the after-fix line shows");
+  t.ok(await side.locator("[data-wat-offer]").isVisible().catch(() => false), "with the offer: Next time, type it yourself?");
+  // 2. Left alone: leaving the screen counts it once.
+  await g.page.reload();
+  await g.page.waitForTimeout(300);
+  t.eq((await stored(g))?.passed?.["ports.kill"], 1, "an offer left alone is counted once");
+  t.eq((await stored(g))?.pledges, [], "and nothing is pledged");
+
+  // 3. Taken with t: the pledge is stored, and leaving now is no pass.
+  side = await demoWat(g, origin);
+  t.ok(await runPortFix(side, g), "the fix ran again");
+  t.ok(/Second time wat ran kill <pid>/.test((await side.locator("[data-wat-afterfix]").innerText()).replace(/\s+/g, " ")), "it counts the second time");
+  await side.locator("[data-wat-afterfix] [data-wat-guide-page]").focus();
+  await g.page.waitForSelector("[data-wat-keys=live]", { timeout: 5000 }).catch(() => {});
+  await g.page.keyboard.press("t");
+  t.ok(await side.locator("[data-wat-pledged]").waitFor({ timeout: 4000 }).then(() => true, () => false), "t takes the offer: wat waits for you next time");
+  t.eq((await stored(g))?.pledges, ["ports.kill"], "the pledge is stored");
+  await g.page.reload();
+  await g.page.waitForTimeout(300);
+  t.eq((await stored(g))?.passed?.["ports.kill"], 1, "an answered offer is not counted as passed");
+
+  // 4. The next time: the card waits; the fix is drawn plain, its command not shown.
+  side = await demoWat(g, origin);
+  const card = side.locator("[data-wat-turn]");
+  t.ok(await card.waitFor({ timeout: 6000 }).then(() => true, () => false), "the Your turn card waits");
+  t.eq(await card.getAttribute("data-wat-turn"), "waiting", "waiting for the person");
+  t.ok(!(await side.locator("[data-wat-primary]").count()), "no yellow button while it waits");
+  t.ok(!/\$ kill 48211/.test(await side.innerText()), "the command isn't written under the fix");
+  t.ok(/which one: its process id/.test(await card.innerText()), "the card is the drawing, with its words");
+  // 5. A wrong pid typed in the terminal: the card says so, from what the hook recorded.
+  await typeInTerminal(g, "kill 48121");
+  t.ok(await side.locator('[data-wat-turn="wrong"]').waitFor({ timeout: 6000 }).then(() => true, () => false), "a wrong pid is heard");
+  const said = (await card.innerText()).replace(/\s+/g, " ");
+  t.ok(/You ran kill 48121\./.test(said) && /no such process/.test(said) && /Nothing stopped\. The pid on the port is 48211\./.test(said), `it says what happened (${said.slice(0, 240)})`);
+  // 6. The right one: stamped, counted, the pledge kept no more, and wat ran nothing.
+  await typeInTerminal(g, "kill 48211");
+  const stamp = side.locator('[data-wat-afterfix="typed"]');
+  t.ok(await stamp.waitFor({ timeout: 6000 }).then(() => true, () => false), "typed: the stamp shows");
+  t.ok(/kill <pid>, by hand\./.test((await stamp.innerText()).replace(/\s+/g, " ")), "kill <pid>, by hand.");
+  t.ok(/You typed it in your terminal, and it ended with exit 0\./.test(await side.innerText()), "the card is worked, typed by hand");
+  const e = (await stored(g))?.entries?.find((x) => x.id === "ports.kill");
+  t.has(e, { runs: 2, typed: 1, lastIn: "new-app" }, "stored: typed once, wat's runs as they were");
+  t.eq((await stored(g))?.pledges, [], "the pledge is used up");
+
+  // 7. Typed three times: no card, no offer, for good.
+  await g.page.evaluate(([k]) => {
+    const gd = JSON.parse(localStorage.getItem(k));
+    gd.entries.find((x) => x.id === "ports.kill").typed = 3;
+    gd.pledges = ["ports.kill"];
+    localStorage.setItem(k, JSON.stringify(gd));
+  }, [GUIDE_KEY]);
+  side = await demoWat(g, origin);
+  await g.page.waitForTimeout(800);
+  t.ok(!(await side.locator("[data-wat-turn]").count()), "a command typed three times gets no card");
+  t.ok(await runPortFix(side, g), "the fix runs as before");
+  t.ok(!(await side.locator("[data-wat-offer], [data-wat-pledged]").count()), "and no offer");
+
+  await g.page.evaluate((k) => localStorage.removeItem(k), GUIDE_KEY);
+  await g.page.setViewportSize({ width: 468, height: 880 });
+  await g.page.goto(back);
+  await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
+});
+flow("turn-offer: the offer under a fix: pressing it pledges, pressing again takes it back", [], async (t, g) => {
+  const run = await g.run("Pull and replay your 2 commits");
+  await g.press(run);
+  await beat(g);
+  await g.press(run);
+  t.ok(await g.screen.locator("[data-wat-offer]").waitFor({ timeout: 10_000 }).then(() => true, () => false), "the offer shows");
+  await g.screen.locator("[data-wat-pledge]").click();
+  t.ok(await g.screen.locator("[data-wat-pledged]").waitFor({ timeout: 4000 }).then(() => true, () => false), "pledged");
+  await g.screen.locator("[data-wat-pledge]").click();
+  t.ok(await g.screen.locator("[data-wat-offer]").waitFor({ timeout: 4000 }).then(() => true, () => false), "taken back: the offer again");
+});
+flow("env: commands wat won't ask you to type get no offer (git reset, git rm --cached, .gitignore)", [], async (t, g) => {
+  const run = await g.run("Undo commit, keep changes, ignore .env");
+  await g.press(run);
+  await g.waitPhase(run, "done");
+  await g.page.waitForTimeout(800);
+  t.eq(await g.screen.locator("[data-wat-offer], [data-wat-pledge], [data-wat-turn]").count(), 0, "no offer and no card");
+});
+flow("turn-card: h writes the command in; Esc puts the card away and the fix is the yellow one again", [], async (t, g) => {
+  const card = g.screen.locator("[data-wat-turn]");
+  await card.waitFor({ timeout: 6000 });
+  t.eq(await g.screen.locator("[data-how-blank]").count() > 0, true, "the command's parts are blanks");
+  await g.keysLive();
+  await g.page.keyboard.press("h");
+  t.ok(await g.screen.locator('[data-wat-turn="shown"]').waitFor({ timeout: 4000 }).then(() => true, () => false), "h writes it in");
+  t.eq(await g.screen.locator("[data-how-blank]").count(), 0, "no blanks left");
+  await g.page.keyboard.press("Escape");
+  t.ok(await g.screen.locator('[data-wat-turn="away"]').waitFor({ timeout: 4000 }).then(() => true, () => false), "Esc: not now");
+  t.ok(await g.screen.locator("[data-wat-primary]").count() > 0, "the fix is the yellow one again");
+  t.eq((await g.mutations()).map((c) => c.tool), [], "nothing ran");
+});
+flow("turn-missed: a line with a part left out is coached, and nothing runs", [], async (t, g) => {
+  t.ok(await g.screen.locator('[data-wat-turn="missed"]').waitFor({ timeout: 6000 }).then(() => true, () => false), "heard as missed");
+  const said = (await g.screen.locator("[data-wat-turn-heard]").innerText()).replace(/\s+/g, " ");
+  t.ok(/You ran git pull\./.test(said) && /Need to specify how to reconcile divergent branches/.test(said) && /Close\. The missing part is --rebase\./.test(said), `coached (${said})`);
+  t.eq((await g.mutations()).map((c) => c.tool), [], "nothing ran");
+});
+flow("turn-failed: the right command failing for another reason is said so; not counted", [], async (t, g) => {
+  t.ok(await g.screen.locator('[data-wat-turn="failed"]').waitFor({ timeout: 6000 }).then(() => true, () => false), "heard as failed");
+  t.ok(/That was the right command\. It failed for another reason\./.test(await g.screen.innerText()), "said so");
+  t.eq((await g.machine()).repos[API].incoming.length, 3, "git refused: nothing came in");
+});
+flow("turn-typed: typed by hand: the card moves on as if the fix ran, the stamp; wat ran no change", [], async (t, g) => {
+  t.ok(await g.screen.locator('[data-wat-afterfix="typed"]').waitFor({ timeout: 6000 }).then(() => true, () => false), "stamped");
+  t.ok(/Caught up with origin/.test(await g.screen.innerText()), "the worked title");
+  t.eq((await g.mutations()).map((c) => c.tool), [], "no tool of wat's changed anything");
+  const m = await g.machine();
+  t.eq(m.repos[API].incoming.length, 0, "the pull the person typed brought the commits in");
+  t.eq(m.repos[API].backups.length, 0, "and, typed by hand, no backup ref was made");
 });
 const CHOICES = [["Disk space", "what's eating my disk"], ["Old branches", "which branches can I delete"], ["Running servers", "what's running"]];
 flow("ambiguous: each choice asks its question", CHOICES.map(([l]) => ["ambiguous", new RegExp(`^${l}`)]), async (t, g) => {

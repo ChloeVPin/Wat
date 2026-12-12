@@ -21,9 +21,9 @@ import { guideAsk, guideNoteFor } from "@wat/tools/guide";
 import { arr, bool, nodes, obj, str } from "../util";
 import { draw, InkPlaceholder, Sketch, Strike, INK, OK, RED, SOFT, roundRect } from "../ink/ink";
 import { ActionTools, Check, Cmd, Lede, onToolEvent, Page, RunOutcome, ScreenKey, Skeleton, stepTools, Title, type Outcome } from "./shared";
+import { LookUp } from "./shared";
 import { ActionButtonView, killedPid } from "./basics";
 import { Go, Hint, platform } from "./FieldGuide";
-import { LookUp } from "./FixCard";
 import { useKeyboardInUse } from "../host/keys";
 
 /** todo: not run yet. copied: a copy step whose text is on the clipboard, waiting for the person. marked: they said it is done. */

@@ -20,7 +20,7 @@ export const GuideEntry = z.object({
   id: z.string().min(1).max(80),
   /** times a wat button ran it */
   runs: z.number().int().min(0),
-  /** times the person typed it and it exited 0 (Your turn; nothing writes it yet) */
+  /** times the person typed it and the shell hook saw it exit 0 (Your turn: practice.ts) */
   typed: z.number().int().min(0).default(0),
   firstAt: z.string(),
   lastAt: z.string(),

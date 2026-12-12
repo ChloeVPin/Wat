@@ -110,7 +110,7 @@ const day = (d: string) => `${d}T09:30:00.000Z`;
 export const GUIDE_SAMPLE: Guide = {
   v: 1,
   since: "2026-11-28",
-  pledges: [],
+  pledges: ["git.push"],
   passed: {},
   entries: [
     { id: "git.pull-rebase", runs: 3, typed: 1, firstAt: day("2026-12-01"), lastAt: day("2026-12-09"), typedAt: day("2026-12-09"), lastDid: "Brought in 3 commits from origin/main and replayed your 2 on top.", lastIn: "api" },
@@ -139,16 +139,59 @@ export const GUIDE_EXAMPLES: Example[] = [
   guideEx("guide-loading", "still reading it", guideLang()),
   guideEx("guide-more", "a page beyond the six", guideLang()),
 ];
+/* ---- Your turn, for the gallery only: ?gallery&id=turn-card and the rest -------------------------
+ * Each is one of the failures above over a guide that has (or hasn't) the pledge, and, for the
+ * states after the person typed something, the line they typed: the gallery types it into the demo
+ * terminal the first time the card looks (Gallery.tsx), so what the card says comes from the hook's
+ * record, as in the app. */
+export type TurnState = {
+  id: string;
+  base: string;
+  label: string;
+  /** the note the guide holds a pledge for (the card waits) */
+  pledge?: string;
+  /** times wat ran a note already */
+  runs?: Record<string, number>;
+  /** what the person types in their terminal while the card waits */
+  type?: string;
+  /** uncommitted changes in api (git refuses to rebase) */
+  dirty?: boolean;
+};
+export const TURN_STATES: TurnState[] = [
+  { id: "turn-offer", base: "push-rejected", label: "a fix worked: the offer under it" },
+  { id: "turn-pledged", base: "push-rejected", label: "the offer taken (t)" },
+  { id: "turn-card", base: "push-rejected", label: "Your turn: the card waits", pledge: "git.pull-rebase" },
+  { id: "turn-shown", base: "push-rejected", label: "the command written in (h)", pledge: "git.pull-rebase" },
+  { id: "turn-missed", base: "push-rejected", label: "typed with a part missing", pledge: "git.pull-rebase", type: "git pull" },
+  { id: "turn-wrong", base: "port", label: "typed with another pid", pledge: "ports.kill", type: "kill 48121" },
+  { id: "turn-failed", base: "push-rejected", label: "typed right, failed for another reason", pledge: "git.pull-rebase", type: "git pull --rebase", dirty: true },
+  { id: "turn-typed", base: "push-rejected", label: "typed: the stamp", pledge: "git.pull-rebase", type: "git pull --rebase" },
+  { id: "turn-again", base: "port", label: "the third time wat ran it", runs: { "ports.kill": 2 } },
+  { id: "turn-long", base: "permission", label: "a fix and a rerun: the card", pledge: "files.chmod" },
+  { id: "turn-keys", base: "push-rejected", label: "the card, by keyboard", pledge: "git.pull-rebase" },
+];
+export const turnState = (id: string) => TURN_STATES.find((t) => t.id === id);
+export const TURN_EXAMPLES: Example[] = TURN_STATES.map((t) => ({ ...sceneExample(t.base), id: t.id, label: t.label }));
+const turnGuide = (t: TurnState): Guide => {
+  const ids = [...(t.pledge ? [t.pledge] : []), ...Object.keys(t.runs ?? {})];
+  const entries = ids.map((id) => ({ id, runs: t.runs?.[id] ?? 1, typed: 0, firstAt: day("2026-12-04"), lastAt: day("2026-12-09"), lastDid: "", lastIn: t.base === "port" ? "new-app" : "api" }));
+  return { v: 1, since: "2026-12-04", pledges: t.pledge ? [t.pledge] : [], passed: {}, entries };
+};
+
 /** What each gallery state's guide holds (undefined: none yet). */
 export function guideSeed(id: string): Guide | string | undefined {
   if (id === "guide-empty" || id === "guide-empty-page") return { ...GUIDE_SAMPLE, entries: [] };
   if (id === "guide-error") return "{ \"v\": 1, \"entries\": [ {";
   if (id === "guide-more") return { ...GUIDE_SAMPLE, entries: [...GUIDE_SAMPLE.entries, { id: "shell.venv", runs: 0, typed: 1, firstAt: day("2026-12-07"), lastAt: day("2026-12-07"), typedAt: day("2026-12-07"), lastDid: "Made .venv for api.", lastIn: "api" }] };
   if (id.startsWith("guide-")) return GUIDE_SAMPLE;
+  const turn = turnState(id);
+  if (turn) return turnGuide(turn);
   return undefined;
 }
 
-const sceneExample = (id: string) => (EXAMPLES.find((e) => e.id === id) ?? SCENE_EXAMPLES.find((e) => e.id === id))!;
+function sceneExample(id: string) {
+  return (EXAMPLES.find((e) => e.id === id) ?? SCENE_EXAMPLES.find((e) => e.id === id))!;
+}
 /** A scenario that replays one of the failures above in the demo terminal. */
 const failure = (id: string, chip: string, shown: string, output: string): Scenario => ({
   id, chip, question: null,

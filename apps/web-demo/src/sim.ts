@@ -6,7 +6,9 @@
 import { FREE_PORT, guard, isMutation, packageName, type Branch, type Commit, type JunkItem, type PortInfo, type ToolImpls } from "@wat/tools/specs";
 import { lastWorkday, localDate, type WatContext } from "@wat/library";
 import { emptyGuide, GuideError, metBy, parseGuide, recordMet, type Guide } from "@wat/tools/guide";
-import type { UndoBridge, UndoDone, UndoPlan, UndoStep } from "@wat/library/host";
+import type { PracticeHost, UndoBridge, UndoDone, UndoPlan, UndoStep } from "@wat/library/host";
+import { matchNote, noteById, segmentsOf } from "@wat/tools/notes";
+import { firstErrorLine, passOffer, practicable, recordTyped, setPledge, typedIn } from "@wat/tools/practice";
 
 const HOME = "/Users/sam";
 const CODE = `${HOME}/code`;
@@ -141,6 +143,8 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     return { sha: s, short: s.slice(0, 7), subject, author: "Sam", at: ago(at), pushed, files: fs, hasSecrets: fs.some((f) => f.secret) };
   };
 
+  // A new server's pid counts up from here, so the same steps draw the same screen.
+  let nextPid = 70630;
   const state = {
     ports: [
       { port: 3000, free: false, pid: 48211, command: "node /Users/sam/code/old-landing/node_modules/.bin/next dev", cwd: `${CODE}/old-landing`, project: "old-landing", startedAt: ago(3 * DAY + 4 * HOUR), uptimeSec: (3 * DAY + 4 * HOUR) / 1000, rssBytes: 184 * MB, user: "sam", isDocker: false },
@@ -424,7 +428,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
           lines.push({ kind: "dim", text: "> new-app@0.1.0 dev" }, { kind: "dim", text: "> next dev" }, { kind: "out", text: "" });
           // Like the real thing: the command is sent, and the server takes a moment to come up.
           setTimeout(() => {
-            state.ports.push({ port, free: false, pid: 70000 + Math.floor(Math.random() * 999), command: "node /Users/sam/code/new-app/node_modules/.bin/next dev", cwd: h.cwd, project: "new-app", startedAt: new Date().toISOString(), uptimeSec: 0, rssBytes: 121 * MB, user: "sam", isDocker: false });
+            state.ports.push({ port, free: false, pid: nextPid++, command: "node /Users/sam/code/new-app/node_modules/.bin/next dev", cwd: h.cwd, project: "new-app", startedAt: new Date().toISOString(), uptimeSec: 0, rssBytes: 121 * MB, user: "sam", isDocker: false });
             onTerminal([{ kind: "ok", text: `  ▲ Next.js 16.1.0` }, { kind: "out", text: `  - Local:  http://localhost:${port}` }, { kind: "ok", text: "  ✓ Ready in 1.2s" }]);
           }, 1300);
         }
@@ -973,6 +977,132 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     },
   };
 
+  /**
+   * A line typed into the demo terminal yourself (not `wat`): the few commands wat's fixes run, done
+   * to the demo machine the way the real command does it, without any of wat's guards (no backup
+   * ref, no secrets check, no undo log, no field guide run). Recorded as the shell hook would, once
+   * it ends. null: not something the demo machine knows; nothing happens and nothing is recorded.
+   */
+  function shell(text: string, cwd = state.history[state.history.length - 1]?.cwd ?? `${CODE}/api`): { exit: number; lines: TermLine[] } | null {
+    const segs = segmentsOf(text).map((x) => x.trim().split(/\s+/).filter(Boolean));
+    if (!segs.length || !step(segs[0]!, cwd, true)) return null;
+    const lines: TermLine[] = [];
+    let exit = 0;
+    for (const [i, w] of segs.entries()) {
+      const r = step(w, cwd, false);
+      if (!r) {
+        lines.push({ kind: "dim", text: `(the demo machine doesn't run ${w.join(" ")}${i ? "; it stops here" : ""})` });
+        break;
+      }
+      lines.push(...r.out.map((t) => ({ kind: r.exit ? ("err" as const) : ("out" as const), text: t })));
+      exit = r.exit;
+      if (exit) break;
+    }
+    record(`h_${now()}_t${Math.floor(Math.random() * 999)}`, text.trim(), cwd, exit, exit ? lines.filter((l) => l.kind === "err").map((l) => l.text).join("\n") : "");
+    return { exit, lines };
+  }
+  /** One && segment of a typed line. `dry`: only whether the demo machine knows it. */
+  function step(w: string[], cwd: string, dry: boolean): { exit: number; out: string[] } | null {
+    const [cmd, ...a] = w;
+    const ok = (...out: string[]) => ({ exit: 0, out });
+    const no = (exit: number, ...out: string[]) => ({ exit, out });
+    const repo = state.repos[cwd as keyof typeof state.repos];
+    if (cmd === "git" && (a[0] === "pull" || a[0] === "push")) {
+      if (dry) return ok();
+      if (!repo) return no(128, "fatal: not a git repository (or any of the parent directories): .git");
+      const mine = repo.commits.filter((c) => !c.pushed);
+      if (a[0] === "pull") {
+        const rebase = a.includes("--rebase") || a.includes("-r");
+        if (!repo.incoming.length) return ok("Already up to date.");
+        if (!rebase && mine.length) return no(128, "hint: You have divergent branches and need to specify how to reconcile them.", "fatal: Need to specify how to reconcile divergent branches.");
+        if (rebase && (repo.staged.length || repo.unstaged.length)) return no(128, "error: cannot pull with rebase: You have unstaged changes.", "error: Please commit or stash them.");
+        // As git does it: theirs under yours, yours with new shas. Nothing kept to go back to.
+        const replayed = mine.map((c) => ({ ...c, sha: sha(r), short: "" })).map((c) => ({ ...c, short: c.sha.slice(0, 7) }));
+        const n = repo.incoming.length;
+        repo.commits = [...replayed, ...repo.incoming.map((c) => ({ ...c, pushed: true })), ...repo.commits.filter((c) => c.pushed)];
+        repo.incoming = [];
+        return ok(`From github.com:sam/api`, `   ${n} new commit${n === 1 ? "" : "s"} on ${repo.upstream}`, mine.length ? `Successfully rebased and updated refs/heads/${repo.branch}.` : "Fast-forward");
+      }
+      if (repo.incoming.length) return no(1, "To github.com:sam/api.git", ` ! [rejected]        ${repo.branch} -> ${repo.branch} (fetch first)`, "error: failed to push some refs to 'github.com:sam/api.git'");
+      if (!mine.length) return ok("Everything up-to-date");
+      for (const c of mine) c.pushed = true;
+      return ok("To github.com:sam/api.git", `   ${repo.branch} -> ${repo.branch}`);
+    }
+    if (cmd === "kill" && a.length && a.every((x) => /^-?\w+$/.test(x))) {
+      if (dry) return ok();
+      const pid = Number(a.filter((x) => !x.startsWith("-"))[0]);
+      const p = state.ports.find((x) => x.pid === pid);
+      if (!p) return no(1, `kill: kill ${pid} failed: no such process`);
+      state.ports = state.ports.filter((x) => x.pid !== pid);
+      return ok();
+    }
+    if (cmd === "chmod" && a.length === 2 && /^(?:u?\+x|[0-7]{3})$/.test(a[0]!)) {
+      if (dry) return ok();
+      const path = a[1]!.startsWith("/") ? a[1]! : a[1]!.startsWith("~/") ? `${HOME}${a[1]!.slice(1)}` : `${cwd}/${a[1]!.replace(/^\.\//, "")}`;
+      const mode = state.modes[path];
+      if (mode === undefined) return no(1, `chmod: ${a[1]}: No such file or directory`);
+      state.modes[path] = /^[0-7]{3}$/.test(a[0]!) ? parseInt(a[0]!, 8) : mode | (a[0]!.startsWith("u") ? 0o100 : 0o111);
+      return ok();
+    }
+    if ((cmd === "pnpm" || cmd === "yarn" || cmd === "bun") && a[0] === "add" || (cmd === "npm" && (a[0] === "install" || a[0] === "i") && a.length > 1)) {
+      if (dry) return ok();
+      const dir = Object.keys(state.projects).find((d) => cwd === d || cwd.startsWith(`${d}/`));
+      if (!dir) return no(1, `${cmd} ERR! enoent Could not read package.json`);
+      const p = state.projects[dir]!;
+      const names = a.slice(1).filter((x) => !x.startsWith("-"));
+      const dev = a.some((x) => /^(?:-D|--save-dev|--dev)$/.test(x));
+      const unknown = names.map(packageName).find((n) => !REGISTRY[n]);
+      if (unknown) return no(1, cmd === "pnpm" ? ` ERR_PNPM_FETCH_404  GET https://registry.npmjs.org/${unknown}: Not Found - 404` : `${cmd} error 404 Not Found - GET https://registry.npmjs.org/${unknown}`);
+      for (const n of names.map(packageName)) (dev ? p.devDeps : p.deps)[n] = `^${REGISTRY[n]}`;
+      return ok(`+ ${names.map((n) => `${packageName(n)} ${REGISTRY[packageName(n)]}`).join(", ")}`);
+    }
+    if (cmd === "open" && a[0] === "-a" && /^docker$/i.test(a.slice(1).join(" "))) {
+      if (dry) return ok();
+      state.docker = true;
+      return ok();
+    }
+    return null;
+  }
+
+  /**
+   * Your turn on the demo machine: its one terminal is the one wat was called from, so the hook can
+   * always see it. What it saw is the demo history; pledges and typed commands go in the demo's
+   * field guide (localStorage on the page), the way the app's main process keeps them.
+   */
+  const saveGuide = (f: (g: Guide) => Guide) => {
+    let g: Guide;
+    try {
+      g = loadGuide();
+    } catch {
+      if (guideStore.load() != null) throw new Error("Your field guide couldn't be read.");
+      g = emptyGuide();
+    }
+    guideStore.save(JSON.stringify(f(g)));
+  };
+  const known = (id: unknown): string => {
+    if (typeof id !== "string" || !practicable(id)) throw new Error("not a command wat asks you to type");
+    return id;
+  };
+  const counted = new Set<string>();
+  const practice: PracticeHost = {
+    can: async () => true,
+    seen: async (since) =>
+      state.history
+        .filter((h) => h.at > since && !/^wat(?:\s|$)/.test(h.cmd))
+        .map((h) => ({ id: h.id, cmd: h.cmd, exit: h.exit, at: h.at, cwd: h.cwd, ...(h.exit && h.output ? { line: firstErrorLine(h.output) } : {}) })),
+    pledge: async (id, on) => saveGuide((g) => setPledge(g, known(id), on)),
+    pass: async (id) => saveGuide((g) => passOffer(g, known(id))),
+    typed: async (id, entryId) => {
+      const note = noteById(known(id))!;
+      const h = state.history.find((x) => x.id === entryId);
+      if (!h || h.exit !== 0 || !segmentsOf(h.cmd).some((x) => matchNote(note.tool, x.trim().split(/\s+/).join(" "))?.note.id === note.id)) throw new Error("wat didn't see that command end well in your terminal");
+      if (counted.has(h.id)) return null;
+      counted.add(h.id);
+      saveGuide((g) => recordTyped(g, { id: note.id, at: new Date(h.at).toISOString(), in: typedIn(h.cwd, HOME) }));
+      return null;
+    },
+  };
+
   // The field guide: a change that worked and ran one of wat's noted commands draws a line on its
   // page, written before the screen hears it worked (as the app's main process does).
   const guarded = guard(impls);
@@ -1000,7 +1130,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     ]),
   );
 
-  return { state, tools, record, context, shapeApi, undo, HOME, CODE, guide: guideStore };
+  return { state, tools, record, context, shapeApi, undo, HOME, CODE, guide: guideStore, shell, practice };
 }
 
 export type Sim = ReturnType<typeof createSim>;

@@ -7,6 +7,7 @@ import { bool, mutation, num, obj, oneOf, str } from "../util";
 import { ActionTools, actionInfo, Cmd, MachineHome, RetryButton, RunButton, stepTools, tidyPath, useReadFailure } from "./shared";
 import { explain, programOf } from "@wat/tools/notes";
 import { CommandLine, HowFold, useHowOpen } from "./how";
+import { useTurn, YourTurn } from "./YourTurn";
 import { PortScene } from "../ink/art";
 import { Asterisk, Tick } from "../ink/ink";
 import { useEarlyRead } from "./earlyReads";
@@ -101,8 +102,14 @@ export function ActionButtonView(p: { label: string; command: string; action: un
   const copies = !!command && !!p.action && (judge ? judge(p.action) : actionInfo(p.action, null)).copyOnly;
   const id = useId();
   const [open, toggle] = useHowOpen(id);
+  // Your turn: in a FixCard's lead slot, a fix whose command the person said they'd type waits
+  // behind its card, drawn plain (no Enter), until they type it, press it, or say "not now".
+  const turn = useTurn(pid === 0 ? "" : command, tools);
+  const [away, setAway] = useState(false);
+  const waits = !!turn && !away;
   const under = (shown: string) => {
-    if (!shown) return null;
+    // (while the card waits, the command under the fix would give its blanks away: the card is its "how?")
+    if (!shown || waits) return null;
     const x = explain(shown, tools);
     return (
       <div className="flex flex-col gap-1.5" data-wat-copies={copies ? "" : undefined}>
@@ -111,22 +118,28 @@ export function ActionButtonView(p: { label: string; command: string; action: un
       </div>
     );
   };
-  return (
+  const button = (
     <div className="flex flex-col" data-wat-howbox="">
       <RunButton
         label={p.label}
         command={command}
         action={p.action}
-        kind={kind}
+        kind={waits && kind === "primary" ? "secondary" : kind}
         result={p.result ? mutation(p.result) : undefined}
         confirm={confirm || undefined}
         confirmNote={named?.note || undefined}
         doneLabel={p.doneLabel || undefined}
-        primaryKey={kind === "primary"}
+        primaryKey={kind === "primary" && !waits}
         disabled={pid === 0}
         under={under}
       />
     </div>
+  );
+  if (!turn) return button;
+  return (
+    <YourTurn turn={turn} label={p.label} action={p.action} port={!!holder && pid === holder.pid} away={away} onAway={() => setAway(true)}>
+      {button}
+    </YourTurn>
   );
 }
 

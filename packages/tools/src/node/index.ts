@@ -122,7 +122,8 @@ export function createGuardedNodeTools(opts: NodeToolsOptions = {}) {
 
 export { assertRepo, assertTrashable, getRoots, knownCacheDirs, knownCaches, loadConfig, watHome } from "./allowlist.ts";
 export { invalidateDiskCache } from "./disk.ts";
-export { forgetGuide, guideFile, platformNow, readGuide, recordToolRun, updateGuide } from "./guide.ts";
+export { forgetGuide, guideFile, passInGuide, platformNow, pledgeInGuide, readGuide, recordToolRun, typedInGuide, updateGuide } from "./guide.ts";
+export { inTerminal, seenSince, type Terminal } from "./history.ts";
 export { addCommand, detectManager, findBinary, findProject } from "./fixes.ts";
 export { findHistory, readHistory, type HistoryEntry } from "./history.ts";
 export { parseLsof, parsePs } from "./ports.ts";

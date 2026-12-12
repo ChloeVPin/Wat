@@ -6,7 +6,9 @@ import os from "node:os";
 import path from "node:path";
 import { canReadTrash, clearMarker, fdaUrl, RESUME_FLAG, RESUME_QUESTION, takeMarker, writeMarker } from "./fda";
 import { startFdaHelper } from "./fda-helper";
-import { createGuardedNodeTools, createNodeTools, inRun, passUndo, planUndo, recordToolRun, runUndo } from "@wat/tools/node";
+import { createGuardedNodeTools, createNodeTools, findHistory, inRun, passInGuide, passUndo, planUndo, pledgeInGuide, recordToolRun, runUndo, seenSince, inTerminal, typedInGuide } from "@wat/tools/node";
+import { matchNote, noteById, segmentsOf } from "@wat/tools/notes";
+import { practicable } from "@wat/tools/practice";
 import { isMutation, TOOL_NAMES, type ToolImpls } from "@wat/tools/specs";
 import { systemPrompt, watGuard } from "@wat/library/prompt";
 import { fallbackProgram, repairMessage } from "@wat/library/guard";
@@ -339,6 +341,40 @@ ipcMain.handle("wat:undo:pass", async (e, id: unknown) => {
   fromPanel(e);
   if (typeof id !== "string") throw new Error("bad undo id");
   return passUndo(id);
+});
+
+/* Your turn (packages/tools/src/practice.ts). The panel reads what the shell hook recorded in the
+ * terminal wat was last called from (never another one), and keeps the field guide's pledges, offers
+ * passed over and commands typed by hand. None of it is a tool: nothing on the machine changes, the
+ * model can't put it in a program, and wat runs nothing. A command counts as typed only if the hook
+ * recorded it in that terminal, it ended with exit 0, and it is the note's command. */
+const practiceTerminal = () => (lastCli && lastCli.historyId && (lastCli.tty || lastCli.tmuxPane) ? { tty: lastCli.tty, tmuxPane: lastCli.tmuxPane } : null);
+const practiceId = (id: unknown): string => {
+  if (typeof id !== "string" || !practicable(id)) throw new Error("not a command wat asks you to type");
+  return id;
+};
+const countedTyped = new Set<string>();
+ipcMain.handle("wat:practice:can", (e) => (fromPanel(e), !!practiceTerminal()));
+ipcMain.handle("wat:practice:seen", async (e, since: unknown) => {
+  fromPanel(e);
+  const t = practiceTerminal();
+  if (!t || typeof since !== "number" || !Number.isFinite(since)) return null;
+  return seenSince(since, t);
+});
+ipcMain.handle("wat:practice:pledge", async (e, id: unknown, on: unknown) => (fromPanel(e), pledgeInGuide(practiceId(id), on === true)));
+ipcMain.handle("wat:practice:pass", async (e, id: unknown) => (fromPanel(e), passInGuide(practiceId(id))));
+ipcMain.handle("wat:practice:typed", async (e, id: unknown, entryId: unknown) => {
+  fromPanel(e);
+  const note = noteById(practiceId(id))!;
+  const t = practiceTerminal();
+  const entry = t && typeof entryId === "string" ? await findHistory(entryId) : null;
+  const here = !!entry && inTerminal(entry, t!);
+  if (!entry || !here || entry.exit !== 0 || !segmentsOf(entry.cmd).some((s) => matchNote(note.tool, s.trim().split(/\s+/).join(" "))?.note.id === note.id))
+    throw new Error("wat didn't see that command end well in your terminal");
+  // One recorded line counts once, however often the panel reports it.
+  if (countedTyped.has(entry.id)) return null;
+  countedTyped.add(entry.id);
+  return typedInGuide(note.id, entry.cwd);
 });
 
 /* Full Disk Access (macOS): the Trash screen's button. Opens the setting and puts the note beside

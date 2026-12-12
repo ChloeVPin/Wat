@@ -161,8 +161,9 @@ export function KeySheet({ hasUndo }: { hasUndo: boolean }) {
     [<Keycap key="enter" seed={seed++}><ReturnKey label="Enter" /></Keycap>, "the yellow button"],
     [k("h"), "how? for that button's command"],
     [k("s"), "skip a plan's step"],
+    [k("t"), "type it yourself next time"],
     [k("g"), "your field guide"],
-    [k("Esc"), "cancel, close, tuck away"],
+    [k("Esc"), "cancel, not now, close"],
   ];
   const anywhere: Line[] = [
     [k("/"), "ask wat, right here"],

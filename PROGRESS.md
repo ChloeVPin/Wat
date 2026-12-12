@@ -1,5 +1,41 @@
 # Progress
 
+## Dec 12, 2026: Your turn
+
+Under a fix that worked, a quiet second line: "Next time, type it yourself?" (`t` or a click).
+Pledged, the next time the same fix comes up the panel waits behind a "Your turn" card: the "how?"
+drawing with the command's parts left as pencil blanks under their words (values only the machine
+knows, like the pid, stay written in), "write it in" (`h`), "not now" (`esc`, the fix is the
+yellow one again), and the fix still one click below, drawn plain so a stray Enter can't run it.
+The person types in their own terminal; wat reads only what the shell hook records there and runs
+nothing. Typed with exit 0: the FixCard moves to its worked state, its reads re-run, and a blue
+"TYPED IT" stamp drops into the line under it. A part left out, another pid, or the right command
+failing each get one line of coaching worked out from the note and the record, never the model.
+
+- **No new tool, no prompt change.** The card and the offer are the library's, mounted by FixCard
+  around its lead fix; the host gives them `wat:practice:{can,seen,pledge,pass,typed}` (Electron
+  main) or the demo machine's equivalent. The generated prompt is byte-identical, so no live eval.
+- **What counts:** the main process re-reads the history entry: the terminal `wat` was called from
+  (tmux pane, else tty), exit 0, the note's command; each entry counts once. Retired after 3 typed;
+  the offer stops after 3 left alone (a screen that showed it and went without `t`). Never offered
+  for reset, rm --cached, push --delete, `>> .gitignore`, image rm, the Trash, ffmpeg. Where wat's
+  own run is guarded, the card says typing skips it (no backup ref before `git pull --rebase`, no
+  secrets check before `git push`).
+- **Field guide:** `pledges`, `passed`, `typed`/`typedAt` written by the main process (atomic, 0600);
+  pages show a dashed "your turn?" ghost stamp on practicable commands not typed yet (a click
+  pledges) and "yours next time" once pledged. Web demo: localStorage; its terminal now runs the few
+  commands wat's fixes use (git pull/push, kill, chmod, pnpm/npm add, open -a Docker), without guards.
+- **Limits, said plainly:** the hook keeps no output for a typed line unless something captured it,
+  so the card shows `exit N` instead of the error line then; a line is seen only once it ends, so
+  `kill 123 && npm run dev` counts when the dev server stops; `git pull --rebase origin main` (extra
+  arguments) is not heard as the command.
+- **Checks:** 14 unit tests (hear, coaching, counters, retiring, `seenSince`, the file writes),
+  8 flows (the whole demo-page path: offer, left alone, `t`, card, wrong pid, typed and stamped,
+  retired; h/Esc; coaching; off-list), 22 new visual states (11 × light/dark), 10 updated (guide
+  pages' ghost stamps, the offer under the push fix, the keys sheet). The flaky undo test got a
+  120 s budget for its git describes (it took 30 s+ under `pnpm check` load on CI, 0.2 s alone). The demo's restarted server now gets
+  pid 70630, then 70631…, not a random one, so the rerun screen draws the same every run.
+
 ## Dec 12, 2026: step-by-step plans
 
 A failed command with several separate causes now gets a `Plan`: a drawn checklist of 2 to 6

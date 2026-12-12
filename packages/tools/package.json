@@ -9,7 +9,8 @@
     "./format": "./src/format.ts",
     "./node": "./src/node/index.ts",
     "./notes": "./src/notes.ts",
-    "./guide": "./src/guide.ts"
+    "./guide": "./src/guide.ts",
+    "./practice": "./src/practice.ts"
   },
   "scripts": {
     "test": "vitest run"

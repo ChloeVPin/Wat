@@ -285,6 +285,9 @@ export type Outcome = {
   typedOnly?: boolean;
   /** what the fix's own tool said happened, for the fixes whose word is the result ("Docker is running.") */
   told?: string;
+  /** Your turn: the person typed the fix's command themselves and the shell hook saw it end with
+   *  exit 0. `id`: its note; `ran`: what they typed; `rest`: the button's rerun of their own command, still theirs to type. */
+  byHand?: { id: string; ran: string; rest?: string };
 };
 /** Fixes whose own message is the news: what they did, measured on the machine (a version, a wait, a count). */
 const TELLS = new Set(["package_add", "docker_start", "chmod_exec", "git_pull_rebase", "git_push"]);
@@ -882,3 +885,6 @@ export function RunButton(p: RunButtonProps) {
     </div>
   );
 }
+
+/** Reads a tool's answer outside a Query (the host's tool provider): FixCard's follow-up looks, the field guide's line under a fix, Your turn. */
+export const LookUp = createContext<((tool: string, args: Record<string, unknown>) => Promise<unknown>) | null>(null);

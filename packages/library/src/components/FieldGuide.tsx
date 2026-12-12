@@ -11,20 +11,22 @@
  * Also here: the Home row that opens it (GuideRow) and the line under a fix that just drew on it
  * (AfterFix).
  */
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { defineComponent, useIsStreaming, useTriggerAction } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { cn } from "cn";
-import { GUIDE_PAGES, guideAsk, guideNote, guideNoteFor, MORE_PAGES, nth, onPlatform, pageNotes, pageOf, times, type GuideEntry, type GuidePage, type Platform } from "@wat/tools/guide";
+import { GUIDE_PAGES, guideAsk, guideNote, guideNoteFor, MORE_PAGES, nth, onPlatform, pageNotes, pageOf, times, type Guide, type GuideEntry, type GuidePage, type Platform } from "@wat/tools/guide";
+import { isPledged, offerShows, practicable } from "@wat/tools/practice";
 import type { Drawn, PageId } from "@wat/tools/notes";
 import { arr, obj, str } from "../util";
-import { BIRO, draw, HL, INK, InkBox, roundRect, Sketch, SOFT, type Drawable } from "../ink/ink";
+import { BIRO, draw, HL, INK, InkBox, roundRect, Sketch, SOFT, Tick, type Drawable } from "../ink/ink";
 import { Duck } from "../ink/art";
 import { useKeyboardInUse } from "../host/keys";
 import { MOD } from "../host/KeyLayer";
 import { NoteFacts, SegmentDrawing } from "./how";
 import { Lede, onToolEvent, Page, ReadFailed, Skeleton, Title, useReadFailure, useSettled } from "./shared";
-import { LookUp } from "./FixCard";
+import { LookUp } from "./shared";
+import { Practice, useCanPractise } from "./YourTurn";
 
 const STILL = () => typeof document !== "undefined" && document.documentElement.hasAttribute("data-still");
 /** The machine's platform, for which commands a page can hold (Docker starts one way on each). */
@@ -122,27 +124,40 @@ function Marks({ marks, seed = 5 }: { marks: Mark[]; seed?: number }) {
  * The rubber stamp on a command typed by hand: blue biro (on wat's pages, whatever the keyboard
  * adds is in it), double outline, tilted.
  */
-export function Stamp({ date, size = 1, seed = 5, className }: { date?: string; size?: number; seed?: number; className?: string }) {
+export function Stamp({ date, ghost, thump, size = 1, seed = 5, className }: { date?: string; ghost?: boolean; thump?: boolean; size?: number; seed?: number; className?: string }) {
+  const color = ghost ? SOFT : BIRO;
+  const moving = !!thump && !STILL();
   const shapes = useMemo(
     () => [
-      draw.path(roundRect(3, 3, 90, 38, 7), { seed, roughness: 0.9, bowing: 0.8, stroke: BIRO, strokeWidth: 2.1 }),
-      draw.path(roundRect(7, 7, 82, 30, 4), { seed: seed + 1, roughness: 0.7, stroke: BIRO, strokeWidth: 1 }),
+      draw.path(roundRect(3, 3, 90, 38, 7), { seed, roughness: 0.9, bowing: 0.8, stroke: color, strokeWidth: ghost ? 1.1 : 2.1, strokeLineDash: ghost ? [4, 4] : undefined }),
+      ...(ghost ? [] : [draw.path(roundRect(7, 7, 82, 30, 4), { seed: seed + 1, roughness: 0.7, stroke: color, strokeWidth: 1 })]),
     ],
-    [seed],
+    [seed, color, ghost],
   );
-  return (
-    <svg viewBox="0 0 96 44" width={96 * size} height={44 * size} className={cn("shrink-0 overflow-visible", className)} style={{ transform: "rotate(-6deg)", opacity: 0.92 }} role="img" aria-label={`Typed by hand${date ? `, ${date}` : ""}`}>
-      <Sketch shapes={shapes} />
-      <text x="48" y={date ? 21 : 27} textAnchor="middle" style={{ fontFamily: "var(--font-sans)", fontSize: 13.5, fontWeight: 800, letterSpacing: 1.1, fill: BIRO }}>
-        TYPED IT
+  const svg = (
+    <svg
+      viewBox="0 0 96 44"
+      width={96 * size}
+      height={44 * size}
+      className={cn("shrink-0 overflow-visible", className)}
+      style={{ transform: `rotate(${ghost ? -3 : -6}deg)`, opacity: ghost ? 0.75 : 0.92 }}
+      role="img"
+      aria-label={ghost ? "Not typed by hand yet" : `Typed by hand${date ? `, ${date}` : ""}`}
+      data-wat-stamp={ghost ? "ghost" : thump ? "new" : ""}
+    >
+      <Sketch shapes={shapes} animate={moving} duration={200} />
+      <text x="48" y={ghost ? 26.5 : date ? 21 : 27} textAnchor="middle" style={{ fontFamily: "var(--font-sans)", fontSize: ghost ? 12.5 : 13.5, fontWeight: ghost ? 600 : 800, letterSpacing: ghost ? 0.2 : 1.1, fill: color }}>
+        {ghost ? "your turn?" : "TYPED IT"}
       </text>
-      {date && (
-        <text x="48" y="33" textAnchor="middle" style={{ fontFamily: "var(--font-sans)", fontSize: 10.5, fontWeight: 600, letterSpacing: 0.4, fill: BIRO }}>
+      {date && !ghost && (
+        <text x="48" y="33" textAnchor="middle" style={{ fontFamily: "var(--font-sans)", fontSize: 10.5, fontWeight: 600, letterSpacing: 0.4, fill: color }}>
           {date}
         </text>
       )}
     </svg>
   );
+  // The drop is on a wrapper: wat-drop ends at `transform: none`, which would straighten the tilt.
+  return moving ? <span className="inline-flex shrink-0" style={{ animation: "wat-drop 520ms cubic-bezier(0.3,0.7,0.3,1) both" }}>{svg}</span> : svg;
 }
 
 /* ---- The data, as the pages see it ------------------------------------------------------------ */
@@ -185,6 +200,31 @@ function drawnOf(id: string): Drawn | null {
   return { parts: n.parts.map((p) => ({ ...p, text: p.text.replace(/\{(\w+)\}/g, (_, k: string) => SLOT[k] ?? `<${k}>`) })), note: n };
 }
 
+/**
+ * The pledges as this page shows them: read from the guide, changed here by a click on a ghost
+ * stamp (same as `t` under a fix). null: the host has no Your turn (no ghost stamps at all).
+ */
+const Pledges = createContext<{ has: (id: string) => boolean; flip: (id: string) => void } | null>(null);
+
+/** Right edge of a command not typed yet: a ghost stamp that pledges, or "yours next time" once pledged. Nothing when it isn't practised. */
+function Ghost({ id }: { id: string }) {
+  const p = useContext(Pledges);
+  if (!p || !practicable(id)) return null;
+  const on = p.has(id);
+  return (
+    <button
+      type="button"
+      className={cn("mt-0.5 shrink-0", on && "pt-2 text-[13px] font-semibold text-biro underline decoration-biro/40 underline-offset-4")}
+      onClick={() => p.flip(id)}
+      aria-pressed={on}
+      aria-label={on ? "Yours next time: wat waits for you to type it. Take it back" : "Type it yourself next time"}
+      data-wat-ghost={on ? "on" : ""}
+    >
+      {on ? "yours next time" : <Stamp ghost size={0.9} seed={id.length} />}
+    </button>
+  );
+}
+
 function Entry({ e, startOpen }: { e: GuideEntry; startOpen?: boolean }) {
   const n = guideNote(e.id)!;
   const [open, setOpen] = useState(!!startOpen);
@@ -199,7 +239,7 @@ function Entry({ e, startOpen }: { e: GuideEntry; startOpen?: boolean }) {
           {e.lastDid && <span className="text-[15px] leading-snug text-pretty">{e.lastDid}</span>}
           <span className="text-[13px] leading-snug text-muted-foreground">{[e.lastIn, day(e.lastAt), who].filter(Boolean).join(" · ")}</span>
         </button>
-        {e.typed > 0 && <Stamp date={day(e.typedAt ?? e.lastAt).toUpperCase()} size={0.9} seed={e.id.length} className="mt-0.5" />}
+        {e.typed > 0 ? <Stamp date={day(e.typedAt ?? e.lastAt).toUpperCase()} size={0.9} seed={e.id.length} className="mt-0.5" /> : <Ghost id={e.id} />}
       </div>
       {open && (
         <div className="wat-unfold" id={panel}>
@@ -375,6 +415,24 @@ export const FieldGuide = defineComponent({
       if (asked && pageOf(asked)) setPage(asked);
     }, [asked]);
     const at = all.findIndex((s) => s.page.id === page);
+    // Pledges: as the guide gave them, then as clicked here (the host writes them).
+    const host = useContext(Practice);
+    const given = arr<string>(obj(props.guide).pledges).filter((x) => typeof x === "string");
+    const [mine, setMine] = useState<Record<string, boolean>>({});
+    const pledges = useMemo(
+      () =>
+        host
+          ? {
+              has: (id: string) => mine[id] ?? given.includes(id),
+              flip: (id: string) => {
+                const on = !(mine[id] ?? given.includes(id));
+                setMine((m) => ({ ...m, [id]: on }));
+                void host.pledge(id, on).catch(() => setMine((m) => ({ ...m, [id]: !on })));
+              },
+            }
+          : null,
+      [host, mine, given.join()], // eslint-disable-line react-hooks/exhaustive-deps
+    );
     const flip = (d: 1 | -1) => setPage(all[(Math.max(at, 0) + d + all.length) % all.length]!.page.id);
     const root = useRef<HTMLDivElement>(null);
     // Esc on a page goes back to the cover (on the cover it is the panel's, as on any screen); the
@@ -423,7 +481,11 @@ export const FieldGuide = defineComponent({
       );
     else if (at >= 0) body = <GuidePageView s={all[at]!} at={at} of={all.length} open={shownOpen} onBack={() => setPage("")} onFlip={flip} />;
     else body = <Cover all={all} onOpen={setPage} />;
-    return <div ref={root}>{body}</div>;
+    return (
+      <Pledges.Provider value={pledges}>
+        <div ref={root}>{body}</div>
+      </Pledges.Provider>
+    );
   },
 });
 
@@ -488,37 +550,116 @@ export function useMetByFix(): string | null {
  * kill <pid> →" for one met before). The count is read from the guide itself, which the host wrote
  * before the fix reported back; with no guide to read (a host without one) there is no line.
  */
-export function AfterFix({ id }: { id: string }) {
+export function AfterFix({ id, typed }: { id: string; typed?: string }) {
   const lookUp = useContext(LookUp);
   const trigger = useTriggerAction();
   const keys = useKeyboardInUse();
-  const [runs, setRuns] = useState(0);
+  const host = useContext(Practice);
+  const can = useCanPractise();
+  const [g, setG] = useState<Guide | null>(null);
+  // The person's answer to the offer on this screen (null: none yet).
+  const [answer, setAnswer] = useState<boolean | null>(null);
   useEffect(() => {
+    if (typed) return;
     let alive = true;
-    setRuns(0);
+    setG(null);
     lookUp?.("field_guide", {})
-      .then((g) => {
-        const e = arr<GuideEntry>(obj(g).entries).find((x) => x?.id === id);
-        if (alive && e && typeof e.runs === "number") setRuns(e.runs);
+      .then((r) => {
+        const o = obj(r);
+        if (alive) setG({ v: 1, since: str(o.since), entries: arr<GuideEntry>(o.entries).filter((x) => !!x && typeof x.id === "string"), pledges: arr<string>(o.pledges).filter((x) => typeof x === "string"), passed: (o.passed && typeof o.passed === "object" ? o.passed : {}) as Record<string, number> });
       })
       .catch(() => {});
     return () => void (alive = false);
-  }, [id, lookUp]);
+  }, [id, lookUp, typed]);
   const n = guideNote(id);
-  if (!n || runs < 1) return null;
+  const runs = g?.entries.find((x) => x.id === id)?.runs ?? 0;
+  const offer = !typed && !!host && !!can && !!g && runs > 0 && offerShows(g, id);
+  const pledged = answer ?? (!!g && isPledged(g, id));
+
+  // Ignoring the offer is the answer: each screen it showed on and went without `t` counts once,
+  // and after three it stops showing. The count goes in when the screen goes (or the panel hides);
+  // the timer lets a dev-mode double mount take its first unmount back.
+  const answered = useRef(false);
+  answered.current = answer !== null;
+  const later = useRef(0);
+  useEffect(() => {
+    if (!offer || !host) return;
+    window.clearTimeout(later.current);
+    let sent = false;
+    const pass = () => {
+      if (sent || answered.current) return;
+      sent = true;
+      void host.pass(id).catch(() => {});
+    };
+    const hidden = () => document.visibilityState === "hidden" && pass();
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      later.current = window.setTimeout(pass, 0);
+    };
+  }, [offer, host, id]);
+
+  const pledge = () => {
+    const on = !pledged;
+    setAnswer(on);
+    void host?.pledge(id, on).catch(() => setAnswer(!on));
+  };
+
+  if (!n) return null;
+  const toPage = (
+    <span className="inline-flex translate-y-[2px] items-center">
+      <Go />
+      {keys && <Hint>g</Hint>}
+    </span>
+  );
+  if (typed)
+    return (
+      <div className="wat-unfold" data-wat-afterfix="typed">
+        <div>
+          <aside className="flex items-center gap-4 border-t border-dashed border-ink-soft/40 pt-4" aria-label="Field guide">
+            <Stamp date={day(new Date().toISOString()).toUpperCase()} thump seed={id.length} />
+            <p className="min-w-0 text-[15px] leading-snug">
+              <code className="font-mono text-[13px] font-semibold">{n.canon}</code>, by hand.
+              <button type="button" className="group mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-left text-muted-foreground hover:text-foreground" onClick={() => trigger(guideAsk(n.page))} aria-keyshortcuts="g" data-wat-guide-page={n.page}>
+                <span className="underline decoration-ink-soft/60 underline-offset-4">Stamped on your {pageOf(n.page)?.name ?? n.page} page</span>
+                {toPage}
+              </button>
+            </p>
+          </aside>
+        </div>
+      </div>
+    );
+  if (runs < 1) return null;
   return (
     <div className="wat-unfold" data-wat-afterfix="">
       <div>
-        <p className="border-t border-dashed border-ink-soft/40 pt-3 text-[15px] leading-snug text-muted-foreground">
-          <button type="button" className="group inline-flex flex-wrap items-baseline gap-x-1.5 text-left hover:text-foreground" onClick={() => trigger(guideAsk(n.page))} aria-keyshortcuts="g" data-wat-guide-page={n.page}>
-            {runs === 1 ? "New in your field guide:" : `${nth(runs)} time wat ran`}
-            <code className="font-mono text-[13px] text-foreground">{n.canon}</code>
-            <span className="inline-flex translate-y-[2px] items-center">
-              <Go />
-              {keys && <Hint>g</Hint>}
-            </span>
-          </button>
-        </p>
+        <aside className="flex flex-col gap-1.5 border-t border-dashed border-ink-soft/40 pt-3 text-[15px] leading-snug text-muted-foreground" aria-label="Field guide">
+          <p>
+            <button type="button" className="group inline-flex flex-wrap items-baseline gap-x-1.5 text-left hover:text-foreground" onClick={() => trigger(guideAsk(n.page))} aria-keyshortcuts="g" data-wat-guide-page={n.page}>
+              {runs === 1 ? "New in your field guide:" : `${nth(runs)} time wat ran`}
+              <code className="font-mono text-[13px] text-foreground">{n.canon}</code>
+              {toPage}
+            </button>
+          </p>
+          {offer &&
+            (pledged ? (
+              <p role="status" data-wat-pledged="">
+                {/* That is the whole line; `t` (or a click on it) takes the pledge back. */}
+                <button type="button" className="flex items-center gap-2 text-left text-foreground" onClick={pledge} aria-pressed="true" aria-keyshortcuts="t" data-wat-pledge="on">
+                  <Tick size={15} />
+                  Next time this comes up, wat waits for you to type it.
+                </button>
+              </p>
+            ) : (
+              <p data-wat-offer="">
+                Next time,{" "}
+                <button type="button" className="text-foreground underline decoration-ink-soft/60 underline-offset-4" onClick={pledge} aria-keyshortcuts="t" data-wat-pledge="">
+                  type it yourself
+                </button>
+                {keys && <Hint>t</Hint>}?
+              </p>
+            ))}
+        </aside>
       </div>
     </div>
   );

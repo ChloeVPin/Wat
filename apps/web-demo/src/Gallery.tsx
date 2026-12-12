@@ -8,6 +8,9 @@
  * guide-done, guide-error, guide-loading (with &hang-tool=field_guide), guide-more. Every state's guide is
  * its own, in memory (scenarios.ts guideSeed): the gallery never reads or writes the page's.
  * Plans: "plan" is a recorded example; plan-long (six steps) and plan-fine (its port already free) are gallery-only.
+ * Your turn: turn-offer, turn-pledged, turn-card, turn-shown, turn-missed, turn-wrong, turn-failed, turn-typed,
+ * turn-again, turn-long, turn-keys (scenarios.ts TURN_STATES), gallery-only. Where the person types something,
+ * it is typed into the demo terminal the first time the card looks, and the card hears it from the record.
  *
  * Test switches (any page):
  *   &still                  every animation jumps to its last frame (html[data-still], styles.css)
@@ -24,7 +27,7 @@ import { EXAMPLES, Duck, Mascot, PortScene, NodeVersionScene, MissingModuleScene
 import { currentChain, PanelView, type Session } from "@wat/library/host";
 import { asksFirst, isMutation, TOOL_NAMES } from "@wat/tools/specs";
 import { createSim, memoryGuide, type Sim } from "./sim";
-import { GUIDE_EXAMPLES, guideSeed, HOW_EXAMPLES, PLAN_EXAMPLES, SCENARIOS, SCENE_EXAMPLES } from "./scenarios";
+import { GUIDE_EXAMPLES, guideSeed, HOW_EXAMPLES, PLAN_EXAMPLES, SCENARIOS, SCENE_EXAMPLES, TURN_EXAMPLES, turnState } from "./scenarios";
 import { showEntryOpen } from "@wat/library";
 
 type Tools = Record<string, (args: Record<string, unknown>) => Promise<unknown>>;
@@ -164,11 +167,13 @@ function Screen() {
   const id = q.get("id") ?? "port";
   const theme = (q.get("theme") as "light" | "dark") ?? "light";
   const cut = Number(q.get("cut") ?? "1"); // 0..1 fraction of the program, to inspect mid-stream states
-  const example = EXAMPLES.find((e) => e.id === id) ?? SCENE_EXAMPLES.find((e) => e.id === id) ?? HOW_EXAMPLES.find((e) => e.id === id) ?? GUIDE_EXAMPLES.find((e) => e.id === id) ?? PLAN_EXAMPLES.find((e) => e.id === id) ?? EXAMPLES[0]!;
+  const example = EXAMPLES.find((e) => e.id === id) ?? SCENE_EXAMPLES.find((e) => e.id === id) ?? HOW_EXAMPLES.find((e) => e.id === id) ?? GUIDE_EXAMPLES.find((e) => e.id === id) ?? PLAN_EXAMPLES.find((e) => e.id === id) ?? TURN_EXAMPLES.find((e) => e.id === id) ?? EXAMPLES[0]!;
+  const turn = turnState(id);
   const sim = useMemo(() => {
     const s = createSim(undefined, currentChain, memoryGuide(guideSeed(id)));
     showEntryOpen(id === "guide-entry" ? "git.pull-rebase" : "");
-    SCENARIOS.find((x) => x.id === id)?.setup(s);
+    SCENARIOS.find((x) => x.id === (turn?.base ?? id))?.setup(s);
+    if (turn?.dirty) Object.values(s.state.repos)[0]!.unstaged = ["src/server.ts"];
     // A failure screen can rerun its command, so the demo machine needs it in its history.
     const last = example.context.last;
     if (last.historyId && last.exit) s.record(last.historyId, last.cmd ?? "", last.cwd, last.exit, last.output ?? "");
@@ -192,6 +197,23 @@ function Screen() {
     return t;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sim]);
+  // Your turn: the demo machine's terminal is wat's, so the card can always look. A state where the
+  // person types something types it there the first time the card looks.
+  const practice = useMemo(() => {
+    const typing = turn?.type;
+    if (!typing) return sim.practice;
+    let done = false;
+    return {
+      ...sim.practice,
+      seen: async (since: number) => {
+        if (!done) {
+          done = true;
+          sim.shell(typing);
+        }
+        return sim.practice.seen(since);
+      },
+    };
+  }, [sim, turn]);
   // A screen's way out (a Home row, a Choice, Try again) asks wat a new question.
   const onAsk = (question: string) => {
     if (!q.has("log")) return;
@@ -219,7 +241,7 @@ function Screen() {
     // (not an aside: the panel's own header and main are the page's landmarks)
     <div className="demo demo--gallery" data-theme={theme}>
       <div className="demo-panel is-open">
-        <PanelView session={session} depth={1} toolProvider={tools} theme={theme} onAsk={onAsk} onBack={onBack} onUndo={sim.undo} />
+        <PanelView session={session} depth={1} toolProvider={tools} theme={theme} onAsk={onAsk} onBack={onBack} onUndo={sim.undo} practice={practice} />
       </div>
     </div>
   );

@@ -12,3 +12,4 @@ export { currentChain } from "../components/shared";
 // reads started while the model thinks (the web demo plans and caches them as the desktop app does)
 export { cachedTools, planReads, plannedLooks, ReadCache } from "./reads";
 export type { Look, ReadNote } from "./firstFacts";
+export type { PracticeHost } from "../components/YourTurn";
