@@ -28,7 +28,7 @@ recorded screens and its footer says "Recorded response". Set `WAT_API_KEY`, `WA
 
 ## Install
 
-**Download: [wat v0.1.0](https://github.com/ChloeVPin/Wat/releases/tag/v0.1.0)**, built and checked by `.github/workflows/release.yml`:
+**Download: [wat v0.1.1](https://github.com/ChloeVPin/Wat/releases/tag/v0.1.1)**, built and checked by `.github/workflows/release.yml`:
 
 - **macOS** (`arm64` for Apple silicon, `x64` for Intel): open the `.dmg` and drag wat to
   Applications. It is signed ad hoc, not with an Apple Developer ID, and not notarized, so the first

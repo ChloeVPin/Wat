@@ -203,6 +203,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Only for this version's "What's new" (docs/releases/<tag>.md), if there is one.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: docs/releases
+          persist-credentials: false
+
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: wat-*
@@ -226,6 +232,9 @@ jobs:
 
           The first time it opens on settings: pick who draws the screens, then "wat in your terminal" puts the `wat` command on your PATH and the shell hook in your rc file (it shows exactly what it changes first). Then break something and type `wat`.
           EOF
+          if [ -f "docs/releases/$TAG.md" ]; then
+            { cat "docs/releases/$TAG.md"; printf '\n## Install\n\n'; cat notes.md; } > full.md && mv full.md notes.md
+          fi
           prerelease=""
           case "$TAG" in *-*) prerelease="--prerelease" ;; esac
           # A pushed tag already exists; a tag given by hand is created here, on the commit just built.

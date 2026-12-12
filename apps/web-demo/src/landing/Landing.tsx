@@ -4,8 +4,8 @@ import { Pill } from "./Pill";
 import { useEntrance } from "./useEntrance";
 
 const REPO = "https://github.com/ChloeVPin/Wat";
-const MAC_ARM = `${REPO}/releases/download/v0.1.0/wat-0.1.0-mac-arm64.dmg`;
-const MAC_INTEL = `${REPO}/releases/download/v0.1.0/wat-0.1.0-mac-x64.dmg`;
+const MAC_ARM = `${REPO}/releases/download/v0.1.1/wat-0.1.1-mac-arm64.dmg`;
+const MAC_INTEL = `${REPO}/releases/download/v0.1.1/wat-0.1.1-mac-x64.dmg`;
 
 const SAFETY = [
   "Only a click changes anything.",
@@ -170,7 +170,7 @@ export function Landing() {
               Chloe V
             </a>
           </p>
-          <p className="footer-copyright">© 2026 wat · MIT License · v0.1.0</p>
+          <p className="footer-copyright">© 2026 wat · MIT License · v0.1.1</p>
           <p className="footer-disclaimer">Built for OpenUI's Burn The Chat.</p>
         </div>
       </footer>
