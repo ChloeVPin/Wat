@@ -26,6 +26,7 @@ import { writePrivate } from "./private-file";
 import { firstErrorLine } from "@wat/tools/practice";
 import { redactCommand } from "@wat/tools/redact";
 import { isWatLine, pipedInto, type CommandLog } from "./terminal/log";
+import { terminalPrefs, withTerminalPrefs } from "./terminal/prefs";
 import { sameTty, type TermSession } from "./terminal/session";
 import { closeDock, dockContents, dockFocused, dockOpen, hideTerminal, initTerminal, openDock, sendToDock, sessionOfCommand, showTerminal, shownSession, terminalFocused, terminalSession, terminalVisible, terminalWindow } from "./terminal/window";
 
@@ -35,7 +36,7 @@ const CONFIG = path.join(WAT_HOME, "config.json");
 const SECRETS = path.join(WAT_HOME, "secrets.json");
 const WIDTH = 440;
 
-type Config = { hotkey?: string; baseUrl?: string; apiKey?: string; model?: string; roots?: string[]; makeRoom?: boolean };
+type Config = { hotkey?: string; baseUrl?: string; apiKey?: string; model?: string; roots?: string[]; makeRoom?: boolean; terminal?: unknown };
 const readConfig = (): Config => {
   try {
     return JSON.parse(fs.readFileSync(CONFIG, "utf8"));
@@ -678,6 +679,15 @@ ipcMain.handle("wat:ai:models", (e, t: unknown) => {
   return ai().models({ ...target(o), ...(api ? { api } : {}) });
 });
 
+// ── wat's terminal (Settings): its own few switches, kept in config.json beside the rest ──
+ipcMain.handle("wat:terminal:prefs", (e) => (fromPanel(e), terminalPrefs(readConfig())));
+ipcMain.handle("wat:terminal:set-prefs", (e, patch: unknown) => {
+  fromPanel(e);
+  const next = withTerminalPrefs(readConfig(), patch);
+  writePrivate(CONFIG, JSON.stringify(next, null, 2));
+  return next.terminal;
+});
+
 // ── "wat in your terminal" (Settings, installed app only): shows what it would change, then does that ──
 ipcMain.handle("wat:command:plan", (e, shell: unknown) => (fromPanel(e), commandPlan(shell)));
 ipcMain.handle("wat:command:install", (e, shell: unknown, token: unknown, parts: unknown) => (fromPanel(e), installCommand(shell, token, parts)));
@@ -710,6 +720,8 @@ else {
     initTerminal({
       dir: __dirname,
       watHome: WAT_HOME,
+      userData: app.getPath("userData"),
+      prefs: () => terminalPrefs(readConfig()),
       onWindow: (open) => {
         if (process.platform !== "darwin") return;
         if (open) void app.dock?.show();

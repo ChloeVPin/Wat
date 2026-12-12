@@ -2,15 +2,75 @@
 :root {
   --term-bg: #141413;
   --term-pen: #ff7a66;
+  --term-chalk: #e9e7dd;
+  --term-dim: #8f8d85;
+  --term-hl: #ffc928;
   --panel: 0px;
+  --strip: 0px;
 }
 html, body { height: 100%; margin: 0; background: var(--term-bg); overflow: hidden; }
 #stage { position: fixed; inset: 0; background: var(--term-bg); }
 /* The panel's view covers the right-hand side when it is open (--panel, set by the main process):
    the terminal ends where the panel begins. The left padding is the gutter a failed command is
    marked in. */
-#terminal { position: absolute; inset: 0 var(--panel) 0 0; box-sizing: border-box; padding: 10px 4px 8px 16px; }
-#screen { width: 100%; height: 100%; }
+#terminal { position: absolute; inset: var(--strip) var(--panel) 0 0; box-sizing: border-box; padding: 10px 4px 8px 16px; }
+.pane { width: 100%; height: 100%; }
+.pane[hidden] { display: none; }
+
+/* The tabs (two or more): names in chalk on the ink, the one in front outlined by hand with a
+   stroke of the duck's yellow under it. A dot says a command is running there, or that the last
+   one failed. */
+#tabs {
+  position: absolute; inset: 0 var(--panel) auto 0; height: 34px; box-sizing: border-box;
+  display: flex; align-items: flex-end; gap: 2px; padding: 0 8px 0 10px;
+  font: 500 12px/1 "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+  color: var(--term-dim); user-select: none; -webkit-user-select: none; overflow: hidden;
+}
+#tabs[hidden] { display: none; }
+#tabs .rule-ink { position: absolute; left: 0; right: 0; bottom: 1px; width: 100%; height: 4px; pointer-events: none; }
+#tabs .rule-ink path { fill: none; stroke: var(--term-chalk); stroke-opacity: 0.16; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.tab {
+  position: relative; display: flex; align-items: center; gap: 7px; height: 28px; box-sizing: border-box;
+  min-width: 64px; max-width: 200px; padding: 2px 8px 0 13px; cursor: default; outline: none; flex: 0 1 auto;
+}
+.tab .tab-ink { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.tab .tab-ink path { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.tab .tab-ink .outline { stroke: var(--term-chalk); stroke-width: 1.2; stroke-opacity: 0; }
+.tab .tab-ink .under { stroke: var(--term-hl); stroke-width: 2; stroke-opacity: 0; }
+.tab:hover { color: var(--term-chalk); }
+.tab:hover .tab-ink .outline { stroke-opacity: 0.22; }
+.tab[aria-selected="true"] { color: var(--term-chalk); background: var(--term-bg); }
+.tab[aria-selected="true"] .tab-ink .outline { stroke-opacity: 0.62; }
+.tab[aria-selected="true"] .tab-ink .under { stroke-opacity: 1; }
+.tab:focus-visible .tab-ink .outline { stroke: var(--term-hl); stroke-opacity: 0.9; }
+.tab.dragging { opacity: 0.5; }
+.tab .name { position: relative; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab .dot { position: relative; flex: none; width: 7px; height: 7px; border-radius: 50% 46% 52% 48%; box-sizing: border-box; display: none; }
+.tab[data-state="running"] .dot { display: block; border: 1.6px solid var(--term-hl); animation: wat-tab-running 1.4s ease-in-out infinite; }
+.tab[data-state="failed"] .dot { display: block; background: var(--term-pen); }
+@keyframes wat-tab-running { 50% { opacity: 0.35; } }
+.tab .x, #new-tab {
+  position: relative; flex: none; appearance: none; border: 0; background: none; color: inherit; cursor: default;
+  font: inherit; font-size: 14px; line-height: 1; width: 16px; height: 16px; padding: 0; border-radius: 4px; opacity: 0;
+}
+.tab:hover .x, .tab[aria-selected="true"] .x { opacity: 0.55; }
+.tab .x:hover { opacity: 1; color: var(--term-pen); }
+#new-tab { opacity: 0.6; width: 24px; height: 26px; margin-left: 2px; font-size: 16px; }
+#new-tab:hover, #new-tab:focus-visible { opacity: 1; color: var(--term-hl); outline: none; }
+/* Closing a tab with something still running in it asks first, in a line under the tabs. */
+#ask {
+  position: absolute; inset: var(--strip) var(--panel) auto 0; z-index: 20; box-sizing: border-box;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 8px 14px 9px 16px;
+  background: #1d1c1a; border-bottom: 1.5px dashed #e9e7dd40;
+  font: 12px/1.5 "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace; color: var(--term-chalk);
+}
+#ask[hidden] { display: none; }
+#ask .said { flex: 1 1 240px; min-width: 0; }
+#ask code { font: inherit; color: var(--term-hl); }
+#ask button { appearance: none; font: inherit; font-weight: 600; cursor: default; padding: 3px 10px; border-radius: 7px 8px 6px 9px; border: 1.4px solid #e9e7dd66; background: none; color: var(--term-chalk); }
+#ask button.yes { background: var(--term-hl); border-color: var(--term-hl); color: #141413; }
+#ask button:focus-visible { outline: 2px solid var(--term-chalk); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .tab[data-state="running"] .dot { animation: none; } }
 .xterm { height: 100%; }
 .xterm .xterm-viewport { background-color: transparent !important; overflow: hidden !important; }
 .xterm .xterm-viewport::-webkit-scrollbar { display: none; }

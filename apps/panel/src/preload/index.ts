@@ -51,6 +51,9 @@ contextBridge.exposeInMainWorld("wat", {
   // "wat in your terminal" (src/main/command.ts): what it would change, then doing exactly that.
   commandPlan: (shell?: string) => ipcRenderer.invoke("wat:command:plan", shell ?? null),
   installCommand: (shell: string, token: string, parts: unknown) => ipcRenderer.invoke("wat:command:install", shell, token, parts),
+  // wat's terminal: its settings (src/main/terminal/prefs.ts). Switches only; the shell is not reachable from here.
+  terminalPrefs: () => ipcRenderer.invoke("wat:terminal:prefs"),
+  setTerminalPrefs: (patch: unknown) => ipcRenderer.invoke("wat:terminal:set-prefs", patch),
   // The Trash screen's "Open Full Disk Access settings" (src/main/fda-helper.ts). macOS only.
   ...(process.platform === "darwin" ? { openFullDiskAccess: () => ipcRenderer.invoke("wat:fda:open") } : {}),
 });

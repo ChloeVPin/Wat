@@ -8,6 +8,10 @@
  *
  * Opening the panel grows the window to the right (geometry.ts) and the view slides in over the
  * new room; closing it takes the room back.
+ *
+ * The window holds several shells, one per tab (tabs.ts). Each is its own pty with its own command
+ * log; the page says which one is in front. Which tabs were open, and in which folders, is saved
+ * when they change and read back once, at the first window of the next launch.
  */
 import { app, BrowserWindow, clipboard, ipcMain, screen, shell, systemPreferences, WebContentsView, type Rectangle, type WebContents } from "electron";
 import fs from "node:fs";
@@ -16,8 +20,10 @@ import path from "node:path";
 import { writePrivate } from "../private-file";
 import { collapse, expand, onScreen, panelWidth, type Expansion } from "./geometry";
 import type { CommandEntry, LogEvent } from "./log";
+import type { TerminalPrefs } from "./prefs";
 import { startSession, type TermSession } from "./session";
 import { startDir, userShell } from "./shells";
+import { MAX_TABS, parseTabs, serializeTabs, type SavedWindow } from "./tabs";
 
 const MIN = { width: 420, height: 240 };
 const DEFAULT = { width: 900, height: 580 };
@@ -28,6 +34,9 @@ type Host = {
   /** out/: the preloads, the renderer, the icon */
   dir: string;
   watHome: string;
+  /** the app's own data folder: where the open tabs are remembered */
+  userData: string;
+  prefs: () => TerminalPrefs;
   /** the terminal window opened or closed (macOS shows the app in the Dock while it is open) */
   onWindow?: (open: boolean) => void;
   /** the panel in the window was closed (Esc, its close button) */
@@ -43,8 +52,17 @@ let grown: Expansion | null = null;
 let pinned: { x: number; until: number } | null = null;
 let slide: NodeJS.Timeout | null = null;
 const sessions = new Map<string, TermSession>();
-/** the session each terminal page shows (one per window today) */
+/** the session of the tab in front */
 let shown: TermSession | null = null;
+/** the tabs, left to right, as the page last said, and what each is titled */
+let order: string[] = [];
+const titles = new Map<string, string>();
+/** shells ended by wat itself (their page loaded again, their window closed): their end closes nothing */
+const retired = new Set<string>();
+/** last launch's tabs: read once, at this launch's first window, and handed to its page once */
+let restoreRead = false;
+let pendingRestore: SavedWindow | null = null;
+let restoring: SavedWindow | null = null;
 
 const stateFile = () => path.join(host!.watHome, "terminal.json");
 type Saved = { bounds?: Partial<Rectangle>; cwd?: string };
@@ -84,6 +102,42 @@ function saveCwd() {
   }
 }
 
+// ── the tabs that were open (tabs.ts): folders and titles only ──
+const tabsFile = () => path.join(host!.userData, "terminal-tabs.json");
+const isDir = (p: string) => fs.statSync(p).isDirectory();
+function readTabs(): SavedWindow | null {
+  if (host!.prefs().freshStart) return null;
+  try {
+    return parseTabs(fs.readFileSync(tabsFile(), "utf8"), isDir)[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+/** The open tabs in the page's order (a shell the page hasn't listed yet goes last). */
+function openTabs(): TermSession[] {
+  const listed = order.map((id) => sessions.get(id)).filter((s): s is TermSession => !!s);
+  return [...listed, ...[...sessions.values()].filter((s) => !order.includes(s.id))];
+}
+let savingTabs: NodeJS.Timeout | null = null;
+function saveTabs(now = false) {
+  if (savingTabs) clearTimeout(savingTabs);
+  savingTabs = null;
+  const write = () => {
+    savingTabs = null;
+    if (!host) return;
+    try {
+      // (a fresh start remembers nothing)
+      if (host.prefs().freshStart) return fs.rmSync(tabsFile(), { force: true });
+      const tabs = openTabs();
+      writePrivate(tabsFile(), serializeTabs([{ tabs: tabs.map((s) => ({ cwd: s.log.cwd, title: titles.get(s.id) ?? "" })), active: shown ? tabs.indexOf(shown) : 0 }]));
+    } catch {
+      /* remembered next time */
+    }
+  };
+  if (now) write();
+  else savingTabs = setTimeout(write, 300);
+}
+
 const reducedMotion = () => process.platform !== "linux" && !!systemPreferences.getAnimationSettings?.().prefersReducedMotion;
 const still = () => process.env.WAT_NO_MOTION === "1" || reducedMotion();
 
@@ -114,6 +168,10 @@ export const terminalFocused = () => !!terminalWindow()?.isFocused();
 
 function createWindow(): BrowserWindow {
   const saved = onScreen(readState().bounds, screen.getAllDisplays().map((d) => d.workArea), MIN);
+  if (!restoreRead) {
+    restoreRead = true;
+    pendingRestore = readTabs();
+  }
   win = new BrowserWindow({
     ...(saved ?? DEFAULT),
     minWidth: MIN.width, minHeight: MIN.height, show: false, title: "wat", backgroundColor: TERMINAL_BG,
@@ -133,12 +191,23 @@ function createWindow(): BrowserWindow {
   w.once("ready-to-show", () => w.show());
   w.on("resize", () => (layout(), saveState()));
   w.on("move", () => saveState());
-  w.on("close", () => saveState(true));
+  // macOS: the app's menu would take Cmd+W for the whole window. In the terminal it closes a tab
+  // (the page asks first when something is still running there).
+  w.webContents.on("before-input-event", (e, input) => {
+    if (process.platform !== "darwin" || input.type !== "keyDown" || !input.meta || input.control || input.alt || input.shift || input.key.toLowerCase() !== "w") return;
+    e.preventDefault();
+    w.webContents.send("term:key", "close-tab");
+  });
+  w.on("close", () => (saveState(true), saveTabs(true)));
   w.on("closed", () => {
     if (slide) clearInterval(slide);
     slide = null;
-    for (const s of sessions.values()) s.kill();
+    if (savingTabs) clearTimeout(savingTabs);
+    savingTabs = null;
+    for (const s of sessions.values()) (retired.add(s.id), s.kill());
     sessions.clear();
+    order = [];
+    titles.clear();
     shown = null;
     win = null;
     view = null;
@@ -335,39 +404,61 @@ export function sessionOfCommand(commandId: string): { session: TermSession; ent
 }
 export const shownSession = (): TermSession | null => shown;
 
-function start(wc: WebContents, size: { cols?: unknown; rows?: unknown }) {
-  // one shell per terminal page: a page that loads again (it crashed) gets a new one
-  if (shown) {
-    shown.kill();
-    sessions.delete(shown.id);
-  }
+/** A page that loads (again): the shells an earlier load of it started are ended, and it starts over. */
+function init() {
+  for (const s of sessions.values()) (retired.add(s.id), s.kill());
+  sessions.clear();
+  order = [];
+  titles.clear();
+  shown = null;
+  restoring = pendingRestore;
+  pendingRestore = null;
+  return { platform: process.platform, home: os.homedir(), restore: restoring ? { titles: restoring.tabs.map((t) => t.title), active: restoring.active } : null, maxTabs: MAX_TABS };
+}
+
+/**
+ * One more shell, for a new tab. Where it starts: a remembered tab's folder (`restore`, by its
+ * place in what `init` returned), else the folder of the tab it was opened from (`like`), else
+ * where the last terminal was (home on a fresh start).
+ */
+function start(wc: WebContents, size: { cols?: unknown; rows?: unknown }, opts: { restore?: unknown; like?: unknown }) {
+  if (sessions.size >= MAX_TABS) throw new Error("too many tabs");
+  const remembered = typeof opts.restore === "number" ? restoring?.tabs[opts.restore] : undefined;
+  const from = typeof opts.like === "string" ? sessions.get(opts.like)?.log.cwd : undefined;
+  const cwd = startDir(remembered?.cwd ?? from ?? (host!.prefs().freshStart ? null : readState().cwd));
   const send = (channel: string, ...args: unknown[]) => !wc.isDestroyed() && wc.send(channel, ...args);
   const s = startSession({
-    shell: userShell(), scripts: scriptsDir(), cli: cliPath(), cwd: startDir(readState().cwd), env: process.env,
+    shell: userShell(), scripts: scriptsDir(), cli: cliPath(), cwd, env: process.env,
     cols: size.cols as number, rows: size.rows as number, version: app.getVersion(), locale: app.getLocale(),
     sink: {
       data: (chunk) => send("term:data", s.id, chunk),
       event: (ev: LogEvent) => {
-        if (ev.type === "cwd") return send("term:cwd", s.id, ev.cwd);
+        if (ev.type === "cwd") return saveTabs(), send("term:cwd", s.id, ev.cwd);
         // the window marks a failed command; the command line itself is already on its screen
         send("term:command", s.id, { type: ev.type, id: ev.entry.id, exit: ev.entry.exitCode, command: ev.entry.command.slice(0, 200) });
       },
       exit: (code) => {
+        if (retired.delete(s.id)) return;
         sessions.delete(s.id);
+        titles.delete(s.id);
+        order = order.filter((id) => id !== s.id);
         if (shown === s) {
           saveCwd();
           shown = null;
         }
+        saveTabs();
         send("term:exit", s.id, code);
-        // the shell ended (`exit`, Ctrl+D): so does its window, as in any terminal
+        // the last shell ended (`exit`, Ctrl+D): so does its window, as in any terminal
         const w = terminalWindow();
-        if (w && w.webContents === wc) setTimeout(() => !w.isDestroyed() && !shown && w.close(), 60);
+        if (w && w.webContents === wc) setTimeout(() => !w.isDestroyed() && sessions.size === 0 && w.close(), 60);
       },
     },
   });
   sessions.set(s.id, s);
-  shown = s;
-  return { id: s.id, nonce: s.nonce, shell: path.basename(s.shell), integrated: s.kind !== "other", platform: process.platform, home: os.homedir() };
+  if (remembered) titles.set(s.id, remembered.title);
+  shown ??= s;
+  saveTabs();
+  return { id: s.id, nonce: s.nonce, shell: path.basename(s.shell), integrated: s.kind !== "other", platform: process.platform, home: os.homedir(), cwd };
 }
 
 /** The terminal page's own channel: only that page may use it. */
@@ -378,11 +469,40 @@ export function initTerminal(h: Host) {
     return !!w && e.sender === w.webContents;
   };
   const session = (id: unknown) => (typeof id === "string" ? sessions.get(id) : undefined);
-  ipcMain.handle("term:start", (e, size: unknown) => {
+  const record = (v: unknown) => (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  ipcMain.handle("term:init", (e) => {
     if (!fromTerminal(e)) throw new Error("unknown sender");
-    const started = start(e.sender, (size && typeof size === "object" ? size : {}) as { cols?: unknown; rows?: unknown });
+    return init();
+  });
+  ipcMain.handle("term:start", (e, size: unknown, opts: unknown) => {
+    if (!fromTerminal(e)) throw new Error("unknown sender");
+    const started = start(e.sender, record(size), record(opts));
     e.sender.send("term:layout", { panel: open && view ? view.getBounds().width : 0 });
     return started;
+  });
+  // A tab was closed: its shell ends (and what it was running with it, as when a terminal closes).
+  ipcMain.on("term:close", (e, id: unknown) => {
+    if (fromTerminal(e)) session(id)?.kill();
+  });
+  // Which tab is in front: `wat` from the tray or a question typed in the panel is about that one.
+  ipcMain.on("term:active", (e, id: unknown) => {
+    const s = fromTerminal(e) ? session(id) : undefined;
+    if (!s || s === shown) return;
+    shown = s;
+    saveTabs();
+  });
+  // The tabs, left to right, and their titles (remembered for the next launch; see tabs.ts).
+  ipcMain.on("term:tabs", (e, list: unknown) => {
+    if (!fromTerminal(e) || !Array.isArray(list)) return;
+    const next: string[] = [];
+    for (const t of list.slice(0, MAX_TABS)) {
+      const { id, title } = record(t);
+      if (typeof id !== "string" || !sessions.has(id) || next.includes(id)) continue;
+      next.push(id);
+      if (typeof title === "string") titles.set(id, title.slice(0, 80));
+    }
+    order = next;
+    saveTabs();
   });
   ipcMain.on("term:write", (e, id: unknown, data: unknown) => {
     if (fromTerminal(e) && typeof data === "string") session(id)?.write(data);
@@ -417,6 +537,7 @@ export function initTerminal(h: Host) {
 
 /** For the checks (evals/electron-e2e.cjs): what the terminal's logs hold. */
 (globalThis as { __watTerminal?: unknown }).__watTerminal = {
-  sessions: () => [...sessions.values()].map((s) => ({ id: s.id, tty: s.tty, kind: s.kind, cwd: s.log.cwd, busy: s.log.busy, entries: s.log.entries() })),
+  sessions: () => openTabs().map((s) => ({ id: s.id, tty: s.tty, kind: s.kind, cwd: s.log.cwd, busy: s.log.busy, entries: s.log.entries(), active: s === shown, title: titles.get(s.id) ?? "" })),
+  tabsFile: () => (host ? tabsFile() : null),
   dock: () => ({ open, bounds: view && open ? view.getBounds() : null, window: terminalWindow()?.getBounds() ?? null, content: terminalWindow()?.getContentBounds() ?? null }),
 };

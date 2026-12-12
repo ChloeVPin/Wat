@@ -1,5 +1,6 @@
-// wat's terminal page: xterm.js drawing what the user's shell prints (the shell itself runs in the
-// main process, src/main/terminal). This page can reach its shell, the clipboard and nothing else.
+// wat's terminal page: xterm.js drawing what the user's shells print, one per tab (the shells
+// themselves run in the main process, src/main/terminal). This page can reach its shells, the
+// clipboard and nothing else.
 import "@fontsource-variable/jetbrains-mono/wght.css";
 import "@fontsource-variable/jetbrains-mono/wght-italic.css";
 import "@xterm/xterm/css/xterm.css";
@@ -9,19 +10,29 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
+import { keyNames, terminalKey } from "../main/terminal/keys";
+import { cycleTab, moveTab, tabForKey, tabTitle } from "../main/terminal/tabs";
+import { ruleInk, tabInk } from "./term-ink";
 
-type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string };
+type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string; cwd: string };
+type Init = { platform: string; home: string; restore: { titles: string[]; active: number } | null; maxTabs: number };
+type CommandEvent = { type: "start" | "end"; id: string; exit: number | null; command: string };
 type Bridge = {
   platform: string;
-  start: (size: { cols: number; rows: number }) => Promise<Started>;
+  init: () => Promise<Init>;
+  start: (size: { cols: number; rows: number }, opts?: { restore?: number; like?: string }) => Promise<Started>;
+  close: (id: string) => void;
+  active: (id: string) => void;
+  tabs: (list: { id: string; title: string }[]) => void;
   write: (id: string, data: string) => void;
   resize: (id: string, cols: number, rows: number) => void;
   ack: (id: string, chars: number) => void;
   onData: (cb: (id: string, chunk: string) => void) => () => void;
   onExit: (cb: (id: string, code: number) => void) => () => void;
   onCwd: (cb: (id: string, cwd: string) => void) => () => void;
-  onCommand: (cb: (id: string, ev: { type: "start" | "end"; id: string; exit: number | null; command: string }) => void) => () => void;
+  onCommand: (cb: (id: string, ev: CommandEvent) => void) => () => void;
   onLayout: (cb: (layout: { panel: number }) => void) => () => void;
+  onKey: (cb: (key: string) => void) => () => void;
   readClipboard: () => Promise<string>;
   writeClipboard: (text: string) => void;
   writeSelection: (text: string) => void;
@@ -29,6 +40,7 @@ type Bridge = {
 };
 const api = (window as unknown as { watTerm: Bridge }).watTerm;
 const mac = api.platform === "darwin";
+const keys = keyNames(mac);
 
 /** wat's ink and paper, at night: the page is ink, the text chalk, the cursor the duck's yellow. */
 const theme: ITheme = {
@@ -61,202 +73,464 @@ const theme: ITheme = {
 const FONT = '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, "DejaVu Sans Mono", monospace';
 const SIZE = 13;
 
+const root = document.documentElement;
 const stage = document.getElementById("stage")!;
 const host = document.getElementById("terminal")!;
-const screen = document.createElement("div");
-screen.id = "screen";
-host.append(screen);
+const strip = document.getElementById("tabs")!;
 
-const term = new Terminal({
-  allowProposedApi: true,
-  fontFamily: FONT,
-  fontSize: SIZE,
-  lineHeight: 1.3,
-  fontWeight: "400",
-  fontWeightBold: "700",
-  cursorBlink: false,
-  cursorStyle: "block",
-  cursorInactiveStyle: "outline",
-  scrollback: 10_000,
-  macOptionClickForcesSelection: true,
-  drawBoldTextInBrightColors: false,
-  theme,
+// ── tabs: each its own shell, its own screen ──
+type Tab = {
+  /** this page's own number for the tab (its shell's id comes later) */
+  key: number;
+  pane: HTMLDivElement;
+  term: Terminal;
+  fit: FitAddon;
+  session: Started | null;
+  cwd: string;
+  /** what the shell set as its title */
+  said: string;
+  /** what the tab was called when it was last open, until its shell says where it is */
+  remembered: string;
+  running: string | null;
+  failed: boolean;
+  commands: number;
+  lastCommand: string;
+  lastExit: number | null;
+  prompt?: IMarker;
+  button: HTMLDivElement;
+  label: HTMLSpanElement;
+};
+let tabs: Tab[] = [];
+let active: Tab | null = null;
+let home = "";
+let maxTabs = 12;
+let nextKey = 1;
+const bySession = new Map<string, Tab>();
+let fontSize = SIZE;
+
+const titleOf = (t: Tab) => (t.cwd ? tabTitle(t.cwd, home) : t.remembered || t.said || "shell");
+const where = (t: Tab) => (home && (t.cwd === home || t.cwd.startsWith(home + "/")) ? "~" + t.cwd.slice(home.length) : t.cwd);
+
+/** The window's title, and what the checks read: all about the tab in front. */
+function reflect() {
+  const t = active;
+  document.title = t ? t.said || (t.cwd ? `${where(t)} — wat` : "wat") : "wat";
+  const d = root.dataset;
+  d.watTabs = String(tabs.length);
+  if (!t) return;
+  if (t.session) d.watShell = t.session.shell;
+  if (t.running === null) delete d.watRunning;
+  else d.watRunning = t.running;
+  d.watCommands = String(t.commands);
+  d.watLastCommand = t.lastCommand;
+  d.watLastExit = t.lastExit === null ? "" : String(t.lastExit);
+}
+
+/** The strip is drawn again from the tabs; main hears their order and titles (for the next launch). */
+function drawStrip() {
+  const many = tabs.length > 1;
+  strip.hidden = !many;
+  stage.style.setProperty("--strip", many ? "34px" : "0px");
+  for (const [i, t] of tabs.entries()) {
+    const title = titleOf(t);
+    t.label.textContent = title;
+    t.button.setAttribute("aria-selected", String(t === active));
+    t.button.tabIndex = t === active ? 0 : -1;
+    t.button.dataset.state = t.running !== null ? "running" : t.failed ? "failed" : "idle";
+    const state = t.running !== null ? `running ${t.running}` : t.failed ? `last command failed (exit ${t.lastExit})` : "";
+    t.button.title = [t.cwd ? where(t) : title, state, i < 8 ? keys.tab.replace("1–9", String(i + 1)) : ""].filter(Boolean).join(" · ");
+    t.button.setAttribute("aria-label", [title, state].filter(Boolean).join(", "));
+    if (strip.children[i] !== t.button) strip.insertBefore(t.button, strip.children[i] ?? null);
+  }
+  api.tabs(tabs.filter((t) => t.session).map((t) => ({ id: t.session!.id, title: titleOf(t) })));
+  reflect();
+  refitSoon();
+}
+
+function activate(t: Tab, focus = true) {
+  if (!tabs.includes(t)) return;
+  if (active !== t) {
+    askClose(null);
+    active = t;
+    for (const o of tabs) o.pane.hidden = o !== t;
+    if (t.session) api.active(t.session.id);
+    drawStrip();
+    refit();
+  }
+  if (focus && root.dataset.watPanel !== "open") t.term.focus();
+}
+
+function makeTab(remembered = ""): Tab {
+  const pane = document.createElement("div");
+  pane.className = "pane";
+  host.append(pane);
+  const term = new Terminal({
+    allowProposedApi: true,
+    fontFamily: FONT,
+    fontSize,
+    lineHeight: 1.3,
+    fontWeight: "400",
+    fontWeightBold: "700",
+    cursorBlink: false,
+    cursorStyle: "block",
+    cursorInactiveStyle: "outline",
+    scrollback: 10_000,
+    macOptionClickForcesSelection: true,
+    drawBoldTextInBrightColors: false,
+    theme,
+  });
+  const fit = new FitAddon();
+  term.loadAddon(fit);
+  term.loadAddon(new Unicode11Addon());
+  term.unicode.activeVersion = "11";
+  // A link in the output opens on Ctrl+click (Cmd+click on a Mac), in the browser: a plain click
+  // stays a click in the terminal.
+  term.loadAddon(new WebLinksAddon((e, url) => (mac ? e.metaKey : e.ctrlKey) && api.open(url)));
+
+  const button = document.createElement("div");
+  button.className = "tab";
+  button.setAttribute("role", "tab");
+  button.draggable = true;
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  const label = document.createElement("span");
+  label.className = "name";
+  const x = document.createElement("button");
+  x.type = "button";
+  x.className = "x";
+  x.tabIndex = -1;
+  x.textContent = "×";
+  x.setAttribute("aria-label", "Close tab");
+  x.title = `Close tab (${keys.closeTab})`;
+  button.append(tabInk(nextKey * 13), dot, label, x);
+
+  const t: Tab = { key: nextKey++, pane, term, fit, session: null, cwd: "", said: "", remembered, running: null, failed: false, commands: 0, lastCommand: "", lastExit: null, button, label };
+  button.dataset.key = String(t.key);
+  button.addEventListener("click", (e) => (e.target === x ? closeTab(t) : activate(t)));
+  button.addEventListener("auxclick", (e) => e.button === 1 && closeTab(t));
+  button.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") activate(t);
+    else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      const to = tabs[cycleTab(tabs.length, tabs.indexOf(t), e.key === "ArrowRight" ? 1 : -1)]!;
+      activate(to, false);
+      to.button.focus();
+    } else return;
+    e.preventDefault();
+  });
+  // dragged onto another tab, it takes that tab's place
+  button.addEventListener("dragstart", (e) => {
+    dragging = t;
+    e.dataTransfer?.setData("text/plain", "");
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+    button.classList.add("dragging");
+  });
+  button.addEventListener("dragend", () => {
+    dragging = null;
+    button.classList.remove("dragging");
+  });
+  button.addEventListener("dragover", (e) => {
+    if (!dragging || dragging === t) return;
+    e.preventDefault();
+    const from = tabs.indexOf(dragging);
+    const to = tabs.indexOf(t);
+    if (from < 0 || to < 0) return;
+    tabs = moveTab(tabs, from, to);
+    drawStrip();
+  });
+  button.addEventListener("drop", (e) => e.preventDefault());
+
+  term.attachCustomKeyEventHandler((e) => termKey(t, e));
+  // X11's own way: what is selected can be pasted with the middle button.
+  let selecting: number | undefined;
+  if (!mac)
+    term.onSelectionChange(() => {
+      window.clearTimeout(selecting);
+      selecting = window.setTimeout(() => term.hasSelection() && api.writeSelection(term.getSelection()), 200);
+    });
+  term.onResize(({ cols, rows }) => t.session && api.resize(t.session.id, cols, rows));
+  term.onData((d) => t.session && api.write(t.session.id, d));
+  term.onBinary((d) => t.session && api.write(t.session.id, d));
+  term.onTitleChange((said) => ((t.said = said.trim().slice(0, 200)), t === active && reflect()));
+
+  // The shell's marks: a failed command gets a stroke of red pen beside its prompt.
+  term.parser.registerOscHandler(133, (data) => {
+    const [kind, ...rest] = data.split(";");
+    if (!t.session || !rest.includes(`aid=${t.session.nonce}`)) return false;
+    if (kind === "A") t.prompt = term.registerMarker(0);
+    else if (kind === "D") {
+      const code = Number(rest[0]);
+      if (t.prompt && !t.prompt.isDisposed && Number.isInteger(code) && code !== 0 && code !== 130) {
+        const d = term.registerDecoration({ marker: t.prompt, x: 0, width: 1 });
+        d?.onRender((el) => {
+          el.classList.add("wat-failed");
+          el.title = `exit ${code}`;
+        });
+      }
+      t.prompt = undefined;
+    }
+    return false;
+  });
+  return t;
+}
+let dragging: Tab | null = null;
+
+/** Open one more tab and its shell. The pane is in front while it is measured. */
+async function addTab(opts: { restore?: number; like?: string; remembered?: string } = {}): Promise<Tab | null> {
+  if (tabs.length >= maxTabs) return null;
+  const t = makeTab(opts.remembered);
+  tabs.push(t);
+  active = t;
+  for (const o of tabs) o.pane.hidden = o !== t;
+  drawStrip();
+  t.term.open(t.pane);
+  try {
+    const gl = new WebglAddon();
+    gl.onContextLoss(() => gl.dispose());
+    t.term.loadAddon(gl);
+  } catch {
+    /* no WebGL here: xterm draws with the DOM instead */
+  }
+  refit();
+  let s: Started;
+  try {
+    s = await api.start({ cols: t.term.cols, rows: t.term.rows }, { restore: opts.restore, like: opts.like });
+  } catch {
+    dropTab(t);
+    return null;
+  }
+  t.session = s;
+  t.cwd = s.cwd;
+  bySession.set(s.id, t);
+  // (in case the size changed while the shell was starting)
+  api.resize(s.id, t.term.cols, t.term.rows);
+  if (active === t) api.active(s.id);
+  drawStrip();
+  if (active === t && root.dataset.watPanel !== "open") t.term.focus();
+  return t;
+}
+const newTab = () => void addTab({ like: active?.session?.id });
+
+/** Take a tab off the page (its shell has ended, or never started). */
+function dropTab(t: Tab) {
+  const at = tabs.indexOf(t);
+  if (at < 0) return;
+  tabs.splice(at, 1);
+  if (t.session) bySession.delete(t.session.id);
+  t.button.remove();
+  t.term.dispose();
+  t.pane.remove();
+  if (active === t) {
+    active = null;
+    askClose(null);
+    const next = tabs[Math.min(at, tabs.length - 1)];
+    if (next) activate(next);
+  }
+  drawStrip();
+}
+
+/** Close a tab: at once when its shell is idle, after asking when something is still running there. */
+function closeTab(t: Tab, sure = false) {
+  if (t.running !== null && !sure) return askClose(t);
+  askClose(null);
+  if (t.session) api.close(t.session.id);
+  else dropTab(t);
+}
+
+// The question before a tab with something running is closed: a line under the strip, two buttons.
+let asking: Tab | null = null;
+const ask = document.getElementById("ask")!;
+function askClose(t: Tab | null) {
+  asking = t;
+  ask.hidden = !t;
+  ask.replaceChildren();
+  if (!t) return void (active && root.dataset.watPanel !== "open" && active.term.focus());
+  activate(t, false);
+  asking = t;
+  ask.hidden = false;
+  const said = document.createElement("span");
+  said.className = "said";
+  const cmd = document.createElement("code");
+  cmd.textContent = t.running!.length > 48 ? t.running!.slice(0, 47) + "…" : t.running || "A command";
+  said.append(cmd, " is still running here. Closing the tab ends it.");
+  const yes = document.createElement("button");
+  yes.type = "button";
+  yes.className = "yes";
+  yes.textContent = "Close the tab";
+  yes.addEventListener("click", () => closeTab(t, true));
+  const no = document.createElement("button");
+  no.type = "button";
+  no.className = "no";
+  no.textContent = "Keep it";
+  no.addEventListener("click", () => askClose(null));
+  ask.append(said, yes, no);
+  yes.focus();
+}
+ask.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") (e.preventDefault(), askClose(null));
+  else if (e.key === "ArrowLeft" || e.key === "ArrowRight") (e.preventDefault(), (ask.querySelector<HTMLElement>(document.activeElement?.classList.contains("yes") ? ".no" : ".yes"))?.focus());
 });
-const fit = new FitAddon();
-term.loadAddon(fit);
-term.loadAddon(new Unicode11Addon());
-term.unicode.activeVersion = "11";
-// A link in the output opens on Ctrl+click (Cmd+click on a Mac), in the browser: a plain click
-// stays a click in the terminal.
-term.loadAddon(new WebLinksAddon((e, url) => (mac ? e.metaKey : e.ctrlKey) && api.open(url)));
 
-let session: Started | null = null;
+// ── the window's own keys (keys.ts): never the shell's ──
+function windowKey(e: KeyboardEvent) {
+  const k = terminalKey(e, mac);
+  if (!k) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (k.do === "new-tab") newTab();
+  else if (k.do === "close-tab") active && closeTab(active);
+  else if (k.do === "tab") {
+    const at = tabForKey(tabs.length, k.digit);
+    if (at !== null) activate(tabs[at]!);
+  } else if (active && tabs.length > 1) activate(tabs[cycleTab(tabs.length, tabs.indexOf(active), k.by)]!);
+}
+window.addEventListener("keydown", windowKey, true);
+api.onKey((key) => key === "close-tab" && active && closeTab(active));
+document.getElementById("new-tab")!.addEventListener("click", newTab);
+document.getElementById("new-tab")!.title = `New tab (${keys.newTab})`;
+strip.prepend(ruleInk(5));
 
 // ── copy and paste ──
-const copy = () => {
+const copy = (term: Terminal) => {
   const text = term.getSelection();
   if (text) api.writeClipboard(text);
 };
-const paste = async () => {
+const paste = async (term: Terminal) => {
   const text = await api.readClipboard();
   if (text) term.paste(text);
 };
 const zoom = (to: number) => {
-  term.options.fontSize = Math.max(8, Math.min(32, to));
+  fontSize = Math.max(8, Math.min(32, to));
+  for (const t of tabs) t.term.options.fontSize = fontSize;
   refit();
 };
-term.attachCustomKeyEventHandler((e) => {
+function termKey(t: Tab, e: KeyboardEvent): boolean {
   if (e.type !== "keydown") return true;
+  const { term } = t;
   const key = e.key.toLowerCase();
   const swallow = () => (e.preventDefault(), false);
   if (mac) {
     if (!e.metaKey || e.ctrlKey || e.altKey) return true;
-    if (key === "c") return term.hasSelection() ? (copy(), swallow()) : true;
-    if (key === "v") return void paste(), swallow();
+    if (key === "c") return term.hasSelection() ? (copy(term), swallow()) : true;
+    if (key === "v") return void paste(term), swallow();
     if (key === "k") return term.clear(), swallow();
     if (key === "a") return term.selectAll(), swallow();
-    if (key === "=" || key === "+") return zoom(term.options.fontSize! + 1), swallow();
-    if (key === "-") return zoom(term.options.fontSize! - 1), swallow();
+    if (key === "=" || key === "+") return zoom(fontSize + 1), swallow();
+    if (key === "-") return zoom(fontSize - 1), swallow();
     if (key === "0") return zoom(SIZE), swallow();
     return true;
   }
   // Linux: Ctrl+C is the shell's, so copy and paste take Shift, as in every terminal there.
   if (e.ctrlKey && e.shiftKey && !e.altKey) {
-    if (key === "c") return copy(), swallow();
-    if (key === "v") return void paste(), swallow();
+    if (key === "c") return copy(term), swallow();
+    if (key === "v") return void paste(term), swallow();
     if (key === "a") return term.selectAll(), swallow();
-    if (key === "+" || key === "=") return zoom(term.options.fontSize! + 1), swallow();
+    if (key === "+" || key === "=") return zoom(fontSize + 1), swallow();
   }
-  if (e.shiftKey && !e.ctrlKey && !e.altKey && e.key === "Insert") return void paste(), swallow();
+  if (e.shiftKey && !e.ctrlKey && !e.altKey && e.key === "Insert") return void paste(term), swallow();
   if (e.ctrlKey && !e.shiftKey && !e.altKey) {
-    if (e.key === "Insert") return copy(), swallow();
-    if (key === "=" || key === "+") return zoom(term.options.fontSize! + 1), swallow();
-    if (key === "-") return zoom(term.options.fontSize! - 1), swallow();
+    if (e.key === "Insert") return copy(term), swallow();
+    if (key === "=" || key === "+") return zoom(fontSize + 1), swallow();
+    if (key === "-") return zoom(fontSize - 1), swallow();
     if (key === "0") return zoom(SIZE), swallow();
   }
   return true;
-});
-// X11's own way: what is selected can be pasted with the middle button.
-let selecting: number | undefined;
-if (!mac)
-  term.onSelectionChange(() => {
-    window.clearTimeout(selecting);
-    selecting = window.setTimeout(() => term.hasSelection() && api.writeSelection(term.getSelection()), 200);
-  });
+}
 
-// ── size ──
+// ── size: the tab in front fits its pane; the others fit when they come forward ──
 let fitting: number | undefined;
 const refit = () => {
   window.clearTimeout(fitting);
   fitting = undefined;
-  if (screen.clientWidth < 20 || screen.clientHeight < 20) return;
-  fit.fit();
+  const t = active;
+  if (!t || !t.term.element || t.pane.clientWidth < 20 || t.pane.clientHeight < 20) return;
+  t.fit.fit();
 };
 // (after a pause: a window being dragged, or wat's panel sliding in, settles first)
 const refitSoon = () => {
   window.clearTimeout(fitting);
   fitting = window.setTimeout(refit, 70);
 };
-new ResizeObserver(refitSoon).observe(screen);
-term.onResize(({ cols, rows }) => session && api.resize(session.id, cols, rows));
+new ResizeObserver(refitSoon).observe(host);
 api.onLayout(({ panel }) => {
   stage.style.setProperty("--panel", `${Math.max(0, Math.round(panel))}px`);
-  document.documentElement.dataset.watPanel = panel > 0 ? "open" : "closed";
-  if (!panel) term.focus();
+  root.dataset.watPanel = panel > 0 ? "open" : "closed";
+  if (!panel && !asking) active?.term.focus();
 });
 
-// ── the shell's marks: a failed command gets a stroke of red pen beside its prompt ──
-let prompt: IMarker | undefined;
-term.parser.registerOscHandler(133, (data) => {
-  const [kind, ...rest] = data.split(";");
-  if (!session || !rest.includes(`aid=${session.nonce}`)) return false;
-  if (kind === "A") prompt = term.registerMarker(0);
-  else if (kind === "D") {
-    const code = Number(rest[0]);
-    if (prompt && !prompt.isDisposed && Number.isInteger(code) && code !== 0 && code !== 130) {
-      const d = term.registerDecoration({ marker: prompt, x: 0, width: 1 });
-      d?.onRender((el) => {
-        el.classList.add("wat-failed");
-        el.title = `exit ${code}`;
-      });
-    }
-    prompt = undefined;
-  }
-  return false;
-});
-
-// ── the title: what the shell says, else where it is ──
-let cwd = "";
-let said = "";
-const retitle = () => {
-  const home = session?.home ?? "";
-  const where = home && (cwd === home || cwd.startsWith(home + "/")) ? "~" + cwd.slice(home.length) : cwd;
-  document.title = said || (where ? `${where} — wat` : "wat");
-};
-term.onTitleChange((t) => ((said = t.trim().slice(0, 200)), retitle()));
-
-/** For the checks (evals, packaged-e2e): what is on the terminal's screen, as text. */
-const text = () => {
-  const b = term.buffer.active;
+/** For the checks (evals, packaged-e2e): what is on a terminal's screen, as text. */
+const text = (t: Tab | null = active) => {
+  if (!t) return "";
+  const b = t.term.buffer.active;
   const lines: string[] = [];
   for (let i = 0; i < b.length; i++) lines.push(b.getLine(i)?.translateToString(true) ?? "");
   return lines.join("\n").replace(/\n+$/, "");
 };
-(window as unknown as { __watTerm: unknown }).__watTerm = { text, term, get session() { return session; } };
+(window as unknown as { __watTerm: unknown }).__watTerm = {
+  text: () => text(),
+  textOf: (i: number) => text(tabs[i] ?? null),
+  tabs: () => tabs.map((t) => ({ id: t.session?.id ?? null, title: titleOf(t), cwd: t.cwd, state: t.button.dataset.state, active: t === active })),
+  get term() { return active?.term; },
+  get session() { return active?.session ?? null; },
+};
 
 async function main() {
   // The font first: xterm measures its cells once, and must measure the real one.
-  await Promise.race([
-    Promise.all([document.fonts.load(`400 ${SIZE}px "JetBrains Mono Variable"`), document.fonts.load(`700 ${SIZE}px "JetBrains Mono Variable"`), document.fonts.load(`italic 400 ${SIZE}px "JetBrains Mono Variable"`)]),
-    new Promise((r) => setTimeout(r, 1500)),
-  ]).catch(() => {});
-  term.open(screen);
-  try {
-    const gl = new WebglAddon();
-    gl.onContextLoss(() => gl.dispose());
-    term.loadAddon(gl);
-  } catch {
-    /* no WebGL here: xterm draws with the DOM instead */
-  }
-  refit();
+  const [init] = await Promise.all([
+    api.init(),
+    Promise.race([
+      Promise.all([document.fonts.load(`400 ${SIZE}px "JetBrains Mono Variable"`), document.fonts.load(`700 ${SIZE}px "JetBrains Mono Variable"`), document.fonts.load(`italic 400 ${SIZE}px "JetBrains Mono Variable"`)]),
+      new Promise((r) => setTimeout(r, 1500)),
+    ]).catch(() => {}),
+  ]);
+  home = init.home;
+  maxTabs = init.maxTabs;
   api.onData((id, chunk) => {
-    if (id === session?.id) term.write(chunk, () => api.ack(id, chunk.length));
+    const t = bySession.get(id);
+    // (a shell that has gone still has its last words acknowledged)
+    if (t) t.term.write(chunk, () => api.ack(id, chunk.length));
+    else api.ack(id, chunk.length);
   });
   api.onCwd((id, dir) => {
-    if (id !== session?.id) return;
-    cwd = dir;
-    retitle();
+    const t = bySession.get(id);
+    if (!t) return;
+    t.cwd = dir;
+    drawStrip();
   });
-  let commands = 0;
   api.onCommand((id, ev) => {
-    if (id !== session?.id) return;
-    const root = document.documentElement.dataset;
-    if (ev.type === "start") root.watRunning = ev.command;
+    const t = bySession.get(id);
+    if (!t) return;
+    if (ev.type === "start") t.running = ev.command;
     else {
-      delete root.watRunning;
-      root.watCommands = String(++commands);
-      root.watLastCommand = ev.command;
-      root.watLastExit = ev.exit === null ? "" : String(ev.exit);
+      t.running = null;
+      t.commands++;
+      t.lastCommand = ev.command;
+      t.lastExit = ev.exit;
+      t.failed = ev.exit !== null && ev.exit !== 0 && ev.exit !== 130;
+      if (asking === t) askClose(null);
     }
+    drawStrip();
   });
   api.onExit((id, code) => {
-    if (id !== session?.id) return;
-    // (the window closes with its shell; this shows only if it can't)
+    const t = bySession.get(id);
+    if (!t) return;
+    const last = tabs.length === 1;
+    dropTab(t);
+    if (!last) return;
+    // (the window closes with its last shell; this shows only if it can't)
     const p = document.createElement("p");
     p.id = "gone";
     p.textContent = `The shell ended${code ? ` (exit ${code})` : ""}.`;
     stage.append(p);
   });
-  session = await api.start({ cols: term.cols, rows: term.rows });
-  const s = session;
-  document.documentElement.dataset.watShell = s.shell;
-  term.onData((d) => api.write(s.id, d));
-  term.onBinary((d) => api.write(s.id, d));
-  // (in case the size changed while the shell was starting)
-  api.resize(s.id, term.cols, term.rows);
-  retitle();
-  term.focus();
-  window.addEventListener("focus", () => document.documentElement.dataset.watPanel !== "open" && term.focus());
-  document.documentElement.dataset.watReady = "1";
+  // Last launch's tabs, each in its folder; else one.
+  const again = init.restore;
+  if (again && again.titles.length) {
+    for (let i = 0; i < again.titles.length; i++) await addTab({ restore: i, remembered: again.titles[i] });
+    const front = tabs[Math.min(again.active, tabs.length - 1)];
+    if (front) activate(front);
+  }
+  if (!tabs.length) await addTab();
+  window.addEventListener("focus", () => root.dataset.watPanel !== "open" && !asking && active?.term.focus());
+  root.dataset.watReady = "1";
 }
 void main();

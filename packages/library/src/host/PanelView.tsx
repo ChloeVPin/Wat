@@ -51,6 +51,8 @@ export type PanelProps = {
   /** Your turn: what the shell hook saw in the terminal wat was called from, and the field guide's
    *  pledges (Electron: the main process; the web demo: its demo machine). Without it, no offer and no card. */
   practice?: PracticeHost;
+  /** this panel is docked in wat's own terminal window: the key sheet lists that window's keys too */
+  terminal?: boolean;
 };
 
 /** `fixed`: a fix on the screen worked, so the exit code is history, struck through in pencil. */
@@ -1402,7 +1404,7 @@ export function PanelView(p: PanelProps) {
         <h1 className="wat-sr-title sr-only">{srTitle(session)}</h1>
         {sheetOpen && (
           <div data-current="" data-screen="keys" className="animate-[wat-row-open_240ms_both] outline-none" ref={sheetRef} tabIndex={-1} role="region" aria-label="Keyboard shortcuts">
-            <KeySheet hasUndo={!!p.onUndo} />
+            <KeySheet hasUndo={!!p.onUndo} terminal={p.terminal} />
           </div>
         )}
         {undo.open && (

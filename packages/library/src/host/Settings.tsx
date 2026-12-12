@@ -62,7 +62,12 @@ export type CommandPlan = {
   token: string;
 };
 export type CommandResult = { ok: true; plan: CommandPlan; backup: string | null; did: string[] } | { ok: false; message: string; plan: CommandPlan; did: string[] };
+/** The switches of wat's own terminal (the desktop app only); a host shows a row for each one it has. */
+export type TerminalPrefs = { freshStart?: boolean };
 export type SettingsBridge = {
+  /** Only the desktop app has these: the settings of wat's own terminal. */
+  terminalPrefs?(): Promise<TerminalPrefs>;
+  setTerminalPrefs?(patch: TerminalPrefs): Promise<TerminalPrefs>;
   /** Only the installed desktop app has these: what putting `wat` in the terminal changes, and doing it. */
   commandPlan?(shell?: CommandShell): Promise<CommandPlan>;
   installCommand?(shell: CommandShell, token: string, parts: { link: boolean; hook: boolean }): Promise<CommandResult>;
@@ -1169,7 +1174,48 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
       )}
 
       {!readOnly && bridge.commandPlan && bridge.installCommand && <TerminalSetup plan={bridge.commandPlan} install={bridge.installCommand} />}
+      {!readOnly && bridge.terminalPrefs && bridge.setTerminalPrefs && <TerminalSwitches get={bridge.terminalPrefs} set={bridge.setTerminalPrefs} />}
     </Page>
+  );
+}
+
+/* ---- wat's terminal: its own switches (the desktop app only) ---- */
+
+/** One switch: a box to tick, what it is, and a line on what it does. Saved the moment it changes. */
+function Switch({ name, on, onChange, title, children, disabled }: { name: string; on: boolean; onChange: (on: boolean) => void; title: string; children: ReactNode; disabled?: boolean }) {
+  return (
+    <li className={cn("flex items-start gap-2.5", disabled && "opacity-50")} data-terminal-pref={name} data-on={on}>
+      <InkCheck checked={on} onChange={() => onChange(!on)} label={title} disabled={disabled} />
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-[15px] leading-snug font-medium">{title}</span>
+        <span className="text-[13px] leading-snug text-muted-foreground text-pretty">{children}</span>
+      </div>
+    </li>
+  );
+}
+
+function TerminalSwitches({ get, set }: { get: NonNullable<SettingsBridge["terminalPrefs"]>; set: NonNullable<SettingsBridge["setTerminalPrefs"]> }) {
+  const [prefs, setPrefs] = useState<TerminalPrefs | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => void get().then(setPrefs, () => setPrefs(null)), [get]);
+  if (!prefs) return null;
+  const change = (patch: TerminalPrefs) => {
+    setPrefs((p) => ({ ...p, ...patch }));
+    setProblem(null);
+    set(patch).then(setPrefs, (e) => (setProblem(msg(e)), void get().then(setPrefs, () => {})));
+  };
+  return (
+    <section className="flex flex-col gap-3 border-t border-dashed border-current/15 pt-4" aria-label="wat's terminal" data-terminal-prefs="">
+      <h2 className="text-[17px] font-semibold">wat's terminal</h2>
+      <ul className="flex flex-col gap-3">
+        {prefs.freshStart !== undefined && (
+          <Switch name="freshStart" on={prefs.freshStart} onChange={(on) => change({ freshStart: on })} title="Fresh start">
+            Open with one new tab at home, instead of the tabs you had open and their folders.
+          </Switch>
+        )}
+      </ul>
+      {problem && <p className="text-[14px] text-pen" role="alert">{problem}</p>}
+    </section>
   );
 }
 

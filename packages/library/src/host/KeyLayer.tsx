@@ -150,7 +150,7 @@ export function Keycap({ children, seed }: { children: ReactNode; seed?: number 
 const Or = () => <span className="px-0.5 text-[13px] text-muted-foreground">or</span>;
 const To = () => <span className="text-[13px] text-muted-foreground">–</span>;
 
-export function KeySheet({ hasUndo }: { hasUndo: boolean }) {
+export function KeySheet({ hasUndo, terminal }: { hasUndo: boolean; terminal?: boolean }) {
   let seed = 300;
   const k = (...keys: string[]) => keys.map((s) => <Keycap key={s} seed={seed++}>{s}</Keycap>);
   type Line = [ReactNode, string];
@@ -173,6 +173,15 @@ export function KeySheet({ hasUndo }: { hasUndo: boolean }) {
     [k(ALT, "Space"), "show or hide, anywhere"],
     [k("?"), "this sheet"],
   ];
+  // wat's own terminal (the panel docked in its window): the window's keys. A new tab and closing one
+  // take Shift off a Mac, where Ctrl+T and Ctrl+W are the shell's.
+  const mac = MOD === "⌘";
+  const inTerminal: Line[] = [
+    [mac ? k(MOD, "T") : k(MOD, "Shift", "T"), "a new tab"],
+    [mac ? k(MOD, "W") : k(MOD, "Shift", "W"), "close the tab (asks if something is running)"],
+    [<>{k(MOD, "1")}<To />{k("9")}</>, "go to that tab"],
+    [k("Ctrl", "Tab"), "the next tab"],
+  ];
   const line = ([keys, what]: Line) => (
     <div key={what} className="contents">
       <dt className="flex items-center gap-1.5">{keys}</dt>
@@ -191,6 +200,12 @@ export function KeySheet({ hasUndo }: { hasUndo: boolean }) {
         {onScreen.map(line)}
         <div className="col-span-2 h-3" aria-hidden="true" />
         {anywhere.map(line)}
+        {terminal && (
+          <>
+            <div className="col-span-2 pt-3 text-[13px] font-semibold tracking-wide text-muted-foreground" data-wat-terminal-keys="">In wat's terminal</div>
+            {inTerminal.map(line)}
+          </>
+        )}
       </dl>
       {/* The rule the keys keep (keys.ts, useKeyGate; RunButton), in one line. */}
       <p className="text-[15px] leading-snug text-muted-foreground text-pretty" data-wat-key-rule="">

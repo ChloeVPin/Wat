@@ -2,7 +2,8 @@
 // and paste, and opening a web link. Nothing of the panel's: no tools, no model, no settings.
 import { contextBridge, ipcRenderer } from "electron";
 
-type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string };
+type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string; cwd: string };
+type Init = { platform: string; home: string; restore: { titles: string[]; active: number } | null; maxTabs: number };
 const on = <T extends unknown[]>(channel: string, cb: (...args: T) => void) => {
   const f = (_e: unknown, ...args: unknown[]) => cb(...(args as T));
   ipcRenderer.on(channel, f);
@@ -11,7 +12,18 @@ const on = <T extends unknown[]>(channel: string, cb: (...args: T) => void) => {
 
 contextBridge.exposeInMainWorld("watTerm", {
   platform: process.platform,
-  start: (size: { cols: number; rows: number }): Promise<Started> => ipcRenderer.invoke("term:start", size),
+  /** this page loaded: what it starts with (last launch's tabs, when they are to be reopened) */
+  init: (): Promise<Init> => ipcRenderer.invoke("term:init"),
+  /** one more shell, for a new tab: a remembered tab (`restore`), or in the folder of the tab `like` */
+  start: (size: { cols: number; rows: number }, opts?: { restore?: number; like?: string }): Promise<Started> => ipcRenderer.invoke("term:start", size, opts ?? {}),
+  /** a tab was closed: its shell ends */
+  close: (id: string) => ipcRenderer.send("term:close", id),
+  /** which tab is in front */
+  active: (id: string) => ipcRenderer.send("term:active", id),
+  /** the tabs, left to right, with their titles */
+  tabs: (list: { id: string; title: string }[]) => ipcRenderer.send("term:tabs", list),
+  /** a key the app's menu would otherwise take (macOS: Cmd+W closes a tab) */
+  onKey: (cb: (key: string) => void) => on("term:key", cb),
   write: (id: string, data: string) => ipcRenderer.send("term:write", id, data),
   resize: (id: string, cols: number, rows: number) => ipcRenderer.send("term:resize", id, cols, rows),
   /** the page drew this many characters (the shell is paused while too many wait) */

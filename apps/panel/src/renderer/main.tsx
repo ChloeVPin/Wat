@@ -35,6 +35,8 @@ const settings: SettingsBridge = {
   detectAgents: () => bridge.detectAgents(),
   commandPlan: (shell) => bridge.commandPlan!(shell),
   installCommand: (shell, token, parts) => bridge.installCommand!(shell, token, parts),
+  terminalPrefs: () => bridge.terminalPrefs!(),
+  setTerminalPrefs: (patch) => bridge.setTerminalPrefs!(patch),
 };
 
 /** Turn the IPC event stream into the async iterable the shared host expects. */
@@ -70,7 +72,7 @@ function Panel() {
   const tools = useMemo(() => Object.fromEntries(TOOL_NAMES.map((n) => [n, (args: Record<string, unknown>) => bridge.tool(n, args, currentChain())])), []);
   useEffect(() => bridge.onAsk(({ question }) => void start(question)), [start]);
   useEffect(() => bridge.onSettings?.(() => window.dispatchEvent(new CustomEvent("wat:settings"))), []);
-  return <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void start(q || null)} onBack={back} onHide={bridge.hide} onClose={bridge.docked ? bridge.hide : undefined} onUndo={bridge.undo} onState={saveState} settings={settings} openFullDiskAccess={bridge.openFullDiskAccess} practice={bridge.practice} />;
+  return <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void start(q || null)} onBack={back} onHide={bridge.hide} onClose={bridge.docked ? bridge.hide : undefined} onUndo={bridge.undo} onState={saveState} settings={settings} openFullDiskAccess={bridge.openFullDiskAccess} practice={bridge.practice} terminal={bridge.docked} />;
 }
 
 createRoot(document.getElementById("root")!).render(
