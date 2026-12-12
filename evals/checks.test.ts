@@ -649,8 +649,9 @@ describe("keys: a key meant for somewhere else never presses anything", () => {
 
   it("a letter typed where it types nothing holds Enter, Space and 1-9 back for a second", () => {
     const { press } = shown();
-    expect(press("l", 2000)).toBe(true); // letters themselves do nothing in the panel
-    expect(press("s", 2400)).toBe(true);
+    expect(press("c", 2000)).toBe(true); // letters themselves do nothing in the panel
+    expect(press("s", 2100)).toBe(false); // s skips a plan's step: a stray one from a terminal waits too
+    expect(press("d", 2400)).toBe(true);
     expect(press("Enter", 2800)).toBe(false); // slow typing is typing too
     expect(press(" ", 3300)).toBe(false);
     expect(press("Enter", 3400 + GATE.stray)).toBe(true);
@@ -761,5 +762,60 @@ describe("buttons: what they run, and naming what stops", () => {
     expect(stopQuestion({ pid: 4127, command: "/usr/local/bin/node server.js", project: "old-landing" })).toEqual({ question: "Stop old-landing?", note: "node · pid 4127" });
     expect(stopQuestion({ pid: 4127, command: "node server.js", project: "old-landing" }, false)).toEqual({ question: "Stop node?", note: "pid 4127" });
     expect(stopQuestion({ pid: 9, command: "", project: "" })).toEqual({ question: "Stop pid 9?", note: "" });
+  });
+});
+
+describe("plans: one change per step, each approved on its own", () => {
+  const ex = EXAMPLES.find((e) => e.id === "plan")!;
+  const ctx = ex.context;
+  const probs = (lang: string) => watGuard().check(lang, { context: ctx, route: true }).problems;
+  const swap = (from: string, to: string) => {
+    expect(ex.lang).toContain(from);
+    return ex.lang.replace(from, to);
+  };
+
+  it("the recorded plan passes, and answers a bare wat after a failure as well as a FixCard would", () => {
+    expect(probs(ex.lang)).toEqual([]);
+    expect(routeFor(ctx)).toBe("FixCard");
+  });
+
+  it("2 to 6 steps: one change is a FixCard", () => {
+    expect(probs(swap("[node, dep, port, again]", "[dep]")).join("\n")).toMatch(/1 step; a plan has 2 to 6\. One change is a FixCard/);
+    const seven = swap("[node, dep, port, again]", "[node, dep, port, dep2, port2, node2, again]") + `\ndep2 = PlanStep("Add dotenv", "w", "pnpm add dotenv", @Run(add), add, "Add dotenv to api with pnpm?")\nport2 = PlanStep("Stop it", "w", "kill " + owner.pid, Action([@Run(kill), @Run(owner)]), kill, "Stop " + owner.project + " (pid " + owner.pid + ")?")\nnode2 = PlanStep("Copy: Node", "w", "nvm use 22", @Run(copyNvm), copyNvm)`;
+    expect(probs(seven).join("\n")).toMatch(/7 steps; at most 6/);
+  });
+
+  it("a step that runs two changes is two steps", () => {
+    const two = swap('"pnpm add dotenv", @Run(add), add,', '"pnpm add dotenv && kill " + owner.pid, Action([@Run(add), @Run(kill)]), add,');
+    expect(probs(two).join("\n")).toMatch(/PlanStep dep runs 2 changes .*each plan step runs exactly one Mutation/);
+  });
+
+  it("a step that changes nothing isn't a step", () => {
+    expect(probs(swap('"pnpm add dotenv", @Run(add), add,', '"pnpm add dotenv", @Run(owner), add,')).join("\n")).toMatch(/PlanStep dep runs no change/);
+  });
+
+  it("every ActionButton rule holds per step: the manager, the question, the pid", () => {
+    expect(probs(swap('"pnpm add dotenv", @Run(add)', '"npm install dotenv", @Run(add)')).join("\n")).toMatch(/this project uses pnpm/);
+    expect(probs(swap('"Add dotenv to api with pnpm?"', "null")).join("\n")).toMatch(/runs package_add without a `confirm`/);
+    expect(probs(swap('"kill " + owner.pid, Action', '"kill 4127", Action')).join("\n")).toMatch(/doesn't kill that pid/);
+  });
+
+  it("the rerun comes last", () => {
+    expect(probs(swap("[node, dep, port, again]", "[node, again, dep, port]")).join("\n")).toMatch(/reruns the command but isn't the last step/);
+  });
+
+  it("fine only from a Query wat can see: never a literal, never the shell's Node", () => {
+    expect(probs(swap('"Port 8787 is free", owner.free)', '"Port 8787 is free", true)')).join("\n")).toMatch(/`fine` must be a field wat can see/);
+    const tc = swap('"nvm use 22", @Run(copyNvm), copyNvm, null, "Copied")', '"nvm use 22", @Run(copyNvm), copyNvm, null, "Copied", tc.node.satisfies)') + `\ntc = Query("toolchain", {cwd: "/Users/sam/code/api"}, {node: {required: "", installed: "", satisfies: false}})`;
+    expect(probs(tc).join("\n")).toMatch(/toolchain reads Node as wat sees it, not the person's shell/);
+    expect(probs(swap('"Port 8787 is free", owner.free)', '"Port 8787 is free", owner.pid)')).join("\n")).toMatch(/`fine` must be a field/);
+  });
+
+  it("the streaming gate holds a step until it is whole and checked, like any button", () => {
+    const gate = watGuard().gate();
+    const half = ex.lang.slice(0, ex.lang.indexOf('dep = PlanStep("Add dotenv"') + 40);
+    gate.push(half);
+    expect(gate.sent).toContain("Three things stop pnpm dev");
+    expect(gate.sent).not.toContain('PlanStep("Add dotenv"');
   });
 });

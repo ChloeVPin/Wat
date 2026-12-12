@@ -341,7 +341,7 @@ export function App() {
 
       <nav className="demo-chips" aria-label="Bad moments to try">
         <span className="demo-chips-label">try a bad moment</span>
-        {SCENARIOS.map((s) => (
+        {SCENARIOS.filter((s) => !s.hidden).map((s) => (
           // The picked chip is scribbled in with highlighter, like the panel's own yellow buttons, in
           // both themes (dark mode lifts the letters off the scribble), so switching theme doesn't
           // ink it again.

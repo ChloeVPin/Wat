@@ -19,6 +19,20 @@ export const DEPLOY_OUT = "zsh: permission denied: ./scripts/deploy.sh";
 export const PUSH_OUT = "To github.com:sam/api.git\n ! [rejected]        main -> main (non-fast-forward)\nerror: failed to push some refs to 'github.com:sam/api.git'\nhint: Updates were rejected because the tip of your current branch is behind\nhint: its remote counterpart. If you want to integrate the remote changes,\nhint: use 'git pull' before pushing again.";
 export const DOCKER_OUT = "Cannot connect to the Docker daemon at unix:///Users/sam/.docker/run/docker.sock. Is the docker daemon running?";
 
+/* Several causes at once: `pnpm dev` runs the server and the worker side by side, on an old Node. */
+export const PLAN_OUT = ` WARN  Unsupported engine: wanted: {"node":">=22"} (current: {"node":"v18.19.0","pnpm":"9.15.0"})
+
+> api@1.4.0 dev /Users/sam/code/api
+> concurrently -n server,worker "pnpm:dev:server" "pnpm:dev:worker"
+
+[server] Error: Cannot find module 'dotenv'
+[server] Require stack:
+[server] - /Users/sam/code/api/src/env.ts
+[server] pnpm run dev:server exited with code 1
+[worker] Error: listen EADDRINUSE: address already in use 127.0.0.1:8787
+[worker] pnpm run dev:worker exited with code 1`;
+export const apiOld = { name: "api", scripts: { dev: "concurrently -n server,worker \"pnpm:dev:server\" \"pnpm:dev:worker\"", "dev:server": "tsx watch src/server.ts", "dev:worker": "tsx watch src/worker.ts" }, enginesNode: ">=22", nodeVersion: "v18.19.0", packageManager: "pnpm", versionManagers: ["nvm"], portFromEnv: false };
+
 const newApp = { name: "new-app", scripts: { dev: "next dev", build: "next build" }, enginesNode: ">=20", nodeVersion: "v22.11.0", packageManager: "npm", portFromEnv: true };
 const apiGit = { repo: "/Users/sam/code/api", branch: "main", upstream: "origin/main", ahead: 1, behind: 0 };
 
@@ -339,6 +353,23 @@ start = Mutation("docker_start", {})
 rerun = Mutation("command_rerun", {historyId: "h_1765301400000_i9"})
 card = FixCard("Docker isn't running", "docker compose needs the Docker daemon, and it isn't up.", ["Cannot connect to the Docker daemon at unix:///Users/sam/.docker/run/docker.sock. Is the docker daemon running?"], "Is the docker daemon running?", null, [wake], "docker")
 wake = ActionButton("Start Docker and rerun", "open -a Docker && docker compose up -d", Action([@Run(start), @Run(rerun)]), "primary", start, "Start Docker Desktop, then run docker compose up -d again?", "Docker is running")`,
+  },
+  {
+    id: "plan",
+    label: "pnpm dev → old Node, missing package, port taken",
+    screen: "Plan",
+    context: { ...base, question: null, last: { ...failed("h_1765302000000_p1", "pnpm dev", PLAN_OUT), secondsAgo: 6 }, project: apiOld, git: apiPushed },
+    lang: `root = Screen([plan])
+plan = Plan("Three things stop pnpm dev", "This shell runs Node 18, dotenv isn't installed, and port 8787 is taken. One at a time; wat asks before each change.", [node, dep, port, again], "Nothing left in the way")
+node = PlanStep("Copy: switch to Node 22", "api needs Node 22 or later, and this shell is on 18.19.0. Only you can switch your own shell.", "nvm use 22", @Run(copyNvm), copyNvm, null, "Copied")
+dep = PlanStep("Add dotenv", "src/env.ts loads dotenv, and api's package.json doesn't list it.", "pnpm add dotenv", @Run(add), add, "Add dotenv to api with pnpm?", "dotenv is in package.json")
+port = PlanStep("Stop what holds 8787", "Another process already listens on 8787, where the worker wants to be.", "kill " + owner.pid, Action([@Run(kill), @Run(owner)]), kill, "Stop " + owner.project + " (pid " + owner.pid + ")?", "Port 8787 is free", owner.free)
+again = PlanStep("Run pnpm dev again", "With those out of the way, the same command, typed back into your terminal.", "pnpm dev", @Run(rerun), rerun, null, "Typed into your terminal")
+owner = Query("port_owner", {port: 8787}, {port: 8787, free: false, pid: 0}, 3)
+copyNvm = Mutation("clipboard_copy", {text: "nvm use 22"})
+add = Mutation("package_add", {cwd: "/Users/sam/code/api", names: ["dotenv"]})
+kill = Mutation("process_kill", {pid: owner.pid})
+rerun = Mutation("command_rerun", {historyId: "h_1765302000000_p1"})`,
   },
 ];
 

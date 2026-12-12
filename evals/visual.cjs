@@ -90,7 +90,56 @@ async function ctrlZ(page, phase) {
   await page.keyboard.press("Control+z");
   await page.waitForSelector(`[data-wat-undo=${phase}]`, { timeout: 8000 });
 }
+/** Run a plan's open step (`confirm`: it asks first) and wait until that step is no longer open. */
+async function planRun(page, confirm) {
+  const plan = panel(page).locator("[data-wat-plan]");
+  const at = await plan.locator("li[data-step]").evaluateAll((ls) => ls.findIndex((l) => l.getAttribute("aria-current") === "step"));
+  const act = plan.locator("li[aria-current] [data-wat-act]").first();
+  const was = await plan.locator("li[data-step]").nth(at).getAttribute("data-step");
+  await act.click();
+  if (confirm) {
+    await page.waitForTimeout(450);
+    await act.click();
+  }
+  await page.waitForFunction(([i, w]) => document.querySelectorAll("main [data-current] [data-wat-plan] li[data-step]")[i]?.getAttribute("data-step") !== w, [at, was], { timeout: 10_000 });
+}
+const planSkip = (page) => panel(page).locator("[data-wat-plan] [data-wat-skip]").click();
 const ACTS = {
+  // a plan, one step at a time (light, dark): copy, ask, how, result, failed, skipped, done, keys, undo
+  "plan-copied": (page) => planRun(page),
+  "plan-confirm": async (page) => {
+    await planRun(page);
+    await planSkip(page);
+    await panel(page).locator("[data-wat-plan] li[aria-current] [data-wat-act]").first().click();
+    await page.waitForTimeout(450);
+  },
+  "plan-how": async (page) => {
+    await panel(page).locator("[data-wat-plan] li[aria-current] [data-wat-how]").first().click();
+    await panel(page).locator("[data-wat-howfold]").waitFor({ timeout: 5000 });
+  },
+  "plan-result": async (page) => (await planRun(page), await planSkip(page), await planRun(page, true)),
+  "plan-failed": async (page) => (await planRun(page), await planSkip(page), await planRun(page, true)),
+  "plan-skipped": async (page) => (await planRun(page), await planSkip(page), await planSkip(page)),
+  "plan-done": async (page) => {
+    await ACTS["plan-result"](page);
+    await planRun(page, true);
+    await planRun(page);
+    await page.waitForSelector("main [data-current] [data-wat-afterfix]", { timeout: 8000 });
+  },
+  "plan-keys": async (page) => {
+    await planRun(page);
+    await keysLive(page);
+    await page.keyboard.press("s");
+    await page.waitForSelector("main [data-current] [data-wat-plan] li[data-step=marked]", { timeout: 5000 });
+    await page.keyboard.press("ArrowDown");
+    await page.waitForSelector("[data-wat-loop]", { timeout: 5000 });
+  },
+  "plan-undo": async (page) => {
+    await ACTS["plan-result"](page);
+    // (Ctrl+Z waits out the key gate like any action key: a moment after the last press)
+    await page.waitForTimeout(1200);
+    await ctrlZ(page, "plan");
+  },
   "undo-trash-ask": async (page) => (await pressRun(page, /^Free 41\.2 GB/, true), await ctrlZ(page, "plan")),
   "undo-trash-done": async (page) => (await ACTS["undo-trash-ask"](page), await ctrlZ(page, "done")),
   "undo-group-ask": async (page) => (await pressRun(page, "Undo commit, keep changes, ignore .env"), await ctrlZ(page, "plan")),
@@ -167,6 +216,15 @@ const ACTED = [
   ["how.chmod", "permission"],
   ["guide.keys", "guide-cover"],
   ["guide.afterfix", "push-rejected"],
+  ["plan.copied", "plan"],
+  ["plan.confirm", "plan"],
+  ["plan.how", "plan"],
+  ["plan.result", "plan"],
+  ["plan.failed", "plan", "&fail-tool=package_add&fail-as=result&fail-msg=" + encodeURIComponent("ERR_PNPM_FETCH_404 GET https://registry.npmjs.org/dotenv: Not Found - 404")],
+  ["plan.skipped", "plan"],
+  ["plan.done", "plan"],
+  ["plan.keys", "plan"],
+  ["plan.undo", "plan"],
 ];
 // The field guide's own screens (gallery-only ids: the guide is opened by wat, not asked of a
 // model, so they have no streamed, cut or failed variants), each with the guide it shows.
@@ -181,6 +239,9 @@ const GUIDE = [
   ["guide-error"],
   ["guide-loading", "&hang-tool=field_guide"],
   ["guide-more"],
+  // a plan's own states that need their own machine: six steps; a port already free
+  ["plan-long"],
+  ["plan-fine"],
 ];
 
 function statesFor(ids) {

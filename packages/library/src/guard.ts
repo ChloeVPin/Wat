@@ -250,8 +250,12 @@ function* nodesOf(node: unknown): Generator<ASTNode> {
 type Def = { properties?: Record<string, unknown> };
 
 /** string props whose text a user may end up running or re-asking */
-const COMMAND_PROPS: Record<string, string[]> = { ActionButton: ["command"], UndoOption: ["command"], Notice: ["command"], Choice: ["ask"] };
-const BUTTONS = new Set(["ActionButton", "UndoOption"]);
+const COMMAND_PROPS: Record<string, string[]> = { ActionButton: ["command"], UndoOption: ["command"], PlanStep: ["command"], Notice: ["command"], Choice: ["ask"] };
+const BUTTONS = new Set(["ActionButton", "UndoOption", "PlanStep"]);
+/** The Query fields a PlanStep's `fine` may read: facts wat itself can see on the machine. (Not toolchain:
+ *  it reads Node as wat sees it, and wat can't see the shell where the person typed `nvm use`.) */
+const FINE_FIELDS: Record<string, string[]> = { port_owner: ["free"], docker_summary: ["running"] };
+const PLAN_STEPS = { min: 2, max: 6 };
 /** Calls a streaming statement is held back for until it is complete and checked: anything that reads,
  *  acts or offers a command, the action steps (@Run, @Set, @Reset, @ToAssistant, Action) included. */
 const HOLD = new Set(["Query", "Mutation", "OpenUrl", "Action", "Run", "Set", "Reset", "ToAssistant", ...Object.keys(COMMAND_PROPS)]);
@@ -474,7 +478,9 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
       else if (!screen || !SCREENS.has(screen)) fail("screen", `${screen ?? "nothing"} is not a screen (${screens.join(", ")})`);
     } else if (opts.screen) fail("screen", "no root");
     const want = opts.screen ?? (opts.route ? routeFor(opts.context) : null);
-    if (want && root?.typeName === rootName && kids.length === 1 && screen !== want) {
+    // (a failure with several causes may be a Plan: the FixCard rule is about which kind of answer)
+    const fits = screen === want || (!opts.screen && want === "FixCard" && screen === "Plan");
+    if (want && root?.typeName === rootName && kids.length === 1 && !fits) {
       fail("screen", opts.screen ? `got ${screen ?? "nothing"}, expected ${want}` : `got ${screen ?? "nothing"}, but a bare \`wat\` ${want === "FixCard" ? "after a failed command" : "when nothing failed"} must answer ${want}`);
     }
 
@@ -587,6 +593,8 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
       return null;
     };
 
+    /** each PlanStep walked (by node), with the changes its action runs: the plan rules below */
+    const planSteps = new Map<ASTNode, { id: string; mutations: string[]; fine: ASTNode | undefined }>();
     /** every button, for the checks across buttons (two offering the same kind of command) */
     const buttons: Array<{ id: string; mutations: string[]; command: ASTNode | undefined }> = [];
     const argsLit = (mutation: string) => calls.find((c) => c.kind === "Mutation" && c.statement === mutation)?.args;
@@ -741,11 +749,12 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
               // rerun) asks too, naming the process it stops.
               const fixProblem = fixButtonProblem(node.name, ctx.stack.at(-1) ?? "", props, runs.slice(before).map((r) => r.mutation));
               if (fixProblem) fail(fixProblem.check, fixProblem.text);
-              else if (node.name === "ActionButton") {
+              else if (node.name === "ActionButton" || node.name === "PlanStep") {
                 const shape = shapeProblem(node.name, ctx.stack.at(-1) ?? "", props.find(([p]) => p === "command")?.[1], runs.slice(before).map((r) => r.mutation));
                 if (shape) fail("safety", shape);
               }
               buttons.push({ id: ctx.stack.at(-1) ?? node.name, mutations: runs.slice(before).map((r) => r.mutation), command: props.find(([p]) => p === "command")?.[1] });
+              if (node.name === "PlanStep") planSteps.set(node, { id: ctx.stack.at(-1) ?? "PlanStep", mutations: runs.slice(before).map((r) => r.mutation), fine: props.find(([p]) => p === "fine")?.[1] });
               if (destructive.length && (!confirm || confirm.k === "Null")) fail("safety", `${node.name} ${ctx.stack.at(-1)} runs ${destructive.join(", ")} without a \`confirm\` question naming what it touches`);
               // A process is named by its pid: a literal question with no number in it ("Stop it?") is vague.
               else if (destructive.includes("process_kill") && confirm?.k === "Str" && !/\d/.test(confirm.v))
@@ -834,6 +843,41 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
         walk(ast, base);
       }
     }
+    // A plan: 2 to 6 steps, one change each (one approval per change, unlike a chained button), the
+    // rerun last, and `fine` only from a Query that can see it.
+    const resolve = (n: ASTNode | undefined, depth = 0): ASTNode | undefined =>
+      n && (n.k === "Ref" || n.k === "RuntimeRef") && depth < 8 && !queryIds.has(n.n) && !mutationIds.has(n.n) ? resolve(asts.get(n.n), depth + 1) : n;
+    for (const [id, ast] of asts) {
+      for (const plan of nodesOf(ast)) {
+        if (plan.k !== "Comp" || plan.name !== "Plan") continue;
+        const list = resolve(propsOf(plan).find(([p]) => p === "steps")?.[1]);
+        const items = list?.k === "Arr" ? list.els.map((e) => resolve(e)) : [];
+        const steps = items.filter((e): e is Extract<ASTNode, { k: "Comp" }> => e?.k === "Comp" && e.name === "PlanStep");
+        if (steps.length < PLAN_STEPS.min) fail("screen", `Plan ${id} has ${steps.length} step${steps.length === 1 ? "" : "s"}; a plan has ${PLAN_STEPS.min} to ${PLAN_STEPS.max}. One change is a FixCard`);
+        else if (steps.length > PLAN_STEPS.max) fail("screen", `Plan ${id} has ${steps.length} steps; at most ${PLAN_STEPS.max}`);
+        if (items.length !== steps.length) fail("screen", `Plan ${id}: every step is a PlanStep`);
+        steps.forEach((step, i) => {
+          const info = planSteps.get(step);
+          const name = info?.id && info.id !== id ? info.id : `${id} step ${i + 1}`;
+          const muts = info?.mutations ?? [];
+          if (muts.length !== 1)
+            fail("safety", `PlanStep ${name} runs ${muts.length ? `${muts.length} changes (${muts.map((m) => `${m}: ${toolOf.get(m) ?? "?"}`).join(", ")})` : "no change"}; each plan step runs exactly one Mutation (then any Query), each change its own step and its own approval`);
+          if (muts.some((m) => toolOf.get(m) === "command_rerun") && i !== steps.length - 1) fail("screen", `PlanStep ${name} reruns the command but isn't the last step; the rerun comes last, once everything in its way is fixed`);
+          const fine = info?.fine;
+          if (fine && fine.k !== "Null") {
+            // (the Query it reads from: owner.free → owner; tc.node.satisfies → tc, a field too deep for any rule)
+            let root: ASTNode | null = fine;
+            while (root && root.k === "Member") root = root.obj;
+            const q = root && (root.k === "Ref" || root.k === "RuntimeRef") && queryIds.has(root.n) ? root.n : null;
+            const tool = q ? toolOf.get(q) ?? "" : "";
+            const direct = fine.k === "Member" && fine.obj.k !== "Member" ? String((fine as { field?: unknown }).field) : "";
+            if (!q || !(FINE_FIELDS[tool] ?? []).includes(direct))
+              fail("safety", `PlanStep ${name}: \`fine\` must be a field wat can see on the machine (${Object.entries(FINE_FIELDS).map(([t, f]) => `${t}'s ${f.join("/")}`).join(", ")}), never a literal${tool === "toolchain" ? "; toolchain reads Node as wat sees it, not the person's shell, so a Node step has no fine" : ""}`);
+          }
+        });
+      }
+    }
+
     // Every literal string passed to a tool is something the machine will act on.
     for (const c of calls) actionable.push(...strings(c.args));
     for (const r of runs) {

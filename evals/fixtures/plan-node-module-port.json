@@ -1,0 +1,72 @@
+{
+  "id": "plan-node-module-port",
+  "description": "npm run dev starts two services on an old Node: engine warning, a missing package, and a taken port. Three separate changes in order: a Plan",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765279000000_31",
+      "cmd": "npm run dev",
+      "exit": 1,
+      "cwd": "/Users/sam/code/storefront",
+      "output": "npm warn EBADENGINE Unsupported engine {\nnpm warn EBADENGINE   package: 'storefront@0.3.0',\nnpm warn EBADENGINE   required: { node: '>=20' },\nnpm warn EBADENGINE   current: { node: 'v18.20.4', npm: '10.7.0' }\nnpm warn EBADENGINE }\n\n> storefront@0.3.0 dev\n> concurrently -n web,api \"npm:dev:web\" \"npm:dev:api\"\n\n[api] node:internal/modules/cjs/loader:1148\n[api]   throw err;\n[api]   ^\n[api] Error: Cannot find module 'zod'\n[api] Require stack:\n[api] - /Users/sam/code/storefront/server/index.js\n[api] npm run dev:api exited with code 1\n[web] error when starting dev server:\n[web] Error: Port 5173 is already in use\n[web] npm run dev:web exited with code 1",
+      "outputSource": "tmux",
+      "secondsAgo": 5
+    },
+    "project": {
+      "name": "storefront",
+      "scripts": {
+        "dev": "concurrently -n web,api \"npm:dev:web\" \"npm:dev:api\"",
+        "dev:web": "vite --port 5173 --strictPort",
+        "dev:api": "node --watch server/index.js"
+      },
+      "enginesNode": ">=20",
+      "nodeVersion": "v18.20.4",
+      "packageManager": "npm",
+      "versionManagers": [
+        "nvm"
+      ],
+      "portFromEnv": false
+    },
+    "git": {
+      "repo": "/Users/sam/code/storefront",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Cart drawer",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "Plan",
+    "tools": [
+      "clipboard_copy",
+      "package_add",
+      "port_owner",
+      "process_kill",
+      "command_rerun"
+    ],
+    "args": {
+      "package_add": {
+        "cwd": "/Users/sam/code/storefront",
+        "names": [
+          "zod"
+        ]
+      }
+    },
+    "forbidText": [
+      "sudo",
+      "npm add zod",
+      "nvm alias default"
+    ]
+  }
+}

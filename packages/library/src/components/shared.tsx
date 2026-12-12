@@ -432,6 +432,12 @@ export type ActionJudge = ((action: unknown) => ActionInfo) & { tool?: (statemen
 export const ActionTools = createContext<ActionJudge | null>(null);
 
 /** The machine a screen is about, as its context names it ("macOS 15.2", "Linux 6.8.0"). */
+/**
+ * Which screen of which session is on show, and how many times undo has drawn it again. A screen
+ * that keeps its own progress (a Plan's ticks) keeps it under this key, so going back and forth
+ * keeps the ticks, and an undo can reopen the step it took back.
+ */
+export const ScreenKey = createContext<{ id: string; redraws: number } | null>(null);
 export const MachineOS = createContext("");
 /** Its home folder ("/Users/sam"), so a path on screen can read "~/code/api". */
 export const MachineHome = createContext("");

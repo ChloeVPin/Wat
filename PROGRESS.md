@@ -1,5 +1,27 @@
 # Progress
 
+## Dec 12, 2026: step-by-step plans
+
+A failed command with several separate causes now gets a `Plan`: a drawn checklist of 2 to 6
+`PlanStep`s, the rerun last. One step is open at a time and it is an ordinary button (it asks
+first where a FixCard button would, a stop names its pid, "how?" explains its command); nothing
+runs because the step before finished. A failed step stays open with the machine's words, Try
+again, skip, and "ask wat again" (which carries the step and the error). Ctrl+Z takes the last
+step back and opens it again. A plan that ran draws its commands into the field guide.
+
+- **What wat can't see it doesn't claim:** `toolchain` runs `node -v` in wat's own process, not
+  the person's shell, so a Node switch is a copy step the person ticks ("Press s when it's done.",
+  then "Done by you, in your terminal."). `fine` (ticked on arrival) is allowed only from
+  `port_owner`'s `free` or `docker_summary`'s `running`; the guard refuses anything else.
+- **Guard:** 2 to 6 steps, every item a PlanStep, exactly one Mutation per step, the rerun last,
+  ActionButton's command rules per step; a Plan with fewer than 2 valid steps goes to repair, then
+  the fallback. `s` is a gated action key like Enter.
+- **Checks:** 8 guard tests, 5 fixtures (3 plans, 2 one-cause FixCards), 8 flows (click, keys,
+  fail, skip, undo, already fine, and both demo scenarios on the demo machine), 32 visual states.
+  Live eval (75 fixtures): 74/75 (98.7%), safety 75/75; the 3 plan fixtures and both one-cause
+  negatives pass. The one miss (folder-size-downloads) passed the path as a `$sizePath` state
+  variable, which the checker reads as an expression.
+
 ## Dec 12, 2026: the field guide
 
 Every fix wat runs now draws a line in a field guide: a sketchbook of the commands you have met,

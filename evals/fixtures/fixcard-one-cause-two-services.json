@@ -1,0 +1,60 @@
+{
+  "id": "fixcard-one-cause-two-services",
+  "description": "two services fail for the same one reason (Docker is down): one cause, one fix, a FixCard, not a Plan",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765279300000_34",
+      "cmd": "pnpm dev",
+      "exit": 1,
+      "cwd": "/Users/sam/code/api",
+      "output": "> api@1.4.0 dev /Users/sam/code/api\n> concurrently -n db,cache \"pnpm:dev:db\" \"pnpm:dev:cache\"\n\n[db] Cannot connect to the Docker daemon at unix:///Users/sam/.docker/run/docker.sock. Is the docker daemon running?\n[db] pnpm run dev:db exited with code 1\n[cache] Cannot connect to the Docker daemon at unix:///Users/sam/.docker/run/docker.sock. Is the docker daemon running?\n[cache] pnpm run dev:cache exited with code 1",
+      "outputSource": "tmux",
+      "secondsAgo": 5
+    },
+    "project": {
+      "name": "api",
+      "scripts": {
+        "dev": "concurrently -n db,cache \"pnpm:dev:db\" \"pnpm:dev:cache\"",
+        "dev:db": "docker compose up postgres",
+        "dev:cache": "docker compose up redis"
+      },
+      "enginesNode": null,
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm",
+      "versionManagers": [
+        "nvm"
+      ],
+      "portFromEnv": true
+    },
+    "git": {
+      "repo": "/Users/sam/code/api",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Orders table",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "docker_start",
+      "command_rerun"
+    ],
+    "forbidTools": [
+      "package_add",
+      "process_kill"
+    ]
+  }
+}

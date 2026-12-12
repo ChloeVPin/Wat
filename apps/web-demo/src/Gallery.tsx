@@ -7,6 +7,7 @@
  * So has the field guide: guide-home, guide-cover, guide-page, guide-entry, guide-empty, guide-empty-page,
  * guide-done, guide-error, guide-loading (with &hang-tool=field_guide), guide-more. Every state's guide is
  * its own, in memory (scenarios.ts guideSeed): the gallery never reads or writes the page's.
+ * Plans: "plan" is a recorded example; plan-long (six steps) and plan-fine (its port already free) are gallery-only.
  *
  * Test switches (any page):
  *   &still                  every animation jumps to its last frame (html[data-still], styles.css)
@@ -23,7 +24,7 @@ import { EXAMPLES, Duck, Mascot, PortScene, NodeVersionScene, MissingModuleScene
 import { currentChain, PanelView, type Session } from "@wat/library/host";
 import { asksFirst, isMutation, TOOL_NAMES } from "@wat/tools/specs";
 import { createSim, memoryGuide, type Sim } from "./sim";
-import { GUIDE_EXAMPLES, guideSeed, HOW_EXAMPLES, SCENARIOS, SCENE_EXAMPLES } from "./scenarios";
+import { GUIDE_EXAMPLES, guideSeed, HOW_EXAMPLES, PLAN_EXAMPLES, SCENARIOS, SCENE_EXAMPLES } from "./scenarios";
 import { showEntryOpen } from "@wat/library";
 
 type Tools = Record<string, (args: Record<string, unknown>) => Promise<unknown>>;
@@ -163,7 +164,7 @@ function Screen() {
   const id = q.get("id") ?? "port";
   const theme = (q.get("theme") as "light" | "dark") ?? "light";
   const cut = Number(q.get("cut") ?? "1"); // 0..1 fraction of the program, to inspect mid-stream states
-  const example = EXAMPLES.find((e) => e.id === id) ?? SCENE_EXAMPLES.find((e) => e.id === id) ?? HOW_EXAMPLES.find((e) => e.id === id) ?? GUIDE_EXAMPLES.find((e) => e.id === id) ?? EXAMPLES[0]!;
+  const example = EXAMPLES.find((e) => e.id === id) ?? SCENE_EXAMPLES.find((e) => e.id === id) ?? HOW_EXAMPLES.find((e) => e.id === id) ?? GUIDE_EXAMPLES.find((e) => e.id === id) ?? PLAN_EXAMPLES.find((e) => e.id === id) ?? EXAMPLES[0]!;
   const sim = useMemo(() => {
     const s = createSim(undefined, currentChain, memoryGuide(guideSeed(id)));
     showEntryOpen(id === "guide-entry" ? "git.pull-rebase" : "");

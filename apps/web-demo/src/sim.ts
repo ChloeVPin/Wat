@@ -367,6 +367,34 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
       };
       // What the fixes wat can make change: the package is in, the script can run, Docker is up.
       const fixedNow = (): TermLine[] | null => {
+        // Several services side by side ([server], [worker]): each one starts once what stopped it
+        // is fixed; the run as a whole works once they all do.
+        if (/^\[[\w-]+\] /m.test(h.output)) {
+          const dir = Object.keys(state.projects).find((d) => h.cwd === d || h.cwd.startsWith(`${d}/`));
+          const p = dir ? state.projects[dir] : undefined;
+          const services = new Map<string, string[]>();
+          for (const line of h.output.split("\n")) {
+            const m = /^\[([\w-]+)\] /.exec(line);
+            if (m) services.set(m[1]!, [...(services.get(m[1]!) ?? []), line]);
+          }
+          const stillStuck = (lines: string[]) => {
+            const text = lines.join("\n");
+            const mod = /Cannot find module '([^']+)'/.exec(text)?.[1];
+            if (mod && !(p && (mod in p.deps || mod in p.devDeps))) return true;
+            const port = /EADDRINUSE: address already in use \S*?:(\d+)/.exec(text)?.[1];
+            if (port && state.ports.some((x) => x.port === Number(port))) return true;
+            if (/Docker daemon/.test(text) && !state.docker) return true;
+            const script = /(\S+\.sh): Permission denied/.exec(text)?.[1]?.replace(/^\.\//, "");
+            if (script && !((state.modes[`${h.cwd}/${script}`] ?? 0o755) & 0o100)) return true;
+            return false;
+          };
+          const stuck = [...services.values()].filter(stillStuck);
+          if (stuck.length) {
+            failsAgain(stuck.flat().join("\n"));
+            return [];
+          }
+          return [...services.keys()].map((name) => ({ kind: "ok" as const, text: `[${name}] ready` }));
+        }
         const mod = /Cannot find module '([^']+)'/.exec(h.output)?.[1];
         if (mod) {
           const dir = Object.keys(state.projects).find((d) => h.cwd === d || h.cwd.startsWith(`${d}/`));
@@ -383,7 +411,9 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
         return null;
       };
       const fixed = h.exit ? fixedNow() : null;
-      if (fixed) {
+      if (fixed && !fixed.length) {
+        /* still failing, said above */
+      } else if (fixed) {
         lines.push(...fixed);
         const again = `h_${now()}_r${Math.floor(Math.random() * 99)}`;
         setTimeout(() => record(again, command, h.cwd, 0, fixed.map((l) => l.text).join("\n")), 500);

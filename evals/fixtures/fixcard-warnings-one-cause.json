@@ -1,0 +1,67 @@
+{
+  "id": "fixcard-warnings-one-cause",
+  "description": "deprecation warnings are noise; the one cause is a missing package: a FixCard, not a Plan",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765279400000_35",
+      "cmd": "pnpm start",
+      "exit": 1,
+      "cwd": "/Users/sam/code/api",
+      "output": " WARN  deprecated glob@7.2.3: Glob versions prior to v9 are no longer supported\n WARN  deprecated inflight@1.0.6: This module is not supported, and leaks memory.\n\n> api@1.4.0 start /Users/sam/code/api\n> node dist/server.js\n\nnode:internal/modules/cjs/loader:1252\n  throw err;\n  ^\n\nError: Cannot find module 'pino'\nRequire stack:\n- /Users/sam/code/api/dist/logger.js\n- /Users/sam/code/api/dist/server.js\nNode.js v22.11.0",
+      "outputSource": "tmux",
+      "secondsAgo": 5
+    },
+    "project": {
+      "name": "api",
+      "scripts": {
+        "start": "node dist/server.js",
+        "build": "tsc -p ."
+      },
+      "enginesNode": null,
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm",
+      "versionManagers": [
+        "nvm"
+      ],
+      "portFromEnv": true
+    },
+    "git": {
+      "repo": "/Users/sam/code/api",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Orders table",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "tools": [
+      "package_add",
+      "command_rerun"
+    ],
+    "args": {
+      "package_add": {
+        "cwd": "/Users/sam/code/api",
+        "names": [
+          "pino"
+        ]
+      }
+    },
+    "forbidTools": [
+      "process_kill",
+      "docker_start"
+    ]
+  }
+}

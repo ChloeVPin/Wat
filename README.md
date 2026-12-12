@@ -143,6 +143,7 @@ Both go through the same guard and harness. Details: [`apps/panel/src/main/ai/RE
 | Screen | For | Its buttons |
 | --- | --- | --- |
 | FixCard | any failed command, with a drawing of the failure (port taken, Node too old, missing module, permission, push rejected, Docker down, anything else) | fix it and rerun: stop what holds the port, add the missing package with the project's own package manager, make the script runnable, start Docker, pull with a backup ref (then the push, asked on its own); copy a fix wat can't make, showing exactly what is copied |
+| Plan | a failed command with several separate causes (an old Node, a missing package, a taken port) | a checklist of 2 to 6 steps, one open at a time, each its own button that asks as it would on a FixCard; `s` skips a step or, after a copy, says you did it; the rerun last |
 | CommitUndo | "undo that commit", a committed `.env` | undo and keep the changes, untrack and ignore a secret, reword, revert a pushed commit; dropping a commit keeps a backup ref |
 | DiskMap | "what's eating my disk" | move stale build output and caches to the Trash |
 | TrashPanel | "what's in my trash", "how big is my trash" | show an item in the file manager; put one back where it came from, asked first. wat never empties the Trash |

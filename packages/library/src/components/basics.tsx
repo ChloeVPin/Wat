@@ -59,56 +59,76 @@ export const ActionButton = defineComponent({
   }),
   component: ({ props }) => {
     const lead = useContext(LeadAction);
-    const holder = useContext(PortHolder);
     const streaming = useIsStreaming();
     const kind = oneOf(props.kind, KINDS, lead && streaming ? "primary" : "secondary");
-    const written = str(props.command);
-    // A button that stops a process always asks first, and its question names that process from the
-    // live data (the pid it will send the signal to), whatever the model wrote. Until that pid is
-    // known ("kill 0" while port_owner is still answering) there is nothing to stop yet.
-    const pid = killedPid(written);
-    // "kill 0" is a real command that means something else: until the port has been read, the line
-    // and the drawing show the slot's name instead.
-    const command = pid === 0 ? written.replace(/\bkill 0\b/, "kill <pid>") : written;
-    const given = str(props.confirm);
-    const named = pid != null && holder && holder.pid === pid ? stopQuestion(holder) : null;
-    const confirm = pid == null ? given : named ? named.question : given.includes(String(pid)) ? given : `Stop pid ${pid}?`;
-    // Every button shows its command under it, with "how?": wat's notes on it, drawn. Which note
-    // explains which part comes from the tools the action runs (the program), never from the model.
-    const judge = useContext(ActionTools);
-    const tools = stepTools(props.action, judge?.tool);
-    const copies = !!command && !!props.action && (judge ? judge(props.action) : actionInfo(props.action, null)).copyOnly;
-    const id = useId();
-    const [open, toggle] = useHowOpen(id);
-    const under = (shown: string) => {
-      if (!shown) return null;
-      const x = explain(shown, tools);
-      return (
-        <div className="flex flex-col gap-1.5" data-wat-copies={copies ? "" : undefined}>
-          <CommandLine command={shown} open={open} onToggle={toggle} quiet={kind !== "primary"} controls={`${id}-how`} />
-          {open && <HowFold id={`${id}-how`} x={x} program={programOf(shown)} loading={/\bkill <pid>/.test(shown)} />}
-        </div>
-      );
-    };
     return (
-      <div className="flex flex-col" data-wat-howbox="">
-        <RunButton
-          label={str(props.label, "…")}
-          command={command}
-          action={props.action}
-          kind={kind}
-          result={props.result ? mutation(props.result) : undefined}
-          confirm={confirm || undefined}
-          confirmNote={named?.note || undefined}
-          doneLabel={str(props.doneLabel) || undefined}
-          primaryKey={kind === "primary"}
-          disabled={pid === 0}
-          under={under}
-        />
-      </div>
+      <ActionButtonView
+        label={str(props.label, "…")}
+        command={str(props.command)}
+        action={props.action}
+        kind={kind}
+        result={props.result}
+        confirm={str(props.confirm)}
+        doneLabel={str(props.doneLabel)}
+      />
     );
   },
 });
+
+/**
+ * An ActionButton as drawn: the button, its command line and its "how?". A Plan's open step is one
+ * of these too, so a step behaves exactly like any other button (a stop names its pid, anything
+ * destructive asks, a copy says so) and explains its command the same way.
+ */
+export function ActionButtonView(p: { label: string; command: string; action: unknown; kind: (typeof KINDS)[number]; result?: unknown; confirm?: string; doneLabel?: string }) {
+  const holder = useContext(PortHolder);
+  const kind = p.kind;
+  const written = p.command;
+  // A button that stops a process always asks first, and its question names that process from the
+  // live data (the pid it will send the signal to), whatever the model wrote. Until that pid is
+  // known ("kill 0" while port_owner is still answering) there is nothing to stop yet.
+  const pid = killedPid(written);
+  // "kill 0" is a real command that means something else: until the port has been read, the line
+  // and the drawing show the slot's name instead.
+  const command = pid === 0 ? written.replace(/\bkill 0\b/, "kill <pid>") : written;
+  const given = p.confirm ?? "";
+  const named = pid != null && holder && holder.pid === pid ? stopQuestion(holder) : null;
+  const confirm = pid == null ? given : named ? named.question : given.includes(String(pid)) ? given : `Stop pid ${pid}?`;
+  // Every button shows its command under it, with "how?": wat's notes on it, drawn. Which note
+  // explains which part comes from the tools the action runs (the program), never from the model.
+  const judge = useContext(ActionTools);
+  const tools = stepTools(p.action, judge?.tool);
+  const copies = !!command && !!p.action && (judge ? judge(p.action) : actionInfo(p.action, null)).copyOnly;
+  const id = useId();
+  const [open, toggle] = useHowOpen(id);
+  const under = (shown: string) => {
+    if (!shown) return null;
+    const x = explain(shown, tools);
+    return (
+      <div className="flex flex-col gap-1.5" data-wat-copies={copies ? "" : undefined}>
+        <CommandLine command={shown} open={open} onToggle={toggle} quiet={kind !== "primary"} controls={`${id}-how`} />
+        {open && <HowFold id={`${id}-how`} x={x} program={programOf(shown)} loading={/\bkill <pid>/.test(shown)} />}
+      </div>
+    );
+  };
+  return (
+    <div className="flex flex-col" data-wat-howbox="">
+      <RunButton
+        label={p.label}
+        command={command}
+        action={p.action}
+        kind={kind}
+        result={p.result ? mutation(p.result) : undefined}
+        confirm={confirm || undefined}
+        confirmNote={named?.note || undefined}
+        doneLabel={p.doneLabel || undefined}
+        primaryKey={kind === "primary"}
+        disabled={pid === 0}
+        under={under}
+      />
+    </div>
+  );
+}
 
 const NOTICE = ["missing", "tip", "warning", "ok"] as const;
 export const Notice = defineComponent({

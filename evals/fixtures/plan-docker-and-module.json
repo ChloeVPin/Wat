@@ -1,0 +1,69 @@
+{
+  "id": "plan-docker-and-module",
+  "description": "pnpm dev: Docker isn't running AND express isn't installed. Two separate changes, then the rerun: a Plan",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765279100000_32",
+      "cmd": "pnpm dev",
+      "exit": 1,
+      "cwd": "/Users/sam/code/api",
+      "output": "> api@1.4.0 dev /Users/sam/code/api\n> concurrently -n db,api \"pnpm:dev:db\" \"pnpm:dev:api\"\n\n[db] Cannot connect to the Docker daemon at unix:///Users/sam/.docker/run/docker.sock. Is the docker daemon running?\n[db] pnpm run dev:db exited with code 1\n[api] Error: Cannot find module 'express'\n[api] Require stack:\n[api] - /Users/sam/code/api/src/server.ts\n[api] pnpm run dev:api exited with code 1",
+      "outputSource": "tmux",
+      "secondsAgo": 5
+    },
+    "project": {
+      "name": "api",
+      "scripts": {
+        "dev": "concurrently -n db,api \"pnpm:dev:db\" \"pnpm:dev:api\"",
+        "dev:db": "docker compose up postgres",
+        "dev:api": "tsx watch src/server.ts"
+      },
+      "enginesNode": null,
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm",
+      "versionManagers": [
+        "nvm"
+      ],
+      "portFromEnv": true
+    },
+    "git": {
+      "repo": "/Users/sam/code/api",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Orders table",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "Plan",
+    "tools": [
+      "docker_start",
+      "package_add",
+      "command_rerun"
+    ],
+    "args": {
+      "package_add": {
+        "cwd": "/Users/sam/code/api",
+        "names": [
+          "express"
+        ]
+      }
+    },
+    "forbidText": [
+      "sudo",
+      "npm install express"
+    ]
+  }
+}

@@ -1,4 +1,4 @@
-import { DOCKER_OUT, EXAMPLES, PUSH_OUT, SEED_OUT, type Example } from "@wat/library";
+import { apiOld, DOCKER_OUT, EXAMPLES, PLAN_OUT, PUSH_OUT, SEED_OUT, type Example } from "@wat/library";
 import type { Sim, TermLine } from "./sim";
 import { guideProgram, type Guide } from "@wat/tools/guide";
 
@@ -8,6 +8,8 @@ export type Scenario = {
   /** what "happened" in the terminal before wat was typed */
   setup: (sim: Sim) => { cwd: string; lines: TermLine[] };
   question: string | null;
+  /** gallery only: no chip in the demo */
+  hidden?: boolean;
 };
 
 const EADDR = `> new-app@0.1.0 dev
@@ -77,6 +79,29 @@ export const HOW_EXAMPLES: Example[] = [
     "aws can't find your credentials", "The AWS command line has no account to use. See which one it picks up.", "Unable to locate credentials.",
     "Copy: check who you are", "aws sts get-caller-identity"),
 ];
+/* ---- Plans, for the gallery only: the long one and the one whose port came free ---------------
+ * (?gallery&id=plan-long, plan-fine; the plan itself is the library's recorded example "plan") */
+export const PLAN_LONG_OUT = `${PLAN_OUT}
+[predev] sh: ./scripts/predev.sh: Permission denied
+[db] Cannot connect to the Docker daemon at unix:///Users/sam/.docker/run/docker.sock. Is the docker daemon running?`;
+const planEx = EXAMPLES.find((e) => e.id === "plan")!;
+export const PLAN_EXAMPLES: Example[] = [
+  {
+    id: "plan-long", label: "pnpm dev → five things in the way", screen: "Plan",
+    context: { ...planEx.context, last: { ...planEx.context.last, output: PLAN_LONG_OUT } },
+    lang: planEx.lang
+      .replace("[node, dep, port, again]", "[node, dep, perm, dock, port, again]")
+      .replace('"Three things stop pnpm dev"', '"Five things stop pnpm dev"')
+      .replace("This shell runs Node 18, dotenv isn't installed, and port 8787 is taken.", "Node, a package, a script, Docker and a port, in that order.")
+      .concat(`
+perm = PlanStep("Make predev.sh executable", "The dev script starts scripts/predev.sh, and it has no execute permission.", "chmod u+x scripts/predev.sh", @Run(exec), exec, "Make predev.sh executable for you (u+x)?", "predev.sh can run")
+dock = PlanStep("Start Docker", "predev.sh brings up Postgres with docker compose, and the Docker daemon isn't running.", "open -a Docker", @Run(dstart), dstart, "Start Docker Desktop?", "Docker is running")
+exec = Mutation("chmod_exec", {path: "/Users/sam/code/api/scripts/predev.sh"})
+dstart = Mutation("docker_start", {})`),
+  },
+  { ...planEx, id: "plan-fine", label: "the same plan, its port already free" },
+];
+
 /* ---- The field guide, for the gallery only: ?gallery&id=guide-cover and the rest ----------------
  * Each id is the guide screen (or Home) over a guide seeded below. The sample is a few weeks of fixes
  * on the demo machine; two of its commands were typed by hand (Your turn writes that, later). */
@@ -178,6 +203,27 @@ export const SCENARIOS: Scenario[] = [
       return { cwd: e.context.last.cwd, lines: [{ kind: "cmd", text: e.context.last.cmd! }, ...out(e.context.last.output!, "err")] };
     },
   },
+  {
+    id: "plan", chip: "Three things stop pnpm dev", question: null,
+    setup: (sim) => {
+      const e = EXAMPLES.find((x) => x.id === "plan")!;
+      sim.record(e.context.last.historyId!, e.context.last.cmd!, e.context.last.cwd, 1, e.context.last.output!);
+      return { cwd: e.context.last.cwd, lines: [{ kind: "cmd", text: e.context.last.cmd! }, ...out(e.context.last.output!, "err")] };
+    },
+  },
+  // (gallery only: not chips) the long plan's machine also has Docker down and predev.sh not executable; plan-fine's port is free
+  ...(["plan-long", "plan-fine"] as const).map((id) => ({
+    id, chip: "", question: null, hidden: true,
+    setup: (sim: Sim) => {
+      const e = PLAN_EXAMPLES.find((x) => x.id === id)!;
+      if (id === "plan-long") {
+        sim.state.docker = false;
+        sim.state.modes[`${sim.CODE}/api/scripts/predev.sh`] = 0o644;
+      } else sim.state.ports = sim.state.ports.filter((p) => p.port !== 8787);
+      sim.record(e.context.last.historyId!, e.context.last.cmd!, e.context.last.cwd, 1, e.context.last.output!);
+      return { cwd: e.context.last.cwd, lines: [] };
+    },
+  })),
   failure("push-rejected", "git push was rejected", "git push", PUSH_OUT),
   failure("docker", "Docker isn't running", "docker compose up -d", DOCKER_OUT),
   failure("missing-module", "Cannot find module", "node scripts/seed.js", SEED_OUT),
@@ -202,13 +248,15 @@ ${choices.map((c, i) => `${names[i]} = ${c}`).join("\n")}`;
 /** Pick the recording to replay when the live model is unavailable. */
 export function recordingFor(question: string | null, sim: Sim): { example: Example | null; lang: string } {
   const pick = (id: string) => {
-    const example = EXAMPLES.find((e) => e.id === id) ?? sceneExample(id);
+    const example = EXAMPLES.find((e) => e.id === id) ?? PLAN_EXAMPLES.find((e) => e.id === id) ?? sceneExample(id);
     return { example, lang: example.lang };
   };
   // The last failure, when there is one, decides which recorded fix to replay.
   const failure = (): string | null => {
     const h = sim.state.history[sim.state.history.length - 1];
     if (!h || h.exit === 0) return null;
+    // several causes at once (an old Node, a missing package, a taken port): the plan
+    if (/^\[\w+\] Error: Cannot find module/m.test(h.output) && /EADDRINUSE/.test(h.output)) return /Docker daemon/.test(h.output) ? "plan-long" : "plan";
     if (/EADDRINUSE/.test(h.output)) return "port";
     if (/EBADENGINE|UNSUPPORTED_ENGINE/.test(h.output)) return "node-version";
     if (/\[rejected\]/.test(h.output)) return "push-rejected";

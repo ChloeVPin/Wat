@@ -8,7 +8,7 @@ import { Duck, Eraser, Mascot, ReadyScene, type MascotState } from "../ink/art";
 import { WORDS_EVENT, type Session } from "./sessions";
 import { isMutation } from "@wat/tools/specs";
 import { guideAsk } from "@wat/tools/guide";
-import { ActionTools, actionInfo, Lede, MachineHome, MachineOS, mutationTools, onToolEvent, Page, ReadScope, Title, watchTools, type ActionJudge, type Mood } from "../components/shared";
+import { ActionTools, actionInfo, Lede, MachineHome, MachineOS, mutationTools, onToolEvent, Page, ReadScope, ScreenKey, Title, watchTools, type ActionJudge, type Mood } from "../components/shared";
 import { wordsShown } from "../components/Screen";
 import { FirstFrameView, KEEP_LINE_MS, ReadingDuck, useElapsed, waitWords } from "./FirstFrame";
 import { firstFrameOf, foundRows, type FirstFrame, type FoundRow, type ReadNote } from "./firstFacts";
@@ -1108,6 +1108,14 @@ export function PanelView(p: PanelProps) {
         if (!e.repeat) how.click();
         return;
       }
+      // s: a plan's open step, skipped (or a copied one, marked done). It changes nothing on the machine.
+      if (e.key === "s") {
+        const skip = screenEl?.querySelector<HTMLElement>("[data-wat-skip]:not(:disabled)");
+        if (!skip) return;
+        e.preventDefault();
+        if (!e.repeat) skip.click();
+        return;
+      }
       // g: the field guide, at the page a fix just drew on when the screen offers one. It only reads.
       if (e.key === "g") {
         if (screenEl?.querySelector("[data-wat-guide]")) return;
@@ -1237,6 +1245,7 @@ export function PanelView(p: PanelProps) {
       <AskAgain.Provider value={askAgain}>
       <FullDiskAccess.Provider value={p.openFullDiskAccess ?? null}>
       <ActionTools.Provider value={judgeFor(s.lang)}>
+      <ScreenKey.Provider value={{ id: s.id, redraws: redrawn[s.id] ?? 0 }}>
       <MachineOS.Provider value={s.context?.os ?? ""}>
       <MachineHome.Provider value={s.context?.home ?? ""}>
       {/* Until the first of the program arrives there is nothing to render: the skeleton above stands in. */}
@@ -1261,6 +1270,7 @@ export function PanelView(p: PanelProps) {
       />}</ReadScope>}
       </MachineHome.Provider>
       </MachineOS.Provider>
+      </ScreenKey.Provider>
       </ActionTools.Provider>
       </FullDiskAccess.Provider>
       </AskAgain.Provider>

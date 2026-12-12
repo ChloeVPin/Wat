@@ -33,7 +33,7 @@ export const platform = (): Platform => (MOD === "⌘" ? "mac" : "linux");
 /* ---- Small drawings ------------------------------------------------------------------------- */
 
 /** A small pencil arrow at the end of anything that opens another page. It leans in on hover. */
-function Go() {
+export function Go() {
   const shapes = useMemo(() => [draw.line(1, 7, 15, 7, { seed: 41, roughness: 0.7, stroke: SOFT, strokeWidth: 1.6 }), draw.linear([[10, 2.5], [15.5, 7], [10, 11.5]], { seed: 42, roughness: 0.6, stroke: SOFT, strokeWidth: 1.6 })], []);
   return (
     <svg viewBox="0 0 17 14" width={17} height={14} className="wat-go shrink-0 overflow-visible" aria-hidden="true">
@@ -43,7 +43,7 @@ function Go() {
 }
 
 /** A key's letter, shown once the keyboard is in use. */
-function Hint({ children }: { children: ReactNode }) {
+export function Hint({ children }: { children: ReactNode }) {
   return <span className="ml-1.5 inline-block font-mono text-xs no-underline opacity-55" aria-hidden="true">{children}</span>;
 }
 

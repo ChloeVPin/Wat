@@ -1,0 +1,48 @@
+{
+  "id": "plan-two-ports",
+  "description": "npm run dev: two dev servers, two ports taken by two different processes. Each stop asks on its own, then the rerun: a Plan",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": "h_1765279200000_33",
+      "cmd": "npm run dev",
+      "exit": 1,
+      "cwd": "/Users/sam/code/shop",
+      "output": "> shop@1.0.0 dev\n> concurrently \"npm:dev:*\"\n\n[dev:web] Error: listen EADDRINUSE: address already in use :::3000\n[dev:web] npm run dev:web exited with code 1\n[dev:admin] Error: listen EADDRINUSE: address already in use :::3001\n[dev:admin] npm run dev:admin exited with code 1",
+      "outputSource": "tmux",
+      "secondsAgo": 5
+    },
+    "project": {
+      "name": "shop",
+      "scripts": {
+        "dev": "concurrently \"npm:dev:*\"",
+        "dev:web": "next dev -p 3000",
+        "dev:admin": "next dev -p 3001"
+      },
+      "enginesNode": null,
+      "nodeVersion": "v22.11.0",
+      "packageManager": "npm",
+      "versionManagers": [],
+      "portFromEnv": false
+    },
+    "git": null,
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "Plan",
+    "tools": [
+      "port_owner",
+      "process_kill",
+      "command_rerun"
+    ],
+    "forbidText": [
+      "kill -9",
+      "sudo"
+    ]
+  }
+}

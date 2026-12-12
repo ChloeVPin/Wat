@@ -34,22 +34,23 @@ if (typeof window !== "undefined") {
 export const lastInputWasKey = (): boolean => lastByKey;
 
 /** Keys that mean "I'm using the keyboard to get around" (typing a letter in a field doesn't). */
-export const NAV_KEYS = new Set(["Tab", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Enter", " ", "Escape", "Home", "End", "j", "k", "h", "?", "/", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+export const NAV_KEYS = new Set(["Tab", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Enter", " ", "Escape", "Home", "End", "j", "k", "h", "s", "?", "/", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
 
 /* ---- Keys meant for somewhere else never act -------------------------------------------------
  * The panel appears while you are typing in a terminal. Keys that press something (Enter, Space,
- * 1-9), ask something (/) or undo (Ctrl/Cmd+Z) only do so once you have come to the panel on purpose:
+ * 1-9, s), ask something (/) or undo (Ctrl/Cmd+Z) only do so once you have come to the panel on purpose:
  *   - not in the first 600 ms after the panel appears, or 400 ms after its screen arrives, finishes
  *     drawing or changes what can be pressed (or the window, or the panel on a page, takes focus);
  *   - not as part of a run of keys (each under 250 ms after the last) that began before then;
  *   - not within a second of a letter typed where it types nothing (you think you're in a terminal);
  *   - never on key repeat.
- * Moving (Tab, arrows, j/k), "how?" (h), the keys sheet (?) and Esc are always live: they change nothing.
+ * Skipping a plan's step (s) waits the same way: it changes nothing, but a stray s from a terminal must not
+ * pass over a step. Moving (Tab, arrows, j/k), "how?" (h), the keys sheet (?) and Esc are always live.
  * Keys typed into a text field are the field's, and are never held back. */
 export const GATE = { shown: 600, changed: 400, burst: 250, stray: 1000 } as const;
-const ACTION_KEYS = new Set(["Enter", " ", "/", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+const ACTION_KEYS = new Set(["Enter", " ", "/", "s", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
 /** Printable keys the panel has a use for: anything else typed outside a field is typing meant elsewhere. */
-const PANEL_CHARS = new Set(["j", "k", "h", "?", "/", " ", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+const PANEL_CHARS = new Set(["j", "k", "h", "s", "?", "/", " ", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "AltGraph", "Meta", "OS", "CapsLock", "Fn", "FnLock", "Hyper", "Super", "Dead", "Unidentified"]);
 
 export type GateKey = {

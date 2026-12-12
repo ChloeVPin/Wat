@@ -12,24 +12,25 @@ import { PortMap } from "./components/PortMap";
 import { MediaPanel } from "./components/MediaPanel";
 import { makeScreen } from "./components/Screen";
 import { FieldGuide } from "./components/FieldGuide";
+import { Plan, PlanStep } from "./components/Plan";
 
-export const SCREENS = ["FixCard", "CommitUndo", "DiskMap", "TrashPanel", "FolderFindPanel", "FolderSizePanel", "Home", "Standup", "BranchCleaner", "MediaPanel", "PortMap", "FieldGuide", "Chooser"] as const;
+export const SCREENS = ["FixCard", "Plan", "CommitUndo", "DiskMap", "TrashPanel", "FolderFindPanel", "FolderSizePanel", "Home", "Standup", "BranchCleaner", "MediaPanel", "PortMap", "FieldGuide", "Chooser"] as const;
 export type ScreenName = (typeof SCREENS)[number];
 
 const Screen = makeScreen(
-  z.union([FixCard.ref, CommitUndo.ref, DiskMap.ref, TrashPanel.ref, FolderFindPanel.ref, FolderSizePanel.ref, Home.ref, Standup.ref, BranchCleaner.ref, MediaPanel.ref, PortMap.ref, FieldGuide.ref, Chooser.ref]),
+  z.union([FixCard.ref, Plan.ref, CommitUndo.ref, DiskMap.ref, TrashPanel.ref, FolderFindPanel.ref, FolderSizePanel.ref, Home.ref, Standup.ref, BranchCleaner.ref, MediaPanel.ref, PortMap.ref, FieldGuide.ref, Chooser.ref]),
 );
 
 export const watLibrary = createLibrary({
   root: "Screen",
-  components: [Screen, FixCard, PortOwner, Fact, Notice, ActionButton, CommitUndo, UndoOption, DiskMap, TrashPanel, FolderFindPanel, FolderSizePanel, Home, Standup, BranchCleaner, MediaPanel, PortMap, FieldGuide, Chooser, Choice],
+  components: [Screen, FixCard, PortOwner, Fact, Notice, ActionButton, Plan, PlanStep, CommitUndo, UndoOption, DiskMap, TrashPanel, FolderFindPanel, FolderSizePanel, Home, Standup, BranchCleaner, MediaPanel, PortMap, FieldGuide, Chooser, Choice],
   componentGroups: [
     { name: "Root", components: ["Screen"], notes: ["- root = Screen([x]) where x is exactly ONE of the screens below. Write this line first."] },
     {
       name: "Fixing a failed command",
       components: ["FixCard", "PortOwner", "Fact", "Notice", "ActionButton"],
       notes: [
-        "- FixCard is for any failed command. Evidence lines are copied verbatim from the output; never invent output.",
+        "- FixCard is for a failed command with one cause (several separate causes: Plan, below). Evidence lines are copied verbatim from the output; never invent output.",
         "- Port in use: put a PortOwner in facts, fed by a port_owner Query with a 3 second refresh (4th Query argument), and @Run that Query after the kill so the card flips to free. The kill button asks first, naming the process: confirm \"Stop \" + owner.project + \" (pid \" + owner.pid + \")?\".",
         "- Port held by Docker (the daemon says \"port is already allocated\", or port_owner says isDocker): never process_kill, that pid is Docker itself; still show its PortOwner from port_owner in facts. Offer to copy `docker ps --filter publish=PORT` to find the container, and the same run on another host port.",
         "- One port named in a question (\"kill whatever is on 5173\"): a FixCard for that port alone, not PortMap. Title \"What's on port 5173\", no evidence (nothing failed), a PortOwner from port_owner, and one primary ActionButton that stops it: process_kill with the confirm naming the process, then @Run the Query.",
@@ -39,6 +40,16 @@ export const watLibrary = createLibrary({
         "- Facts bear on this failure only: for a missing package, no Node, npm or package manager versions; never the folder the title or cause already names. With no facts, still pass null in their place: FixCard(title, cause, evidence, circle, null, [fix], scene).",
         "- Exactly one ActionButton is \"primary\" and it comes first. At most three actions.",
         "- A Fact tells them something their terminal doesn't already show (what the project needs, what holds the port). Never one that restates the folder they're in or the command they ran.",
+      ],
+    },
+    {
+      name: "Several causes, in order",
+      components: ["Plan", "PlanStep"],
+      notes: [
+        "- Plan instead of FixCard when the output shows two or more separate causes that each need their own change (an engine warning for an old Node AND a missing package AND a port taken; Docker down AND a missing package). One cause is a FixCard, even when its fix has two buttons (pull then push) or a chain (kill then rerun).",
+        "- One PlanStep per change, in the order they must happen; the rerun of last.cmd (command_rerun) is the last step. Each step's action runs exactly ONE Mutation, then any Query to read again: Action([@Run(kill), @Run(owner)]). Each step obeys every ActionButton rule (command, confirm, the project's own manager, the stop question naming the pid).",
+        "- A change only the person can make in their own shell (nvm use 22) is a copy step: its label starts \"Copy:\", its action is clipboard_copy of exactly its command. wat can't see their shell, so a copy step never has `fine`.",
+        "- `fine` only from port_owner's free or docker_summary's running (owner.free); leave it out otherwise.",
       ],
     },
     {
