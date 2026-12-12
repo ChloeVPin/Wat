@@ -7,9 +7,11 @@
 //           node apps/panel/scripts/packaged-e2e.cjs --from <wat.app|zip> [--shots <dir>]
 //
 // A scratch HOME and PATH (/usr/bin:/bin: no node there), the app started by hand the way a launcher
-// would, its first-run settings, "wat in your terminal" clicked (link + zsh hook), then a real port
-// conflict in a real zsh in tmux and the packaged `wat` typed after it: the screen it draws, in light
-// and dark. Then the app is quit and `wat` typed again: the packaged command starts the app itself
+// would: its terminal, with the first-run settings beside it, "wat in your terminal" clicked (link +
+// zsh hook), then a real port conflict in a real zsh in tmux and the packaged `wat` typed after it:
+// the screen the floating panel draws, in light and dark. Then the same in wat's own terminal: its
+// shell answers, the failed command is logged with its exit code, and `wat` typed there opens the
+// panel in that window. Then the app is quit and `wat` typed again: the packaged command starts the app itself
 // (WAT_APP) and hands it the ask. Last, the command is made out of date (an AppImage replaced in
 // place, an app that moved) and the app, opened by hand, offers to replace it. Uses the mock model, or
 // a live one when WAT_API_KEY/WAT_BASE_URL/WAT_MODEL are set. Prints sizes and timings.
@@ -187,6 +189,19 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
     };
     const scale = process.env.WAT_SHOT_SCALE || "2";
     const runtime = path.join(HOME, ".wat", "runtime.json");
+    /**
+     * The app's pages: wat's terminal ("terminal"), the panel inside that window ("dock"), and the
+     * floating panel other terminals get ("float").
+     */
+    const findPage = (browser, kind, ms = 10000) => until(async () => {
+      for (const p of browser.contexts().flatMap((c) => c.pages())) {
+        if (kind === "terminal") { if (p.url().endsWith("terminal.html")) return p; continue; }
+        if (!p.url().endsWith("index.html")) continue;
+        const docked = await p.evaluate(() => (window.wat ? !!window.wat.docked : null)).catch(() => null);
+        if (docked === (kind === "dock")) return p;
+      }
+      return null;
+    }, ms, 100);
     /** Starts the app the way a launcher would, with a debugging port for this check to look in. */
     const openByHand = async () => {
       const cdp = await freePort();
@@ -199,17 +214,27 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
       const bridgeMs = Date.now() - t0;
       if (!fs.existsSync(runtime)) throw new Error(`no bridge (runtime.json) 30 s after launch; app ${app.exitCode === null ? "still running" : `exited ${app.exitCode}`}\n${appLog.slice(-3000)}`);
       const browser = await until(() => chromium.connectOverCDP(`http://127.0.0.1:${cdp}`).catch(() => null), 20000, 100);
-      const page = browser && (await until(() => browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().endsWith("index.html")), 10000, 50));
+      // Opened by hand, Settings is in the terminal window's own panel (the docked page).
+      const page = browser && (await findPage(browser, "dock", 15000));
       page?.on("console", (m) => m.type() === "error" && console.log("  renderer:", m.text().slice(0, 300)));
       return { page, browser, bridgeMs, t0 };
     };
     const first = await openByHand();
-    const page = first.page;
+    let page = first.page;
     check("the app starts and its bridge is up (runtime.json, mode 600)", fs.existsSync(runtime) && (fs.statSync(runtime).mode & 0o777) === 0o600, `${first.bridgeMs} ms${ROOT_USER ? ", as root: --no-sandbox" : ", Chromium sandbox on"}`);
     if (!page) throw new Error(`no panel page to look at\n${appLog.slice(-2000)}`);
     await page.getByText("Who draws your screens?").waitFor({ timeout: 20000 });
     const settingsMs = Date.now() - first.t0;
     check("first open shows settings", true, `drawn ${settingsMs} ms after launch`);
+    const term = await findPage(first.browser, "terminal");
+    const termData = (k) => term.evaluate((key) => document.documentElement.dataset[key] ?? "", k).catch(() => "");
+    const termText = () => term.evaluate(() => window.__watTerm.text()).catch(() => "");
+    // How much of the terminal's window its panel has: the window grows by that much when it opens,
+    // or, on a screen with no room, the terminal gives it up.
+    const panelPx = () => term.evaluate(() => innerWidth - document.getElementById("terminal").clientWidth).catch(() => -1);
+    const panelState = async () => `${await termData("watPanel")}, ${await panelPx()} of ${await term.evaluate(() => innerWidth).catch(() => 0)} px`;
+    const termReady = !!term && !!(await until(async () => (await termData("watReady")) === "1", 15000));
+    check("and wat's terminal, running the user's shell", termReady && (await termData("watShell")) === "zsh", term ? `shell ${await termData("watShell")}, ready ${Date.now() - first.t0} ms after launch` : "no terminal page");
     const shot = async (name) => page.screenshot({ path: path.join(SHOTS, `packaged-${name}.png`) });
     // The whole screen, as a person sees it: the panel docked at the edge, the menu-bar duck, vibrancy.
     const screenShot = (name) => {
@@ -250,8 +275,18 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
       const set = await page.evaluate((baseUrl) => window.wat.setProvider({ kind: "api", preset: "custom", baseUrl, model: "mock" }), mockUrl);
       check("the model is saved in settings", set.ok, set.ok ? mockUrl : set.message);
     }
-    // Back out of settings: Esc.
+    // Back out of settings: Esc, and Esc again puts the terminal's panel away.
+    const withSettings = term ? await panelState() : "";
     await page.keyboard.press("Escape");
+    if (term) {
+      await sleep(400);
+      await page.keyboard.press("Escape").catch(() => {});
+      const closed = await until(async () => (await panelPx()) === 0 && (await termData("watPanel")) === "closed", 5000);
+      check("Settings was in the terminal's panel, and Esc puts the panel away", /^open, (3[4-9]|4)\d\d /.test(withSettings) && !!closed, `${withSettings} -> ${await panelState()}`);
+    }
+    // From here to the terminal's own check: the floating panel, which other terminals get.
+    page = await findPage(first.browser, "float");
+    if (!page) throw new Error("no floating panel page");
 
     // ── A real failure in a real shell: a port someone else holds ──
     // The old dev server nobody stopped, in a project of its own.
@@ -345,6 +380,49 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
     if (darkMode) (setDark(false), (darkMode = false));
     else await page.emulateMedia({ colorScheme: null });
     fs.writeFileSync(path.join(SHOTS, "pane.txt"), pane());
+
+    // ── wat's own terminal: its shell, a failed command in its log, and `wat` typed there ──
+    if (termReady) {
+      await page.keyboard.press("Escape").catch(() => {}); // the floating panel, out of the way
+      await sleep(600);
+      const key = async (line) => {
+        await term.locator(".xterm-helper-textarea").focus();
+        await term.keyboard.type(line, { delay: 4 });
+        await term.keyboard.press("Enter");
+      };
+      await key("cd ~/code/site && echo shell-$((6 * 7))");
+      const answered = await until(async () => /shell-42/.test(await termText()), 10000);
+      check("the terminal's shell runs what is typed", !!answered, (await termText()).trim().split("\n").slice(-2).join(" / "));
+      const ran = Number(await termData("watCommands")) || 0;
+      await key(serve);
+      await until(async () => /Address already in use/.test(await termText()), 15000);
+      await until(async () => (Number(await termData("watCommands")) || 0) > ran && !(await termData("watRunning")), 10000);
+      const logged = { command: await termData("watLastCommand"), exit: await termData("watLastExit") };
+      check("the failed command is in the terminal's log with its exit code", logged.command === serve && logged.exit === "1", JSON.stringify(logged));
+      await term.screenshot({ path: path.join(SHOTS, "packaged-10-terminal-failed.png") }).catch(() => {});
+      // Without FUSE an AppImage unpacks itself for each run and removes that copy when the run
+      // ends: the `wat` typed in tmux above took the running app's files with it. A mounted AppImage
+      // (a desktop, the release workflow) keeps them for as long as the app runs.
+      if (appImage && noFuse) note("no FUSE here: the AppImage's unpacked copy is gone once any run of it ends, so `wat` in its own terminal is checked only where it mounts");
+      else {
+        const before = await panelState();
+        const t3 = Date.now();
+        await key("wat");
+        const said = await until(async () => /wat → panel/.test(await termText()), 20000);
+        const dock = await findPage(first.browser, "dock", 10000);
+        const dockBody = () => (dock ? dock.evaluate(() => document.body.innerText).catch(() => "") : "");
+        await until(async () => /old-landing|didn't come out/.test(await dockBody()), MODEL_WAIT, 100);
+        const inMs = Date.now() - t3;
+        const open = await until(async () => (await panelPx()) >= 340 && (await termData("watPanel")) === "open", 5000);
+        const drawn = await dockBody();
+        check("wat typed in wat's terminal opens the panel in that window", !!said && before.startsWith("closed, 0 ") && !!open, `${before} -> ${await panelState()}`);
+        check(`and it shows the port fix from the terminal's own log (${live ? "live model" : "mock model"})`, /Port 3000/.test(drawn) && drawn.includes("old-landing"), `${inMs} ms from typing wat`);
+        await sleep(live ? 4000 : 1500);
+        await term.screenshot({ path: path.join(SHOTS, "packaged-11-terminal-wat.png") }).catch(() => {});
+        await dock?.screenshot({ path: path.join(SHOTS, "packaged-11-terminal-panel.png") }).catch(() => {});
+        screenShot("11-terminal-wat");
+      }
+    }
     console.log(`\ntimings: bridge up ${first.bridgeMs} ms, settings drawn ${settingsMs} ms after launch; wat → panel ${cliMs} ms; "Port 3000" ${firstMs} ms, holder named ${screenMs} ms\n`);
 
     // ── The app isn't running: the packaged `wat` starts it (WAT_APP) ──

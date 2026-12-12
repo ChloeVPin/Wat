@@ -1,4 +1,4 @@
-import { ask, ensureApp, toggle, unavailableMessage, type AskBody } from "./client.ts";
+import { ask, askInTerminal, ensureApp, toggle, unavailableMessage, type AskBody } from "./client.ts";
 import { captureOutput, detectReader, MAX_OUTPUT_BYTES, shortCmd, terminalName, type CaptureResult, type OutputSource } from "./capture.ts";
 import { doctor, status } from "./diagnose.ts";
 import { guideFile } from "./paths.ts";
@@ -181,6 +181,31 @@ async function runAsk(question: string | null, env: Env): Promise<number> {
   let body: AskBody;
   const notes: string[] = [];
 
+  // In wat's own terminal the app already knows what ran there (its command log), so there is
+  // nothing to read here: the ask goes over with the terminal's id and the panel opens in that
+  // window. If the app says this isn't that terminal after all, carry on as in any other.
+  const session = env.WAT_TERMINAL_SESSION;
+  if (session && /^[0-9a-f]{6,32}$/.test(session) && !tmuxPane) {
+    const app = await appPromise;
+    if (app.runtime) {
+      const context = {
+        historyId: null, cmd: piped ? pipedCommand(env.WAT_PENDING_CMD) : null, exit: null,
+        output: piped ? utf8Tail(piped) : null, outputSource: (piped ? "pipe" : "none") as OutputSource,
+        cwd: process.cwd(), tty, tmuxPane, term: "wat", at: new Date().toISOString(),
+      };
+      let taken = false;
+      try {
+        taken = await askInTerminal(app.runtime, { question, context, session });
+      } catch {
+        taken = false; // answered below, the usual way
+      }
+      if (taken) {
+        if (!piped) process.stdout.write(dim("wat → panel", process.stdout, env) + "\n");
+        return 0;
+      }
+    }
+  }
+
   const base = {
     cwd: process.cwd(),
     tty,
@@ -232,7 +257,8 @@ async function runToggle(env: Env): Promise<number> {
     process.stderr.write(unavailableMessage(app, env) + "\n");
     return 2;
   }
-  await toggle(app.runtime);
+  const session = env.WAT_TERMINAL_SESSION;
+  await toggle(app.runtime, session && /^[0-9a-f]{6,32}$/.test(session) && !env.TMUX_PANE ? session : undefined);
   return 0;
 }
 

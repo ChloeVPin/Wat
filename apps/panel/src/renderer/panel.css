@@ -1,2 +1,5 @@
 html, body, #root { height: 100%; margin: 0; }
 .wat-panel { border-radius: 12px; }
+/* Docked in wat's terminal window: the window's right-hand side, attached to the terminal. The
+   seam is the notebook's own margin rule, in the highlighter's yellow. */
+.wat-docked .wat-panel { border-radius: 0; box-shadow: inset 2px 0 0 #ffc928; }

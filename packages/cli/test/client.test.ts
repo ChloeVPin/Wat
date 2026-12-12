@@ -1,7 +1,8 @@
 import { chmodSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ask, assertLoopback, ensureApp, health, pidAlive, probeApp, readRuntime, request, toggle, type AskBody } from "../src/client.ts";
+import { createServer } from "node:http";
+import { ask, askInTerminal, assertLoopback, ensureApp, health, pidAlive, probeApp, readRuntime, request, toggle, type AskBody } from "../src/client.ts";
 import { cleanupTmp, fakeApp, tmpDir, type FakeApp } from "./helpers.ts";
 
 let app: FakeApp;
@@ -158,5 +159,56 @@ describe("probeApp / ensureApp", () => {
     const r = await ensureApp({ WAT_HOME: home }, "linux");
     expect(r.runtime).not.toBeNull();
     expect(r.warning).toMatch(/0640/);
+  });
+});
+
+describe("askInTerminal", () => {
+  /** An app that answers /ask as wat's own terminal would, and keeps what it was sent. */
+  const termApp = async (status: number, answer: unknown) => {
+    const seen: { auth?: string; body?: unknown }[] = [];
+    const server = createServer((req, res) => {
+      let raw = "";
+      req.on("data", (d) => (raw += d));
+      req.on("end", () => {
+        seen.push({ auth: req.headers.authorization, body: raw ? JSON.parse(raw) : undefined });
+        res.statusCode = status;
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify(answer));
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const port = (server.address() as { port: number }).port;
+    return { seen, rt: { port, token: "tok_term", pid: process.pid }, close: () => new Promise((r) => server.close(r)) };
+  };
+
+  it("sends the window's id with the ask, and is true when the app took it in its terminal", async () => {
+    const t = await termApp(200, { ok: true, where: "terminal" });
+    try {
+      expect(await askInTerminal(t.rt, { ...body, session: "a1b2c3d4e5" })).toBe(true);
+      expect(t.seen).toEqual([{ auth: "Bearer tok_term", body: { ...body, session: "a1b2c3d4e5" } }]);
+    } finally {
+      await t.close();
+    }
+  });
+
+  it("is false when the app says this isn't that terminal (409), or is an app without one", async () => {
+    const refused = await termApp(409, { ok: false, reason: "another terminal" });
+    const old = await termApp(200, { ok: true });
+    try {
+      expect(await askInTerminal(refused.rt, { ...body, session: "a1b2c3d4e5" })).toBe(false);
+      expect(await askInTerminal(old.rt, { ...body, session: "a1b2c3d4e5" })).toBe(false);
+    } finally {
+      await refused.close();
+      await old.close();
+    }
+  });
+
+  it("throws on any other answer", async () => {
+    const broken = await termApp(500, {});
+    try {
+      await expect(askInTerminal(broken.rt, { ...body, session: "a1b2c3d4e5" })).rejects.toThrow(/HTTP 500/);
+    } finally {
+      await broken.close();
+    }
   });
 });

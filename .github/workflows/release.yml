@@ -158,6 +158,33 @@ jobs:
           env -i HOME="$home" PATH=/usr/bin:/bin "$app/Contents/Resources/cli/wat" doctor || true
           for a in arm64 x64; do ls -l apps/panel/dist/wat-*-mac-$a.dmg apps/panel/dist/wat-*-mac-$a.zip; done
 
+      # The terminal's pty is the one native module: each app carries the binary for its own
+      # architecture, unpacked from the asar with its spawn-helper, and the shell scripts as files.
+      # Then a real shell through it, on the app's own runtime.
+      - name: Check the terminal's pty in the macOS package
+        if: matrix.target == 'mac'
+        run: |
+          set -euo pipefail
+          for pair in "arm64:mac-arm64:arm64" "x64:mac:x86_64"; do
+            IFS=: read -r a dir cpu <<< "$pair"
+            res="apps/panel/dist/$dir/wat.app/Contents/Resources"
+            pty="$res/app.asar.unpacked/out/native/node-pty"
+            lipo -archs "$pty/prebuilds/darwin-$a/pty.node" | grep -qw "$cpu"
+            test -x "$pty/prebuilds/darwin-$a/spawn-helper"
+            test "$(ls "$pty/prebuilds" | wc -l | tr -d ' ')" = 1
+            for f in wat.zsh wat.bash wat.fish zsh/.zshenv; do test -f "$res/shell/$f"; done
+          done
+          app="apps/panel/dist/mac-arm64/wat.app"
+          [ "$(uname -m)" = arm64 ] || app="apps/panel/dist/mac/wat.app"
+          ELECTRON_RUN_AS_NODE=1 "$app/Contents/MacOS/wat" -e '
+            const pty = require(process.argv[1] + "/Contents/Resources/app.asar.unpacked/out/native/node-pty");
+            const p = pty.spawn("/bin/zsh", ["-f", "-c", "echo pty-$((6 * 7))"], { name: "xterm-256color", cols: 80, rows: 24 });
+            let out = "";
+            p.onData((d) => (out += d));
+            p.onExit(({ exitCode }) => { console.log(out.trim()); process.exit(out.includes("pty-42") && exitCode === 0 ? 0 : 1); });
+            setTimeout(() => { console.error("no answer from the pty"); process.exit(1); }, 15000);
+          ' "$PWD/$app"
+
       # The packaged Mac app at work, from the zip as a user unpacks it: the same check as Linux's (the
       # app's first-run settings, "wat in your terminal", a port conflict in zsh in tmux, the packaged
       # `wat`, `wat` starting the app through Launch Services, the out-of-date command offered), with

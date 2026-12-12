@@ -55,10 +55,20 @@ Or run it straight from the checkout, no packaging:
 pnpm install
 pnpm --filter @wat/cli build && npm install -g ./packages/cli   # puts `wat` on your PATH
 wat setup                         # adds the shell hook (zsh, bash or fish): shows the diff, asks first
-pnpm --filter @wat/panel start    # the duck appears in the menu bar / tray; Alt+Space shows the panel
+pnpm --filter @wat/panel start    # wat's terminal opens; the duck is in the menu bar / tray; Alt+Space shows or hides it
 ```
 
-Then break something and type `wat`, or ask: `wat why is my disk full`. `wat doctor` checks the whole
+**wat is a terminal.** Opening the app (the Dock, the app menu, a `.desktop` launcher) opens a
+terminal window running your own shell (`$SHELL`, with your rc files, in the folder you were last
+in). Use it like any other; when something fails, type `wat` and the panel opens in the same
+window, beside the terminal, already knowing the command, its exit code and its output. It needs no
+setup: nothing is added to your rc files for it, and the shell is told where it is by a script wat
+passes at start (zsh, bash and fish; any other shell runs, without the log). `Esc` or the cross puts
+the panel away. `Ctrl+Shift+C` / `Ctrl+Shift+V` copy and paste (`Cmd+C` / `Cmd+V` on a Mac). The
+window comes back where you left it. In any other terminal, wat works as before: the hook below and
+the floating panel.
+
+Then break something and type `wat` (in wat's terminal, or in your own once `wat setup` has run), or ask: `wat why is my disk full`. `wat doctor` checks the whole
 setup and says what to fix. Each fix wat runs draws a line in your field guide (`g` in the panel,
 or `wat open my field guide`). Under a fix that worked, `t` says you'll type that one yourself next
 time: then the panel waits, shows the command as a drawing with its parts left blank, and reads
@@ -75,7 +85,8 @@ nothing until you click. No Node needed: the command runs on the app's own runti
 that costs: [`docs/safety.md`](docs/safety.md#the-wat-command-in-the-app).
 
 To check a build the way a user would meet it (scratch home, no Node on PATH, the Settings step, a
-port conflict in zsh in tmux, the packaged `wat`, `wat` starting the app, the offer to replace an
+port conflict in zsh in tmux, the packaged `wat`, the same failure in wat's own terminal and `wat`
+typed there, `wat` starting the app, the offer to replace an
 out-of-date `wat`, screenshots in light and dark): `node apps/panel/scripts/packaged-e2e.cjs --from
 <package>`, where the package is the `.tar.gz`, `.AppImage`, an installed directory (`/opt/wat`), the
 Mac `.zip` or a `wat.app` (on Linux, under `xvfb-run -a -s "-screen 0 2560x1800x24"`; needs tmux, zsh
@@ -123,6 +134,8 @@ fix = ActionButton("Stop it and rerun", "kill " + owner.pid + " && npm run dev",
 - API keys stay in the app's main process, encrypted with the OS keychain where there is one; the panel
   can set a key, never read one.
 - wat never re-runs a failed command to get its output: it reads your terminal's scrollback or a pipe.
+- In wat's own terminal the panel is a separate page with no way to the shell: a rerun is typed
+  there only by your click, and only at an empty prompt. The log of what ran stays in memory, redacted.
 - Keys typed for the terminal never press a button.
 - wat never empties the Trash or deletes anything permanently.
 - `Ctrl+Z` (or Undo in the footer) names what it would put back, and a second press puts it back:
@@ -186,7 +199,10 @@ GitHub's Ubuntu and macOS runners (the checks, the real app end to end, and ever
 and run as a user). Not checked yet, because it needs a person at a Mac: the permission macOS asks
 for before wat can read or type into iTerm2 and Terminal.app, the terminal making room for the
 panel, and the first launch of a downloaded copy. The ACP agents were run without a signed-in
-session. What is verified, with times: [`PROGRESS.md`](PROGRESS.md).
+session. wat's own terminal (Dec 12, 2026) was checked here on Linux only, from the checkout and from
+the packaged tar.gz: on a Mac its pty binaries, its Dock icon, the window growing for the panel and
+bash 3.2 as a login shell have yet to run anywhere but in the release workflow's checks. What is
+verified, with times: [`PROGRESS.md`](PROGRESS.md).
 
 ## Layout
 
@@ -194,7 +210,7 @@ session. What is verified, with times: [`PROGRESS.md`](PROGRESS.md).
 packages/library   the OpenUI component library, prompt, guard, model client, panel shell
 packages/tools     typed tool specs (zod) and their guarded Node implementations
 packages/cli       `wat`: shell hooks, scrollback capture, doctor, the bridge to the app
-apps/panel         Electron: window, tray, 127.0.0.1 bridge with a bearer token, model stream, tool IPC
+apps/panel         Electron: the terminal (xterm.js, node-pty, shell integration), the panel, tray, 127.0.0.1 bridge with a bearer token, model stream, tool IPC
 apps/web-demo      the landing page, the browser demo, its gallery, the hosted model route and its deploy scripts
 evals              fixtures, eval runner, visual/flow/e2e/perf checks, screenshots
 docs               safety rules, hosting the demo, the recording above

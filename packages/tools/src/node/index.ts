@@ -15,7 +15,7 @@ import {
   commitsSince, gitBranches, gitDeleteBranches, gitDiscardLast, gitignoreAdd, gitLog, gitPullRebase, gitPush, gitRevert, gitStatus, gitUndoCommit, gitUntrack, reposScan,
 } from "./git.ts";
 import { lastContext } from "./history.ts";
-import type { Copy } from "./terminal.ts";
+import type { Copy, SendResult } from "./terminal.ts";
 import { inverseOf, type Inverse } from "./inverse.ts";
 import { mediaConvert, mediaProbe } from "./media.ts";
 import { clipboardCopy, commandRerun, openUrl } from "./misc.ts";
@@ -35,6 +35,18 @@ export type NodeToolsOptions = {
   own?: number;
   /** How to put text on the clipboard. The app passes Electron's clipboard; without it, pbcopy/xclip/xsel/wl-copy/clip. */
   clipboard?: Copy;
+  /** wat's own terminal (the app passes it): the commands it logged, and typing one back into it. */
+  terminal?: OwnTerminal;
+};
+
+/**
+ * A terminal the host runs itself. `find` answers for the ids of commands it logged (null: not
+ * one of its own, look in the shell hook's history); `send` types the command line into the
+ * terminal that command ran in, or says why it couldn't.
+ */
+export type OwnTerminal = {
+  find: (historyId: string) => { cmd: string } | null;
+  send: (historyId: string, command: string) => Promise<SendResult>;
 };
 
 /** `media_convert` additionally accepts a progress listener as a second argument. */
@@ -67,7 +79,7 @@ export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
     field_guide: () => readGuide(home()),
 
     process_kill: (a) => processKill(a, opts.own),
-    command_rerun: (a) => commandRerun(a, home(), opts.clipboard),
+    command_rerun: (a) => commandRerun(a, home(), opts.clipboard, opts.terminal),
     git_undo_commit: (a) => gitUndoCommit(a, home()),
     git_discard_last: (a) => gitDiscardLast(a, home()),
     git_revert: (a) => gitRevert(a, home()),

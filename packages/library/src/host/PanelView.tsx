@@ -28,6 +28,8 @@ export type PanelProps = {
   onAsk: (question: string) => void;
   onBack: () => void;
   onHide?: () => void;
+  /** Draws a close button in the header (the panel docked in wat's terminal window: it closes the panel, as Esc ends up doing). */
+  onClose?: () => void;
   /** Undo what wat changed (Electron: from its log in the main process). Ctrl/Cmd+Z and the footer's Undo show what it would
    *  put back, then do it: the plan is named in full before anything runs. */
   onUndo?: UndoBridge;
@@ -309,6 +311,21 @@ function earlyFor(reads: readonly ReadNote[] = NO_READS) {
 }
 
 /** A back arrow, drawn: fixed seed, so it never jitters. */
+function CloseCross() {
+  const shapes = useMemo(
+    () => [
+      draw.path("M5.6 5.4 C9 9 13 13.2 16.6 16.4", { seed: 63, roughness: 0.5, bowing: 0.5, strokeWidth: 1.8, stroke: "currentColor" }),
+      draw.path("M16.4 5.6 C12.8 9.2 9 12.8 5.4 16.6", { seed: 64, roughness: 0.5, bowing: 0.5, strokeWidth: 1.8, stroke: "currentColor" }),
+    ],
+    [],
+  );
+  return (
+    <svg viewBox="0 0 22 22" width={18} height={18} className="overflow-visible" aria-hidden="true">
+      <Sketch shapes={shapes} />
+    </svg>
+  );
+}
+
 function BackArrow() {
   const shapes = useMemo(
     () => [
@@ -1362,6 +1379,11 @@ export function PanelView(p: PanelProps) {
             <Gear />
             {/* a red-pen dot until a model is chosen */}
             {ready === false && !settingsOpen && <span className="absolute top-1 right-0.5 size-2 rounded-full bg-pen" aria-hidden="true" />}
+          </button>
+        )}
+        {p.onClose && (
+          <button type="button" aria-label="Close" title="Close  Esc" onClick={() => p.onClose?.()} className={cn(HEAD_BTN, "ml-1.5 -mr-1.5")} data-wat-close="">
+            <CloseCross />
           </button>
         )}
       </header>

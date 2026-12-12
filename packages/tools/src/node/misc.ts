@@ -3,7 +3,7 @@ import { isCompound, rerunEnvProblem, splitRerun, type ToolOutput } from "../spe
 import { run, which } from "./exec.ts";
 import { findHistory } from "./history.ts";
 import { withInverse } from "./inverse.ts";
-import { copyToClipboard, sendToTerminal, type Copy } from "./terminal.ts";
+import { copyToClipboard, sendToTerminal, type Copy, type SendResult } from "./terminal.ts";
 
 export async function clipboardCopy(args: { text: string }, copy: Copy = copyToClipboard): Promise<ToolOutput<"clipboard_copy">> {
   return { ok: await copy(args.text) };
@@ -57,14 +57,20 @@ export function buildCommand(cmd: string, env?: Record<string, string>): string 
   return prelude + parts.join(" ");
 }
 
-export async function commandRerun(args: { historyId: string; env?: Record<string, string> }, home?: string, copy?: Copy): Promise<ToolOutput<"command_rerun">> {
-  const entry = await findHistory(args.historyId, home);
+export async function commandRerun(
+  args: { historyId: string; env?: Record<string, string> }, home?: string, copy?: Copy,
+  own?: { find: (historyId: string) => { cmd: string } | null; send: (historyId: string, command: string) => Promise<SendResult> },
+): Promise<ToolOutput<"command_rerun">> {
+  // A command from the host's own terminal goes back into that terminal, never anywhere else.
+  const mine = own?.find(args.historyId) ?? null;
+  const entry = mine ? { cmd: mine.cmd, tty: "" } : await findHistory(args.historyId, home);
   if (!entry) return { ok: false, method: "clipboard", command: "", message: "That command is no longer in the history." };
   let command: string;
   try { command = buildCommand(entry.cmd, args.env); } catch (e) {
     return { ok: false, method: "clipboard", command: "", message: (e as Error).message };
   }
-  const sent = await sendToTerminal(command, { tty: entry.tty || undefined, copy });
+  if (mine && (!command.trim() || /[\0\r\n]/.test(command))) return { ok: false, method: "clipboard", command: "", message: "Refusing to send an empty or multi-line command." };
+  const sent = mine ? await own!.send(args.historyId, command) : await sendToTerminal(command, { tty: entry.tty || undefined, copy });
   const result = { ok: sent.ok, method: sent.method, command, message: sent.message };
   // Undo passes over a rerun to the change before it (the package added, the script made
   // runnable, the process stopped): that is what Ctrl+Z after "fix it and rerun" means.

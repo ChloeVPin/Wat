@@ -1,0 +1,422 @@
+/**
+ * wat's terminal window: a dark terminal, and wat's panel on its right edge when it is called.
+ *
+ * Two pages share the window and nothing else. The terminal page (src/renderer/terminal.ts,
+ * preload term.ts) can talk to its shell and to nothing more. The panel is the same page the
+ * floating panel shows, in a view of its own with the panel's preload: it can name wat's typed
+ * tools and cannot reach the shell. A generated screen is drawn in that view only.
+ *
+ * Opening the panel grows the window to the right (geometry.ts) and the view slides in over the
+ * new room; closing it takes the room back.
+ */
+import { app, BrowserWindow, clipboard, ipcMain, screen, shell, systemPreferences, WebContentsView, type Rectangle, type WebContents } from "electron";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { writePrivate } from "../private-file";
+import { collapse, expand, onScreen, panelWidth, type Expansion } from "./geometry";
+import type { CommandEntry, LogEvent } from "./log";
+import { startSession, type TermSession } from "./session";
+import { startDir, userShell } from "./shells";
+
+const MIN = { width: 420, height: 240 };
+const DEFAULT = { width: 900, height: 580 };
+/** The terminal's ink, also the window's own colour while its page loads. */
+export const TERMINAL_BG = "#141413";
+
+type Host = {
+  /** out/: the preloads, the renderer, the icon */
+  dir: string;
+  watHome: string;
+  /** the terminal window opened or closed (macOS shows the app in the Dock while it is open) */
+  onWindow?: (open: boolean) => void;
+  /** the panel in the window was closed (Esc, its close button) */
+  onDockClosed?: () => void;
+};
+let host: Host | null = null;
+let win: BrowserWindow | null = null;
+let view: WebContentsView | null = null;
+let viewLoaded = false;
+let open = false;
+let grown: Expansion | null = null;
+/** while the window's own resize is animating (macOS), the panel keeps this x */
+let pinned: { x: number; until: number } | null = null;
+let slide: NodeJS.Timeout | null = null;
+const sessions = new Map<string, TermSession>();
+/** the session each terminal page shows (one per window today) */
+let shown: TermSession | null = null;
+
+const stateFile = () => path.join(host!.watHome, "terminal.json");
+type Saved = { bounds?: Partial<Rectangle>; cwd?: string };
+function readState(): Saved {
+  try {
+    const o = JSON.parse(fs.readFileSync(stateFile(), "utf8")) as Saved;
+    return o && typeof o === "object" ? o : {};
+  } catch {
+    return {};
+  }
+}
+let saving: NodeJS.Timeout | null = null;
+function saveState(now = false) {
+  if (saving) clearTimeout(saving);
+  saving = null;
+  const write = () => {
+    saving = null;
+    if (!win || win.isDestroyed() || win.isMinimized() || win.isMaximized() || win.isFullScreen()) return saveCwd();
+    // what is remembered is the terminal on its own, without the room the panel added
+    const b = grown && open ? collapse(win.getBounds(), grown, MIN.width) : win.getBounds();
+    try {
+      writePrivate(stateFile(), JSON.stringify({ bounds: b, cwd: shown?.log.cwd || readState().cwd }));
+    } catch {
+      /* remembered next time */
+    }
+  };
+  if (now) write();
+  else saving = setTimeout(write, 400);
+}
+function saveCwd() {
+  const cwd = shown?.log.cwd;
+  if (!cwd) return;
+  try {
+    writePrivate(stateFile(), JSON.stringify({ ...readState(), cwd }));
+  } catch {
+    /* remembered next time */
+  }
+}
+
+const reducedMotion = () => process.platform !== "linux" && !!systemPreferences.getAnimationSettings?.().prefersReducedMotion;
+const still = () => process.env.WAT_NO_MOTION === "1" || reducedMotion();
+
+/** Where the shell scripts are: files a shell can read, so never inside app.asar. */
+function scriptsDir(): string | null {
+  const dir = app.isPackaged ? path.join(process.resourcesPath, "shell") : path.join(host!.dir, "shell");
+  return fs.existsSync(path.join(dir, "wat.zsh")) ? dir : null;
+}
+/** The `wat` command this terminal's `wat` runs: the app's own (packaged), or the checkout's. */
+function cliPath(): string | null {
+  const candidates = app.isPackaged ? [path.join(process.resourcesPath, "cli", "wat")] : [process.env.WAT_TERMINAL_CLI ?? "", path.resolve(host!.dir, "../../../packages/cli/bin/wat.mjs")];
+  for (const c of candidates) {
+    try {
+      if (c && fs.statSync(c).isFile()) return c;
+    } catch {
+      /* the next one */
+    }
+  }
+  return null;
+}
+
+// ── the window ──
+export function terminalWindow(): BrowserWindow | null {
+  return win && !win.isDestroyed() ? win : null;
+}
+export const terminalVisible = () => !!terminalWindow()?.isVisible() && !terminalWindow()!.isMinimized();
+export const terminalFocused = () => !!terminalWindow()?.isFocused();
+
+function createWindow(): BrowserWindow {
+  const saved = onScreen(readState().bounds, screen.getAllDisplays().map((d) => d.workArea), MIN);
+  win = new BrowserWindow({
+    ...(saved ?? DEFAULT),
+    minWidth: MIN.width, minHeight: MIN.height, show: false, title: "wat", backgroundColor: TERMINAL_BG,
+    autoHideMenuBar: true,
+    ...(process.platform === "linux" ? { icon: path.join(host!.dir, "assets", "icon.png") } : {}),
+    webPreferences: { preload: path.join(host!.dir, "term-preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  const w = win;
+  if (process.platform !== "darwin") w.removeMenu();
+  w.webContents.on("will-navigate", (e) => e.preventDefault());
+  w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // A panel opened while the page was still loading (the first run's Settings): the page hears of
+  // it once it can, before it measures itself for the shell.
+  const tellLayout = () => !w.isDestroyed() && w.webContents.send("term:layout", { panel: open && view ? view.getBounds().width : 0 });
+  w.webContents.on("did-finish-load", tellLayout);
+  void w.loadFile(path.join(host!.dir, "renderer", "terminal.html"));
+  w.once("ready-to-show", () => w.show());
+  w.on("resize", () => (layout(), saveState()));
+  w.on("move", () => saveState());
+  w.on("close", () => saveState(true));
+  w.on("closed", () => {
+    if (slide) clearInterval(slide);
+    slide = null;
+    for (const s of sessions.values()) s.kill();
+    sessions.clear();
+    shown = null;
+    win = null;
+    view = null;
+    viewLoaded = false;
+    open = false;
+    grown = null;
+    host?.onWindow?.(false);
+  });
+  // The panel's page, loaded now so the first `wat` finds it ready.
+  createView(w);
+  host?.onWindow?.(true);
+  return w;
+}
+
+/** Show the terminal (opening it if there is none) and give it the keys. */
+export function showTerminal(): BrowserWindow {
+  const w = terminalWindow() ?? createWindow();
+  if (w.isMinimized()) w.restore();
+  if (w.webContents.isLoading() && !w.isVisible()) w.once("ready-to-show", () => (w.focus(), w.webContents.focus()));
+  else {
+    w.show();
+    w.focus();
+    if (!open) w.webContents.focus();
+  }
+  return w;
+}
+export function hideTerminal() {
+  terminalWindow()?.hide();
+}
+
+// ── the panel, docked in the window ──
+function createView(w: BrowserWindow) {
+  view = new WebContentsView({
+    webPreferences: { preload: path.join(host!.dir, "preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true, additionalArguments: ["--wat-docked"] },
+  });
+  const v = view;
+  viewLoaded = false;
+  v.setVisible(false);
+  // The panel never navigates and never opens windows; generated screens cannot change that.
+  v.webContents.on("will-navigate", (e) => e.preventDefault());
+  v.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  v.webContents.once("did-finish-load", () => (viewLoaded = true));
+  let revived = 0;
+  v.webContents.on("render-process-gone", (_e, d) => {
+    if (d.reason === "clean-exit" || v.webContents.isDestroyed() || Date.now() - revived < 10_000) return;
+    revived = Date.now();
+    v.webContents.reload();
+  });
+  w.contentView.addChildView(v);
+  v.setBounds({ x: 0, y: 0, width: panelWidth(w.getContentBounds().width), height: w.getContentBounds().height });
+  void v.webContents.loadFile(path.join(host!.dir, "renderer", "index.html"));
+}
+
+/** The docked panel's page, for the checks that only it may call the panel's IPC. */
+export const dockContents = (): WebContents | null => (view && !view.webContents.isDestroyed() ? view.webContents : null);
+export const dockOpen = () => open;
+export const dockFocused = () => open && !!dockContents()?.isFocused();
+
+/** Send to the docked panel's page, once it has loaded. */
+export function sendToDock(channel: string, payload?: unknown) {
+  const wc = dockContents();
+  if (!wc) return;
+  if (viewLoaded && !wc.isLoading()) wc.send(channel, payload);
+  else wc.once("did-finish-load", () => wc.send(channel, payload));
+}
+
+function layout() {
+  const w = terminalWindow();
+  if (!w || !view || !open) return;
+  const { width, height } = w.getContentBounds();
+  const pw = panelWidth(width);
+  if (pinned && Date.now() > pinned.until) pinned = null;
+  view.setBounds({ x: pinned ? pinned.x : width - pw, y: 0, width: pw, height });
+  w.webContents.send("term:layout", { panel: Math.min(pw, width) });
+}
+
+/**
+ * Open the panel on the window's right edge. `focus: false` (`wat` typed in the terminal) leaves
+ * the keys in the terminal, as the floating panel leaves them in yours.
+ */
+export function openDock({ focus = true }: { focus?: boolean } = {}) {
+  const w = showOrKeep();
+  if (!view) createView(w);
+  const v = view!;
+  if (open) {
+    if (focus) v.webContents.focus();
+    return;
+  }
+  open = true;
+  if (slide) clearInterval(slide);
+  slide = null;
+  const before = w.getBounds();
+  const fixed = w.isMaximized() || w.isFullScreen();
+  const work = screen.getDisplayMatching(before).workArea;
+  grown = expand(before, work, { fixed });
+  const content = w.getContentBounds();
+  const finalWidth = content.width + grown.grew;
+  const pw = panelWidth(finalWidth);
+  const height = content.height;
+  const mac = process.platform === "darwin";
+  // The terminal's page learns its new right edge first: its text never reflows into room the panel takes.
+  w.webContents.send("term:layout", { panel: pw });
+  w.setMinimumSize(Math.min(MIN.width + pw, finalWidth), MIN.height);
+  if (grown.grew > 0) {
+    if (mac && !still()) {
+      // macOS animates the window itself: the panel sits where the new room will be and is uncovered
+      pinned = { x: finalWidth - pw, until: Date.now() + 400 };
+      v.setBounds({ x: finalWidth - pw, y: 0, width: pw, height });
+      v.setVisible(true);
+      w.setBounds(grown.bounds, true);
+      setTimeout(layout, 420);
+    } else w.setBounds(grown.bounds);
+  }
+  if (!(mac && grown.grew > 0 && !still())) {
+    v.setVisible(true);
+    if (still()) v.setBounds({ x: finalWidth - pw, y: 0, width: pw, height });
+    else slideView(v, finalWidth, finalWidth - pw, pw, height, 170);
+  }
+  if (focus) v.webContents.focus();
+  saveState();
+}
+
+/** Close the panel: the window gets back what opening it added, and the terminal the keys. */
+export function closeDock() {
+  const w = terminalWindow();
+  if (!w || !view || !open) return;
+  open = false;
+  if (slide) clearInterval(slide);
+  slide = null;
+  const v = view;
+  const e = grown;
+  grown = null;
+  pinned = null;
+  const { width, height } = w.getContentBounds();
+  const pw = v.getBounds().width;
+  const finish = () => {
+    if (open || w.isDestroyed()) return;
+    v.setVisible(false);
+    w.setMinimumSize(MIN.width, MIN.height);
+    w.webContents.send("term:layout", { panel: 0 });
+    if (e && e.grew > 0 && !w.isMaximized() && !w.isFullScreen()) w.setBounds(collapse(w.getBounds(), e, MIN.width), process.platform === "darwin" && !still());
+    saveState();
+  };
+  w.webContents.focus();
+  host?.onDockClosed?.();
+  if (still()) return finish();
+  if (process.platform === "darwin" && e && e.grew > 0) {
+    // the window closes over the panel
+    w.setMinimumSize(MIN.width, MIN.height);
+    w.webContents.send("term:layout", { panel: 0 });
+    w.setBounds(collapse(w.getBounds(), e, MIN.width), true);
+    setTimeout(() => !open && !w.isDestroyed() && v.setVisible(false), 300);
+    saveState();
+    return;
+  }
+  slideView(v, width - pw, width, pw, height, 120, finish);
+}
+
+/** Slide the panel's view between two x positions (the window itself doesn't move). */
+function slideView(v: WebContentsView, from: number, to: number, width: number, height: number, ms: number, then?: () => void) {
+  const t0 = Date.now();
+  v.setBounds({ x: from, y: 0, width, height });
+  slide = setInterval(() => {
+    const t = Math.min(1, (Date.now() - t0) / ms);
+    const eased = 1 - (1 - t) ** 3;
+    if (v.webContents.isDestroyed()) {
+      clearInterval(slide!);
+      slide = null;
+      return;
+    }
+    v.setBounds({ x: Math.round(from + (to - from) * eased), y: 0, width, height });
+    if (t >= 1) {
+      clearInterval(slide!);
+      slide = null;
+      then ? then() : layout();
+    }
+  }, 1000 / 60);
+}
+
+function showOrKeep(): BrowserWindow {
+  const w = terminalWindow();
+  if (w && w.isVisible() && !w.isMinimized()) return w;
+  return showTerminal();
+}
+
+// ── sessions ──
+export const terminalSession = (id: string): TermSession | null => sessions.get(id) ?? null;
+/** The session whose log holds this command (ids are `t_<session>_<n>`). */
+export function sessionOfCommand(commandId: string): { session: TermSession; entry: CommandEntry } | null {
+  const m = /^t_([0-9a-f]+)_\d+$/.exec(commandId);
+  const session = m ? sessions.get(m[1]!) : undefined;
+  const entry = session?.log.find(commandId);
+  return session && entry ? { session, entry } : null;
+}
+export const shownSession = (): TermSession | null => shown;
+
+function start(wc: WebContents, size: { cols?: unknown; rows?: unknown }) {
+  // one shell per terminal page: a page that loads again (it crashed) gets a new one
+  if (shown) {
+    shown.kill();
+    sessions.delete(shown.id);
+  }
+  const send = (channel: string, ...args: unknown[]) => !wc.isDestroyed() && wc.send(channel, ...args);
+  const s = startSession({
+    shell: userShell(), scripts: scriptsDir(), cli: cliPath(), cwd: startDir(readState().cwd), env: process.env,
+    cols: size.cols as number, rows: size.rows as number, version: app.getVersion(), locale: app.getLocale(),
+    sink: {
+      data: (chunk) => send("term:data", s.id, chunk),
+      event: (ev: LogEvent) => {
+        if (ev.type === "cwd") return send("term:cwd", s.id, ev.cwd);
+        // the window marks a failed command; the command line itself is already on its screen
+        send("term:command", s.id, { type: ev.type, id: ev.entry.id, exit: ev.entry.exitCode, command: ev.entry.command.slice(0, 200) });
+      },
+      exit: (code) => {
+        sessions.delete(s.id);
+        if (shown === s) {
+          saveCwd();
+          shown = null;
+        }
+        send("term:exit", s.id, code);
+        // the shell ended (`exit`, Ctrl+D): so does its window, as in any terminal
+        const w = terminalWindow();
+        if (w && w.webContents === wc) setTimeout(() => !w.isDestroyed() && !shown && w.close(), 60);
+      },
+    },
+  });
+  sessions.set(s.id, s);
+  shown = s;
+  return { id: s.id, nonce: s.nonce, shell: path.basename(s.shell), integrated: s.kind !== "other", platform: process.platform, home: os.homedir() };
+}
+
+/** The terminal page's own channel: only that page may use it. */
+export function initTerminal(h: Host) {
+  host = h;
+  const fromTerminal = (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) => {
+    const w = terminalWindow();
+    return !!w && e.sender === w.webContents;
+  };
+  const session = (id: unknown) => (typeof id === "string" ? sessions.get(id) : undefined);
+  ipcMain.handle("term:start", (e, size: unknown) => {
+    if (!fromTerminal(e)) throw new Error("unknown sender");
+    const started = start(e.sender, (size && typeof size === "object" ? size : {}) as { cols?: unknown; rows?: unknown });
+    e.sender.send("term:layout", { panel: open && view ? view.getBounds().width : 0 });
+    return started;
+  });
+  ipcMain.on("term:write", (e, id: unknown, data: unknown) => {
+    if (fromTerminal(e) && typeof data === "string") session(id)?.write(data);
+  });
+  ipcMain.on("term:resize", (e, id: unknown, cols: unknown, rows: unknown) => {
+    if (fromTerminal(e)) session(id)?.resize(cols as number, rows as number);
+  });
+  ipcMain.on("term:ack", (e, id: unknown, chars: unknown) => {
+    if (fromTerminal(e)) session(id)?.ack(chars as number);
+  });
+  ipcMain.handle("term:clipboard:read", (e) => {
+    if (!fromTerminal(e)) throw new Error("unknown sender");
+    return clipboard.readText();
+  });
+  ipcMain.on("term:clipboard:write", (e, text: unknown) => {
+    if (fromTerminal(e) && typeof text === "string" && text.length <= 5_000_000) clipboard.writeText(text);
+  });
+  ipcMain.on("term:selection:write", (e, text: unknown) => {
+    if (process.platform === "linux" && fromTerminal(e) && typeof text === "string" && text.length <= 5_000_000) clipboard.writeText(text, "selection");
+  });
+  // A link in the output, on a Ctrl/Cmd+click: web links only, in the user's browser.
+  ipcMain.on("term:open", (e, url: unknown) => {
+    if (!fromTerminal(e) || typeof url !== "string" || url.length > 2000) return;
+    try {
+      const u = new URL(url);
+      if (u.protocol === "http:" || u.protocol === "https:") void shell.openExternal(u.href);
+    } catch {
+      /* not a URL */
+    }
+  });
+}
+
+/** For the checks (evals/electron-e2e.cjs): what the terminal's logs hold. */
+(globalThis as { __watTerminal?: unknown }).__watTerminal = {
+  sessions: () => [...sessions.values()].map((s) => ({ id: s.id, tty: s.tty, kind: s.kind, cwd: s.log.cwd, busy: s.log.busy, entries: s.log.entries() })),
+  dock: () => ({ open, bounds: view && open ? view.getBounds() : null, window: terminalWindow()?.getBounds() ?? null, content: terminalWindow()?.getContentBounds() ?? null }),
+};

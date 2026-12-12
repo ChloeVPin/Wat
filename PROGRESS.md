@@ -1,5 +1,65 @@
 # Progress
 
+## Dec 12, 2026: wat is a terminal (0.1.2, the foundation)
+
+Opening the app opens a terminal: your own shell (`$SHELL`, login on macOS, your rc files, the
+folder you were last in) in an xterm.js window on a node-pty pty. Type `wat` there and the panel
+opens in the same window, to the right, with the failed command, its exit code and its output
+already in hand. Nothing is added to rc files for it. Other terminals keep the hook and the
+floating panel, unchanged.
+
+- **The terminal:** `@xterm/xterm` 6 with the fit, web-links, unicode11 and WebGL addons (the DOM
+  renderer if WebGL isn't there), JetBrains Mono (bundled: `@fontsource-variable/jetbrains-mono`),
+  ink `#141413`, chalk text, the cursor the only yellow. 10 000 lines of scrollback, copy/paste on
+  `Ctrl+Shift+C/V` (`Cmd+C/V` on a Mac), selection to the X primary, links open in the browser,
+  output batched every 4 ms with flow control (the shell is paused past 2 MB undrawn). The window's
+  place and last folder are kept in `~/.wat/terminal.json`; it closes when its shell exits.
+- **Shell integration, no rc edits:** OSC 133 A/B/C/D and OSC 7, each mark carrying a per-window
+  nonce. zsh: a `ZDOTDIR` whose `.zshenv` puts the user's back, reads their `.zshenv`, and hooks
+  `precmd`/`preexec` at the first prompt. bash: `--rcfile` that sources the user's `~/.bashrc` (the
+  profile files on macOS) first, then `PROMPT_COMMAND` and `PS0` (a DEBUG trap on bash 3.2, built
+  and tested here as 3.2.57). fish: `--init-command`, on `fish_prompt`/`fish_preexec`/`fish_postexec`.
+  Any other shell runs plain, without the log.
+- **The log (main process, in memory):** `{id, command, cwd, startedAt, endedAt, exitCode, output}`,
+  200 commands, output the last 400 lines / 32 KB, ANSI stripped, progress lines resolved,
+  full-screen drawings dropped, secrets redacted (`@wat/tools/redact`) as stored.
+- **`wat` in wat's terminal:** the shell exports `WAT_TERMINAL_SESSION`; the CLI sends it with
+  `/ask` on the existing bridge; the app checks the id's tty and answers `where: "terminal"`, or 409
+  and the CLI carries on as in any terminal (so tmux inside wat's terminal gets the floating panel).
+  The panel is a `WebContentsView` with the panel's usual preload and no pty; the window grows by
+  440 px (moves left at a screen edge, shares the room on a small screen) and takes it back on
+  close. A rerun goes through `command_rerun` into the pty, only at a prompt.
+- **Launch:** the Dock / app menu / `.desktop` opens the terminal (first time with Settings beside
+  it). The tray and `Alt+Space` show and hide it; `wat toggle` from another terminal is the floating
+  panel as before. On macOS the app shows its Dock icon while a terminal window is open.
+- **Packaging:** node-pty 1.1.0 (N-API) is the one native module: built at install on Linux, its own
+  prebuilt `darwin-arm64` / `darwin-x64` binaries on macOS, copied to `out/native`, unpacked from the
+  asar, each Mac app keeping only its architecture's (after-pack). The shell scripts ship as files
+  in `resources/shell`. `release.yml` gained a macOS step: the binary's architecture, the
+  spawn-helper's mode, the scripts, and a real zsh through the packaged pty.
+- **Checked here (Linux x64):** 48 unit tests for the terminal (mark parser cut at every byte,
+  nested escapes, a missing D, Ctrl+C, forged marks, redaction, bounds; window geometry; real zsh,
+  bash 5.2 and 3.2.57, fish and sh through a pty), 3 for `command_rerun` into the terminal, 3 for
+  the CLI's `/ask`. `pnpm check`: typecheck clean, visual 322/322 with no baseline changed, flows
+  165/165, e2e 61/62 with 9 new checks (bash in wat's terminal, the log, `wat` opening the panel in
+  the window, the panel page having no pty, ask-first then the rerun typed into the terminal, the
+  close button); the failures are the 5 that need a non-root user (4 unit, 1 e2e: chmod 000).
+  The packaged tar.gz under xvfb, `packaged-e2e.cjs` 25/25 with 6 new checks: terminal ready 0.7 to
+  1.0 s after launch, the failed command logged with exit 1, `wat` typed there to the port fix on
+  screen in 1.3 to 1.5 s (mock model). The AppImage: 23/23; with no FUSE in this sandbox it unpacks
+  itself per run and removes that copy when any run ends, so `wat` in its own terminal is left to
+  the release workflow, where it mounts.
+- **Found by the checks:** xterm's viewport kept a native scrollbar button in the corner (hidden);
+  the panel's close button handed React's event to the preload bridge, which can't clone it, so the
+  click did nothing (the e2e caught it); Settings opened beside a terminal still loading told the
+  page its width too early, so text ran under the panel (the packaged check caught it, one run in
+  three; the page is now told again once it has loaded and when its shell starts).
+- **Not checked, said plainly:** nothing of this has run on a Mac (the prebuilt pty and its
+  spawn-helper inside a signed app, the Dock icon with `LSUIElement`, the animated window growth,
+  login shells, the system bash 3.2). fish 4 prints its own OSC 133 as well; the log takes each
+  command once (unit-tested with a simulated stream, not a real fish 4). One terminal per window,
+  no tabs or splits; no Windows.
+
 ## Dec 12, 2026: Your turn
 
 Under a fix that worked, a quiet second line: "Next time, type it yourself?" (`t` or a click).

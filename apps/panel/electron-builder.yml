@@ -2,7 +2,8 @@
 # workflow (.github/workflows/release.yml: Linux and macOS, on a v* tag).
 #
 # The app is already bundled by build.mjs (out/: main, preload, renderer), so nothing from
-# node_modules ships. The `wat` command ships next to it in resources/cli (see cli/wat) and runs
+# node_modules ships, except the one native module: the terminal's pty (node-pty), which build.mjs
+# copies to out/native and which is unpacked from the asar below. The `wat` command ships next to it in resources/cli (see cli/wat) and runs
 # on the app's own Electron as Node, so a packaged install needs no Node.
 appId: io.github.chloevpin.wat
 productName: wat
@@ -14,6 +15,8 @@ files:
   - package.json
   - out/**
   - "!out/**/*.map"
+  # The terminal's shell scripts ship as plain files (resources/shell): shells read them.
+  - "!out/shell/**"
 extraResources:
   - from: ../../packages/cli/dist/wat.mjs
     to: cli/wat.mjs
@@ -24,7 +27,17 @@ extraResources:
   - from: ../../packages/cli/src/hooks
     to: cli/hooks
     filter: [wat.zsh, wat.bash, wat.fish]
+  # The terminal's shell integration (zsh, bash, fish): sourced by the shell wat's terminal starts.
+  - from: src/shell
+    to: shell
+    filter: [wat.zsh, wat.bash, wat.fish, zsh/.zshenv]
 asar: true
+# The pty: a native module (and, on macOS, its spawn-helper) has to be a real file on disk.
+asarUnpack:
+  - out/native/**
+# node-pty is N-API and arrives built (Linux: at install; macOS: its own prebuilds for arm64 and
+# x64), so there is nothing to rebuild against Electron.
+npmRebuild: false
 afterPack: scripts/after-pack.cjs
 # The panel is in English; Chromium's other 50-odd locales only make the download bigger.
 electronLanguages: [en-US]

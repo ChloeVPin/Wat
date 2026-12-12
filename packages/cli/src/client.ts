@@ -30,6 +30,8 @@ export interface AskContext {
 export interface AskBody {
   question: string | null;
   context: AskContext;
+  /** wat's own terminal (WAT_TERMINAL_SESSION): the app opens its panel in that window, with that terminal's command log */
+  session?: string;
 }
 
 /** The only host the bearer token is ever sent to. */
@@ -169,8 +171,24 @@ export function ask(rt: Runtime, body: AskBody): Promise<void> {
   return post(rt, "/ask", body);
 }
 
-export function toggle(rt: Runtime): Promise<void> {
-  return post(rt, "/toggle");
+/**
+ * Ask from inside wat's own terminal. True: the app took it there. False: the app says this is
+ * not that terminal (a tmux pane or another terminal started from it carries the same id), or
+ * it is an app from before it had a terminal; the caller then asks the way it does anywhere else.
+ */
+export async function askInTerminal(rt: Runtime, body: AskBody & { session: string }): Promise<boolean> {
+  const res = await request(rt, "POST", "/ask", body);
+  if (res.status === 409) return false;
+  if (!isOk(res)) throw new Error(`the wat app answered /ask with HTTP ${res.status}`);
+  try {
+    return (JSON.parse(res.body) as { where?: unknown }).where === "terminal";
+  } catch {
+    return false;
+  }
+}
+
+export function toggle(rt: Runtime, session?: string): Promise<void> {
+  return post(rt, "/toggle", session ? { session } : undefined);
 }
 
 export interface Probe {

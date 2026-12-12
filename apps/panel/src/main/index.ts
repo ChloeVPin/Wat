@@ -23,6 +23,11 @@ import { clearNotice, nudgeRoute, watchTray } from "./nudge";
 import { commandPlan, installCommand } from "./command";
 import { trustSystemCAs } from "./trust";
 import { writePrivate } from "./private-file";
+import { firstErrorLine } from "@wat/tools/practice";
+import { redactCommand } from "@wat/tools/redact";
+import { isWatLine, pipedInto, type CommandLog } from "./terminal/log";
+import { sameTty, type TermSession } from "./terminal/session";
+import { closeDock, dockContents, dockFocused, dockOpen, hideTerminal, initTerminal, openDock, sendToDock, sessionOfCommand, showTerminal, shownSession, terminalFocused, terminalSession, terminalVisible, terminalWindow } from "./terminal/window";
 
 const WAT_HOME = process.env.WAT_HOME || path.join(os.homedir(), ".wat");
 const RUNTIME = path.join(WAT_HOME, "runtime.json");
@@ -45,8 +50,27 @@ const copy = (text: string) => {
   clipboard.writeText(text);
   return clipboard.readText() === text;
 };
-const typed = createNodeTools({ own: process.pid, clipboard: copy });
-const guarded = createGuardedNodeTools({ own: process.pid, clipboard: copy });
+/**
+ * A rerun of a command from wat's own terminal is typed into that terminal: the line the button
+ * shows, at the prompt, after the click. While something is still running there, typing would
+ * feed it rather than the shell, so the command goes to the clipboard instead and the result says so.
+ */
+const ownTerminal = {
+  find: (id: string) => {
+    const hit = sessionOfCommand(id);
+    return hit ? { cmd: hit.entry.command } : null;
+  },
+  send: async (id: string, command: string) => {
+    const hit = sessionOfCommand(id);
+    if (hit?.session.typeLine(command)) return { ok: true, method: "terminal" as const, message: "Typed into wat's terminal." };
+    const why = hit ? "Something is still running in wat's terminal" : "That terminal is closed";
+    return copy(command)
+      ? { ok: true, method: "clipboard" as const, message: `${why}, so the command is on your clipboard. Paste it to run.` }
+      : { ok: false, method: "clipboard" as const, message: `${why}. Copy the command and run it yourself.` };
+  },
+};
+const typed = createNodeTools({ own: process.pid, clipboard: copy, terminal: ownTerminal });
+const guarded = createGuardedNodeTools({ own: process.pid, clipboard: copy, terminal: ownTerminal });
 /** Reads started while the model thinks, for the screen to take (prefetch.ts). WAT_PREFETCH=0 turns it off. */
 const reads = new ReadCache();
 const PREFETCH = process.env.WAT_PREFETCH !== "0";
@@ -55,7 +79,14 @@ const PREFETCH = process.env.WAT_PREFETCH !== "0";
 /** Tools for the first look at the context: none answer, so it has only what the CLI sent (the facts). */
 const NOT_YET = new Proxy({}, { get: () => () => Promise.reject(new Error("not yet")) }) as ToolImpls;
 let win: BrowserWindow | null = null;
-let lastCli: CliContext | null = null;
+/**
+ * What `wat` last sent, per panel: the floating one (asked from the user's own terminal) and the
+ * one docked in wat's terminal window (asked there, with that terminal's command log).
+ */
+type Surface = "float" | "dock";
+const lastCliOf: Record<Surface, CliContext | null> = { float: null, dock: null };
+/** the terminal session the docked panel was last asked from */
+let dockSession: string | null = null;
 let system = "";
 const streams = new Map<string, AbortController>();
 
@@ -63,7 +94,7 @@ const streams = new Map<string, AbortController>();
  * panel is explaining a failed command (an ask with no question), that history entry is marked
  * handled; a later bare `wat` then shows the machine instead of the old failure. */
 const HANDLED = path.join(WAT_HOME, "handled.json");
-let explaining: string | null = null;
+const explaining: Record<Surface, string | null> = { float: null, dock: null };
 const handled = new Set<string>(readJson<string[]>(HANDLED, []));
 function readJson<T>(file: string, fallback: T): T {
   try {
@@ -190,15 +221,35 @@ function checkCommand() {
     replaceOffer = false;
   }
 }
-/** Opened by hand (tray, hotkey, the app's icon): Settings once if the command is stale, else the panel. */
+/** Opened by hand (tray, hotkey, the app's icon): wat's terminal, with Settings beside it once if the command is stale. */
 function showByHand() {
+  showTerminal();
+  if (!replaceOffer) return;
+  replaceOffer = false;
+  openSettings("dock");
+}
+const floating = () => !!win?.isVisible() && !hiding;
+/** The tray: puts away whichever of wat is showing (the floating panel first), else shows the terminal. */
+const toggle = () => (floating() ? hide() : terminalVisible() ? hideTerminal() : showByHand());
+/** `wat toggle` from the user's own terminal: the floating panel, as before. */
+const toggleFloating = () => {
+  if (floating()) return hide();
   if (!replaceOffer) return show();
   replaceOffer = false;
-  openSettings();
-}
-const toggle = () => (win?.isVisible() && !hiding ? hide() : showByHand());
-/** The hotkey: shows the panel with the keys, hands the keys to a panel that is showing without them, hides one that has them. */
-const summon = () => (win?.isVisible() && !hiding && !win.isFocused() ? win.focus() : toggle());
+  openSettings("float");
+};
+/**
+ * The hotkey. A floating panel that is showing: the keys go to it, or it hides if it has them
+ * (as before). Otherwise it is the terminal's: shown, or brought forward, or, when it is already
+ * in front, the keys go to its panel if that is open without them, else it hides.
+ */
+const summon = () => {
+  if (floating()) return win!.isFocused() ? hide() : win!.focus();
+  if (!terminalVisible()) return showByHand();
+  if (!terminalFocused()) return void showTerminal();
+  if (dockOpen() && !dockFocused()) return openDock({ focus: true });
+  hideTerminal();
+};
 
 /** The duck in the menu bar (tray on Linux and Windows): click it to show or hide the panel. */
 let tray: Tray | null = null;
@@ -214,18 +265,22 @@ function createTray() {
   watchTray(tray, icon, tip);
   const menu = Menu.buildFromTemplate([
     { label: "Show wat", accelerator: hotkey, click: () => showByHand() },
-    { label: "Settings…", click: openSettings },
+    { label: "Settings…", click: () => openSettings() },
     { type: "separator" },
     { label: "Quit wat", role: "quit" },
   ]);
   tray.on("click", toggle);
   if (mac) tray.on("right-click", () => tray?.popUpContextMenu(menu));
   // Some Linux trays only ever open a menu, never send a click.
-  else tray.setContextMenu(Menu.buildFromTemplate([{ label: "Show or hide wat", click: toggle }, { label: "Settings…", click: openSettings }, { type: "separator" }, { label: "Quit wat", role: "quit" }]));
+  else tray.setContextMenu(Menu.buildFromTemplate([{ label: "Show or hide wat", click: toggle }, { label: "Settings…", click: () => openSettings() }, { type: "separator" }, { label: "Quit wat", role: "quit" }]));
 }
 
-/** The panel, open on its settings (choosing the model). */
-function openSettings() {
+/** Settings (choosing the model): beside the terminal when that is what is open, else in the floating panel. */
+function openSettings(where: Surface = terminalVisible() ? "dock" : "float") {
+  if (where === "dock") {
+    openDock();
+    return sendToDock("wat:settings");
+  }
   show();
   const send = () => win?.webContents.send("wat:settings");
   if (win?.webContents.isLoading()) win.webContents.once("did-finish-load", send);
@@ -245,7 +300,26 @@ function startBridge() {
     if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) return reply(401, { ok: false });
     if (req.headers.origin) return reply(403, { ok: false }); // browsers are never a client
     if (req.method === "GET" && req.url === "/health") return reply(200, { ok: true });
-    if (req.method === "POST" && req.url === "/toggle") return toggle(), reply(200, { ok: true });
+    if (req.method === "POST" && req.url === "/toggle") {
+      // `wat toggle` in wat's own terminal (it sends that terminal's id) is about the panel there.
+      let body = "";
+      req.on("data", (c) => {
+        body += c;
+        if (body.length > 2000) req.destroy();
+      });
+      req.on("end", () => {
+        let session: unknown;
+        try {
+          session = body ? (JSON.parse(body) as { session?: unknown }).session : undefined;
+        } catch {
+          session = undefined;
+        }
+        if (typeof session === "string" && terminalSession(session) && terminalVisible()) dockOpen() ? closeDock() : openDock();
+        else toggleFloating();
+        reply(200, { ok: true });
+      });
+      return;
+    }
     // A command failed in a hooked terminal: the duck in the menu bar shows it noticed (see nudge.ts).
     if (req.method === "POST" && req.url === "/nudge") return nudgeRoute(req, reply, path.join(WAT_HOME, "history.jsonl"), () => !!win?.isVisible());
     if (req.method === "POST" && req.url === "/ask") {
@@ -256,10 +330,20 @@ function startBridge() {
       });
       req.on("end", () => {
         try {
-          const { question, context } = JSON.parse(body) as { question: string | null; context: CliContext };
-          lastCli = context;
+          const { question, context, session } = JSON.parse(body) as { question: string | null; context: CliContext; session?: unknown };
+          const q = typeof question === "string" ? question.slice(0, 500) : null;
+          if (typeof session === "string") {
+            // `wat` typed in wat's own terminal: the panel opens in that window, with that
+            // terminal's command log. Anywhere else that carries the id (a tmux pane or another
+            // terminal started from it) is not that terminal: the CLI then asks as it always did.
+            const s = terminalSession(session);
+            if (!s || !terminalWindow() || (s.tty && context?.tty && !sameTty(s.tty, context.tty))) return reply(409, { ok: false, reason: "not wat's terminal" });
+            askInTerminal(s, q, context);
+            return reply(200, { ok: true, where: "terminal" });
+          }
+          lastCliOf.float = context;
           show({ focus: false });
-          const send = () => win?.webContents.send("wat:ask", { question: typeof question === "string" ? question.slice(0, 500) : null });
+          const send = () => win?.webContents.send("wat:ask", { question: q });
           if (win?.webContents.isLoading()) win.webContents.once("did-finish-load", send);
           else send();
           reply(200, { ok: true });
@@ -285,14 +369,52 @@ function startBridge() {
   });
 }
 
+/**
+ * `wat` typed in wat's terminal. What the model is told comes from that terminal's command log:
+ * the last command that ended there (never wat's own line), where it ran, its exit code and what
+ * it printed, already without escape codes and with secrets redacted. Output piped into wat
+ * (`cmd 2>&1 | wat`) is the output instead, as from any terminal. The panel opens beside the
+ * terminal and the keys stay in the terminal.
+ */
+function terminalContext(s: TermSession, sent?: CliContext): CliContext {
+  const here = { tty: s.tty, tmuxPane: null, term: "wat" };
+  const cwd = (typeof sent?.cwd === "string" && sent.cwd) || s.log.cwd || os.homedir();
+  const piped = sent?.outputSource === "pipe" && typeof sent.output === "string" && sent.output ? sent.output : null;
+  const last = s.log.last();
+  const running = s.log.current();
+  return piped
+    ? { historyId: null, cmd: (running && pipedInto(running.command)) ?? null, exit: null, cwd, output: piped, outputSource: "pipe", ...here, at: new Date().toISOString() }
+    : last
+      ? { historyId: last.id, cmd: last.command, exit: last.exitCode, cwd, output: last.output || null, outputSource: last.output ? "terminal" : "none", ...here, at: new Date(last.endedAt ?? last.startedAt).toISOString() }
+      : { historyId: null, cmd: null, exit: null, cwd, output: null, outputSource: "none", ...here, at: new Date().toISOString() };
+}
+function askInTerminal(s: TermSession, question: string | null, sent: CliContext | undefined) {
+  lastCliOf.dock = terminalContext(s, sent);
+  dockSession = s.id;
+  clearNotice();
+  openDock({ focus: false });
+  sendToDock("wat:ask", { question });
+}
+/** The docked panel asked on its own (opened from the tray, a question typed in it): the terminal beside it is the context. */
+function dockContext(): CliContext | null {
+  if (lastCliOf.dock && dockSession && terminalSession(dockSession)) return lastCliOf.dock;
+  const s = shownSession();
+  if (!s) return lastCliOf.dock;
+  dockSession = s.id;
+  return (lastCliOf.dock = terminalContext(s));
+}
+
 // ── IPC: the renderer can only name a tool from the contract; args are zod-validated in guard() ──
-function fromPanel(e: Electron.IpcMainInvokeEvent) {
-  if (!win || e.sender !== win.webContents) throw new Error("unknown sender");
+/** Which of wat's two panels is asking; anything else is refused. */
+function fromPanel(e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): Surface {
+  if (win && e.sender === win.webContents) return "float";
+  if (e.sender === dockContents()) return "dock";
+  throw new Error("unknown sender");
 }
 
 const LAUNCH = Date.now().toString(36);
 ipcMain.handle("wat:tool", async (e, name: unknown, args: unknown, run: unknown) => {
-  fromPanel(e);
+  const surface = fromPanel(e);
   if (typeof name !== "string" || !(TOOL_NAMES as string[]).includes(name)) throw new Error("unknown tool");
   const a = (args ?? {}) as Record<string, unknown>;
   let out: unknown;
@@ -309,19 +431,34 @@ ipcMain.handle("wat:tool", async (e, name: unknown, args: unknown, run: unknown)
   } else {
     // A read the screen asks for that started while the model was thinking: its answer, once.
     // (If that read failed, this one goes to the machine itself.)
-    const early = reads.take(name, a);
-    out = early ? await early.catch(() => guarded[name](a)) : await guarded[name](a);
+    // (in wat's terminal, "the last command" is that terminal's, from its log)
+    const log = surface === "dock" && name === "last_context" ? dockLog() : null;
+    if (log) out = terminalLastContext(log);
+    else {
+      const early = reads.take(name, a);
+      out = early ? await early.catch(() => guarded[name](a)) : await guarded[name](a);
+    }
   }
   // The field guide: a change that worked and ran one of wat's noted commands draws a line on its
   // page. Written here, in the main process, before the screen hears it worked (so the screen's
   // "New in your field guide" line reads the count that includes it). Never fails the change.
-  if (isMutation(name)) await recordToolRun(name, a, out, { cwd: lastCli?.cwd });
+  if (isMutation(name)) await recordToolRun(name, a, out, { cwd: lastCliOf[surface]?.cwd });
   // Opening a URL or copying text looks at the problem; it does not fix it.
-  if (explaining && isMutation(name) && name !== "open_url" && name !== "clipboard_copy" && (out as { ok?: unknown })?.ok !== false) markHandled(explaining);
+  const fixing = explaining[surface];
+  if (fixing && isMutation(name) && name !== "open_url" && name !== "clipboard_copy" && (out as { ok?: unknown })?.ok !== false) markHandled(fixing);
   // WAT_DEBUG=1 prints every tool call; arguments are paths, pids and names, never file contents.
   if (process.env.WAT_DEBUG) console.log("[wat] tool", name, JSON.stringify(args).slice(0, 300), "->", JSON.stringify(out).slice(0, 300));
   return out;
 });
+
+/** The command log of the terminal the docked panel was asked from, while that terminal is open. */
+const dockLog = (): CommandLog | null => (dockSession ? (terminalSession(dockSession)?.log ?? null) : null);
+/** `last_context` for wat's terminal: its log's last command, as the tool reports the hook's. */
+function terminalLastContext(log: CommandLog) {
+  const e = log.last();
+  if (!e) return { historyId: "", cmd: "", exit: 0, cwd: "", output: "", at: "", captured: false };
+  return { historyId: e.id, cmd: redactCommand(e.command).text, exit: e.exitCode ?? 0, cwd: e.cwd, output: e.output, at: new Date(e.startedAt).toISOString(), captured: true };
+}
 
 // Undo is two steps, as Ctrl+Z is two presses: what it would do (named exactly; changes nothing), then
 // doing exactly that plan, if it is still the plan. Undo decides what it undoes from its own log;
@@ -348,15 +485,28 @@ ipcMain.handle("wat:undo:pass", async (e, id: unknown) => {
  * passed over and commands typed by hand. None of it is a tool: nothing on the machine changes, the
  * model can't put it in a program, and wat runs nothing. A command counts as typed only if the hook
  * recorded it in that terminal, it ended with exit 0, and it is the note's command. */
-const practiceTerminal = () => (lastCli && lastCli.historyId && (lastCli.tty || lastCli.tmuxPane) ? { tty: lastCli.tty, tmuxPane: lastCli.tmuxPane } : null);
+const practiceTerminal = () => {
+  const cli = lastCliOf.float;
+  return cli && cli.historyId && (cli.tty || cli.tmuxPane) ? { tty: cli.tty, tmuxPane: cli.tmuxPane } : null;
+};
+/* Asked from wat's own terminal, the same reading comes from that terminal's command log instead
+ * of the hook's record: the lines that ended there after the card appeared, and nothing else. */
+const practiceLog = () => (lastCliOf.dock?.historyId ? dockLog() : null);
 const practiceId = (id: unknown): string => {
   if (typeof id !== "string" || !practicable(id)) throw new Error("not a command wat asks you to type");
   return id;
 };
 const countedTyped = new Set<string>();
-ipcMain.handle("wat:practice:can", (e) => (fromPanel(e), !!practiceTerminal()));
+ipcMain.handle("wat:practice:can", (e) => (fromPanel(e) === "dock" ? !!practiceLog() : !!practiceTerminal()));
 ipcMain.handle("wat:practice:seen", async (e, since: unknown) => {
-  fromPanel(e);
+  if (fromPanel(e) === "dock") {
+    const log = practiceLog();
+    if (!log || typeof since !== "number" || !Number.isFinite(since)) return null;
+    return log.entries().filter((c) => !c.running && c.exitCode !== null && c.startedAt > since && !isWatLine(c.command)).slice(-20).map((c) => {
+      const line = c.exitCode !== 0 ? firstErrorLine(c.output) : "";
+      return { id: c.id, cmd: redactCommand(c.command).text, exit: c.exitCode!, at: c.startedAt, cwd: c.cwd, ...(line ? { line } : {}) };
+    });
+  }
   const t = practiceTerminal();
   if (!t || typeof since !== "number" || !Number.isFinite(since)) return null;
   return seenSince(since, t);
@@ -364,8 +514,16 @@ ipcMain.handle("wat:practice:seen", async (e, since: unknown) => {
 ipcMain.handle("wat:practice:pledge", async (e, id: unknown, on: unknown) => (fromPanel(e), pledgeInGuide(practiceId(id), on === true)));
 ipcMain.handle("wat:practice:pass", async (e, id: unknown) => (fromPanel(e), passInGuide(practiceId(id))));
 ipcMain.handle("wat:practice:typed", async (e, id: unknown, entryId: unknown) => {
-  fromPanel(e);
+  const surface = fromPanel(e);
   const note = noteById(practiceId(id))!;
+  if (surface === "dock") {
+    const c = typeof entryId === "string" ? (practiceLog()?.find(entryId) ?? null) : null;
+    if (!c || c.running || c.exitCode !== 0 || !segmentsOf(c.command).some((s) => matchNote(note.tool, s.trim().split(/\s+/).join(" "))?.note.id === note.id))
+      throw new Error("wat didn't see that command end well in your terminal");
+    if (countedTyped.has(c.id)) return null;
+    countedTyped.add(c.id);
+    return typedInGuide(note.id, c.cwd);
+  }
   const t = practiceTerminal();
   const entry = t && typeof entryId === "string" ? await findHistory(entryId) : null;
   const here = !!entry && inTerminal(entry, t!);
@@ -408,17 +566,24 @@ function askTrashAgain() {
 
 ipcMain.on("wat:hide", (e) => {
   if (win && e.sender === win.webContents) hide();
+  else if (e.sender === dockContents()) closeDock();
 });
 
 ipcMain.on("wat:stream", async (e, id: string, question: string | null) => {
-  if (!win || e.sender !== win.webContents) return;
+  let surface: Surface;
+  try {
+    surface = fromPanel(e);
+  } catch {
+    return;
+  }
+  const lastCli = surface === "dock" ? dockContext() : lastCliOf.float;
   const send = (ev: unknown) => !e.sender.isDestroyed() && e.sender.send(`wat:stream:${id}`, ev);
   const ctl = new AbortController();
   streams.set(id, ctl);
   try {
     const blank: CliContext = { historyId: null, cmd: null, exit: null, cwd: lastCli?.cwd ?? os.homedir(), output: null, outputSource: "none", tty: lastCli?.tty ?? null, tmuxPane: lastCli?.tmuxPane ?? null, term: lastCli?.term ?? null, at: new Date().toISOString() };
     const cli: CliContext = lastCli && !(question === null && lastCli.historyId && handled.has(lastCli.historyId)) ? lastCli : blank;
-    explaining = question === null && cli.exit ? cli.historyId : null;
+    explaining[surface] = question === null && cli.exit ? cli.historyId : null;
     reads.begin(id);
     // What the panel can draw at once (its first frame): the question and the command, redacted
     // exactly as the model gets them, before the git and project facts are read.
@@ -518,15 +683,16 @@ ipcMain.handle("wat:command:plan", (e, shell: unknown) => (fromPanel(e), command
 ipcMain.handle("wat:command:install", (e, shell: unknown, token: unknown, parts: unknown) => (fromPanel(e), installCommand(shell, token, parts)));
 
 /**
- * The installed app, opened by hand (not by `wat`, which passes --from-cli and wants the keys left
- * in the terminal): show the panel. The first time, on settings: who draws the screens, and
- * putting `wat` in your terminal.
+ * The installed app, opened by hand (not by `wat` from another terminal, which passes --from-cli
+ * and wants the keys left where they are): wat's terminal. The first time, with settings open
+ * beside it: who draws the screens, and putting `wat` in your other terminals.
  */
 function openedByHand() {
   const seen = path.join(WAT_HOME, "opened");
   if (fs.existsSync(seen)) return showByHand();
   replaceOffer = false; // the first time is Settings anyway
-  openSettings();
+  showTerminal();
+  openSettings("dock");
   try {
     writePrivate(seen, "");
   } catch {
@@ -539,6 +705,18 @@ else {
   app.on("second-instance", (_e, argv) => argv.includes("--from-cli") || showByHand());
   void app.whenReady().then(() => {
     if (process.platform === "darwin") app.dock?.hide();
+    // wat's terminal (terminal/window.ts). On macOS the app is in the Dock while that window is
+    // open, and a menu-bar app again once it is closed.
+    initTerminal({
+      dir: __dirname,
+      watHome: WAT_HOME,
+      onWindow: (open) => {
+        if (process.platform !== "darwin") return;
+        if (open) void app.dock?.show();
+        else app.dock?.hide();
+      },
+    });
+    app.on("activate", () => showByHand());
     createWindow();
     createTray();
     startBridge();
@@ -551,6 +729,7 @@ else {
       clearMarker(WAT_HOME);
       askTrashAgain();
     } else if (process.argv.includes("--show")) show();
+    else if (process.argv.includes("--terminal")) showByHand();
     else if (app.isPackaged && !process.argv.includes("--from-cli")) openedByHand();
     // The panel is already loading, hidden. Once it has, build what the first ask would otherwise
     // build on its critical path (~40 ms): the screen guard, and Node's fetch (loaded lazily on first
@@ -566,7 +745,7 @@ else {
     if (process.env.WAT_DEBUG_SHOT) setInterval(() => void win?.webContents.capturePage().then((img) => fs.writeFileSync(process.env.WAT_DEBUG_SHOT!, img.toPNG())), 2500);
   });
   app.on("window-all-closed", () => {
-    /* keep running in the background; the CLI and hotkey bring the panel back */
+    /* keep running in the background; the CLI, the tray and the hotkey bring wat back */
   });
   app.on("will-quit", () => {
     globalShortcut.unregisterAll();

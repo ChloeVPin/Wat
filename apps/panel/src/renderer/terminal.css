@@ -1,0 +1,33 @@
+/* wat's terminal: ink for the page, chalk for the text, the duck's yellow for the cursor only. */
+:root {
+  --term-bg: #141413;
+  --term-pen: #ff7a66;
+  --panel: 0px;
+}
+html, body { height: 100%; margin: 0; background: var(--term-bg); overflow: hidden; }
+#stage { position: fixed; inset: 0; background: var(--term-bg); }
+/* The panel's view covers the right-hand side when it is open (--panel, set by the main process):
+   the terminal ends where the panel begins. The left padding is the gutter a failed command is
+   marked in. */
+#terminal { position: absolute; inset: 0 var(--panel) 0 0; box-sizing: border-box; padding: 10px 4px 8px 16px; }
+#screen { width: 100%; height: 100%; }
+.xterm { height: 100%; }
+.xterm .xterm-viewport { background-color: transparent !important; overflow: hidden !important; }
+.xterm .xterm-viewport::-webkit-scrollbar { display: none; }
+/* The scrollbar: a thin chalk slider that fades when nothing scrolls, no arrows. */
+.xterm .xterm-scrollable-element > .scrollbar > .scra { display: none !important; }
+.xterm .xterm-scrollable-element > .scrollbar.vertical { width: 8px !important; }
+.xterm .xterm-scrollable-element > .scrollbar.vertical > .slider { width: 6px !important; left: 1px !important; border-radius: 3px; }
+/* A command that failed: a short stroke of red pen in the gutter beside its prompt. */
+.wat-failed { pointer-events: auto; }
+.wat-failed::before {
+  content: "";
+  position: absolute;
+  left: -11px;
+  top: 15%;
+  width: 3px;
+  height: 70%;
+  border-radius: 2px 3px 2px 3px;
+  background: var(--term-pen);
+}
+#gone { position: absolute; left: 16px; bottom: 12px; margin: 0; font: 13px/1.4 "JetBrains Mono Variable", ui-monospace, monospace; color: #8f8d85; }

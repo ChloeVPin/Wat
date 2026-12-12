@@ -193,3 +193,33 @@ describe.skipIf(!hasFfmpeg)("media", () => {
     expect((await listActions()).filter((a) => a.tool === "media_convert")).toHaveLength(4);
   });
 });
+
+describe("command_rerun in the host's own terminal", () => {
+  const typed: [string, string][] = [];
+  const own = {
+    find: (id: string) => (id === "t_abc_3" ? { cmd: "cd api && npm run dev" } : null),
+    send: async (id: string, command: string) => (typed.push([id, command]), { ok: true, method: "terminal" as const, message: "Typed into wat's terminal." }),
+  };
+
+  it("a command that terminal logged is typed back into it, exactly, and nowhere else", async () => {
+    const t = createGuardedNodeTools({ terminal: own, clipboard: () => { throw new Error("not the clipboard"); } });
+    expect(await t.command_rerun({ historyId: "t_abc_3" })).toMatchObject({ ok: true, method: "terminal", command: "cd api && npm run dev" });
+    expect(await t.command_rerun({ historyId: "t_abc_3", env: { PORT: "3001" } })).toMatchObject({ ok: true, command: "cd api && PORT=3001 npm run dev" });
+    expect(typed).toEqual([["t_abc_3", "cd api && npm run dev"], ["t_abc_3", "cd api && PORT=3001 npm run dev"]]);
+  });
+
+  it("the same rules as any rerun: no variables that load code, and an id it doesn't know is looked up in the history", async () => {
+    const t = createGuardedNodeTools({ terminal: own, clipboard: () => true });
+    const before = typed.length;
+    expect(await t.command_rerun({ historyId: "t_abc_3", env: { NODE_OPTIONS: "--require ./x.js" } })).toMatchObject({ ok: false });
+    expect(await t.command_rerun({ historyId: "t_other_1" })).toMatchObject({ ok: false, message: expect.stringMatching(/no longer in the history/) });
+    expect(typed.length).toBe(before);
+  });
+
+  it("a logged line that spans lines is refused, not typed", async () => {
+    const t = createNodeTools({ terminal: { ...own, find: () => ({ cmd: "echo a\necho b" }) } });
+    const before = typed.length;
+    expect(await t.command_rerun({ historyId: "t_abc_9" })).toMatchObject({ ok: false });
+    expect(typed.length).toBe(before);
+  });
+});

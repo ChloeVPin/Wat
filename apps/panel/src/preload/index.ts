@@ -3,6 +3,8 @@ import { contextBridge, ipcRenderer } from "electron";
 type StreamEvent = { type: string; [k: string]: unknown };
 
 contextBridge.exposeInMainWorld("wat", {
+  // The panel docked in wat's terminal window (src/main/terminal/window.ts), not the floating one.
+  docked: process.argv.includes("--wat-docked"),
   tool: (name: string, args: unknown, run?: string) => ipcRenderer.invoke("wat:tool", name, args, run),
   undo: {
     plan: () => ipcRenderer.invoke("wat:undo:plan"),

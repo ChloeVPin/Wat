@@ -51,6 +51,28 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
   `>> .gitignore`, `docker image rm`, the Trash) nor for ffmpeg. The field guide keeps `pledges`,
   `passed` (offers left alone, at most 3) and per command `typed` / `typedAt`; `wat forget` clears them
   with the rest.
+- **wat's own terminal: the panel can't reach the shell.** The terminal is a window of its own
+  page, the only one with a way to the pty (keys in, output out, the clipboard). The panel that
+  opens beside it is a separate page in a separate view, with the same bridge as the floating panel
+  and nothing else: no pty, no shell. A rerun is typed into the terminal by the main process, only
+  from a button you clicked, only the logged command the screen shows (the same guard as anywhere),
+  and only while the shell sits at a prompt: if something is running there, the button says so and
+  types nothing. A half-typed line is cleared first, never run.
+- **The terminal's log stays in memory.** For each command wat's terminal keeps the line, the folder,
+  the times, the exit code and the last lines of output (400 lines / 32 KB at most, colours stripped,
+  secrets redacted as it is stored; what a full-screen program drew is dropped). At most 200
+  commands, per window, gone when the window closes; nothing is written to disk but the window's
+  place and the last folder (`~/.wat/terminal.json`). The model sees one entry, cut down the same
+  way as any failure, when you type `wat`.
+- **The shell's marks can't be forged by a program's output.** The shell reports prompts and exit
+  codes with escape sequences (OSC 133, OSC 7) that carry a random number made for that window. The
+  integration script takes it out of the environment before the first prompt (your own rc files run
+  before that and could read it; no command you run afterwards can), so text a program prints, or
+  a file you `cat`, is never taken for a command or an exit code.
+- **Nothing is added to your rc files for it.** zsh gets a `ZDOTDIR` that sources your own files
+  and then wat's; bash an `--rcfile` that does the same; fish an `--init-command`. `wat` typed there
+  reaches the app over the same local bridge (127.0.0.1, bearer token) with the window's id; a `wat`
+  claiming a window whose tty isn't its own is answered as an ordinary one.
 - **Keys typed for the terminal never press a button** (below).
 
 ## Where each rule lives
@@ -68,6 +90,8 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 | ACP agents: no files, no terminal, every permission refused | `apps/panel/src/main/ai/acp.ts` |
 | The field guide: what is kept, written only after a clicked fix worked, set aside not deleted | `packages/tools/src/guide.ts`, `packages/tools/src/node/guide.ts` |
 | Your turn: what the hook's record means, which commands are offered, counted only on a re-checked exit 0 | `packages/tools/src/practice.ts`, `packages/tools/src/node/history.ts` (`seenSince`), `apps/panel/src/main/index.ts` (`wat:practice:*`) |
+| wat's terminal: marks and their nonce, the log (bounded, redacted, in memory), what the shell is started with | `apps/panel/src/main/terminal/` (`marks.ts`, `log.ts`, `shells.ts`, `session.ts`), `apps/panel/src/shell/` |
+| The panel beside the terminal is its own page without the pty; a rerun is typed only at a prompt | `apps/panel/src/main/terminal/window.ts`, `apps/panel/src/preload/term.ts`, `packages/tools/src/node/misc.ts` (`commandRerun`) |
 | Keys meant for the terminal never press a button | `packages/library/src/host/keys.ts` |
 | The hosted demo: body cap, one context shape, rate limits | `apps/web-demo/server/` |
 

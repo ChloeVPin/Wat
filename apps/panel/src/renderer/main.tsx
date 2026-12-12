@@ -17,8 +17,12 @@ type Bridge = SettingsBridge & {
   openFullDiskAccess?: () => Promise<{ ok: boolean; message: string }>;
   /** Your turn: what the shell hook saw in wat's terminal, and the field guide's pledges (src/main/index.ts) */
   practice?: PracticeHost;
+  /** this page is the panel docked in wat's terminal window */
+  docked?: boolean;
 };
 const bridge = (window as unknown as { wat: Bridge }).wat;
+// Docked beside the terminal, the panel is that window's right-hand side: square, edge to edge.
+if (bridge.docked) document.documentElement.classList.add("wat-docked");
 
 /** The settings half of the bridge (keys go in, never come back; see src/main/ai/README.md). */
 const settings: SettingsBridge = {
@@ -60,12 +64,13 @@ const ask: AskFn = ({ question }, signal) => {
 
 
 function Panel() {
-  const { current, depth, start, back, saveState } = useSessions(ask, { persist: true });
+  // (the floating panel comes back to its last screen; the docked one opens on what was just asked)
+  const { current, depth, start, back, saveState } = useSessions(ask, { persist: !bridge.docked });
   // (with the press each call is part of: the changes of one press are undone together)
   const tools = useMemo(() => Object.fromEntries(TOOL_NAMES.map((n) => [n, (args: Record<string, unknown>) => bridge.tool(n, args, currentChain())])), []);
   useEffect(() => bridge.onAsk(({ question }) => void start(question)), [start]);
   useEffect(() => bridge.onSettings?.(() => window.dispatchEvent(new CustomEvent("wat:settings"))), []);
-  return <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void start(q || null)} onBack={back} onHide={bridge.hide} onUndo={bridge.undo} onState={saveState} settings={settings} openFullDiskAccess={bridge.openFullDiskAccess} practice={bridge.practice} />;
+  return <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void start(q || null)} onBack={back} onHide={bridge.hide} onClose={bridge.docked ? bridge.hide : undefined} onUndo={bridge.undo} onState={saveState} settings={settings} openFullDiskAccess={bridge.openFullDiskAccess} practice={bridge.practice} />;
 }
 
 createRoot(document.getElementById("root")!).render(

@@ -747,6 +747,97 @@ const portOpen = (port) =>
       check(`opt-in: the real ${realAgent} agent answers and draws a screen in the app`, tried.ok && drawn.length >= 20, `${tried.message}${drawn ? `; screen: ${drawn.replace(/\s+/g, " ").slice(0, 80)}` : ""}`);
     }
 
+    // 6t. wat's own terminal (--terminal, as the installed app opens): a real bash through the pty
+    //     with its own rc, a failed command in the session's log with its exit code, and `wat`
+    //     typed there: the panel opens inside that window with the log as its context, the floating
+    //     panel stays away, and the rerun is typed into the terminal only after the second click.
+    await app.close().catch(() => {});
+    {
+      const tHome = path.join(tmp, "term-home");
+      const site = path.join(tHome, "code", "site");
+      fs.mkdirSync(site, { recursive: true });
+      lendKeychains(tHome);
+      fs.writeFileSync(path.join(tHome, ".bashrc"), "PS1='site$ '\nexport FROM_MY_RC=yes\n");
+      // (macOS starts a login shell, which reads the profile; as most do, it hands over to .bashrc)
+      fs.writeFileSync(path.join(tHome, ".bash_profile"), "[ -r ~/.bashrc ] && . ~/.bashrc\n");
+      const tPort = await freePort();
+      fs.writeFileSync(path.join(site, "package.json"), JSON.stringify({ name: "site", private: true }));
+      fs.writeFileSync(path.join(site, "serve.js"), `require("http").createServer((q, r) => r.end("site")).listen(process.env.PORT || ${tPort}, "127.0.0.1", () => console.log("site ready"));\n`);
+      const oldDir = path.join(tHome, "code", "old-docs");
+      fs.mkdirSync(oldDir, { recursive: true });
+      const holder = spawn("python3", ["-m", "http.server", String(tPort), "--bind", "127.0.0.1"], { cwd: oldDir, stdio: "ignore" });
+      for (let i = 0; i < 60 && !(await portOpen(tPort)); i++) await sleep(100);
+      const tWat = path.join(tmp, "term-wathome");
+      fs.mkdirSync(tWat, { recursive: true });
+      fs.writeFileSync(path.join(tWat, "terminal.json"), JSON.stringify({ bounds: { x: 40, y: 40, width: 720, height: 520 }, cwd: site }));
+      const tEnv = { ...env, HOME: tHome, XDG_DATA_HOME: path.join(tHome, ".local/share"), WAT_HOME: tWat, WAT_ROOTS: tHome, SHELL: "/bin/bash", WAT_NO_MOTION: "1", WAT_BASE_URL: `http://127.0.0.1:${mockPort}/v1`, WAT_API_KEY: "mock", WAT_MODEL: "mock" };
+      delete tEnv.TMUX; delete tEnv.TMUX_PANE;
+      app = await launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox", "--terminal"], env: tEnv });
+      try {
+        let term;
+        for (let i = 0; i < 150 && !term; i++) { term = app.windows().find((w) => w.url().endsWith("terminal.html")); if (!term) await sleep(100); }
+        if (!term) throw new Error("no terminal window");
+        await term.waitForFunction(() => document.documentElement.dataset.watReady === "1", null, { timeout: 15000 });
+        const state = () => app.evaluate(() => ({ sessions: globalThis.__watTerminal.sessions(), dock: globalThis.__watTerminal.dock() }));
+        const screen = () => term.evaluate(() => window.__watTerm.text());
+        const key = async (line) => { await term.locator(".xterm-helper-textarea").focus(); await term.keyboard.type(line, { delay: 4 }); await term.keyboard.press("Enter"); };
+        const wins = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ title: w.getTitle(), visible: w.isVisible(), top: w.isAlwaysOnTop(), width: w.getBounds().width })));
+        await key("echo rc=$FROM_MY_RC here=$PWD");
+        for (let i = 0; i < 50 && !/rc=yes/.test(await screen()); i++) await sleep(100);
+        const s0 = (await state()).sessions[0];
+        check("--terminal opens wat's terminal: the user's bash, its own rc, in the folder it was last in", s0?.kind === "bash" && (await screen()).includes(`rc=yes here=${site}`) && s0.cwd === site, `${s0?.kind} in ${s0?.cwd}`);
+        const serve = "node serve.js";
+        await key(serve);
+        let failed;
+        for (let i = 0; i < 100 && !failed; i++) { failed = (await state()).sessions[0].entries.find((e) => e.command === serve && e.exitCode !== null); if (!failed) await sleep(100); }
+        check("a failed command is in the session's log: command, folder, exit code, output", failed?.exitCode === 1 && failed.cwd === site && /EADDRINUSE/.test(failed.output) && failed.endedAt >= failed.startedAt, failed ? `exit ${failed.exitCode}, ${failed.output.split("\n").length} lines` : "not logged");
+        const before = await wins();
+        await key("wat");
+        for (let i = 0; i < 100 && !(await state()).dock.open; i++) await sleep(100);
+        let dock;
+        for (let i = 0; i < 50 && !dock; i++) {
+          for (const w of app.windows()) if (w.url().endsWith("index.html") && (await w.evaluate(() => !!window.wat?.docked).catch(() => false))) dock = w;
+          if (!dock) await sleep(100);
+        }
+        if (!dock) throw new Error("no docked panel page");
+        await dock.getByText(new RegExp(`Port ${tPort}`)).first().waitFor({ timeout: MODEL_WAIT }).catch(() => {});
+        for (let i = 0; i < 60 && !/old-docs/.test(await dock.evaluate(() => document.body.innerText)); i++) await sleep(100);
+        const drawn = await dock.evaluate(() => document.body.innerText);
+        const after = await wins();
+        const st = await state();
+        const grew = (after.find((w) => !w.top && w.visible)?.width ?? 0) - (before.find((w) => !w.top && w.visible)?.width ?? 0);
+        check("wat typed in the terminal opens the panel in that window, beside the terminal", /wat → panel/.test(await screen()) && st.dock.open && grew >= 340 && st.dock.bounds.x + st.dock.bounds.width === st.dock.content.width, `window +${grew} px, panel ${JSON.stringify(st.dock.bounds)}`);
+        check("the floating panel stays away", !after.some((w) => w.top && w.visible), JSON.stringify(after));
+        check("the screen is drawn from the terminal's log: the command, its exit code, who holds the port", drawn.includes("node serve.js") && /exit 1/.test(drawn) && new RegExp(`Port ${tPort}`).test(drawn) && drawn.includes("old-docs"), drawn.replace(/\s+/g, " ").slice(0, 120));
+        const reach = { dock: await dock.evaluate(() => ({ pty: "watTerm" in window, panel: "wat" in window })), term: await term.evaluate(() => ({ pty: "watTerm" in window, panel: "wat" in window })) };
+        check("the panel's page has no way to the pty, and the terminal's page none to the panel's tools", !reach.dock.pty && reach.dock.panel && reach.term.pty && !reach.term.panel, JSON.stringify(reach));
+        await sleep(1200);
+        await term.screenshot({ path: path.join(SHOTS, "electron-t1-terminal.png") }).catch(() => {});
+        await dock.screenshot({ path: path.join(SHOTS, "electron-t1-terminal-panel.png") }).catch(() => {});
+        // Stop it and rerun: the first click asks; nothing is stopped or typed until the second.
+        const ran = () => state().then((x) => x.sessions[0].entries.filter((e) => e.command === serve).length + (x.sessions[0].busy ? 1 : 0));
+        await dock.getByRole("button", { name: /Stop it/ }).first().click().catch(() => {});
+        const ask = dock.getByRole("button", { name: /^Stop old-docs\?/ });
+        const asked = await ask.innerText({ timeout: 3000 }).catch(() => "");
+        await sleep(600);
+        const live1 = holder.exitCode === null && holder.signalCode === null;
+        check("the fix asks first: nothing stopped, nothing typed into the terminal", /^Stop old-docs\?/.test(asked) && live1 && (await ran()) === 1, asked.replace(/\s+/g, " "));
+        await ask.click().catch(() => {});
+        let reran = false;
+        for (let i = 0; i < 80 && !reran; i++) { const x = (await state()).sessions[0]; reran = x.busy && /site ready/.test(await screen()); if (!reran) await sleep(100); }
+        check("the second click stops old-docs and types the rerun into wat's terminal, where it now serves", reran && holder.signalCode !== null && (await portOpen(tPort)), `old-docs ${holder.signalCode ?? "alive"}`);
+        await term.locator(".xterm-helper-textarea").focus();
+        await term.keyboard.press("Control+c");
+        await dock.locator("[data-wat-close]").click().catch(() => {});
+        for (let i = 0; i < 50 && (await state()).dock.open; i++) await sleep(100);
+        const closed = await wins();
+        check("the panel's close button puts it away and the window is the terminal's again", !(await state()).dock.open && closed.find((w) => !w.top && w.visible)?.width === before.find((w) => !w.top && w.visible)?.width, JSON.stringify(closed.map((w) => w.width)));
+      } finally {
+        holder.kill();
+        await app.close().catch(() => {});
+      }
+    }
+
     // 7. Control over the model: a scripted model answers with an unsafe screen (a Query that would
     //    kill a live process on render, an rm -rf button). The gate never lets those statements reach
     //    the renderer, the harness asks for one repair and shows the corrected screen; a model that
