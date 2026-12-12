@@ -3,6 +3,7 @@
  * against the demo machine. Used by the visual check (evals/visual.cjs), the flow checks
  * (evals/flows.cjs) and for design review.
  * The failure scenes have their own ids: missing-module, permission, push-rejected, docker, other.
+ * "how?" on copy buttons has gallery-only ids (not in __watGallery.ids): how-venv, how-sudo, how-pipe, how-list, how-unknown, how-none.
  *
  * Test switches (any page):
  *   &still                  every animation jumps to its last frame (html[data-still], styles.css)
@@ -19,7 +20,7 @@ import { EXAMPLES, Duck, Mascot, PortScene, NodeVersionScene, MissingModuleScene
 import { currentChain, PanelView, type Session } from "@wat/library/host";
 import { asksFirst, isMutation, TOOL_NAMES } from "@wat/tools/specs";
 import { createSim, type Sim } from "./sim";
-import { SCENARIOS, SCENE_EXAMPLES } from "./scenarios";
+import { HOW_EXAMPLES, SCENARIOS, SCENE_EXAMPLES } from "./scenarios";
 
 type Tools = Record<string, (args: Record<string, unknown>) => Promise<unknown>>;
 type Call = { tool: string; args: Record<string, unknown>; ok: boolean | null; error?: string; result?: unknown; at: number };
@@ -158,7 +159,7 @@ function Screen() {
   const id = q.get("id") ?? "port";
   const theme = (q.get("theme") as "light" | "dark") ?? "light";
   const cut = Number(q.get("cut") ?? "1"); // 0..1 fraction of the program, to inspect mid-stream states
-  const example = EXAMPLES.find((e) => e.id === id) ?? SCENE_EXAMPLES.find((e) => e.id === id) ?? EXAMPLES[0]!;
+  const example = EXAMPLES.find((e) => e.id === id) ?? SCENE_EXAMPLES.find((e) => e.id === id) ?? HOW_EXAMPLES.find((e) => e.id === id) ?? EXAMPLES[0]!;
   const sim = useMemo(() => {
     const s = createSim(undefined, currentChain);
     SCENARIOS.find((x) => x.id === id)?.setup(s);

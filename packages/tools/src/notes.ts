@@ -13,9 +13,15 @@
  * a button shows is the command its tool runs. A command that doesn't fit is never explained.
  *
  * In `also`, text in `backticks` is a command or a number, drawn in the mono font.
+ *
+ * A button that only copies or opens (clipboard_copy, open_url) changes nothing itself: what it
+ * shows is drawn from the shell notes instead (shell.ts), one note per command and flag, with the
+ * same rule: a word wat has no note on is never guessed.
  */
 
-export type PageId = "git" | "docker" | "node" | "ports" | "files" | "ffmpeg";
+import { COPIED_ASIDE, BLANK_ASIDE, JOINS, matchShell, splitShell, SUDO_ASIDE, TEXT_NOTES, textNote, type Join } from "./shell.ts";
+
+export type PageId = "git" | "docker" | "node" | "ports" | "files" | "ffmpeg" | "python" | "system" | "shell";
 
 export type Role = "program" | "verb" | "flag" | "value" | "op";
 
@@ -28,6 +34,9 @@ export type Part = {
   /** what would happen without it (or with the other spelling) */
   without?: string;
 };
+
+/** What the fold says under the drawing: a tool's note or a shell note alike. */
+export type Facts = { id: string; page: PageId; canon: string; reads: string; changes: string; undo: string; also?: string; more?: Part[] };
 
 export type Note = {
   /** stable id: "git.pull-rebase" */
@@ -297,21 +306,27 @@ export const YOURS = "your command, typed back as you ran it";
 /** VAR=value in front of a rerun (command_rerun's env). */
 export const SETTING = "a setting, for this one run only";
 export const SETTING_PORT = "the app picks its usual port";
-export const THEN = { text: "&&", says: "then, only if that worked" } as const;
 export const UNKNOWN = "wat has no notes on this one, so it won't guess.";
 
 /** The tools a button's change steps run that are not explained: they change nothing on disk. */
 const QUIET = new Set(["clipboard_copy", "open_url"]);
 
-export type DrawnPart = Part & { unknown?: boolean };
-export type Drawn = { parts: DrawnPart[]; note?: Note; yours?: boolean };
+/** `missing`: the one word in it wat has no note on (a flag), and `of` the command it belongs to. */
+export type DrawnPart = Part & { unknown?: boolean; missing?: string; of?: string };
+/** `join`: how it follows the segment before it (&&, ||, ;, |). */
+export type Drawn = { parts: DrawnPart[]; note?: Facts; yours?: boolean; join?: Join };
 export type Explained = {
   segments: Drawn[];
   /** the first segment wat has notes on: its facts are the ones shown */
-  note: Note | null;
+  note: Facts | null;
   /** notes: some of it is explained (a note, or the person's own command); none: nothing is */
   source: "notes" | "none";
+  /** true things about the button as a whole: it only copies, a sudo in it, a blank to fill in */
+  asides?: string[];
+  /** the program of the first part wat has no notes on: where "--help" is asked */
+  ask?: string;
 };
+export { JOINS, type Join };
 
 const fill = (text: string, groups: Record<string, string | undefined>) =>
   text.replace(/\{(\w+)\}/g, (_, k: string) => groups[k] ?? groups[`${k}2`] ?? `<${k}>`);
@@ -367,6 +382,8 @@ export const explainedTools = (tools: string[]): string[] => tools.filter((t) =>
  */
 export function explain(command: string, tools: string[]): Explained {
   const changes = explainedTools(tools);
+  // A button that only copies or opens: what it shows is drawn from the shell notes.
+  if (tools.length && !changes.length) return explainQuiet(command, tools);
   // A tool with no shell command at all (trash_paths): its facts, no drawing.
   const silent = changes.length === 1 ? notesFor(changes[0]!).find((n) => !n.parts.length) : undefined;
   if (silent) return { segments: [], note: silent, source: "notes" };
@@ -394,10 +411,58 @@ export function explain(command: string, tools: string[]): Explained {
   return { segments, note: first, source: "notes" };
 }
 
-/** The program a command runs, after any VAR=value in front: what `--help` is asked of. */
-export const programOf = (command: string): string => command.replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*/, "").split(/\s+/)[0] ?? "";
+/** The program a command runs, after any sudo and VAR=value in front: what `--help` is asked of. */
+export const programOf = (command: string): string => command.replace(/^(?:sudo\s+)?(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*/, "").split(/\s+/)[0] ?? "";
+
+const whole = (text: string): Drawn => ({ parts: [{ text, role: "program", says: "", unknown: true }] });
+
+/**
+ * A copy or open button's command, taken apart from the shell notes (shell.ts). Each segment is
+ * explained only when every word in it is in a note; one that isn't is drawn whole and says so,
+ * naming the flag when that is all that's missing.
+ */
+function explainQuiet(command: string, tools: string[]): Explained {
+  const text = command.trim();
+  if (tools.every((t) => t === "open_url")) {
+    const m = /^open (https?:\/\/\S+)$/.exec(text);
+    if (!m) return { segments: [whole(text)], note: null, source: "none", ask: programOf(text) };
+    const o = TEXT_NOTES.open;
+    return {
+      segments: [{ note: o, parts: [{ text: "open", role: "program", says: "wat hands it to your browser" }, { text: m[1]!, role: "value", says: "this address" }] }],
+      note: o, source: "notes",
+    };
+  }
+  const t = textNote(text);
+  if (t) return { segments: [{ note: t.note, parts: [t.part] }], note: t.note, source: "notes" };
+  const asides = [COPIED_ASIDE];
+  const split = splitShell(text);
+  if (!split) return { segments: [whole(text)], note: null, source: "none", asides, ask: programOf(text) };
+  let first: Facts | null = null;
+  let ask: string | undefined;
+  const blanks = new Set<string>();
+  let sudo = false;
+  const segments: Drawn[] = split.map(({ text: seg, join }) => {
+    const j = join ? { join } : {};
+    const hit = matchShell(seg);
+    if (hit && "note" in hit) {
+      first ??= hit.note;
+      hit.blanks.forEach((b) => blanks.add(b));
+      if (hit.parts[0]?.text === "sudo") sudo = true;
+      asides.push(...hit.none);
+      return { note: hit.note, parts: hit.parts, ...j };
+    }
+    ask ??= programOf(seg);
+    if (hit && hit.miss) return { parts: [{ text: seg, role: "program", says: "", unknown: true, missing: hit.miss, of: hit.of }], ...j };
+    return { ...whole(seg), ...j };
+  });
+  if (sudo) asides.push(SUDO_ASIDE);
+  blanks.forEach((b) => asides.push(BLANK_ASIDE(b)));
+  if (segments.every((s) => s.parts.every((p) => p.unknown)))
+    return { segments: segments.length === 1 ? [{ parts: segments[0]!.parts }] : [whole(text)], note: null, source: "none", asides, ask };
+  return { segments, note: first, source: "notes", asides, ...(ask ? { ask } : {}) };
+}
 
 /** A note's undo line as this machine says it: "Ctrl+Z" is "⌘Z" on macOS. */
-export const undoText = (note: Note, mac: boolean): string => (mac ? note.undo.replace("Ctrl+Z", "⌘Z") : note.undo);
+export const undoText = (note: Facts, mac: boolean): string => (mac ? note.undo.replace("Ctrl+Z", "⌘Z") : note.undo);
 
 export const noteById = (id: string): Note | undefined => NOTES.find((n) => n.id === id);

@@ -45,6 +45,37 @@ card = FixCard(".env.local is missing", "The dev server reads .env.local, and th
 fix = ActionButton("Copy: start from the example", "cp .env.example .env.local", @Run(copy), "primary", copy, null, "Copied, paste it in your terminal")`,
   },
 ];
+/* ---- "how?" on copy buttons, for the gallery only: one command each, from wat's shell notes ----
+ * (not few-shots, not demo scenarios: ?gallery&id=how-venv and so on, opened by evals/visual.cjs) */
+const copyCard = (id: string, label: string, last: ReturnType<typeof failed>, title: string, body: string, evidence: string, button: string, cmd: string, machine: Partial<typeof base> = {}): Example => ({
+  id, label, screen: "FixCard",
+  context: { ...base, ...machine, question: null, last, project: api, git: apiGit },
+  lang: `root = Screen([card])
+copy = Mutation("clipboard_copy", {text: ${JSON.stringify(cmd)}})
+card = FixCard(${JSON.stringify(title)}, ${JSON.stringify(body)}, [${JSON.stringify(evidence)}], null, null, [fix], "other")
+fix = ActionButton(${JSON.stringify(button)}, ${JSON.stringify(cmd)}, @Run(copy), "primary", copy, null, "Copied, paste it in your terminal")`,
+});
+const NO_FLASK = "Traceback (most recent call last):\n  File \"/Users/sam/code/api/app.py\", line 1, in <module>\n    from flask import Flask\nModuleNotFoundError: No module named 'flask'";
+export const HOW_EXAMPLES: Example[] = [
+  copyCard("how-venv", "python3 app.py → no flask", failed("h_1765301600000_k1", "python3 app.py", "/Users/sam/code/api", NO_FLASK),
+    "flask isn't installed", "This project has no virtual environment yet, so there's no flask for app.py to import.", "ModuleNotFoundError: No module named 'flask'",
+    "Copy the setup commands", "python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt"),
+  copyCard("how-sudo", "ffmpeg → command not found", failed("h_1765301700000_k2", "ffmpeg -i demo.mov demo.gif", "/home/sam/code/api", "zsh: command not found: ffmpeg"),
+    "ffmpeg isn't installed", "Your shell can't find ffmpeg. On Ubuntu, apt installs it, and that needs your password.", "zsh: command not found: ffmpeg",
+    "Copy the install command", "sudo apt install -y ffmpeg", { os: "Ubuntu 24.04", home: "/home/sam" }),
+  copyCard("how-pipe", "npm run dev → which node is running", failed("h_1765301800000_k3", "npm run dev", "/Users/sam/code/api", "Error: listen EADDRINUSE: address already in use :::3000"),
+    "Something else holds 3000", "Another node process is listening. List them to see which one.", "Error: listen EADDRINUSE: address already in use :::3000",
+    "Copy: list node processes", "ps aux | grep -i node"),
+  copyCard("how-unknown", "python3 fetch.py → no httpx", failed("h_1765301900000_k4", "python3 fetch.py", "/Users/sam/code/api", "ModuleNotFoundError: No module named 'httpx'"),
+    "httpx isn't installed", "fetch.py imports httpx, which this Python doesn't have.", "ModuleNotFoundError: No module named 'httpx'",
+    "Copy the pip command", "pip install --pre httpx"),
+  copyCard("how-list", "npm run dev → who listens on 3000", failed("h_1765302100000_k6", "npm run dev", "/Users/sam/code/api", "Error: listen EADDRINUSE: address already in use :::3000"),
+    "Something else holds 3000", "One process is listening on 3000. This asks the system which.", "Error: listen EADDRINUSE: address already in use :::3000",
+    "Copy: who listens on 3000", "lsof -iTCP:3000 -sTCP:LISTEN -n -P"),
+  copyCard("how-none", "aws s3 ls → no credentials", failed("h_1765302000000_k5", "aws s3 ls", "/Users/sam/code/api", "Unable to locate credentials. You can configure credentials by running \"aws configure\"."),
+    "aws can't find your credentials", "The AWS command line has no account to use. See which one it picks up.", "Unable to locate credentials.",
+    "Copy: check who you are", "aws sts get-caller-identity"),
+];
 const sceneExample = (id: string) => (EXAMPLES.find((e) => e.id === id) ?? SCENE_EXAMPLES.find((e) => e.id === id))!;
 /** A scenario that replays one of the failures above in the demo terminal. */
 const failure = (id: string, chip: string, shown: string, output: string): Scenario => ({

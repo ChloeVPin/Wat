@@ -11,7 +11,7 @@
  */
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { cn } from "cn";
-import { THEN, UNKNOWN, undoText, type Drawn, type Explained, type Note } from "@wat/tools/notes";
+import { JOINS, UNKNOWN, undoText, type Drawn, type Explained, type Facts, type Join } from "@wat/tools/notes";
 import { draw, InkBox, Sketch, Asterisk, type Drawable, HL, INK, SOFT } from "../ink/ink";
 import { useKeyboardInUse } from "../host/keys";
 import { MOD } from "../host/KeyLayer";
@@ -106,6 +106,8 @@ export function SegmentDrawing({ seg, delay = 0 }: { seg: Drawn; delay?: number 
   const tokenRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const labelRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [laid, setLaid] = useState<Laid | null>(null);
+  // Parts that don't fit on one line can't be drawn with arrows that stay readable: they become a list.
+  const [wrapped, setWrapped] = useState(false);
   const measure = () => {
     const el = box.current;
     if (!el) return;
@@ -117,6 +119,8 @@ export function SegmentDrawing({ seg, delay = 0 }: { seg: Drawn; delay?: number 
     };
     const next: Laid = { tokens: parts.map((_, i) => rect(tokenRefs.current[i] ?? null)), labels: parts.map((_, i) => rect(labelRefs.current[i] ?? null)), w: o.width, h: o.height };
     setLaid((was) => (was && JSON.stringify(was) === JSON.stringify(next) ? was : next));
+    const tops = next.tokens.filter((t) => t.w).map((t) => t.y);
+    if (tops.length > 1 && Math.max(...tops) - Math.min(...tops) > 8) setWrapped(true);
   };
   useLayoutEffect(measure);
   useEffect(() => {
@@ -182,13 +186,18 @@ export function SegmentDrawing({ seg, delay = 0 }: { seg: Drawn; delay?: number 
           className="wat-settle col-start-1 row-start-1 justify-self-start text-[14px] leading-[1.25] text-pretty"
           style={{ marginLeft: p.unknown ? 0 : Math.round(xs[k] ?? 0), animationDelay: `${delay + 260 + i * 140}ms`, maxWidth: p.unknown || ids.length === 1 ? "100%" : "47%" }}
         >
-          {p.unknown ? <span className="text-muted-foreground">{UNKNOWN}</span> : <span className="font-medium">{p.says}</span>}
+          {p.unknown ? (
+            <span className="text-muted-foreground">{p.missing ? <Words text={`wat's notes on \`${p.of}\` don't cover \`${p.missing}\`, so it won't guess.`} /> : UNKNOWN}</span>
+          ) : (
+            <span className="font-medium">{p.says}</span>
+          )}
           {p.without && <span className="block pt-0.5 text-[13px] text-muted-foreground"><span className="italic">without it:</span> {p.without}</span>}
         </div>
       );
     });
   };
   const animate = !STILL();
+  if (parts.length > 4 || wrapped) return <SegmentList seg={seg} delay={delay} />;
   return (
     <div ref={box} className="relative" data-how-segment="">
       {above.length > 0 && <div className="grid items-end pb-[22px]">{row(above)}</div>}
@@ -208,12 +217,34 @@ export function SegmentDrawing({ seg, delay = 0 }: { seg: Drawn; delay?: number 
   );
 }
 
-/** The && between two segments, said in words. */
-function Then() {
+/** A segment with more parts than fit on one line: each part beside what it means, in order. */
+function SegmentList({ seg, delay }: { seg: Drawn; delay: number }) {
   return (
-    <p className="flex items-baseline gap-2.5 py-3 pl-0.5" data-how-then="">
-      <span className="font-mono text-[16px] leading-6 font-semibold text-muted-foreground">{THEN.text}</span>
-      <span className="text-[14px] text-muted-foreground">{THEN.says}</span>
+    <ol className="flex flex-col gap-2.5" data-how-segment="" data-how-list="" aria-label={seg.parts.map((p) => p.text).join(" ")}>
+      {seg.parts.map((p, i) => (
+        <li key={i} className="wat-settle grid grid-cols-[minmax(4.5rem,42%)_1fr] items-baseline gap-x-3" style={{ animationDelay: `${delay + i * 90}ms` }}>
+          <code
+            className="justify-self-start font-mono text-[15px] leading-6 font-semibold [overflow-wrap:anywhere]"
+            style={p.role === "flag" ? { textDecorationLine: "underline", textDecorationColor: HL, textDecorationThickness: 5, textUnderlineOffset: 4, textDecorationSkipInk: "none" } : undefined}
+          >
+            {p.text}
+          </code>
+          <span className="text-[14px] leading-snug">
+            <span className="font-medium">{p.says}</span>
+            {p.without && <span className="block pt-0.5 text-[13px] text-muted-foreground"><span className="italic">without it:</span> {p.without}</span>}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** The join between two segments (&&, ||, ;, |), said in words. */
+function Then({ join = "&&" }: { join?: Join }) {
+  return (
+    <p className="flex items-baseline gap-2.5 py-3 pl-0.5" data-how-then={join}>
+      <span className="font-mono text-[16px] leading-6 font-semibold text-muted-foreground">{join}</span>
+      <span className="text-[14px] text-muted-foreground">{JOINS[join]}</span>
     </p>
   );
 }
@@ -233,29 +264,37 @@ function Pager({ at, of, onGo }: { at: number; of: number; onGo: (i: number) => 
 }
 
 /**
- * Every segment of a command, in order, joined by "&&: then, only if that worked". With three or
- * more segments wat has notes on, they are shown one at a time; the person's own command stays
- * under the last.
+ * Whether a command's steps are shown one at a time: three or more, or two with different notes
+ * (each page then has its own facts).
  */
-export function CommandDrawing({ x, page: startPage = 0 }: { x: Explained; page?: number }) {
+export function isPaged(x: Explained): boolean {
+  const noted = x.segments.filter((s) => !s.yours);
+  return noted.length >= 3 || (noted.length === 2 && noted[0]!.note?.id !== noted[1]!.note?.id);
+}
+
+/**
+ * Every segment of a command, in order, each joined to the one before by what its join says
+ * ("&&: then, only if that worked"). Paged (isPaged), one at a time with its join above it; the
+ * person's own command stays under the last.
+ */
+export function CommandDrawing({ x, page, onPage }: { x: Explained; page: number; onPage: (i: number) => void }) {
   const noted = x.segments.filter((s) => !s.yours);
   const yours = x.segments.filter((s) => s.yours);
-  const paged = noted.length >= 3;
-  const [page, setPage] = useState(Math.min(startPage, Math.max(0, noted.length - 1)));
+  const paged = isPaged(x);
   const shown = paged ? [noted[page]!] : noted;
   const last = !paged || page >= noted.length - 1;
   return (
     <div>
-      {paged && <Pager at={page} of={noted.length} onGo={setPage} />}
+      {paged && <Pager at={page} of={noted.length} onGo={onPage} />}
       {shown.map((s, i) => (
         <div key={`${page}.${i}`}>
-          {i > 0 && <Then />}
+          {(i > 0 || (paged && page > 0)) && <Then join={s.join} />}
           <SegmentDrawing seg={s} delay={i * 420} />
         </div>
       ))}
       {last && yours.map((s, i) => (
         <div key={`y${i}`}>
-          {(shown.length > 0 || i > 0) && <Then />}
+          {(shown.length > 0 || i > 0) && <Then join={s.join} />}
           <SegmentDrawing seg={s} delay={(shown.length + i) * 420} />
         </div>
       ))}
@@ -270,7 +309,7 @@ function Words({ text }: { text: string }) {
   return <>{text.split("`").map((t, i) => (i % 2 ? <code key={i} className="font-mono text-[12.5px] whitespace-nowrap text-foreground">{t}</code> : t))}</>;
 }
 
-export function NoteFacts({ note, more }: { note: Note; more?: boolean }) {
+export function NoteFacts({ note, more }: { note: Facts; more?: boolean }) {
   const rows: [string, string][] = [["reads", note.reads], ["changes", note.changes], ["undo", undoText(note, MOD === "⌘").replace(/Ctrl\+Z|⌘Z/, "`$&`")]];
   return (
     <div className="flex flex-col gap-2.5">
@@ -308,9 +347,14 @@ export function NoteFacts({ note, more }: { note: Note; more?: boolean }) {
  * What "how?" opens. From wat's notes: the drawing and its facts. Outside them (`source` none): the
  * command whole, that wat won't guess, and where to ask. `loading`: the pid is still being read.
  */
-export function HowFold({ id, x, program, loading, more: startMore, page }: { id?: string; x: Explained; program: string; loading?: boolean; more?: boolean; page?: number }) {
+export function HowFold({ id, x, program, loading, more: startMore, page: startPage = 0 }: { id?: string; x: Explained; program: string; loading?: boolean; more?: boolean; page?: number }) {
   const [more, setMore] = useState(!!startMore);
+  const noted = x.segments.filter((s) => !s.yours);
+  const [page, setPage] = useState(Math.min(startPage, Math.max(0, noted.length - 1)));
   const silent = x.source === "notes" && !x.segments.length;
+  // The facts are the shown step's, when steps are shown one at a time.
+  const facts = isPaged(x) ? (noted[page]?.note ?? null) : x.note;
+  const ask = x.source === "none" ? (x.ask ?? program) : x.ask;
   return (
     <div className="wat-unfold" id={id} data-wat-howfold={silent ? "facts" : x.source}>
       <div>
@@ -318,23 +362,30 @@ export function HowFold({ id, x, program, loading, more: startMore, page }: { id
           {silent ? (
             <p className="text-[14px] leading-snug text-muted-foreground">No shell command: wat asks the system to move them.</p>
           ) : (
-            <CommandDrawing x={x} page={page} />
+            <CommandDrawing x={x} page={page} onPage={setPage} />
           )}
           {loading && <p className="text-[14px] text-muted-foreground">The pid isn't known yet: wat is still looking at the port.</p>}
-          {x.note && (
+          {facts && (
             <div className={cn(!silent && "border-t border-dashed border-ink-soft/40 pt-3")}>
-              <NoteFacts note={x.note} more={more} />
-              {x.note.more && !more && (
+              <NoteFacts note={facts} more={more} />
+              {facts.more && !more && (
                 <button type="button" className="mt-2.5 text-[14px] text-muted-foreground underline decoration-ink-soft/60 underline-offset-4" onClick={() => setMore(true)} data-how-more-link="">
-                  {x.note.more.length} more parts
+                  {facts.more.length} more parts
                 </button>
               )}
             </div>
           )}
-          {x.source === "none" && program && (
-            <p className="border-t border-dashed border-ink-soft/40 pt-3 text-[14px] leading-snug text-muted-foreground">
-              Ask it yourself: <code className="font-mono text-[12.5px] whitespace-nowrap text-foreground">{program} --help</code>
-            </p>
+          {(!!x.asides?.length || !!ask) && (
+            <div className="flex flex-col gap-1.5 border-t border-dashed border-ink-soft/40 pt-3 text-[14px] leading-snug text-muted-foreground" data-how-asides="">
+              {x.asides?.map((a) => (
+                <p key={a}><Words text={a} /></p>
+              ))}
+              {ask && (
+                <p>
+                  Ask it yourself: <code className="font-mono text-[12.5px] whitespace-nowrap text-foreground">{ask} --help</code>
+                </p>
+              )}
+            </div>
           )}
         </InkBox>
       </div>

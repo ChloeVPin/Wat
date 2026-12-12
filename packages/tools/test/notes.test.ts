@@ -102,6 +102,37 @@ describe("the notes", () => {
   });
 });
 
+/** Every tool note: its command as the tool runs it, and the parts drawn with the slots filled. */
+const TOOL_CASES: Record<string, [tool: string, cmd: string, parts: string[]]> = {
+  "ports.kill": ["process_kill", "kill 48211", ["kill", "48211"]],
+  "git.pull-rebase": ["git_pull_rebase", "git pull --rebase", ["git", "pull", "--rebase"]],
+  "git.push": ["git_push", "git push", ["git", "push"]],
+  "git.reset-soft": ["git_undo_commit", "git reset --soft HEAD~1", ["git reset", "--soft", "HEAD~1"]],
+  "git.reset-mixed": ["git_undo_commit", "git reset HEAD~1", ["git reset", "HEAD~1"]],
+  "git.amend": ["git_undo_commit", 'git commit --amend -m "Fix typo"', ["git commit", "--amend", '-m "Fix typo"']],
+  "git.revert": ["git_revert", "git revert --no-edit 9f2c1ab", ["git revert", "--no-edit", "9f2c1ab"]],
+  "git.rm-cached": ["git_untrack", "git rm --cached .env", ["git rm", "--cached", ".env"]],
+  "git.ignore": ["gitignore_add", "echo .env >> .gitignore", ["echo .env", ">>", ".gitignore"]],
+  "git.branch-d": ["git_delete_branches", "git branch -d old-a old-b", ["git branch", "-d", "old-a old-b"]],
+  "git.push-delete": ["git_delete_branches", "git push origin --delete old-a", ["git push", "origin", "--delete old-a"]],
+  "node.add": ["package_add", "yarn add --dev dotenv", ["yarn", "add --dev", "dotenv"]],
+  "docker.start-mac": ["docker_start", "open -a Docker", ["open", "-a", "Docker"]],
+  "docker.start-linux": ["docker_start", "systemctl --user start docker.service", ["systemctl", "--user", "start docker.service"]],
+  "docker.image-rm": ["docker_remove", "docker image rm 3f1c2a", ["docker image", "rm", "3f1c2a"]],
+  "files.chmod": ["chmod_exec", "chmod u+x scripts/deploy.sh", ["chmod", "u+x", "scripts/deploy.sh"]],
+  "files.trash": ["trash_paths", "", []],
+  "ffmpeg.gif": ["media_convert", "ffmpeg -n -i demo.mov -filter_complex [0:v]fps=12,scale='min(480,iw)':-1:flags=lanczos,split[a][b] -loop 0 demo.gif", ["ffmpeg", "-i demo.mov", "fps=12,scale='min(480", "demo.gif"]],
+};
+
+describe("every tool note, with its slots", () => {
+  it("has a case", () => expect(Object.keys(TOOL_CASES).sort()).toEqual(NOTES.map((n) => n.id).sort()));
+  it.each(Object.entries(TOOL_CASES))("%s", (id, [tool, cmd, parts]) => {
+    const x = explain(cmd, [tool]);
+    expect(x.note?.id).toBe(id);
+    expect(x.segments.flatMap((s) => s.parts.map((p) => p.text))).toEqual(parts);
+  });
+});
+
 describe("explain: a button's command, taken apart", () => {
   it("one tool, one segment: the note's parts, slots filled from the command", () => {
     const x = explain("kill 48211", ["process_kill"]);
@@ -132,13 +163,18 @@ describe("explain: a button's command, taken apart", () => {
     expect(explain("NODE_ENV=test npm test", ["command_rerun"]).segments[0]!.parts[0]!.without).toBeUndefined();
   });
 
-  it("copies and opened URLs aren't explained: outside the notes, the command whole and no guess", () => {
+  it("copies and opened URLs are read with the shell notes (shell.test.ts), never a tool's", () => {
     const x = explain("nvm install 22 && nvm use 22 && npm install", ["clipboard_copy"]);
-    expect(x.source).toBe("none");
-    expect(x.segments).toEqual([{ parts: [{ text: "nvm install 22 && nvm use 22 && npm install", role: "program", says: "", unknown: true }] }]);
+    expect(x.source).toBe("notes");
+    expect(x.segments.map((s) => s.note?.id)).toEqual(["shell.nvm-install", "shell.nvm-use", "shell.npm-install-all"]);
     expect(programOf("nvm install 22 && nvm use 22")).toBe("nvm");
     expect(programOf("PORT=3001 npm run dev")).toBe("npm");
-    expect(explain("open http://localhost:3000", ["open_url"]).source).toBe("none");
+    expect(programOf("sudo apt install ffmpeg")).toBe("apt");
+    expect(explain("open http://localhost:3000", ["open_url"]).note?.id).toBe("shell.open-url");
+    // Outside the notes, still the command whole and no guess.
+    expect(explain("aws sts get-caller-identity", ["clipboard_copy"])).toMatchObject({ source: "none", ask: "aws", segments: [{ parts: [{ text: "aws sts get-caller-identity", unknown: true }] }] });
+    // No tools known at all: nothing is explained.
+    expect(explain("npm install", []).source).toBe("none");
   });
 
   it("a command that isn't what its tool runs is not explained", () => {

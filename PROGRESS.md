@@ -1,5 +1,29 @@
 # Progress
 
+## Dec 12, 2026: "how?" on copy and open buttons
+
+"how?" now draws the commands wat only copies or opens, from 90 hand-written shell notes in
+`@wat/tools/shell` (nvm, fnm, volta, corepack, npm, pnpm, yarn, bun, npx, node, pip and venv,
+brew, apt, lsof, ps, kill, pkill, git, docker and compose, chmod, cp, mkdir, ls, du, find, grep,
+cat, tail, cd, export, clear, which, and a file run by its path). Each flag was checked against the
+program's `--help`, man page or documentation (nvm, fnm, volta and Homebrew from their docs; they
+aren't installed here). The rules: a segment is drawn only when every word in it is in a note; a
+flag outside them leaves that step drawn whole, naming the flag (`wat's notes on pip install
+don't cover --pre`), with `<program> --help` to ask. `&&`, `||`, `;` and `|` each say how the next
+step follows; `sudo`, `VAR=value`, `2>&1` and `<blanks>` are parts of their own, and a fold that
+holds `sudo` says wat never runs it. Steps with different notes are shown one at a time, each with
+its own reads, changes and undo. More than four parts become a list instead of arrows.
+
+### Measured results
+
+- **Coverage on the two live eval runs** (96 action buttons): no notes on 43 before, 2 after
+  (both `aws sts get-caller-identity`, which isn't installed here to check).
+- **Tests:** a match, a near miss and slot filling for each of the 90 shell notes and 18 tool
+  notes; a coverage test that every button in the examples and every fixture command is fully
+  explained (`code .` is listed as outside the notes, with the reason).
+- **Visual:** 12 new "how?" baselines (nvm, venv, sudo, pipe, list, unknown flag; light and dark),
+  and the no-notes state now shows a command outside the notes. Tool-run folds are unchanged.
+
 ## Dec 12, 2026: "how?" draws each action button's command
 
 Every action button shows the exact command it runs. "how?" (or `h` on the focused button) opens
