@@ -105,7 +105,27 @@ async function planRun(page, confirm) {
   await page.waitForFunction(([i, w]) => document.querySelectorAll("main [data-current] [data-wat-plan] li[data-step]")[i]?.getAttribute("data-step") !== w, [at, was], { timeout: 10_000 });
 }
 const planSkip = (page) => panel(page).locator("[data-wat-plan] [data-wat-skip]").click();
+// "How wat knows" on (its footer button), and a part pinned by a click on the layer over the screen.
+// When a read was made and what it brought back (a time the demo machine makes up) change from one
+// run to the next, so those two lines are hidden; everything else is drawn as it is.
+async function knowsOn(page) {
+  await page.addStyleTag({ content: "[data-wat-receipt-when],[data-wat-receipt-back]{visibility:hidden!important}" });
+  await page.locator("[data-wat-knows-toggle]").click();
+  await panel(page).locator("[data-wat-knows-list]").waitFor({ timeout: 5000 });
+}
+async function knowsPin(page, part) {
+  await knowsOn(page);
+  const box = await part.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await panel(page).locator("[data-wat-knows-card]").waitFor({ timeout: 5000 });
+  // (away from the screen, so no hover outline is drawn over the pinned one)
+  await page.mouse.move(1, 1);
+}
 const ACTS = {
+  "knows-list": (page) => knowsOn(page),
+  "knows-read": (page) => knowsPin(page, panel(page).getByText("old-landing", { exact: true }).first()),
+  "knows-written": (page) => knowsPin(page, panel(page).locator("h1").first()),
   // a plan, one step at a time (light, dark): copy, ask, how, result, failed, skipped, done, keys, undo
   "plan-copied": (page) => planRun(page),
   "plan-confirm": async (page) => {
@@ -233,6 +253,9 @@ const ACTED = [
   ["undo.group-ask", "env"],
   ["undo.how", "port"],
   ["keys", "port"],
+  ["knows.list", "port"],
+  ["knows.read", "port"],
+  ["knows.written", "port"],
   ["how.open", "push-rejected"],
   ["how.chain", "port"],
   ["how.docker", "docker"],

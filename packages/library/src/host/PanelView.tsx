@@ -22,6 +22,7 @@ import { acts, focusOn, keyboardInUse, lastInputWasKey, NAV_KEYS, pressByKey, re
 import { AskField, bumpLoop, KeyLayer, KeySheet } from "./KeyLayer";
 import { UndoScreen, useUndo, type UndoBridge } from "./UndoScreen";
 import { GuardScreen, useGuard, type GuardBridge } from "./GuardScreen";
+import { Receipts, type Origin } from "./Receipts";
 
 export type PanelProps = {
   session: Session | null;
@@ -63,9 +64,12 @@ export type PanelProps = {
   onRunThis?: () => void;
   /** A screen of the host's own on top of the one showing (run this, a share card): Esc and the back arrow close it. */
   top?: TopScreen | null;
+  /** What "How wat knows" calls the machine a screen read: "this machine", or "the demo machine" (the web demo's reads are made up). */
+  machine?: string;
 };
 /** `id` changes when the screen becomes another one (the keys wait again); `label` is what the header calls it. */
 export type TopScreen = { id: string; label: string; node: ReactNode; onClose: () => void };
+const NO_REFRESH: Record<string, number> = {};
 
 /** `fixed`: a fix on the screen worked, so the exit code is history, struck through in pencil. */
 function Trigger({ session, fixed }: { session: Session | null; fixed: boolean }) {
@@ -802,6 +806,23 @@ export function PanelView(p: PanelProps) {
   const asked = session?.id.replace(/r$/, "");
   useEffect(() => setShowSent(false), [asked]);
 
+  // "How wat knows" (w): the screen shows where each part of it came from. A new screen puts it away.
+  const [knows, setKnows] = useState(false);
+  useEffect(() => setKnows(false), [session?.id]);
+  // Each screen's Query refresh intervals (their 4th argument, when it is a number), for its receipts.
+  const refreshSeen = useRef<Record<string, Record<string, number>>>({});
+  const [refreshOf, setRefreshOf] = useState<Record<string, Record<string, number>>>({});
+  const parsedFor = (id: string) => (r: { queryStatements?: readonly { statementId: string; refreshAST: unknown }[] } | null) => {
+    const every: Record<string, number> = {};
+    for (const q of r?.queryStatements ?? []) {
+      const a = q.refreshAST as { k?: string; v?: unknown } | null;
+      if (a?.k === "Num" && typeof a.v === "number" && a.v > 0) every[q.statementId] = a.v;
+    }
+    if (JSON.stringify(refreshSeen.current[id] ?? {}) === JSON.stringify(every)) return;
+    refreshSeen.current = { ...refreshSeen.current, [id]: every };
+    setRefreshOf(refreshSeen.current);
+  };
+
   // Settings sit on top of the screen, which stays mounted underneath and comes back as it was.
   // A new screen arriving (wat typed in a terminal) takes over from them.
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -1169,6 +1190,23 @@ export function PanelView(p: PanelProps) {
         openAsk();
         return;
       }
+      // w: "How wat knows", on or off. It only reads; the screen's own buttons wait until it is off.
+      if (e.key === "w") {
+        if (over || !session?.lang || session.streaming) return;
+        e.preventDefault();
+        if (!e.repeat) setKnows((v) => !v);
+        return;
+      }
+      // While wat shows its work the screen is looked at, not used: no key presses anything on it
+      // (a focused button outside it, like the footer's, still takes Enter and Space).
+      if (knows && !over) {
+        const at = e.target instanceof Element ? e.target : null;
+        const free = !!at && (!!at.closest("[data-wat-knows-ui]") || (!screenEl?.contains(at) && (at.tagName === "BUTTON" || at.tagName === "A")));
+        if (/^[1-9hst]$/.test(e.key) || ((e.key === "Enter" || e.key === " ") && !free)) {
+          e.preventDefault();
+          return;
+        }
+      }
       // h: "how?" of the focused button, or of the yellow one when focus is on no button. It only
       // opens wat's notes on the command (it changes nothing), so it is never held back.
       if (e.key === "h") {
@@ -1358,7 +1396,19 @@ export function PanelView(p: PanelProps) {
           if (event.type === "continue_conversation" && event.humanFriendlyMessage) p.onAsk(event.humanFriendlyMessage);
           else if (event.type === "open_url") void p.toolProvider.open_url?.({ url: String(event.params.url ?? "") }).catch(() => setToast("wat only opens localhost links."));
         }}
-      />}</ReadScope>}
+        onParseResult={parsedFor(s.id)}
+      >
+        {/* the screen as react-lang draws it, then "How wat knows" over it and under it (Receipts.tsx) */}
+        <Renderer.DefaultContent />
+        <Receipts
+          on={knows && !over && s.id === session?.id && !s.streaming}
+          onOff={() => setKnows(false)}
+          origin={(s.revised === "fallback" ? "fallback" : s.source ?? "live") as Origin}
+          refresh={refreshOf[s.id] ?? NO_REFRESH}
+          machine={p.machine}
+          onSent={s.context ? () => setShowSent(true) : undefined}
+        />
+      </Renderer>}</ReadScope>}
       </ShareHost.Provider>
       </MachineHome.Provider>
       </MachineOS.Provider>
@@ -1540,6 +1590,11 @@ export function PanelView(p: PanelProps) {
         {session?.context && (
           <button type="button" className="shrink-0 rounded-md px-2 py-1 text-muted-foreground decoration-current/40 underline-offset-4 transition-colors hover:text-foreground hover:underline aria-expanded:text-foreground" aria-expanded={showSent} aria-controls="wat-sent" onClick={() => setShowSent((v) => !v)}>
             {showSent ? "Hide what wat sent" : "What wat sent"}
+          </button>
+        )}
+        {session?.lang && !session.streaming && (
+          <button type="button" className="shrink-0 rounded-md px-2 py-1 text-muted-foreground decoration-current/40 underline-offset-4 transition-colors hover:text-foreground hover:underline aria-pressed:text-foreground aria-pressed:underline" aria-pressed={knows} onClick={() => setKnows((v) => !v)} title="Where each part of this screen came from  W" aria-keyshortcuts="W" data-wat-knows-ui="" data-wat-knows-toggle="">
+            How wat knows
           </button>
         )}
         {p.onUndo && undoable && (

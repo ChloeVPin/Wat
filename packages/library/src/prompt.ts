@@ -9,7 +9,7 @@ import { z } from "zod/v4";
 import { watLibrary } from "./library";
 import { EXAMPLES } from "./examples";
 import { userMessage } from "./context";
-import { createGuard, type Guard } from "./guard";
+import { createGuard, REFRESHABLE, type Guard } from "./guard";
 
 const PREAMBLE = `You are wat. A developer just typed \`wat\` in their terminal, right after something went wrong or with a short question. You answer with ONE screen, written in openui-lang, that fixes the situation. Never prose, never a greeting, nothing outside components.
 
@@ -31,6 +31,7 @@ One statement per line: \`name = Expression\`.
 
 ## Live data and actions
 - \`name = Query("tool", {args}, {default}, refreshSeconds?)\` reads the machine when the screen shows, and again when a $variable in its args changes. The default is a small object of the result's shape, like {ports: []}. Read tools only.
+- refreshSeconds (3 to 10) only for ${REFRESHABLE.join(", ")}, when what the screen shows can change while it is open (a server stopped in another tab, a port freed): the screen then changes by itself. Leave it out for every other read.
 - \`name = Mutation("tool", {args})\` changes the machine, and only when a button's action runs it. Its args are read at click time. Pass the Mutation as the button's \`result\` so the button shows progress, success or the error.
 - Actions (props typed ActionExpression): @Run(mutation) runs it, @Run(query) reads it again, Action([@Run(a), @Run(b), @Run(q)]) runs steps in order and stops at the first mutation that fails, @ToAssistant("question") asks wat that question next.
 - Query and Mutation are always statements of their own, never inside another call. No other functions exist besides the data helpers @Count, @First, @Last, @Sum, @Min, @Max, @Round, @Filter and @Sort, which screens rarely need: pass whole Query results.`;

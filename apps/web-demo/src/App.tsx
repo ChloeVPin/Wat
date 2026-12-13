@@ -753,6 +753,7 @@ export function App() {
                   session={current}
                   depth={depth}
                   toolProvider={tools}
+                  machine="the demo machine"
                   theme={theme}
                   onAsk={(q) => runWat(q || null, watTab.current)}
                   onBack={back}

@@ -1361,6 +1361,134 @@ async function runPortFix(side, g) {
   await side.locator("[data-phase=confirm] button").first().click();
   return side.locator("[data-wat-afterfix]").waitFor({ timeout: 10_000 }).then(() => true, () => false);
 }
+/* Your git, drawn: the pull the drawing offers asks first, naming what it does, runs one change,
+ * and the drawing is read again (origin's commits in, yours on top). */
+flow("graph: Pull, then put your 2 on top", [["graph", "Pull, then put your 2 on top"]], async (t, g) => {
+  const API_REPO = "/Users/sam/code/api";
+  t.eq((await g.machine())?.repos?.[API_REPO]?.incoming?.length, 3, "origin has 3 commits you don't");
+  const reads = (await g.calls("git_graph")).length;
+  const h = await g.run("Pull, then put your 2 on top");
+  await pressFix(t, g, h, ["Pull the 3 new commits from origin/main and put your 2 on top?"]);
+  await g.waitPhase(h, "done");
+  const muts = await g.mutations();
+  t.eq(muts.map((c) => c.tool), ["git_pull_rebase"], "one change: the pull");
+  t.has(muts[0]?.args, { repo: API_REPO }, "in api");
+  t.eq((await g.machine())?.repos?.[API_REPO]?.incoming?.length, 0, "origin's commits are in");
+  t.ok((await g.calls("git_graph")).length > reads, "the drawing is read again after");
+  t.ok(/Caught up with origin/.test(await g.text()), "the button says it caught up");
+});
+
+/* wat if: the safer version is only copied, never run, and what is copied is what the screen shows. */
+flow("whatif-force: Copy the safe version", [["whatif-force", "Copy the safe version"]], async (t, g) => {
+  const shown = ((await g.screen.locator("[data-wat-if-safe]").innerText().catch(() => "")) ?? "").replace(/\s+/g, " ");
+  t.ok(/Safer:/.test(shown), `a safer version is offered (${shown.slice(0, 120)})`);
+  const h = await g.run("Copy the safe version");
+  await g.press(h);
+  await g.waitPhase(h, "done");
+  const muts = await g.mutations();
+  t.eq(muts.map((c) => c.tool), ["clipboard_copy"], "only a copy: nothing is pushed");
+  t.eq((await g.calls("git_push")).length, 0, "no push ran");
+  const copied = String(muts[0]?.args?.text ?? "");
+  t.ok(/git push --force-with-lease/.test(copied), `the lease version is copied (${copied})`);
+  t.eq((await g.machine())?.clipboard, copied, "the clipboard holds it");
+});
+
+/* How wat knows: every part of a screen says where it came from. On the demo page: w turns it on,
+ * a click on who holds the port pins its read (the call, when, every 3 s by itself, what came
+ * back, Read again), the title is the model's words, the screen's buttons can't be pressed meanwhile,
+ * and Esc puts the receipt away, then the mode. */
+flow("knows: w, a read pinned, Read again, the model's words, nothing pressed, Esc twice", [], async (t, g) => {
+  const back = g.page.url();
+  const origin = new URL(back).origin;
+  try {
+    await g.page.setViewportSize({ width: 1280, height: 900 });
+    const side = await demoWat(g, origin);
+    await side.locator("h1").first().click();
+    await g.page.waitForSelector("[data-wat-keys=live]", { timeout: 5000 }).catch(() => {});
+    await g.page.waitForTimeout(700);
+    await g.page.keyboard.press("w");
+    const list = side.locator("[data-wat-knows-list]");
+    t.ok(await list.waitFor({ timeout: 4000 }).then(() => true, () => false), "w shows How wat knows");
+    t.eq(await g.page.locator("#demo-side [data-wat-knows-toggle]").getAttribute("aria-pressed"), "true", "the footer button says it is on");
+    t.ok(/owner = port_owner\(port: 3000\)/.test(await list.innerText()), "the list names the screen's read, as the program calls it");
+    const pin = async (part) => {
+      const b = await part.boundingBox();
+      await g.page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await g.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+      const card = side.locator("[data-wat-knows-card]");
+      await card.waitFor({ timeout: 4000 }).catch(() => {});
+      return card;
+    };
+    // who holds the port: its read
+    let card = await pin(side.getByText("old-landing", { exact: true }).first());
+    let said = (await card.innerText().catch(() => "")).replace(/\s+/g, " ");
+    t.ok(/owner = port_owner\(port: 3000\)/.test(said), `pinned: the read that found it (${said.slice(0, 160)})`);
+    t.ok(/Read on the demo machine (just now|\d+ s ago), in \d+ ms\./.test(said), "when, and how long it took");
+    t.ok(/It reads again every 3 s by itself/.test(said), "that it reads again by itself");
+    t.ok(/came back: port: 3000, free: false, pid: 48211/.test(said), "what came back");
+    t.ok(await side.locator('[data-wat-knows-outline="pinned"]').count(), "the part is outlined in ink");
+    const before = await card.locator("[data-wat-receipt-when]").innerText();
+    await card.locator("[data-wat-reread]").click();
+    t.ok(await g.page.waitForFunction(() => /just now/.test(document.querySelector("#demo-side [data-wat-knows-card] [data-wat-receipt-when]")?.textContent ?? ""), null, { timeout: 4000 }).then(() => true, () => false), `Read again reads it again (was: ${before})`);
+    // the title: no read, the model's words (a recording here)
+    await g.page.keyboard.press("Escape");
+    card = await pin(side.locator("h1").first());
+    said = (await card.innerText().catch(() => "")).replace(/\s+/g, " ");
+    t.ok(/“Port 3000 is taken”/.test(said) && /The model wrote these words once, for this recording\. Nothing was read for them\./.test(said), `the title is the model's words (${said.slice(0, 160)})`);
+    // the button's command reads the port's owner: the program's own line says how
+    await g.page.keyboard.press("Escape");
+    card = await pin(side.getByRole("button", { name: /^Stop it and rerun/ }).first());
+    said = (await card.innerText().catch(() => "")).replace(/\s+/g, " ");
+    t.ok(/command: "kill " \+ owner\.pid \+ " && npm run dev"/.test(said), `the fix's command, as the program works it out (${said.slice(0, 200)})`);
+    t.ok(!(await side.locator("[data-phase=confirm]").count()), "a click while wat shows its work presses nothing");
+    // keys press nothing on the screen meanwhile
+    await g.page.keyboard.press("Escape");
+    await g.page.keyboard.press("1");
+    await g.page.keyboard.press("Enter");
+    await g.page.waitForTimeout(400);
+    t.ok(!(await side.locator("[data-phase=confirm]").count()), "1 and Enter press nothing either");
+    t.ok(/old-landing/.test(await side.innerText()), "and old-landing still holds the port");
+    t.ok(!(await side.locator("[data-wat-knows-card]").count()) && (await list.count()) > 0, "Esc put the receipt away, the mode stays");
+    await g.page.keyboard.press("Escape");
+    t.ok(await list.waitFor({ state: "detached", timeout: 3000 }).then(() => true, () => false), "the next Esc ends it");
+    t.ok(!(await side.locator("[data-wat-knows-layer]").count()), "and the screen can be used again");
+    t.eq(await g.page.locator("#demo-side [data-wat-knows-toggle]").getAttribute("aria-pressed"), "false", "the footer button says so");
+  } finally {
+    await g.page.setViewportSize({ width: 468, height: 880 });
+    await g.page.goto(back);
+    await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
+  }
+});
+
+/* A screen that reads again by itself: the port's server stopped in the terminal, not from the
+ * card. The drawing finds the port free with no click, the card says so instead of the old problem
+ * (wat didn't stop it), and offers only the rerun; that runs it, and the card follows. */
+flow("port: stopped outside wat: the card says the port is free and offers only the rerun", [], async (t, g) => {
+  const back = g.page.url();
+  const origin = new URL(back).origin;
+  try {
+    await g.page.setViewportSize({ width: 1280, height: 900 });
+    const side = await demoWat(g, origin);
+    await g.page.waitForTimeout(600);
+    await typeInTerminal(g, "kill 48211");
+    t.ok(await side.getByText("Port 3000 is free", { exact: true }).waitFor({ timeout: 6000 }).then(() => true, () => false), "the drawing finds the port free, with no click");
+    t.ok(await side.locator("[data-wat-freed]").waitFor({ timeout: 6000 }).then(() => true, () => false), "the title moves on from the problem");
+    t.eq((await side.locator("h1").first().innerText()).trim(), "Port 3000 is free now", "Port 3000 is free now");
+    t.ok(/old-landing stopped, and not from here\./.test(await side.innerText()), "it says who stopped, and that wat didn't");
+    const rest = side.locator("[data-wat-freed-rest] button").first();
+    t.eq((await rest.innerText().catch(() => "")).replace(/\s+/g, " ").trim(), "Rerun npm run dev", "what is left of the fix: the rerun");
+    t.ok(!(await side.getByRole("button", { name: /^Stop it and rerun/ }).isVisible().catch(() => false)), "the stop is put away: there is nothing to stop");
+    await rest.click();
+    t.ok(await side.getByText(/^Running on :3000/).first().waitFor({ timeout: 8000 }).then(() => true, () => false), "the rerun comes up on the port");
+    const now = (await side.innerText()).replace(/\s+/g, " ");
+    t.ok(!/Stopped old-landing/.test(now), "and wat doesn't say it stopped old-landing");
+  } finally {
+    await g.page.setViewportSize({ width: 468, height: 880 });
+    await g.page.goto(back);
+    await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
+  }
+});
+
 flow("port: Your turn: offer, left alone, taken; the card; a wrong pid, then the right one typed and stamped", [], async (t, g) => {
   const back = g.page.url();
   const origin = new URL(back).origin;
@@ -2447,8 +2575,9 @@ flow("demo: on a phone the terminal is on top and the panel is a sheet under it;
           const labels = await g.screen.locator("button.isolate, button[aria-label^='Open localhost']").evaluateAll((els) =>
             els.filter((e) => e.offsetParent !== null).map((e) => e.getAttribute("aria-label") || e.textContent.replace("↵", "").trim()),
           );
-          // (the field guide only reads: its pages have entries to unfold, no action buttons)
-          const reading = (await g.screen.locator("[data-wat-guide]").count()) > 0;
+          // (the field guide only reads: its pages have entries to unfold, no action buttons; so does a
+          // `wat if` with nothing safer to offer)
+          const reading = (await g.screen.locator("[data-wat-guide]").count()) > 0 || ((await g.screen.locator("[data-wat-if]").count()) > 0 && !(await g.screen.locator("[data-wat-if-safe]").count()));
           await g.close();
           seen += new Set(labels).size;
           if (!labels.length && !reading) missing.push(`${id}: no action buttons found at all (has the markup changed?)`);

@@ -194,15 +194,15 @@ export const Fact = defineComponent({
     code: z.boolean().optional(),
     tone: z.enum(["plain", "bad", "good"]).optional(),
   }),
-  component: ({ props }) => {
+  component: ({ props, bindSource }) => {
     const tone = oneOf(props.tone, ["plain", "bad", "good"] as const, "plain");
     // A path reads from home (~) and, when long, loses its middle; hovering shows it whole.
     const value = str(props.value);
     const shown = tidyPath(value, useContext(MachineHome));
     return (
       <div className="flex items-baseline justify-between gap-4 border-b border-dashed border-ink-soft/40 py-1.5 text-[15px] last:border-b-0">
-        <span className="shrink-0 text-muted-foreground">{str(props.label)}</span>
-        <span className={cn("min-w-0 text-right font-medium [overflow-wrap:anywhere]", bool(props.code) && "font-mono text-[13px]", tone === "bad" && "text-destructive", tone === "good" && "text-ok")} title={shown !== value ? value : undefined}>{shown}</span>
+        <span className="shrink-0 text-muted-foreground" {...bindSource?.("label")}>{str(props.label)}</span>
+        <span className={cn("min-w-0 text-right font-medium [overflow-wrap:anywhere]", bool(props.code) && "font-mono text-[13px]", tone === "bad" && "text-destructive", tone === "good" && "text-ok")} title={shown !== value ? value : undefined} {...bindSource?.("value")}>{shown}</span>
       </div>
     );
   },

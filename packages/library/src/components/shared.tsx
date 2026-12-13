@@ -107,12 +107,30 @@ export function watchTools(tools: Tools, isMutation: (name: string) => boolean):
  * so "back" never shows a frame of the empty default. */
 export type ReadOf = { inFlight: number; calls: number; done: number; error: string };
 export type ReadsSnapshot = { inFlight: number; started: number; byTool: Record<string, ReadOf> };
-export type Reads = { subscribe: (fn: () => void) => () => void; get: () => ReadsSnapshot; begin: (tool: string) => void; end: (tool: string, error: string) => void };
+/** One read a screen made: which tool, with what, when it went out (ms since the epoch), how long it took. */
+export type ReadEntry = { n: number; tool: string; args: Record<string, unknown>; key: string; at: number; ms: number | null; error: string };
+export type Reads = {
+  subscribe: (fn: () => void) => () => void;
+  get: () => ReadsSnapshot;
+  begin: (tool: string, args?: Record<string, unknown>) => number;
+  end: (tool: string, error: string, n?: number) => void;
+  /** The screen's reads so far, oldest first (the last 200): what "How wat knows" shows. */
+  log: () => readonly ReadEntry[];
+};
 const NO_READS: ReadsSnapshot = { inFlight: 0, started: 0, byTool: {} };
+
+/** The same arguments give the same key, whatever order their fields were written in. */
+export function argsKey(v: unknown): string {
+  const norm = (x: unknown): unknown =>
+    Array.isArray(x) ? x.map(norm) : x && typeof x === "object" ? Object.fromEntries(Object.keys(x as object).sort().map((k) => [k, norm((x as Record<string, unknown>)[k])])) : x;
+  return JSON.stringify(norm(v ?? {})) ?? "";
+}
 
 export function createReads(): Reads {
   let snap = NO_READS;
   const listeners = new Set<() => void>();
+  let entries: ReadEntry[] = [];
+  let next = 0;
   const change = (tool: string, f: (r: ReadOf) => ReadOf, inFlight: number, started: number) => {
     const was = snap.byTool[tool] ?? { inFlight: 0, calls: 0, done: 0, error: "" };
     snap = { inFlight: snap.inFlight + inFlight, started: snap.started + started, byTool: { ...snap.byTool, [tool]: f(was) } };
@@ -121,8 +139,17 @@ export function createReads(): Reads {
   return {
     subscribe: (fn) => (listeners.add(fn), () => void listeners.delete(fn)),
     get: () => snap,
-    begin: (tool) => change(tool, (r) => ({ ...r, inFlight: r.inFlight + 1, calls: r.calls + 1 }), 1, 1),
-    end: (tool, error) => change(tool, (r) => ({ ...r, inFlight: r.inFlight - 1, done: r.done + 1, error }), -1, 0),
+    begin: (tool, args = {}) => {
+      const n = ++next;
+      entries = [...entries.slice(-199), { n, tool, args, key: argsKey(args), at: Date.now(), ms: null, error: "" }];
+      change(tool, (r) => ({ ...r, inFlight: r.inFlight + 1, calls: r.calls + 1 }), 1, 1);
+      return n;
+    },
+    end: (tool, error, n) => {
+      if (n !== undefined) entries = entries.map((e) => (e.n === n ? { ...e, ms: Date.now() - e.at, error } : e));
+      change(tool, (r) => ({ ...r, inFlight: r.inFlight - 1, done: r.done + 1, error }), -1, 0);
+    },
+    log: () => entries,
   };
 }
 
@@ -137,7 +164,7 @@ export function countReads(tools: Tools, reads: Reads, isMutation: (name: string
       isMutation(name)
         ? fn
         : async (args: Record<string, unknown>) => {
-            reads.begin(name);
+            const n = reads.begin(name, args);
             let error = "";
             try {
               return await fn(args);
@@ -147,7 +174,7 @@ export function countReads(tools: Tools, reads: Reads, isMutation: (name: string
             } finally {
               // After the Renderer has stored the answer (it does so in microtasks after this
               // promise settles), so a screen never sees "back" with the data still missing.
-              setTimeout(() => reads.end(name, error), 0);
+              setTimeout(() => reads.end(name, error, n), 0);
             }
           },
     ]),

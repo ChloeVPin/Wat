@@ -5,7 +5,7 @@ import { bool, nodes, num, obj, str, strs, type Node } from "../util";
 import { InkBox, InkPlaceholder } from "../ink/ink";
 import { PenCircle } from "../ink/ink";
 import { DockerScene, MissingModuleScene, NodeVersionScene, OtherScene, PermissionScene, PushRejectedScene, SCENES, type SceneKind } from "../ink/art";
-import { ActionTools, LookUp, RunOutcome, type Outcome, Check, Lede, onToolEvent, Page, setMood, ShareHost, Skeleton, stepTools, Title } from "./shared";
+import { ActionTools, LookUp, restOf, RunButton, RunOutcome, type Outcome, Check, Lede, onToolEvent, Page, setMood, ShareHost, Skeleton, stepTools, Title } from "./shared";
 import { ActionButton, Fact, LeadAction, Notice, PortHolder, PortOwner, shareCommand, type Holder } from "./basics";
 import { AfterFix, useMetByFix } from "./FieldGuide";
 import { PracticeSlot } from "./YourTurn";
@@ -416,7 +416,7 @@ export const FixCard = defineComponent({
     actions: z.array(ActionButton.ref).optional().describe("1-3 fixes; exactly one primary, listed first"),
     scene: z.enum(SCENES).optional().describe("which drawing; leave it out to let the evidence decide"),
   }),
-  component: ({ props, renderNode }) => {
+  component: ({ props, renderNode, bindSource }) => {
     const streaming = useIsStreaming();
     const title = str(props.title);
     const cause = str(props.cause);
@@ -516,6 +516,27 @@ export const FixCard = defineComponent({
     const share = useContext(ShareHost);
     const [reran, setReran] = useState<Rerun | null>(null);
     const ownerPort = num(facts.find((f) => f.typeName === "PortOwner")?.props.port) || num(owner.port);
+    // Freed outside wat: the port came free with nothing pressed on this card (its server was
+    // stopped in another terminal, or quit), read by the port's own Query reading again. The problem
+    // as written is no longer true, so the card says what is: the port is free, and the first fix
+    // without its stop (the rerun) is what is left to offer. It waits a moment first, so a fix of the
+    // card's own (its stop reports when its chain ends) or one typed for Your turn is heard first.
+    // (a stop or a rerun from this screen is never "outside": its event comes as the stop ends, before
+    // the read that finds the port free; a copy or a look changed nothing)
+    const ownChange = useRef(false);
+    useEffect(() => onToolEvent((e) => void ((e.tool === "process_kill" || e.tool === "command_rerun") && (ownChange.current = true))), []);
+    const pressedNothing = !outcome || (outcome.phase === "done" && !outcome.changed);
+    const freeNow = pressedNothing && !ownChange.current && !streaming && holder.current.pid > 0 && bool(owner.free) && ownerPort > 0;
+    const [freedSeen, setFreedSeen] = useState(false);
+    useEffect(() => {
+      if (!freeNow) return;
+      const t = setTimeout(() => !ownChange.current && setFreedSeen(true), 1200);
+      return () => clearTimeout(t);
+    }, [freeNow]);
+    // (someone new on the port before anything was pressed: the problem again, with its fixes)
+    const freed = freedSeen && (bool(owner.free) || !!acted);
+    const firstFix = fixes[0];
+    const rest = freed && firstFix && runsTool(firstFix, "process_kill") ? restOf(firstFix.props.action, [{ tool: "process_kill", ok: true, message: "" }], str(firstFix.props.command), judge?.tool) : null;
     useEffect(() => {
       const r = lastRerun.current;
       // (heard during this fix's own run: the button reports right after its last step)
@@ -553,8 +574,9 @@ export const FixCard = defineComponent({
     const box = useEasedHeight<HTMLDivElement>(`${!!up}${!!failedAgain}`);
     // A typed rerun that wat hasn't seen end keeps the problem as the title, and every fix in reach.
     const waiting = typedOnly && !worked && !failedAgain;
-    const doneTitle = str(acted?.props.doneLabel) || "Fixed";
-    const stopped = holder.current.moved && holder.current.name && holder.current.name !== up?.project ? holder.current.name : "";
+    const doneTitle = freed ? "Rerunning" : str(acted?.props.doneLabel) || "Fixed";
+    // (wat says it stopped what held the port only when it did)
+    const stopped = !freed && holder.current.moved && holder.current.name && holder.current.name !== up?.project ? holder.current.name : "";
     return (
       <RunOutcome.Provider value={report}>
       <Page data-tone={worked ? "ok" : "bad"}>
@@ -612,22 +634,30 @@ export const FixCard = defineComponent({
             </>
           ) : halted ? (
             <Title key="halted">It stopped part way</Title>
+          ) : freed ? (
+            <Title key="freed" className="motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_both]" data-wat-freed="">
+              Port {ownerPort} is free now
+            </Title>
           ) : (
-            <Title key="problem">{title || <Skeleton w="60%" h={22} />}</Title>
+            <Title key="problem" {...(title ? bindSource?.("title") : undefined)}>{title || <Skeleton w="60%" h={22} />}</Title>
           )}
           {/* What the fix did, said once from a region that was there before it (the title stays a
               heading; the button that said it folds away with the problem). */}
           <p role="status" className="sr-only">{worked ? (typedOnly ? "It ran without errors" : byHand?.rest ? "Typed by hand" : doneTitle) : failedAgain ? "Still failing" : ""}</p>
-          {cause && !quiet ? (
+          {freed && !worked ? (
+            <Lede className="pt-1.5 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_120ms_both]" role="status" aria-live="polite">
+              {holder.current.name || `Process ${holder.current.pid}`} stopped, and not from here. Nothing is listening on port {ownerPort} now.
+            </Lede>
+          ) : cause && !quiet ? (
             <Fold gone={!!worked || !!halted || !!failedAgain}>
-              <Lede className="pt-1.5">{cause}</Lede>
+              <Lede className="pt-1.5" {...bindSource?.("cause")}>{cause}</Lede>
             </Fold>
           ) : streaming && !quiet ? (
             <Skeleton w="90%" className="mt-2.5" />
           ) : null}
           {evidence.length > 0 && (
             <Fold gone={!!worked || !!halted || !!failedAgain}>
-              <pre className="pt-4 font-mono text-xs leading-[22px] whitespace-pre-wrap text-balance [overflow-wrap:anywhere] text-muted-foreground" aria-label="Relevant output">
+              <pre className="pt-4 font-mono text-xs leading-[22px] whitespace-pre-wrap text-balance [overflow-wrap:anywhere] text-muted-foreground" aria-label="Relevant output" {...bindSource?.("evidence")}>
                 {evidence.map((line, i) => (
                   <span key={i}>
                     <Highlighted line={tidy(line)} mark={tidy(str(props.mark))} />
@@ -674,7 +704,7 @@ export const FixCard = defineComponent({
         {fixes.length > 0 ? (
           // A rerun that failed again leaves the fixes for the same problem in reach (a typed rerun
           // changed nothing else); after a change that ran, the problem they were for is gone.
-          <Fold gone={!!worked || (!!failedAgain && !typedOnly)}>
+          <Fold gone={!!worked || (!!failedAgain && !typedOnly) || freed}>
             <PortHolder.Provider value={live}>
               <div className="flex flex-col gap-3">
                 {fixes.map((a, i) =>
@@ -692,6 +722,15 @@ export const FixCard = defineComponent({
         ) : streaming ? (
           <InkPlaceholder className="h-12 w-full" />
         ) : null}
+        {freed && rest && firstFix && (
+          // What is left of the first fix now that its stop is moot: as its own button, under the
+          // same rules (a click runs it). It reports as that fix, so the card follows the rerun.
+          <Fold gone={!!worked}>
+            <div data-wat-rest="" data-wat-freed-rest="">
+              <RunButton label={rest.label} command={rest.command} action={rest.action} kind="primary" primaryKey reportAs={str(firstFix.props.label)} doneLabel="Rerunning" />
+            </div>
+          </Fold>
+        )}
         {worked && byHand ? (
           <AfterFix key={`${byHand.id}.hand`} id={byHand.id} typed={byHand.ran} />
         ) : (
@@ -705,7 +744,7 @@ export const FixCard = defineComponent({
             <button
               type="button"
               className="text-muted-foreground underline decoration-ink-soft/60 underline-offset-4 hover:text-foreground"
-              onClick={() => share({ kind: byHand ? "typed" : "fixed", problem: title, error: evidence[0] ? tidy(evidence[0]) : "", fixed: typedOnly ? "It ran without errors" : byHand ? "Typed by hand, exit 0" : outcome?.told || doneTitle, command: byHand?.ran || shareCommand(str(worked.props.command), outcome?.stopped || holder.current.pid) })}
+              onClick={() => share({ kind: byHand ? "typed" : "fixed", problem: title, error: evidence[0] ? tidy(evidence[0]) : "", fixed: typedOnly ? "It ran without errors" : byHand ? "Typed by hand, exit 0" : outcome?.told || doneTitle, command: byHand?.ran || (freed && rest?.command) || shareCommand(str(worked.props.command), outcome?.stopped || holder.current.pid) })}
               data-wat-share-open=""
             >
               share card

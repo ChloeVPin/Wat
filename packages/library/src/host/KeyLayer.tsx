@@ -163,6 +163,7 @@ export function KeySheet({ hasUndo, terminal }: { hasUndo: boolean; terminal?: b
     [k("s"), "skip a plan's step"],
     [k("t"), "type it yourself next time"],
     [k("g"), "your field guide"],
+    [k("w"), "where each part came from"],
     [k("Esc"), "cancel, not now, close"],
   ];
   const anywhere: Line[] = [

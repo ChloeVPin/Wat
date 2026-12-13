@@ -297,7 +297,7 @@ media = MediaPanel(probe, $w, $fps, $from, $to, @Run(convert), convert, 10000000
     },
     lang: `root = Screen([map])
 $pid = 0
-ports = Query("ports_list", {}, {ports: []})
+ports = Query("ports_list", {}, {ports: []}, 5)
 stop = Mutation("process_kill", {pid: $pid})
 map = PortMap(ports, $pid, Action([@Run(stop), @Run(ports)]), stop)`,
   },

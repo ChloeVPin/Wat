@@ -19,6 +19,16 @@ import type { WatContext } from "./context";
 import { cleanLang } from "./model";
 
 export const GUARD_CHECKS = ["parse", "screen", "tools", "safety"] as const;
+
+/**
+ * The reads a screen may repeat by itself (a Query's 4th argument, in seconds): quick ones whose
+ * answer changes while the screen is open, so a server stopped in another tab redraws its card.
+ * Everything else reads once (and again on a button's @Run): a folder size or a disk scan every
+ * few seconds would cost the machine for nothing.
+ */
+export const REFRESHABLE = ["port_owner", "ports_list", "process_top", "process_info", "git_status"] as const;
+/** The shortest re-read interval a screen may ask for, in seconds. */
+export const MIN_REFRESH = 2;
 export type GuardCheck = (typeof GUARD_CHECKS)[number];
 export type CheckResult = { ok: boolean; problems: string[] };
 
@@ -508,6 +518,15 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
     };
     for (const q of result?.queryStatements ?? []) record("Query", q.statementId, q.toolAST, q.argsAST);
     for (const m of result?.mutationStatements ?? []) record("Mutation", m.statementId, m.toolAST, m.argsAST);
+    // A Query read again by itself: a number of seconds, not too often, and only a quick read.
+    for (const q of result?.queryStatements ?? []) {
+      const every = q.refreshAST;
+      if (!every || (every.k === "Num" && every.v === 0)) continue;
+      const tool = q.toolAST?.k === "Str" ? q.toolAST.v : null;
+      if (every.k !== "Num" || !(every.v >= MIN_REFRESH)) fail("tools", `Query ${q.statementId}: its refresh must be a number of seconds, ${MIN_REFRESH} or more`);
+      else if (tool && !(REFRESHABLE as readonly string[]).includes(tool))
+        fail("tools", `Query ${q.statementId}: ${tool} is too slow to read again every ${every.v} s by itself; only ${REFRESHABLE.join(", ")} refresh (leave the 4th argument out)`);
+    }
     const mutationIds = new Set((result?.mutationStatements ?? []).map((m) => m.statementId));
     const queryIds = new Set((result?.queryStatements ?? []).map((q) => q.statementId));
 

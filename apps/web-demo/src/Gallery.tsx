@@ -246,7 +246,7 @@ function Screen() {
     // (not an aside: the panel's own header and main are the page's landmarks)
     <div className="demo demo--gallery" data-theme={theme}>
       <div className="demo-panel is-open">
-        <PanelView session={session} depth={1} toolProvider={tools} theme={theme} onAsk={onAsk} onBack={onBack} onUndo={sim.undo} practice={practice} />
+        <PanelView session={session} depth={1} toolProvider={tools} theme={theme} onAsk={onAsk} onBack={onBack} onUndo={sim.undo} practice={practice} machine="the demo machine" />
       </div>
     </div>
   );
