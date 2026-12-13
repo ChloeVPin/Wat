@@ -14,6 +14,7 @@ import { chmodExec, dockerStart, packageAdd } from "./fixes.ts";
 import {
   commitsSince, gitBranches, gitDeleteBranches, gitDiscardLast, gitignoreAdd, gitLog, gitPullRebase, gitPush, gitRevert, gitStatus, gitUndoCommit, gitUntrack, reposScan,
 } from "./git.ts";
+import { gitGraph } from "./gitgraph.ts";
 import { lastContext } from "./history.ts";
 import type { Copy, SendResult } from "./terminal.ts";
 import { inverseOf, type Inverse } from "./inverse.ts";
@@ -69,6 +70,7 @@ export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
     process_info: (a) => processInfo(a.pid, home()),
     git_log: (a) => gitLog(a, home()),
     git_status: (a) => gitStatus(a, home()),
+    git_graph: (a) => gitGraph(a, home()),
     git_branches: (a) => gitBranches(a, home()),
     repos_scan: (a) => reposScan(a, home()),
     disk_junk: (a) => diskJunk(a, home()),

@@ -59,6 +59,39 @@ export const Branch = z.object({
 });
 export type Branch = z.infer<typeof Branch>;
 
+export const GraphRef = z.object({
+  name: z.string().describe("main, origin/main, v1.2 or \"wat backup\""),
+  kind: z.enum(["branch", "remote", "tag", "backup"]),
+  sha: z.string(),
+  at: iso.optional().describe("when a wat backup was made"),
+  upstream: z.string().optional().describe("a branch's upstream (origin/main), when it has one"),
+});
+export const GraphCommit = z.object({
+  sha: z.string(), short: z.string(), subject: z.string(), author: z.string(), at: iso,
+  parents: z.array(z.string()).describe("full shas, first parent first; a merge has two or more"),
+  onRemote: z.boolean().describe("a remote-tracking branch holds it: origin had it at the last fetch"),
+  mine: z.boolean().describe("authored by this clone's user.email"),
+  files: z.number().describe("files it changed"),
+});
+export const GitGraphOut = z.object({
+  repo: z.string(), repoName: z.string(),
+  branch: z.string().describe("empty when HEAD is detached"),
+  head: z.string().describe("the commit HEAD is on; empty in a repo with no commits"),
+  upstream: z.string().describe("empty when the branch has no upstream"),
+  ahead: z.number(), behind: z.number(),
+  commits: z.array(GraphCommit).describe("newest first, children before parents"),
+  refs: z.array(GraphRef),
+  more: z.boolean().describe("history goes on below the oldest commit shown"),
+  work: z.object({
+    staged: z.number(), unstaged: z.number(), untracked: z.number(),
+    changed: z.number().describe("tracked files with any uncommitted change, each counted once"),
+    files: z.array(z.string()).describe("the first few changed file names"),
+  }),
+  stashes: z.number(),
+  operation: z.string().describe("merge, rebase, cherry-pick, revert or bisect when one is half done; empty otherwise"),
+  fetchedAt: z.string().describe("ISO time of the last fetch; empty when never"),
+});
+
 export const JunkKind = z.enum([
   "node_modules", "next", "dist", "build", "target", "venv", "derived-data",
   "docker", "brew-cache", "pnpm-store", "other",
@@ -207,6 +240,11 @@ export const TOOLS = {
       repo: z.string(), branch: z.string(), upstream: z.string(), ahead: z.number(), behind: z.number(),
       staged: z.array(z.string()), unstaged: z.array(z.string()), untracked: z.array(z.string()), clean: z.boolean(),
     }),
+  }),
+  git_graph: def({
+    description: "A repo's history for drawing: the commits around HEAD (newest first, with parents), the branch, remote, tag and wat backup names on them, what origin had at the last fetch, and how much is uncommitted. Read-only, never fetches.",
+    input: z.object({ repo: z.string().describe("absolute repo path"), n: z.number().int().min(2).max(40).default(14) }),
+    output: GitGraphOut,
   }),
   git_branches: def({
     description: "Local branches across repos with merged/stale status.",

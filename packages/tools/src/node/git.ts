@@ -56,13 +56,13 @@ export async function isClean(repo: string, includeUntracked = false): Promise<b
   return r.ok && out(r) === "";
 }
 
-async function gitDir(repo: string): Promise<string> {
+export async function gitDir(repo: string): Promise<string> {
   const r = await git(repo, ["rev-parse", "--absolute-git-dir"], { readonly: true });
   return r.ok ? out(r) : path.join(repo, ".git");
 }
 
 /** A merge, rebase, cherry-pick, revert or bisect is in progress. */
-async function operationInProgress(repo: string): Promise<string | null> {
+export async function operationInProgress(repo: string): Promise<string | null> {
   const dir = await gitDir(repo);
   const marks: Array<[string, string]> = [
     ["MERGE_HEAD", "merge"], ["rebase-merge", "rebase"], ["rebase-apply", "rebase"],

@@ -13,6 +13,7 @@
     "./practice": "./src/practice.ts",
     "./risk": "./src/risk.ts",
     "./risk-view": "./src/risk-view.ts",
+    "./gitgraph": "./src/gitgraph.ts",
     "./claude-hook": "./src/claude-hook.ts",
     "./services": "./src/services.ts",
     "./runthis": "./src/runthis.ts",

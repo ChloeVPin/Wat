@@ -27,7 +27,7 @@ describe("createNodeTools", () => {
     write(path.join(repo, "node_modules/x/index.js"), "x");
     const g = createGuardedNodeTools();
     const calls: Array<[keyof typeof TOOLS, Record<string, unknown>]> = [
-      ["last_context", {}], ["ports_list", {}], ["process_top", {}], ["git_log", { repo }], ["git_status", { repo }],
+      ["last_context", {}], ["ports_list", {}], ["process_top", {}], ["git_log", { repo }], ["git_status", { repo }], ["git_graph", { repo }],
       ["git_branches", {}], ["repos_scan", {}], ["disk_junk", {}], ["docker_summary", {}], ["media_probe", { path: "/nope.mov" }],
       ["commits_since", { since: "last friday" }], ["toolchain", { cwd: repo }], ["port_owner", { port: 1 }],
     ];

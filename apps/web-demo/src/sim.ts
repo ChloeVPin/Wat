@@ -138,10 +138,10 @@ export function memoryGuide(seed?: Guide | string): GuideStore {
 
 export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, chain: () => string | undefined = () => undefined, guideStore: GuideStore = localGuide) {
   const r = rng(42);
-  const mk = (subject: string, at: number, pushed: boolean, files: [string, "A" | "M" | "D"][]): Commit => {
+  const mk = (subject: string, at: number, pushed: boolean, files: [string, "A" | "M" | "D"][], author = "Sam"): Commit => {
     const s = sha(r);
     const fs = files.map(([path, status]) => ({ path, status, secret: /(^|\/)\.env(\.|$)|\.pem$|id_rsa/.test(path) && !/example|sample/.test(path) }));
-    return { sha: s, short: s.slice(0, 7), subject, author: "Sam", at: ago(at), pushed, files: fs, hasSecrets: fs.some((f) => f.secret) };
+    return { sha: s, short: s.slice(0, 7), subject, author, at: ago(at), pushed, files: fs, hasSecrets: fs.some((f) => f.secret) };
   };
 
   // A new server's pid counts up from here, so the same steps draw the same screen.
@@ -205,10 +205,68 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     trashed: 0,
   };
 
+  /** Each commit's parent as last seen, so a backup keeps its history after its branch moves on. */
+  const parentOf = new Map<string, string>();
+  const everSeen = new Map<string, Commit>();
+  /** Where the demo's history goes on below the oldest commit it has. */
+  const OLDER = "0".repeat(40);
+  /** Record the parents the repo's lists imply: newest first, origin's new commits on top of the newest pushed one. */
+  const remember = (g: (typeof state.repos)[keyof typeof state.repos]) => {
+    for (const c of [...g.commits, ...g.incoming]) everSeen.set(c.sha, c);
+    g.commits.forEach((c, i) => parentOf.set(c.sha, g.commits[i + 1]?.sha ?? OLDER));
+    const base = g.commits.find((c) => c.pushed)?.sha ?? OLDER;
+    g.incoming.forEach((c, i) => parentOf.set(c.sha, g.incoming[i + 1]?.sha ?? base));
+  };
   const repoOf = (path: string) => {
     const repo = state.repos[path as keyof typeof state.repos];
     if (!repo) throw new Error(`${path} is not a repository on the demo machine`);
+    // (before anything changes it: every tool and terminal command comes through here first)
+    remember(repo);
     return repo;
+  };
+  /** The demo repo drawn the way the real git_graph reads one. */
+  const graphOf = (path: string, n: number) => {
+    const g = repoOf(path);
+    // (a commit only a backup keeps still has the parents it had)
+    const known = new Map<string, Commit>([...everSeen, ...[...g.commits, ...g.incoming].map((c) => [c.sha, c] as const)]);
+    const pushedTip = g.commits.find((c) => c.pushed);
+    const remoteTip = g.incoming[0] ?? pushedTip;
+    const backups = g.backups.slice(-2).reverse();
+    // newest first, children before parents: walk down from every tip, newest tip first
+    const tips = [g.commits[0], g.incoming[0], ...backups.map((b) => b.commit)].filter((c): c is Commit => !!c).sort((a, b) => b.at.localeCompare(a.at));
+    const order: Commit[] = [];
+    const placed = new Set<string>();
+    // a commit goes in once every child that will be drawn is in (topo order), newest ready one first
+    const reach = new Set<string>();
+    for (const t of tips) for (let s: string | undefined = t.sha; s && known.has(s) && !reach.has(s); s = parentOf.get(s)) reach.add(s);
+    const kids = new Map<string, number>();
+    for (const s of reach) { const p = parentOf.get(s)!; if (reach.has(p)) kids.set(p, (kids.get(p) ?? 0) + 1); }
+    // tips newest first; then, like git log --topo-order, a line's next commit comes straight after it
+    const ready = [...reach].filter((s) => !kids.get(s)).map((s) => known.get(s)!).sort((a, b) => b.at.localeCompare(a.at));
+    while (ready.length && order.length < n) {
+      const c = ready.shift()!;
+      if (placed.has(c.sha)) continue;
+      placed.add(c.sha);
+      order.push(c);
+      const p = parentOf.get(c.sha)!;
+      if (reach.has(p)) { const left = (kids.get(p) ?? 1) - 1; kids.set(p, left); if (!left) ready.unshift(known.get(p)!); }
+    }
+    const inWindow = new Set(order.map((c) => c.sha));
+    const refs = [
+      ...(g.commits[0] ? [{ name: g.branch, kind: "branch" as const, sha: g.commits[0].sha }] : []),
+      ...(remoteTip ? [{ name: g.upstream, kind: "remote" as const, sha: remoteTip.sha }] : []),
+      ...backups.map((b) => ({ name: "wat backup", kind: "backup" as const, sha: b.commit.sha, at: new Date(Number(b.ref.split("/").pop()!.split("-")[0]) * 1000).toISOString() })),
+    ].filter((r) => inWindow.has(r.sha));
+    const changed = [...g.staged, ...g.unstaged];
+    return {
+      repo: path, repoName: g.name, branch: g.branch, head: g.commits[0]?.sha ?? "", upstream: g.upstream,
+      ahead: g.commits.filter((c) => !c.pushed).length, behind: g.incoming.length,
+      commits: order.map((c) => ({ sha: c.sha, short: c.short, subject: c.subject, author: c.author, at: c.at, parents: [parentOf.get(c.sha)!], onRemote: c.pushed, mine: c.author === "Sam", files: c.files.length })),
+      refs,
+      more: order.some((c) => !inWindow.has(parentOf.get(c.sha)!)),
+      work: { staged: g.staged.length, unstaged: g.unstaged.length, untracked: 0, changed: new Set(changed).size, files: [...new Set(changed)].slice(0, 6) },
+      stashes: 0, operation: "", fetchedAt: ago(4 * MIN),
+    };
   };
   const portInfo = (port: number): PortInfo => {
     const p = state.ports.find((x) => x.port === port);
@@ -284,6 +342,10 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
       await read(150);
       const g = repoOf(repo);
       return { repo, branch: g.branch, upstream: g.upstream, ahead: g.commits.filter((c) => !c.pushed).length, behind: g.incoming.length, staged: g.staged, unstaged: g.unstaged, untracked: [], clean: !g.staged.length && !g.unstaged.length };
+    },
+    async git_graph({ repo, n }) {
+      await read(260);
+      return graphOf(repo, n);
     },
     async git_branches({ repos, mergedOnly }) {
       await read(320);
@@ -657,15 +719,17 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     } else {
       g.commits = [
         mk("Add webhook retries", 6 * MIN, false, [["src/webhooks/retry.ts", "A"], ["src/webhooks/index.ts", "M"]]),
-        mk("Retry webhooks with backoff", 9 * MIN, false, [["src/webhooks/retry.ts", "M"]]),
+        mk("Retry webhooks with backoff", 9 * MIN, false, [["src/webhooks/backoff.ts", "A"]]),
         ...pushed.filter((c) => c.subject !== "ship it"),
       ];
       g.incoming = [
-        mk("Rename orders.total to orders.amount", 25 * MIN, true, [["src/db/schema.ts", "M"]]),
-        mk("Add /healthz", 40 * MIN, true, [["src/routes/health.ts", "A"]]),
-        mk("Bump hono to 4.6.14", 55 * MIN, true, [["package.json", "M"], ["pnpm-lock.yaml", "M"]]),
+        mk("Rename orders.total to orders.amount", 25 * MIN, true, [["src/db/schema.ts", "M"]], "Rae"),
+        mk("Add /healthz", 40 * MIN, true, [["src/routes/health.ts", "A"]], "Rae"),
+        mk("Bump hono to 4.6.14", 55 * MIN, true, [["package.json", "M"], ["pnpm-lock.yaml", "M"]], "Rae"),
       ];
     }
+    // (old backups belong to another story)
+    g.backups = [];
     g.staged = [];
     g.unstaged = [];
   }
@@ -1016,6 +1080,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     const ok = (...out: string[]) => ({ exit: 0, out });
     const no = (exit: number, ...out: string[]) => ({ exit, out });
     const repo = state.repos[cwd as keyof typeof state.repos];
+    if (repo) remember(repo);
     if (cmd === "git" && (a[0] === "pull" || a[0] === "push")) {
       if (dry) return ok();
       if (!repo) return no(128, "fatal: not a git repository (or any of the parent directories): .git");
