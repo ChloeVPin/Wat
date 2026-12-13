@@ -578,7 +578,11 @@ module.exports = async function tier2(ctx) {
       const said = card ? [card.label, card.problem, ...card.error, card.fixed, card.command, card.stamp ?? ""].join("\n") : "";
       const img = await dock.evaluate(() => { const i = document.querySelector("[data-wat-share-preview]"); return i ? { w: i.naturalWidth, h: i.naturalHeight } : null; });
       check("share card: the picture is shown before anything is saved, at 1200×630", !!card && img?.w === 1200 && img?.h === 630 && !fs.existsSync(downloads), JSON.stringify({ img, files: fs.existsSync(downloads) ? fs.readdirSync(downloads) : [] }));
-      check("share card: it says what was wrong, what fixed it and the command", !!card && new RegExp(`Port ${port}`).test(card.problem) && card.error.join(" ").includes("EADDRINUSE") && card.fixed.length > 0 && card.command === `kill ${holder.pid} && API_TOKEN=… node ~/code/shop/server.js`, JSON.stringify(card));
+      // The command must name the holder we started: a different pid would mean wat stopped the wrong
+      // process. On failure, say who the named pid is.
+      const cardPid = Number(/^kill (\d+) && /.exec(card?.command ?? "")?.[1]);
+      const who = cardPid && cardPid !== holder.pid ? (spawnSync("ps", ["-o", "pid=,ppid=,command=", "-p", String(cardPid)], { encoding: "utf8" }).stdout || "gone").trim() : "";
+      check("share card: it says what was wrong, what fixed it and the command", !!card && new RegExp(`Port ${port}`).test(card.problem) && card.error.join(" ").includes("EADDRINUSE") && card.fixed.length > 0 && card.command === `kill ${holder.pid} && API_TOKEN=… node ~/code/shop/server.js`, JSON.stringify({ card, holder: holder.pid, holderExit: holder.signalCode ?? holder.exitCode, named: who }));
       check("share card: no secret and no home folder in anything it says: the token is redacted", !!card && !said.includes(SECRET) && !said.includes(home) && !said.includes(os.userInfo().username + "/") && !/redacted/.test(card.command), card?.command);
       const where = await dock.locator("[data-wat-share-where]").innerText().catch(() => "");
       await sleep(500);
