@@ -52,11 +52,11 @@ export type DuckPose = "stand" | "point" | "pencil" | "sweep";
 
 // Facing right, feet (well, belly) at (0,0). One silhouette for head and body so there is no
 // seam at the neck: an up-turned tail, a round head, a proud chest.
-const DUCK_BODY =
+export const DUCK_BODY =
   "M-31 -25C-25 -21 -15 -18 -5 -19C0 -19.5 2 -21 2 -25C-1 -37 5 -50 17 -50C28 -50 33 -42 32 -34C31.5 -29 29 -26 26 -24C33 -19 33 -6 24 -2C16 1.5 -12 1.5 -20 -1.5C-28 -5 -33 -14 -31 -25Z";
-const DUCK_BEAK = "M30.5 -38.5C35 -41.5 42 -40.5 44.5 -36C42.5 -31.5 36 -30.5 30.5 -31.5Z";
-const DUCK_MOUTH = "M32 -35C36 -34.5 40 -34.6 43.6 -35.8";
-const WINGS: Record<DuckPose, string> = {
+export const DUCK_BEAK = "M30.5 -38.5C35 -41.5 42 -40.5 44.5 -36C42.5 -31.5 36 -30.5 30.5 -31.5Z";
+export const DUCK_MOUTH = "M32 -35C36 -34.5 40 -34.6 43.6 -35.8";
+export const WINGS: Record<DuckPose, string> = {
   stand: "M8 -13C3 -18.5 -9 -18.5 -17 -12C-9 -5.5 2 -6 8 -13Z",
   point: "M-3 -12C3 -19 18 -24 34 -27C40 -28 44.5 -27 42.5 -24C36 -21 22 -15 9 -9.5C4 -8 -1 -9 -3 -12Z",
   pencil: "M-4 -11C2 -18 18 -21.5 33 -20.5C39.5 -20 40.5 -15 36.5 -14C24 -11 8 -6 -4 -11Z",

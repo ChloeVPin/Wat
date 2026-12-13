@@ -15,7 +15,8 @@
     "./risk-view": "./src/risk-view.ts",
     "./claude-hook": "./src/claude-hook.ts",
     "./services": "./src/services.ts",
-    "./runthis": "./src/runthis.ts"
+    "./runthis": "./src/runthis.ts",
+    "./sharecard": "./src/sharecard.ts"
   },
   "scripts": {
     "test": "vitest run"

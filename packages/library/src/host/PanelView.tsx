@@ -8,7 +8,8 @@ import { Duck, Eraser, Mascot, ReadyScene, type MascotState } from "../ink/art";
 import { WORDS_EVENT, type Session } from "./sessions";
 import { isMutation } from "@wat/tools/specs";
 import { guideAsk } from "@wat/tools/guide";
-import { ActionTools, actionInfo, Lede, MachineHome, MachineOS, mutationTools, onToolEvent, Page, ReadScope, ScreenKey, Title, watchTools, type ActionJudge, type Mood } from "../components/shared";
+import { ActionTools, actionInfo, Lede, MachineHome, MachineOS, mutationTools, onToolEvent, Page, ReadScope, ScreenKey, ShareHost, Title, watchTools, type ActionJudge, type Mood } from "../components/shared";
+import { ShareCardScreen, useShare, type ShareBridge } from "./ShareCard";
 import { wordsShown } from "../components/Screen";
 import { FirstFrameView, KEEP_LINE_MS, ReadingDuck, useElapsed, waitWords } from "./FirstFrame";
 import { firstFrameOf, foundRows, type FirstFrame, type FoundRow, type ReadNote } from "./firstFacts";
@@ -56,6 +57,8 @@ export type PanelProps = {
   terminal?: boolean;
   /** The agent guard (Electron: the main process): a risky command a coding agent wants to run, shown on top of everything until answered. */
   guard?: GuardBridge;
+  /** Share cards: a fixed FixCard offers "share card"; the host saves the PNG and copies it (Electron: the main process; the web demo: a download). */
+  share?: ShareBridge;
   /** `wat run this` from the Ready screen's row (a host that can read the folder the panel was asked from). */
   onRunThis?: () => void;
   /** A screen of the host's own on top of the one showing (run this, a share card): Esc and the back arrow close it. */
@@ -846,6 +849,12 @@ export function PanelView(p: PanelProps) {
   // The agent guard's question sits on top of everything until it is answered; then a host's own
   // screen, if it has one up. Esc on a question puts the panel away, which hands the question back.
   const guard = useGuard(p.guard);
+  // A share card's preview sits on top the same way; another screen arriving puts it away.
+  const shared = useShare(p.share, p.session?.context?.home ?? "");
+  const closeShare = shared.close;
+  const sharedFor = p.session?.id;
+  useEffect(() => closeShare(), [sharedFor]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openShare = p.share ? shared.open : null;
   const top: TopScreen | null = guard.state
     ? {
         id: `guard:${guard.state.view.id}:${guard.state.over ? "over" : "asking"}`,
@@ -853,7 +862,9 @@ export function PanelView(p: PanelProps) {
         node: <GuardScreen state={guard.state} onAnswer={guard.answer} onDone={guard.dismiss} />,
         onClose: () => (guard.state?.over ? guard.dismiss() : p.onHide?.()),
       }
-    : (p.top ?? null);
+    : shared.state
+      ? { id: `share:${shared.state.saved?.ok ? "saved" : "preview"}`, label: "share card", node: <ShareCardScreen state={shared.state} onSave={() => void shared.save()} onDone={shared.close} />, onClose: shared.close }
+      : (p.top ?? null);
   // Undo sits on top like the keys sheet: what it would put back, then what is back (UndoScreen).
   // The footer offers it once this panel has changed something undo keeps a record of.
   const [undoable, setUndoable] = useState(false);
@@ -1327,6 +1338,7 @@ export function PanelView(p: PanelProps) {
       <ScreenKey.Provider value={{ id: s.id, redraws: redrawn[s.id] ?? 0 }}>
       <MachineOS.Provider value={s.context?.os ?? ""}>
       <MachineHome.Provider value={s.context?.home ?? ""}>
+      <ShareHost.Provider value={s.id === session?.id ? openShare : null}>
       {/* Until the first of the program arrives there is nothing to render: the skeleton above stands in. */}
       {/* Each screen counts its own reads, so it knows when its data is in (shared.tsx, useSettled). */}
       {(s.lang || !s.streaming) && <ReadScope key={`${s.id}:${redrawn[s.id] ?? 0}`} tools={tools} isMutation={isMutation}>{(screenTools) => <Renderer
@@ -1347,6 +1359,7 @@ export function PanelView(p: PanelProps) {
           else if (event.type === "open_url") void p.toolProvider.open_url?.({ url: String(event.params.url ?? "") }).catch(() => setToast("wat only opens localhost links."));
         }}
       />}</ReadScope>}
+      </ShareHost.Provider>
       </MachineHome.Provider>
       </MachineOS.Provider>
       </ScreenKey.Provider>

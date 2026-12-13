@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, Notification, safeStorage, screen, shell, systemPreferences, Tray } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, safeStorage, screen, shell, systemPreferences, Tray } from "electron";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -24,6 +24,7 @@ import { commandPlan, installCommand } from "./command";
 import { GuardDesk, readGuardAsk } from "./guard";
 import { allRiskFacts, guardPlan, installGuard, runThisPlan, settingsFile, shellQuote, uninstallGuard, type GuardScope } from "@wat/tools/node";
 import { RunThisDesk } from "./runthis";
+import { saveShareCard, shareWhere, type ShareHost } from "./share";
 import { trustSystemCAs } from "./trust";
 import { writePrivate } from "./private-file";
 import { firstErrorLine } from "@wat/tools/practice";
@@ -679,6 +680,36 @@ ipcMain.handle("wat:runthis:fix", (e, plan: unknown, step: unknown) => {
   const entry = runThisDesk.entryOf(plan, step);
   return entry ? openCaught(entry) : false;
 });
+
+// ── Share cards (share.ts): the PNG the panel drew is checked, saved and copied here ──
+const shareHost: ShareHost = {
+  // (where the system names no Downloads folder, Electron says the home folder: a Downloads folder in it, then)
+  downloads: () => {
+    const d = app.getPath("downloads");
+    return path.resolve(d) === path.resolve(os.homedir()) ? path.join(os.homedir(), "Downloads") : d;
+  },
+  home: os.homedir(),
+  ask: () => terminalPrefs(readConfig()).shareAsk,
+  choose: async (suggested) => {
+    const parent = terminalVisible() ? terminalWindow() : win;
+    const opts = { title: "Save the share card", defaultPath: suggested, filters: [{ name: "PNG", extensions: ["png"] }] };
+    const r = parent ? await dialog.showSaveDialog(parent, opts) : await dialog.showSaveDialog(opts);
+    return r.canceled || !r.filePath ? null : r.filePath;
+  },
+  exists: (file) => fs.existsSync(file),
+  write: (file, bytes) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, bytes);
+  },
+  copy: (bytes) => {
+    const image = nativeImage.createFromBuffer(Buffer.from(bytes));
+    if (image.isEmpty()) return false;
+    clipboard.writeImage(image);
+    return true;
+  },
+};
+ipcMain.handle("wat:share:where", (e) => (fromPanel(e), shareWhere(shareHost)));
+ipcMain.handle("wat:share:save", (e, png: unknown) => (fromPanel(e), saveShareCard(shareHost, png)));
 
 const LAUNCH = Date.now().toString(36);
 ipcMain.handle("wat:tool", async (e, name: unknown, args: unknown, run: unknown) => {

@@ -5,7 +5,7 @@ import { bool, nodes, num, obj, str, strs, type Node } from "../util";
 import { InkBox, InkPlaceholder } from "../ink/ink";
 import { PenCircle } from "../ink/ink";
 import { DockerScene, MissingModuleScene, NodeVersionScene, OtherScene, PermissionScene, PushRejectedScene, SCENES, type SceneKind } from "../ink/art";
-import { ActionTools, LookUp, RunOutcome, type Outcome, Check, Lede, onToolEvent, Page, setMood, Skeleton, stepTools, Title } from "./shared";
+import { ActionTools, LookUp, RunOutcome, type Outcome, Check, Lede, onToolEvent, Page, setMood, ShareHost, Skeleton, stepTools, Title } from "./shared";
 import { ActionButton, Fact, LeadAction, Notice, PortHolder, PortOwner, type Holder } from "./basics";
 import { AfterFix, useMetByFix } from "./FieldGuide";
 import { PracticeSlot } from "./YourTurn";
@@ -513,6 +513,7 @@ export const FixCard = defineComponent({
     );
     // The note the fix ran, for the field guide's line under it.
     const metNote = useMetByFix();
+    const share = useContext(ShareHost);
     const [reran, setReran] = useState<Rerun | null>(null);
     const ownerPort = num(facts.find((f) => f.typeName === "PortOwner")?.props.port) || num(owner.port);
     useEffect(() => {
@@ -695,6 +696,20 @@ export const FixCard = defineComponent({
           <AfterFix key={`${byHand.id}.hand`} id={byHand.id} typed={byHand.ran} />
         ) : (
           worked && !typedOnly && metNote && <AfterFix key={`${metNote}.${outcome?.label ?? ""}`} id={metNote} />
+        )}
+        {worked && share && (
+          // A picture of this fix to keep or send: the host builds it (secrets out, home as ~), shows it, and saves only on a click there.
+          // (once a stop has run the port reads as free and the live command says "kill 0": the card names the pid that was stopped)
+          <p className="-mt-1 text-[14px] leading-5">
+            <button
+              type="button"
+              className="text-muted-foreground underline decoration-ink-soft/60 underline-offset-4 hover:text-foreground"
+              onClick={() => share({ kind: byHand ? "typed" : "fixed", problem: title, error: evidence[0] ? tidy(evidence[0]) : "", fixed: typedOnly ? "It ran without errors" : byHand ? "Typed by hand, exit 0" : outcome?.told || doneTitle, command: byHand?.ran || str(worked.props.command).replace(/\bkill 0\b/, holder.current.pid ? `kill ${holder.current.pid}` : "kill 0") })}
+              data-wat-share-open=""
+            >
+              share card
+            </button>
+          </p>
         )}
       </Page>
       </RunOutcome.Provider>

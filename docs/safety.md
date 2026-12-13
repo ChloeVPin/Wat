@@ -58,6 +58,11 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
   from a button you clicked, only the logged command the screen shows (the same guard as anywhere),
   and only while the shell sits at a prompt: if something is running there, the button says so and
   types nothing. A half-typed line is cleared first, never run.
+- **A share card is checked twice and uploaded nowhere.** What a card says is built from the fix's
+  screen by one function that redacts every string, writes home folders as `~` and cuts long
+  lines, before the panel's page draws it. The main process then accepts only a PNG whose header
+  says 1200×630, names the file itself (from the time), and writes it to Downloads or where the
+  save dialog says. You see the picture before the click that saves and copies it.
 - **`wat run this` reads manifest files, on this machine.** The plan comes from a fixed list of files
   in the folder (version files, `package.json`, compose files, `Makefile`, `justfile`, Python's
   manifests); lockfiles are only checked for being there, and env files are cut down to their

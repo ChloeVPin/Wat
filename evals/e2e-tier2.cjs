@@ -527,6 +527,113 @@ module.exports = async function tier2(ctx) {
       await h.close();
     }
   }
+
+  // ── 7d. Share cards ────────────────────────────────────────────────────────────────────────
+  // A port fix that worked offers "share card": the picture is shown first, then one click saves
+  // a 1200×630 PNG to Downloads and copies it. What the card says is checked as data: no secret,
+  // no home folder.
+  if (wants("share")) {
+    const home = path.join(tmp, "share-home");
+    const repo = path.join(home, "code", "shop");
+    fs.mkdirSync(repo, { recursive: true });
+    lendKeychains(home);
+    const SECRET = "ghp_e2eShareCardSecret0123456789abcdefgh";
+    const port = await freePort();
+    fs.writeFileSync(path.join(repo, "package.json"), JSON.stringify({ name: "shop", private: true }));
+    fs.writeFileSync(path.join(repo, "server.js"), `require("node:http").createServer((q, r) => r.end("shop")).listen(${port}, "127.0.0.1", () => console.log("shop ready on http://localhost:${port}"));\n`);
+    const oldDir = path.join(home, "code", "old-landing");
+    fs.mkdirSync(oldDir, { recursive: true });
+    fs.writeFileSync(path.join(oldDir, "package.json"), JSON.stringify({ name: "old-landing" }));
+    fs.writeFileSync(path.join(oldDir, "server.js"), `require("node:http").createServer((q, r) => r.end("old")).listen(${port}, "127.0.0.1");\n`);
+    const holder = spawn(process.execPath, ["server.js"], { cwd: oldDir, stdio: "ignore" });
+    for (let i = 0; i < 40 && !(await portOpen(port)); i++) await sleep(100);
+    const h = await open("share", { cwd: repo, home, width: 1180, height: 760 });
+    const serve = `API_TOKEN=${SECRET} node ${repo}/server.js`;
+    const downloads = path.join(home, "Downloads");
+    try {
+      await h.key(serve);
+      await h.entry(serve);
+      await h.atPrompt();
+      await h.key("wat");
+      const dock = await h.dock();
+      const stop = dock.getByRole("button", { name: /Stop it/ }).first();
+      await stop.waitFor({ timeout: 20000 }).catch(() => {});
+      check("share card: a screen that has fixed nothing offers no card", (await dock.locator("[data-wat-share-open]").count()) === 0);
+      await sleep(600);
+      await stop.click().catch(() => {});
+      const ask = dock.getByRole("button", { name: /^Stop old-landing\?/ });
+      await ask.waitFor({ timeout: 5000 }).catch(() => {});
+      await sleep(600);
+      await ask.click().catch(() => {});
+      const link = dock.locator("[data-wat-share-open]");
+      await link.waitFor({ timeout: 20000 }).catch(() => {});
+      check("share card: once the fix worked, the screen offers \"share card\"", (await link.count()) === 1 && holder.signalCode !== null, `old-landing ${holder.signalCode ?? "alive"}`);
+      await sleep(1200);
+      await link.click().catch(() => {});
+      const preview = dock.locator("[data-wat-share=ready]");
+      await preview.waitFor({ timeout: 15000 }).catch(() => {});
+      const card = JSON.parse((await dock.locator("[data-wat-share-card]").getAttribute("data-wat-share-card").catch(() => null)) ?? "null");
+      const said = card ? [card.label, card.problem, ...card.error, card.fixed, card.command, card.stamp ?? ""].join("\n") : "";
+      const img = await dock.evaluate(() => { const i = document.querySelector("[data-wat-share-preview]"); return i ? { w: i.naturalWidth, h: i.naturalHeight } : null; });
+      check("share card: the picture is shown before anything is saved, at 1200×630", !!card && img?.w === 1200 && img?.h === 630 && !fs.existsSync(downloads), JSON.stringify({ img, files: fs.existsSync(downloads) ? fs.readdirSync(downloads) : [] }));
+      check("share card: it says what was wrong, what fixed it and the command", !!card && new RegExp(`Port ${port}`).test(card.problem) && card.error.join(" ").includes("EADDRINUSE") && card.fixed.length > 0 && new RegExp(`^kill ${holder.pid} && API_TOKEN=`).test(card.command), JSON.stringify(card));
+      check("share card: no secret and no home folder in anything it says: the token is redacted", !!card && !said.includes(SECRET) && !said.includes(home) && !said.includes(os.userInfo().username + "/") && /\[redacted/.test(card.command), card?.command);
+      const where = await dock.locator("[data-wat-share-where]").innerText().catch(() => "");
+      await sleep(500);
+      await shot(dock, "share-card-preview");
+      await shotWindow(h, "share-card-preview-window");
+      const reach = { dock: await dock.evaluate(() => ({ pty: "watTerm" in window, save: typeof window.wat.share?.save })), term: await h.term.evaluate(() => ({ panel: "wat" in window, keys: Object.keys(window.watTerm).filter((k) => /share|save/i.test(k)) })) };
+      const refused = await dock.evaluate(async () => [await window.wat.share.save(new TextEncoder().encode("#!/bin/sh\necho not a picture\n".repeat(4))), await window.wat.share.save("x")].map((r) => r.ok));
+      check("share card: only the panel's page can save one, and only a card's PNG: anything else is refused and nothing is written", !reach.dock.pty && reach.dock.save === "function" && !reach.term.panel && reach.term.keys.length === 0 && refused.every((ok) => ok === false) && !fs.existsSync(downloads), JSON.stringify({ reach, refused }));
+      await dock.locator("[data-wat-share-save]").click();
+      await dock.locator("[data-wat-share=saved]").waitFor({ timeout: 10000 }).catch(() => {});
+      const shownPath = await dock.locator("[data-wat-share-path]").innerText().catch(() => "");
+      const files = fs.existsSync(downloads) ? fs.readdirSync(downloads) : [];
+      const bytes = files.length === 1 ? fs.readFileSync(path.join(downloads, files[0])) : null;
+      const { PNG } = require("pngjs");
+      const png = bytes ? PNG.sync.read(bytes) : null;
+      // (the paper is not blank: ink was drawn on it)
+      let inked = 0;
+      if (png) for (let i = 0; i < png.data.length; i += 4 * 97) if (png.data[i] < 90 && png.data[i + 1] < 90 && png.data[i + 2] < 100) inked++;
+      check("share card: the click saves one PNG to Downloads, 1200×630, named for the time", /It is saved in ~\/Downloads/.test(where) && files.length === 1 && /^wat-card-\d{8}-\d{6}\.png$/.test(files[0]) && png?.width === 1200 && png?.height === 630 && inked > 200 && shownPath === `~/Downloads/${files[0]}`, JSON.stringify({ files, size: bytes?.length, inked, shownPath }));
+      check("share card: the file holds none of the secret's bytes", !!bytes && !bytes.includes(SECRET) && !bytes.includes(home));
+      const clip = await h.app.evaluate(({ clipboard }) => { const i = clipboard.readImage(); return i.isEmpty() ? null : i.getSize(); });
+      check("share card: and the picture is on the clipboard", clip?.width === 1200 && clip?.height === 630, JSON.stringify(clip));
+      if (bytes) fs.writeFileSync(path.join(SHOTS, "share-card.png"), bytes);
+      await sleep(400);
+      await shot(dock, "share-card-saved");
+      // "ask where" (Settings): the save dialog decides
+      fs.writeFileSync(path.join(h.watHome, "config.json"), JSON.stringify({ terminal: { shareAsk: true } }));
+      const stubbed = await h.app.evaluate(({ dialog }, to) => { try { globalThis.__asked = []; dialog.showSaveDialog = async (...a) => (globalThis.__asked.push(a.at(-1).defaultPath), { canceled: false, filePath: to }); return true; } catch { return false; } }, path.join(home, "Desktop", "my fix"));
+      if (stubbed) {
+        await dock.locator("[data-wat-share-done]").click();
+        await sleep(400);
+        await dock.locator("[data-wat-share-open]").click();
+        await dock.locator("[data-wat-share=ready]").waitFor({ timeout: 15000 }).catch(() => {});
+        const where2 = await until(async () => { const t = await dock.locator("[data-wat-share-where]").innerText().catch(() => ""); return /asks where/.test(t) ? t : null; }, 4000);
+        await dock.locator("[data-wat-share-save]").click();
+        await dock.locator("[data-wat-share=saved]").waitFor({ timeout: 10000 }).catch(() => {});
+        const asked = await h.app.evaluate(() => globalThis.__asked);
+        check("share card: with \"ask where\" on, the save dialog opens on Downloads and the card goes where it says", !!where2 && asked.length === 1 && asked[0].startsWith(downloads) && fs.existsSync(path.join(home, "Desktop", "my fix.png")) && fs.readdirSync(downloads).length === 1, JSON.stringify(asked));
+      }
+      await dock.locator("[data-wat-share-done]").click().catch(() => {});
+      check("share card: back on the fix's screen afterwards", (await dock.locator("[data-wat-share]").count()) === 0 && (await dock.locator("[data-wat-share-open]").count()) === 1);
+      // Settings: the row
+      await dock.locator('button[aria-label^="Settings"]').click().catch(() => {});
+      const row = dock.locator("[data-terminal-prefs]");
+      await row.waitFor({ timeout: 8000 }).catch(() => {});
+      await row.scrollIntoViewIfNeeded().catch(() => {});
+      const rowText = await row.innerText().catch(() => "");
+      check("share card: Settings has the row that chooses between Downloads and asking", /Ask where to save share cards/.test(rowText), rowText.replace(/\s+/g, " ").slice(-140));
+      await sleep(400);
+      await shot(dock, "settings-rows");
+    } finally {
+      holder.kill();
+      await h.term.evaluate(() => window.__watTerm.term.focus()).catch(() => {});
+      await h.term.keyboard.press("Control+c").catch(() => {});
+      await h.close();
+    }
+  }
 };
 
 if (require.main === module) {

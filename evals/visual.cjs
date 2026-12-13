@@ -278,7 +278,7 @@ const GUIDE = [
 ];
 
 // Screens the desktop app draws itself, with fixed data (apps/web-demo/src/hostScreens.tsx).
-const HOST = ["guard-push", "guard-reset", "guard-rm", "guard-pipe", "guard-prune", "guard-safe", "guard-denied", "guard-allowed", "guard-timeout", "runthis-plan", "runthis-midrun", "runthis-failed", "runthis-done", "runthis-copy"];
+const HOST = ["guard-push", "guard-reset", "guard-rm", "guard-pipe", "guard-prune", "guard-safe", "guard-denied", "guard-allowed", "guard-timeout", "runthis-plan", "runthis-midrun", "runthis-failed", "runthis-done", "runthis-copy", "share-fixed", "share-typed", "share-saved"];
 
 function statesFor(ids) {
   const out = [];

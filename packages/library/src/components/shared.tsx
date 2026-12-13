@@ -444,6 +444,9 @@ export const ScreenKey = createContext<{ id: string; redraws: number } | null>(n
 export const MachineOS = createContext("");
 /** Its home folder ("/Users/sam"), so a path on screen can read "~/code/api". */
 export const MachineHome = createContext("");
+/** A host that can make a share card of a fix (the desktop app, the web demo): called with what the card says. Null: no "share card" link. */
+export type ShareAsk = { kind: "fixed" | "typed"; problem: string; error?: string; fixed: string; command?: string };
+export const ShareHost = createContext<((ask: ShareAsk) => void) | null>(null);
 
 /**
  * A path as it reads on a screen: the home folder as ~, and a long one cut in the middle, keeping

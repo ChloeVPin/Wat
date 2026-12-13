@@ -6,10 +6,12 @@
  *   guard-safe, guard-denied, guard-allowed, guard-timeout       …and how it ended
  *   runthis-plan, runthis-midrun, runthis-failed, runthis-done   `wat run this` beside wat's terminal
  *   runthis-copy                                                 …and with no terminal beside it
+ *   share-fixed, share-typed, share-saved                        a share card's preview, and after saving
  */
-import { useMemo } from "react";
-import { PanelView, RunThisScreen, type GuardBridge, type GuardOver, type GuardView, type RunThisState, type RunThisView, type TopScreen } from "@wat/library/host";
+import { useEffect, useMemo, useState } from "react";
+import { dataUrl, PanelView, renderShareCard, RunThisScreen, ShareCardScreen, type ShareBridge, type ShareState, type GuardBridge, type GuardOver, type GuardView, type RunThisState, type RunThisView, type TopScreen } from "@wat/library/host";
 import { planRun } from "@wat/tools/runthis";
+import { buildShareCard, cardFileName, type ShareInput } from "@wat/tools/sharecard";
 import { classify, safeVersion } from "@wat/tools/risk";
 import { guardView, type PathFacts, type RiskFacts } from "@wat/tools/risk-view";
 
@@ -74,6 +76,40 @@ export function runThisExample(name: string): RunThisState | null {
   return null;
 }
 
+const SHARES: Record<string, ShareInput> = {
+  fixed: { kind: "fixed", problem: "Port 3000 is taken", error: "Error: listen EADDRINUSE: address already in use :::3000", fixed: "Stopped old-landing, pnpm dev is running", command: "kill 4127 && pnpm dev", home: HOME },
+  typed: { kind: "typed", problem: "main is 2 commits behind origin", error: "! [rejected] main -> main (non-fast-forward)", fixed: "Typed by hand, exit 0", command: "git pull --rebase", home: HOME, at: "2026-12-09T10:00:00Z" },
+};
+/** A share card's preview with fixed data: drawn here as the desktop app draws it. */
+function useShareExample(name: string | null): ShareState | null {
+  const [state, setState] = useState<ShareState | null>(null);
+  useEffect(() => {
+    const input = name ? SHARES[name === "saved" ? "fixed" : name] : null;
+    if (!input) return setState(null);
+    let live = true;
+    const card = buildShareCard(input);
+    void renderShareCard(card).then((png) => live && setState({ card, png, url: dataUrl(png), saved: name === "saved" ? { ok: true, path: "~/Downloads/wat-card-20261209-100000.png", copied: true } : null, saving: false, where: "It is saved in ~/Downloads" }));
+    return () => void (live = false);
+  }, [name]);
+  return state;
+}
+
+/** The web demo's share cards: the same drawing; "saving" is a download, and the browser's clipboard. */
+export const browserShare: ShareBridge = {
+  where: async () => "Your browser downloads it",
+  save: async (png) => {
+    const blob = new Blob([png as BlobPart], { type: "image/png" });
+    const name = cardFileName(new Date());
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    const copied = await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]).then(() => true, () => false);
+    return { ok: true, path: name, copied };
+  },
+};
+
 export function HostScreen({ id, theme }: { id: string; theme: "light" | "dark" }) {
   const guard = useMemo((): GuardBridge | undefined => {
     const ex = id.startsWith("guard-") ? guardExample(id.slice(6)) : null;
@@ -89,7 +125,10 @@ export function HostScreen({ id, theme }: { id: string; theme: "light" | "dark" 
     };
   }, [id]);
   const run = id.startsWith("runthis-") ? runThisExample(id.slice(8)) : null;
-  const top: TopScreen | null = run ? { id: `runthis:${id}`, label: "run this", node: <RunThisScreen state={run} onRun={() => {}} onSet={() => {}} onFix={() => {}} />, onClose: () => {} } : null;
+  const shared = useShareExample(id.startsWith("share-") ? id.slice(6) : null);
+  const top: TopScreen | null = shared
+    ? { id: `share:${id}`, label: "share card", node: <ShareCardScreen state={shared} onSave={() => {}} onDone={() => {}} />, onClose: () => {} }
+    : run ? { id: `runthis:${id}`, label: "run this", node: <RunThisScreen state={run} onRun={() => {}} onSet={() => {}} onFix={() => {}} />, onClose: () => {} } : null;
   return (
     <div className="demo demo--gallery" data-theme={theme}>
       <div className="demo-panel is-open">

@@ -1,7 +1,7 @@
 import "@wat/library/jitless";
 import { StrictMode, useCallback, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
-import { asksToRunThis, currentChain, localProgram, PanelView, RunThisScreen, useRunThis, useSessions, type AskEvent, type AskFn, type GuardBridge, type PracticeHost, type RunThisBridge, type SettingsBridge, type TopScreen, type UndoBridge } from "@wat/library/host";
+import { asksToRunThis, currentChain, localProgram, PanelView, RunThisScreen, useRunThis, useSessions, type AskEvent, type AskFn, type GuardBridge, type PracticeHost, type RunThisBridge, type SettingsBridge, type ShareBridge, type TopScreen, type UndoBridge } from "@wat/library/host";
 import { TOOL_NAMES } from "@wat/tools/specs";
 import "./panel.css";
 
@@ -27,6 +27,8 @@ type Bridge = SettingsBridge & {
   guard?: GuardBridge;
   /** `wat run this`: the steps to run the project in the folder the panel was asked from (src/main/runthis.ts) */
   runThis?: RunThisBridge;
+  /** share cards: save the PNG this page drew, and copy it (src/main/share.ts) */
+  share?: ShareBridge;
 };
 const bridge = (window as unknown as { wat: Bridge }).wat;
 // Docked beside the terminal, the panel is that window's right-hand side: square, edge to edge.
@@ -110,7 +112,7 @@ function Panel() {
     ? { id: `runthis:${runThis.state.view.id}`, label: "run this", node: <RunThisScreen state={runThis.state} onRun={(s) => void runThis.run(s)} onSet={runThis.set} onFix={(s) => void runThis.fix(s)} />, onClose: closeRunThis }
     : null;
   return (
-    <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void ask1(q || null)} onBack={back} onHide={bridge.hide} onClose={bridge.docked ? bridge.hide : undefined} onUndo={bridge.undo} onState={saveState} settings={settings} openFullDiskAccess={bridge.openFullDiskAccess} practice={bridge.practice} terminal={bridge.docked} guard={bridge.guard} top={top} onRunThis={bridge.runThis && bridge.docked ? () => void ask1("run this") : undefined} />
+    <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void ask1(q || null)} onBack={back} onHide={bridge.hide} onClose={bridge.docked ? bridge.hide : undefined} onUndo={bridge.undo} onState={saveState} settings={settings} openFullDiskAccess={bridge.openFullDiskAccess} practice={bridge.practice} terminal={bridge.docked} guard={bridge.guard} share={bridge.share} top={top} onRunThis={bridge.runThis && bridge.docked ? () => void ask1("run this") : undefined} />
   );
 }
 

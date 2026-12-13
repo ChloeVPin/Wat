@@ -53,3 +53,11 @@ test("the agent guard waits 60 seconds for an answer, between 5 and 300 whatever
   assert.equal(wait(90.4), 90);
   assert.equal(withTerminalPrefs({}, { guardTimeoutSec: 120 }).terminal.guardTimeoutSec, 120);
 });
+
+test("share cards go to Downloads unless the switch says to ask; anything but a boolean is the default", () => {
+  assert.equal(DEFAULT_PREFS.shareAsk, false);
+  assert.equal(terminalPrefs({ terminal: { shareAsk: true } }).shareAsk, true);
+  assert.equal(terminalPrefs({ terminal: { shareAsk: "yes" } }).shareAsk, false);
+  assert.equal(withTerminalPrefs({ hotkey: "Alt+Space" }, { shareAsk: true }).terminal.shareAsk, true);
+  assert.equal(withTerminalPrefs({}, { shareAsk: 1 }).terminal.shareAsk, false);
+});

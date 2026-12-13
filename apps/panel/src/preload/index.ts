@@ -32,6 +32,11 @@ contextBridge.exposeInMainWorld("wat", {
       return () => ipcRenderer.removeListener("wat:runthis:step", f);
     },
   },
+  // Share cards: the PNG this page drew goes to the main process, which saves it and copies it.
+  share: {
+    save: (png: Uint8Array) => ipcRenderer.invoke("wat:share:save", png),
+    where: () => ipcRenderer.invoke("wat:share:where"),
+  },
   hide: () => ipcRenderer.send("wat:hide"),
   onAsk: (cb: (req: { question: string | null }) => void) => {
     const f = (_e: unknown, req: { question: string | null }) => cb(req);

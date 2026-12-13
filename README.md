@@ -228,6 +228,18 @@ script, its dev server.
 - A step that fails stops the plan and offers the fix screen for that command.
 - From another terminal (the floating panel) a click copies the step instead.
 
+## Share cards
+
+Under a fix that worked (and under one you typed yourself in Your turn) there is a "share card"
+link. It draws a 1200 × 630 picture in wat's hand: what was wrong, struck out; the line of output
+that said so; what fixed it; the command; the duck.
+
+- You see the picture first. One click then saves the PNG to your Downloads folder and copies it
+  to the clipboard (Settings: "Ask where to save share cards" opens a save dialog instead).
+- Before anything is drawn, every string goes through the same redactor as everything wat shows,
+  home folders become `~`, and long lines are cut
+  ([`sharecard.ts`](packages/tools/src/sharecard.ts)). Nothing is uploaded.
+
 ## Any model, or an agent you already use
 
 - **Your own API key**: OpenAI, Anthropic, Gemini, OpenRouter, Groq, Together, Mistral, DeepSeek, xAI,

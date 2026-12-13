@@ -63,7 +63,7 @@ export type CommandPlan = {
 };
 export type CommandResult = { ok: true; plan: CommandPlan; backup: string | null; did: string[] } | { ok: false; message: string; plan: CommandPlan; did: string[] };
 /** The switches of wat's own terminal (the desktop app only); a host shows a row for each one it has. */
-export type TerminalPrefs = { autoCatch?: boolean; drawAhead?: boolean; freshStart?: boolean; notify?: boolean; notifyAfterSec?: number; guardTimeoutSec?: number };
+export type TerminalPrefs = { autoCatch?: boolean; drawAhead?: boolean; freshStart?: boolean; notify?: boolean; notifyAfterSec?: number; guardTimeoutSec?: number; shareAsk?: boolean };
 /** Where the agent guard's hook goes: your own Claude Code settings, or the project's. */
 export type GuardScope = "user" | "project";
 /** What "Guard coding agents" would add, and to which file (the same shape as @wat/tools' GuardPlan). */
@@ -1266,6 +1266,11 @@ function TerminalSwitches({ get, set }: { get: NonNullable<SettingsBridge["termi
         {prefs.freshStart !== undefined && (
           <Switch name="freshStart" on={prefs.freshStart} onChange={(on) => change({ freshStart: on })} title="Fresh start">
             Open with one new tab at home, instead of the tabs you had open and their folders.
+          </Switch>
+        )}
+        {prefs.shareAsk !== undefined && (
+          <Switch name="shareAsk" on={prefs.shareAsk} onChange={(on) => change({ shareAsk: on })} title="Ask where to save share cards">
+            A share card (the picture of a fix, from "share card" under it) is saved to your Downloads folder and copied. On: wat asks where each time.
           </Switch>
         )}
       </ul>

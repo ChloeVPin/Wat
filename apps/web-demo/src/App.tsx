@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Duck, InkBox } from "@wat/library";
 import { cachedTools, currentChain, PanelView, ReadCache, useSessions, type AskFn, type DetectedAgent, type SettingsBridge } from "@wat/library/host";
+import { browserShare } from "./hostScreens";
 import { PRESETS } from "@wat/library/model";
 import { createSim, type TermLine } from "./sim";
 import { makeAsk } from "./ask";
@@ -320,6 +321,7 @@ export function App() {
                 onState={saveState}
                 onUndo={sim.undo}
                 practice={sim.practice}
+                share={browserShare}
                 summoned={summoned}
                 notice={
                   slow ? (

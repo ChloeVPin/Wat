@@ -1,5 +1,27 @@
 # Progress
 
+## Dec 12, 2026: 0.1.2, share cards
+
+A hand-drawn PNG of a fix, to keep or send.
+
+- **What a card says** is built by one pure function (`packages/tools/src/sharecard.ts`): the
+  problem, at most two lines of the error, what is true now, the command, and a BY HAND stamp with
+  the date for a fix typed in Your turn. Each string has colour codes and control characters
+  dropped, goes through `redact` / `redactCommand`, has home folders (the machine's, and any
+  `/Users/<name>` or `/home/<name>`) written as `~`, and is cut to fit.
+- **The drawing** (`packages/library/src/host/ShareCard.tsx`) is rough.js on a 1200×630 canvas in
+  the panel's page: paper and grid, an inked frame, the problem struck through in red pen, a green
+  tick, the command in a dashed box, the duck, the wordmark. Always the light paper, whatever the
+  theme.
+- **Saving** is the main process's (`apps/panel/src/main/share.ts`): it takes bytes only if they are
+  a PNG whose header says 1200×630, writes `wat-card-<date>-<time>.png` to Downloads without
+  writing over an earlier one (or where the save dialog says, with the Settings switch on), and
+  puts the image on the clipboard. The preview comes first; nothing is written before the click.
+- The link shows under a FixCard once its fix worked, in the desktop app and the web demo (where
+  saving is a browser download).
+- Known gap: after a typed-only rerun the card's "fixed" line is the generic "It ran without
+  errors"; and the card is English and light-paper only.
+
 ## Dec 12, 2026: 0.1.2, `wat run this`
 
 The steps to run the project in a folder, from its own manifest files, each on its own click.
