@@ -2149,6 +2149,7 @@ async function onDemo(g, fn, size = { width: 1440, height: 900 }) {
 const termText = (page) => page.locator("#demo-term-body").innerText();
 const chips = (page) => page.locator(".demo-services .chip").evaluateAll((els) => els.map((e) => ({ id: e.dataset.id, status: e.dataset.status, says: e.getAttribute("aria-label"), buttons: [...e.querySelectorAll(".act")].map((b) => b.textContent), duck: !!e.querySelector(".term-duck") })));
 const tabsNow = (page) => page.locator(".demo-tab").evaluateAll((els) => els.map((e) => ({ name: e.querySelector(".name").textContent, state: e.dataset.state, front: e.querySelector("[role=tab]").getAttribute("aria-selected") === "true" })));
+const errorsShown = async (page) => ((await termText(page)).match(/EADDRINUSE: address already in use/g) ?? []).length;
 const tryIt = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.2" }).getByRole("button", { name }).click();
 
 flow("demo: wat's terminal on arrival has tabs, a services chip and a caught failure; the duck opens the fix already drawn, and so does Ctrl+.", [], async (t, g) => {
@@ -2233,6 +2234,18 @@ flow("demo: Claude Code's force push is asked about in the panel; the safe versi
       t.ok(/git push --force origin main/.test(await side.locator("[data-wat-guard-command]").innerText()), "with the command");
       t.ok(/Commits there it would drop\s*2/.test((await side.locator("main").innerText()).replace(/\n/g, " ")), "and what it would drop");
       t.ok(!/forced update|Denied|stale info/.test(await termText(page)), "nothing has run while it asks");
+      // (the facts are taller than the docked panel: the three choices stay in view all the same)
+      for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }]) {
+        await page.setViewportSize(size);
+        await page.waitForTimeout(200);
+        const box = await side.boundingBox();
+        const seen = await Promise.all(["[data-wat-guard-safe]", "[data-wat-guard-deny]", "[data-wat-guard-allow]"].map(async (q) => {
+          const b = await side.locator(q).first().boundingBox();
+          return !!b && b.y >= box.y && b.y + b.height <= box.y + box.height;
+        }));
+        t.eq(seen, [true, true, true], `at ${size.width}×${size.height} the safe version, Deny and Allow once are all in view without scrolling`);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
       await page.waitForTimeout(500);
       const b = side.locator(pick).first();
       t.ok((await b.count()) === 1, `${pick} is offered`);
@@ -2305,6 +2318,33 @@ flow("demo: Share a fix previews the real card, and saving downloads one 1200×6
     t.ok(/^wat-card-.*\.png$/.test(file?.suggestedFilename() ?? ""), `a PNG is downloaded (${file?.suggestedFilename()})`);
     t.ok(await side.locator("[data-wat-share=saved]").waitFor({ timeout: 5000 }).then(() => true, () => false), "and the screen says so");
   });
+});
+
+flow("demo: the failure on arrival is written once, at any width, after a resize, a theme switch, and its own chip", [], async (t, g) => {
+  for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    await onDemo(g, async (page) => {
+      const at = `at ${size.width} wide`;
+      t.eq(await errorsShown(page), 1, `${at}: the error is in the terminal once`);
+      await page.waitForTimeout(1200);
+      t.eq(await errorsShown(page), 1, `${at}: and still once a moment later`);
+      await page.getByRole("button", { name: /dark mode/ }).click();
+      await page.waitForTimeout(300);
+      t.eq(await errorsShown(page), 1, `${at}: once after switching to dark`);
+      for (const w of [700, 1200, 390, size.width]) {
+        await page.setViewportSize({ width: w, height: size.height });
+        await page.waitForTimeout(250);
+      }
+      t.eq(await errorsShown(page), 1, `${at}: once after resizing across the phone breakpoint and back`);
+      await tryIt(page, "A dev server fails");
+      await page.waitForTimeout(500);
+      t.eq(await errorsShown(page), 1, `${at}: the chip for that same failure shows it once, not again under itself`);
+      t.eq(await page.locator(".demo-line.wat-failed").count(), 1, `${at}: one failed command, with one duck`);
+      t.eq(await page.locator(".demo-line .term-duck").count(), 1, `${at}: (the duck)`);
+      await page.getByRole("navigation", { name: "Bad moments to try" }).getByRole("button", { name: "Port 3000 is taken" }).click();
+      await page.waitForTimeout(1500);
+      t.eq(await errorsShown(page), 1, `${at}: and so does the Port 3000 chip`);
+    }, size);
+  }
 });
 
 flow("demo: on a phone the terminal is on top and the panel is a sheet under it; the chips scroll sideways", [], async (t, g) => {

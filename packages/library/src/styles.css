@@ -315,6 +315,18 @@ html[data-still] path[pathLength] { stroke-dasharray: none !important; }
 /* Film runs through the gate while a clip is being converted (one sprocket pitch per loop). */
 .wat-film-run { animation: wat-film-run 360ms linear infinite; }
 @keyframes wat-film-run { to { transform: translateX(-24px); } }
+/* The guard's choices: pinned to the bottom of the panel when the facts are taller than it, so the
+   question is never without its buttons. Where the browser can tell (scroll-state queries) the
+   paper behind them is only laid when they are pinned; elsewhere it is always there. */
+.wat-guard-dock { position: sticky; bottom: 0; z-index: 2; }
+.wat-guard-dock > div { margin: -10px -16px -16px; padding: 10px 16px 16px; background-color: var(--paper); box-shadow: 0 -1px 0 color-mix(in srgb, var(--ink) 16%, transparent); }
+@supports (container-type: scroll-state) {
+  .wat-guard-dock { container-type: scroll-state; }
+  .wat-guard-dock > div { background-color: transparent; box-shadow: none; }
+  @container scroll-state(stuck: bottom) {
+    .wat-guard-dock > div { background-color: var(--paper); box-shadow: 0 -1px 0 color-mix(in srgb, var(--ink) 16%, transparent); }
+  }
+}
 /* Standup: the summary is a ruled note; each 22px line of text sits on its rule, and the rules scroll with it. */
 .wat-note { background-image: repeating-linear-gradient(to bottom, transparent 0 21px, color-mix(in srgb, var(--ink) 11%, transparent) 21px 22px); background-attachment: local; }
 

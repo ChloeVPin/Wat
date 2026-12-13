@@ -326,26 +326,29 @@ export function GuardScreen({ state, onAnswer, onDone }: { state: GuardState; on
         {view.items.map((item, i) => (
           <Item key={i} item={item} many={view.items.length > 1} />
         ))}
-        <div className="flex flex-col gap-2.5" data-wat-guard-buttons="">
-          {safe && (
-            <div className="flex flex-col gap-1.5">
-              <Big primary onClick={() => onAnswer("safe")} hint={<ReturnKey />} data-wat-guard-safe="">
-                {safe.label}
+        {/* The choices stay in view while the facts above them scroll (styles.css: .wat-guard-dock). */}
+        <div className="wat-guard-dock" data-wat-guard-buttons="">
+          <div className="flex flex-col gap-2.5">
+            {safe && (
+              <div className="flex flex-col gap-1.5">
+                <Big primary onClick={() => onAnswer("safe")} hint={<ReturnKey />} data-wat-guard-safe="">
+                  {safe.label}
+                </Big>
+                <code className="px-1 font-mono text-[12px] leading-snug [overflow-wrap:anywhere]" data-wat-guard-safe-command="">
+                  <span className="select-none opacity-50" aria-hidden="true">$ </span>
+                  <Words>{safe.command}</Words>
+                </code>
+                <p className="px-1 pb-1 text-[13.5px] leading-snug text-muted-foreground text-pretty">{safe.why}</p>
+              </div>
+            )}
+            <div className="flex gap-2.5">
+              <Big primary={!safe} onClick={() => onAnswer("deny")} hint={!safe ? <ReturnKey /> : undefined} data-wat-guard-deny="">
+                Deny
               </Big>
-              <code className="px-1 font-mono text-[12px] leading-snug [overflow-wrap:anywhere]" data-wat-guard-safe-command="">
-                <span className="select-none opacity-50" aria-hidden="true">$ </span>
-                <Words>{safe.command}</Words>
-              </code>
-              <p className="px-1 pb-1 text-[13.5px] leading-snug text-muted-foreground text-pretty">{safe.why}</p>
+              <Big danger={view.stakes === "high"} onClick={() => onAnswer("allow")} data-wat-guard-allow="">
+                Allow once
+              </Big>
             </div>
-          )}
-          <div className="flex gap-2.5">
-            <Big primary={!safe} onClick={() => onAnswer("deny")} hint={!safe ? <ReturnKey /> : undefined} data-wat-guard-deny="">
-              Deny
-            </Big>
-            <Big danger={view.stakes === "high"} onClick={() => onAnswer("allow")} data-wat-guard-allow="">
-              Allow once
-            </Big>
           </div>
         </div>
         <p className="text-[13.5px] leading-snug text-muted-foreground text-pretty" data-wat-guard-left="">

@@ -111,7 +111,7 @@ export function App() {
   const caught = useRef<{ tab: string; key: string; ask: string | null } | null>(null);
 
   const print = useCallback(
-    (more: TermLine[], to?: string, ask: string | null = null) => {
+    (more: TermLine[], to?: string, ask: string | null = null, once = false) => {
       const id = to ?? watTab.current;
       const tab = store.current.find((t) => t.id === id);
       if (!tab) return;
@@ -136,10 +136,16 @@ export function App() {
         if (recorded.current) setTimeout(() => patchTab(id, (t) => ({ lines: t.lines.map((l) => (l.key === key && l.duck ? { ...l, duck: "ready" } : l)) })), 900);
       } else if (ran && caught.current?.tab === id) caught.current = null;
       const plain = (l: Line): Line => (l.duck ? { ...l, duck: undefined } : l);
+      // `once` (a chip's scene): if the tab already ends with these very lines (the arrival's failed
+      // `npm run dev`, or the same chip picked twice), they are shown once, not again under themselves.
+      const rest = (old: Line[]) => {
+        const tail = old.slice(-more.length);
+        return once && more.length > 0 && tail.length === more.length && tail.every((l, i) => l.kind === more[i]!.kind && l.text === more[i]!.text) ? old.slice(0, -more.length) : old;
+      };
       setTabs((ts) =>
         ts.map((t) =>
           t.id === id
-            ? { ...t, failed: ran ? !!ran.failed : t.failed, lines: [...(ran ? t.lines.map(plain) : t.lines), ...lines].slice(-300) }
+            ? { ...t, failed: ran ? !!ran.failed : t.failed, lines: [...(ran ? rest(t.lines).map(plain) : rest(t.lines)), ...lines].slice(-300) }
             : duck ? { ...t, lines: t.lines.map(plain) } : t,
         ),
       );
@@ -445,7 +451,7 @@ export function App() {
       setActive(s.id);
       setHint(DEFAULT_HINT);
       cd(id, dir);
-      print(l, id, s.question);
+      print(l, id, s.question, true);
       pending.current = setTimeout(() => runWat(s.question, id), l.length ? 650 : 150);
     },
     [sim, runWat, shellTab, cd, print],
@@ -472,7 +478,7 @@ export function App() {
         const { cwd: dir, lines } = SCENARIOS.find((x) => x.id === "port")!.setup(sim);
         const id = shellTab();
         cd(id, dir);
-        print(lines, id);
+        print(lines, id, null, true);
       } else if (f.id === "link") {
         const id = shellTab();
         cd(id, `${sim.CODE}/new-app`);
