@@ -27,13 +27,14 @@ export function has(bin: string): boolean {
 
 /**
  * Environment for a child `wat`: no terminal/tmux/app settings leaking in from the developer's shell.
- * TMUX_TMPDIR stays: it is the tests' private socket dir (tmux-dir.ts), not the developer's.
+ * TMUX_TMPDIR stays: it is the tests' private socket dir (tmux-dir.ts), not the developer's. Nor
+ * the coding agents' own config folders: `wat guard install` would write to the developer's.
  */
 export function cleanEnv(extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (v === undefined) continue;
-    if (/^(WAT_|TMUX(?!_TMPDIR$)|TERM_PROGRAM|PROMPT_COMMAND|FORCE_COLOR|NO_COLOR|KITTY_|WEZTERM_|ZELLIJ|ITERM_|ZDOTDIR|XDG_CONFIG_HOME)/.test(k)) continue;
+    if (/^(WAT_|TMUX(?!_TMPDIR$)|TERM_PROGRAM|PROMPT_COMMAND|FORCE_COLOR|NO_COLOR|KITTY_|WEZTERM_|ZELLIJ|ITERM_|ZDOTDIR|XDG_CONFIG_HOME|CLAUDE_CONFIG_DIR$|CODEX_HOME$|COPILOT_HOME$|GEMINI_CLI_HOME$)/.test(k)) continue;
     env[k] = v;
   }
   return { ...env, ...extra };

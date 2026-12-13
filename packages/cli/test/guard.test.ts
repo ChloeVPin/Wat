@@ -41,7 +41,17 @@ describe("parsing", () => {
     expect(parseGuardArgs(["--", "rm", "-rf", "my dir", "it's"])).toEqual({ kind: "check", command: "rm -rf 'my dir' 'it'\\''s'" });
     expect(parseGuardArgs(["--"])).toBeNull();
     expect(parseGuardArgs(["install", "claude", "--force"])).toBeNull();
-    expect(parseGuardArgs(["hook", "codex"])).toBeNull();
+    expect(parseGuardArgs(["hook", "aider"])).toBeNull();
+    expect(parseGuardArgs(["install", "Claude"])).toBeNull();
+  });
+
+  it("every agent wat has a hook for", () => {
+    for (const agent of ["claude", "codex", "copilot", "gemini", "cursor"]) {
+      expect(parseGuardArgs(["hook", agent])).toEqual({ kind: "hook", agent });
+      expect(parseGuardArgs(["install", agent, "-y"])).toEqual({ kind: "install", agent, scope: "user", yes: true });
+    }
+    expect(parseGuardArgs(["hook", "codex", "extra"])).toBeNull();
+    expect(parseArgs(["guard", "install", "aider"])).toEqual({ kind: "error", message: expect.stringContaining("agent: claude, codex, copilot, gemini, cursor") });
   });
 
   it("trash needs --, so a question that starts with the word stays a question", () => {
@@ -136,6 +146,80 @@ describe("wat guard hook claude", () => {
   });
 });
 
+/** What each agent sends its hook before a shell command, and before another tool (the shapes are in packages/tools/test/agent-hooks.test.ts). */
+const AGENTS = {
+  codex: {
+    name: "Codex",
+    send: (command: string, cwd = "/work/app") => JSON.stringify({ session_id: "s1", cwd, hook_event_name: "PreToolUse", model: "model-x", turn_id: "t1", tool_name: "Bash", tool_use_id: "c1", tool_input: { command } }),
+    other: JSON.stringify({ session_id: "s1", cwd: "/work/app", hook_event_name: "PreToolUse", tool_name: "apply_patch", tool_input: { command: "rm -rf /" } }),
+    allow: "",
+    deny: (reason: string) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }),
+  },
+  copilot: {
+    name: "Copilot",
+    send: (command: string, cwd = "/work/app") => JSON.stringify({ sessionId: "s1", timestamp: 1704614600000, cwd, toolName: "bash", toolArgs: JSON.stringify({ command, description: "x" }) }),
+    other: JSON.stringify({ sessionId: "s1", cwd: "/work/app", toolName: "edit", toolArgs: JSON.stringify({ command: "rm -rf /" }) }),
+    allow: { permissionDecision: "allow", permissionDecisionReason: "The user allowed this one command in wat." },
+    deny: (reason: string) => ({ permissionDecision: "deny", permissionDecisionReason: reason }),
+  },
+  gemini: {
+    name: "Gemini CLI",
+    send: (command: string, cwd = "/work/app") => JSON.stringify({ session_id: "s1", cwd, hook_event_name: "BeforeTool", timestamp: "2026-01-01T00:00:00Z", tool_name: "run_shell_command", tool_input: { command, description: "x" } }),
+    other: JSON.stringify({ session_id: "s1", cwd: "/work/app", hook_event_name: "BeforeTool", tool_name: "write_file", tool_input: { command: "rm -rf /" } }),
+    allow: { decision: "allow" },
+    deny: (reason: string) => ({ decision: "deny", reason }),
+  },
+  cursor: {
+    name: "Cursor",
+    send: (command: string, cwd = "/work/app") => JSON.stringify({ conversation_id: "s1", generation_id: "g1", hook_event_name: "beforeShellExecution", workspace_roots: [cwd], command, cwd, sandbox: false }),
+    other: JSON.stringify({ conversation_id: "s1", hook_event_name: "beforeReadFile", file_path: "/work/app/.env", content: "rm -rf /" }),
+    allow: { permission: "allow" },
+    deny: (reason: string) => ({ permission: "deny", user_message: "You denied this in wat.", agent_message: reason }),
+  },
+} as const;
+const quiet = { code: 0, stdout: "", stderr: "" };
+
+describe.each(Object.entries(AGENTS))("wat guard hook %s", (agent, a) => {
+  it("says nothing, and asks nobody, for a safe command, another tool, or input it can't read", async () => {
+    // (Claude Code's input is another agent's, except to Codex, which sends the same)
+    for (const input of [a.send("git status && npm test"), a.other, ...(agent === "codex" ? [] : [hookIn("rm -rf /")]), "not json", "", "{}"]) {
+      expect(await runCli(["guard", "hook", agent], { env, input }), input).toEqual(quiet);
+    }
+    expect(app.seen).toHaveLength(0);
+  });
+
+  it("asks wat with the command, the agent's folder and its name, and passes a deny on in its own words", async () => {
+    const reason = "The user denied this in wat: it would discard 3 uncommitted files.";
+    app.replies["POST /guard"] = { body: { ok: true, decision: "deny", reason } };
+    const r = await runCli(["guard", "hook", agent], { env, input: a.send("git reset --hard") });
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe("");
+    expect(JSON.parse(r.stdout)).toEqual(a.deny(reason));
+    expect(r.stdout.endsWith("}\n")).toBe(true);
+    expect(guards()[0]!.body).toEqual({ command: "git reset --hard", cwd: "/work/app", agent: a.name });
+  });
+
+  it("Allow once, in its own words", async () => {
+    app.replies["POST /guard"] = { body: { ok: true, decision: "allow", reason: "The user allowed this one command in wat." } };
+    const r = await runCli(["guard", "hook", agent], { env, input: a.send("rm -rf dist") });
+    expect(r.code).toBe(0);
+    expect(r.stdout === "" ? "" : JSON.parse(r.stdout)).toEqual(a.allow);
+  });
+
+  it("no answer from wat is no opinion at all: nothing printed, exit 0, the agent's own flow decides", async () => {
+    app.replies["POST /guard"] = { body: { ok: true, decision: "ask", reason: "wat's panel was closed without an answer, so it is asked here instead." } };
+    expect(await runCli(["guard", "hook", agent], { env, input: a.send("git push -f") })).toEqual(quiet);
+    for (const reply of [{ status: 500, body: { ok: true, decision: "allow", reason: "x" } }, { body: { ok: true, decision: "yes", reason: "x" } }, { body: { ok: true, decision: "allow" } }]) {
+      app.replies["POST /guard"] = reply;
+      expect(await runCli(["guard", "hook", agent], { env, input: a.send("git push -f") })).toEqual(quiet);
+    }
+    app.replies["POST /guard"] = { body: { ok: true, decision: "allow", reason: "late" }, delayMs: 3000 };
+    expect(await runCli(["guard", "hook", agent], { env: { ...env, WAT_GUARD_WAIT_MS: "300" }, input: a.send("git push -f") })).toEqual(quiet);
+    await app.close();
+    expect(await runCli(["guard", "hook", agent], { env, input: a.send("git push -f") })).toEqual(quiet);
+  });
+});
+
 describe("wat guard -- <command>", () => {
   it("0 at once for what isn't risky", async () => {
     const r = await runCli(["guard", "--", "npm", "test"], { env });
@@ -217,6 +301,124 @@ describe("wat guard install / uninstall claude", () => {
     expect(r.code).toBe(0);
     const s = JSON.parse(readFileSync(file(), "utf8")) as { hooks: { PreToolUse: { hooks: { command: string }[] }[] } };
     expect(s.hooks.PreToolUse[0]!.hooks[0]!.command).toMatch(/bin\/wat\.mjs'? guard hook claude$/);
+  });
+});
+
+describe("wat guard install / uninstall, the other agents", () => {
+  const self = { WAT_GUARD_SELF: "/opt/wat/resources/cli/wat" };
+  const FILES = { codex: ".codex/hooks.json", copilot: ".copilot/hooks/wat-guard.json", gemini: ".gemini/settings.json", cursor: ".cursor/hooks.json" } as const;
+
+  it.each(Object.entries(FILES))("%s: shows ~/%s and the JSON, writes only on a yes, and removes exactly what it added", async (agent, rel) => {
+    const file = join(home, rel);
+    const e = { ...env, ...self };
+    const r = await runCli(["guard", "install", agent], { env: e });
+    expect(r.code).toBe(1);
+    expect(r.stdout).toContain(`~/${rel}`);
+    expect(r.stdout).toContain(`/opt/wat/resources/cli/wat guard hook ${agent}`);
+    expect(r.stdout).toContain(`Undo: wat guard uninstall ${agent}\n`);
+    expect(r.stdout).toContain("Nothing was changed. (To add it without being asked: --yes)");
+    expect(existsSync(file)).toBe(false);
+    const a = await runCli(["guard", "install", agent, "--yes"], { env: e });
+    expect(a.code).toBe(0);
+    expect(a.stdout).toContain(`\nAdded the hook. ~/${rel}\n`);
+    const once = readFileSync(file, "utf8");
+    expect(once).toContain(`guard hook ${agent}`);
+    expect(r.stdout).toContain(once.trimEnd());
+    const again = await runCli(["guard", "install", agent, "--yes"], { env: e });
+    expect(again.stdout.startsWith(`The guard is already in ~/${rel}.\n`)).toBe(true);
+    expect(readFileSync(file, "utf8")).toBe(once);
+    const u = await runCli(["guard", "uninstall", agent, "--yes"], { env: e });
+    expect(u.code).toBe(0);
+    if (agent === "copilot") {
+      expect(u.stdout).toBe("This removes ~/.copilot/hooks/wat-guard.json. Only wat's hook is in it.\nRemoved the hook and its file. ~/.copilot/hooks/wat-guard.json\n");
+      expect(existsSync(file)).toBe(false);
+    } else expect(readFileSync(file, "utf8")).not.toContain("guard hook");
+    expect((await runCli(["guard", "uninstall", agent, "--yes"], { env: e })).stdout).toContain("Nothing to remove");
+  });
+
+  it("an existing file keeps every other hook and setting, and comes back byte for byte", async () => {
+    const e = { ...env, ...self };
+    const before = {
+      codex: { hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "python3 policy.py", statusMessage: "Checking" }] }] } },
+      gemini: { general: { vimMode: true }, hooks: { BeforeTool: [{ matcher: "write_file", hooks: [{ type: "command", command: "scan.sh", timeout: 5000 }] }] } },
+      cursor: { version: 1, hooks: { beforeShellExecution: [{ command: "./audit.sh" }], afterFileEdit: [{ command: "./format.sh" }] } },
+    };
+    for (const [agent, o] of Object.entries(before)) {
+      const file = join(home, FILES[agent as keyof typeof FILES]);
+      mkdirSync(join(file, ".."), { recursive: true });
+      const text = JSON.stringify(o, null, 4);
+      writeFileSync(file, text);
+      const r = await runCli(["guard", "install", agent, "--yes"], { env: e });
+      expect(r.stdout, agent).toContain("beside whatever is there");
+      const s = JSON.parse(readFileSync(file, "utf8"));
+      const event = Object.keys(o.hooks)[0]!;
+      expect(s.hooks[event], agent).toHaveLength(2);
+      expect(s.hooks[event][0], agent).toEqual((o.hooks as Record<string, unknown[]>)[event]![0]);
+      expect(readFileSync(file, "utf8")).toMatch(/^\{\n {4}"/);
+      expect((await runCli(["guard", "uninstall", agent, "--yes"], { env: e })).stdout).toContain("Nothing else in the file changes.");
+      expect(readFileSync(file, "utf8"), agent).toBe(text);
+    }
+  });
+
+  it("Codex: says to trust the hook in /hooks, once it is in and when it already is", async () => {
+    const e = { ...env, ...self };
+    const a = await runCli(["guard", "install", "codex", "--yes"], { env: e });
+    expect(a.stdout).toContain("open /hooks in Codex and trust wat's");
+    expect((await runCli(["guard", "install", "codex", "--yes"], { env: e })).stdout).toContain("open /hooks in Codex");
+    const s = JSON.parse(readFileSync(join(home, ".codex", "hooks.json"), "utf8"));
+    expect(s).toEqual({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "/opt/wat/resources/cli/wat guard hook codex", timeout: 330 }] }] } });
+    // (only ever hooks.json: config.toml, where Codex can also keep hooks, is not touched)
+    expect(readdirSync(join(home, ".codex"))).toEqual(["hooks.json"]);
+  });
+
+  it("Copilot: a file wat's hook shares with someone's own stays, without wat's entry", async () => {
+    const e = { ...env, ...self };
+    await runCli(["guard", "install", "copilot", "--yes"], { env: e });
+    const file = join(home, FILES.copilot);
+    const s = JSON.parse(readFileSync(file, "utf8"));
+    s.hooks.sessionEnd = [{ type: "command", bash: "echo bye" }];
+    writeFileSync(file, JSON.stringify(s, null, 2) + "\n");
+    const u = await runCli(["guard", "uninstall", "copilot", "--yes"], { env: e });
+    expect(u.stdout).toContain("Nothing else in the file changes.");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ version: 1, hooks: { sessionEnd: [{ type: "command", bash: "echo bye" }] } });
+  });
+
+  it("Gemini CLI: settings with comments are left alone, and the JSON to add by hand is shown", async () => {
+    const file = join(home, FILES.gemini);
+    mkdirSync(join(home, ".gemini"));
+    writeFileSync(file, '{\n  // mine\n  "general": {}\n}\n');
+    const r = await runCli(["guard", "install", "gemini", "--yes"], { env: { ...env, ...self } });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toMatch(/^wat: ~\/\.gemini\/settings\.json: it isn't plain JSON/);
+    expect(r.stderr).toContain('"command": "/opt/wat/resources/cli/wat guard hook gemini"');
+    expect(readFileSync(file, "utf8")).toBe('{\n  // mine\n  "general": {}\n}\n');
+  });
+
+  it("--project: the project's own file for each agent, in this folder", async () => {
+    const cwd = tmpDir();
+    const project = { codex: ".codex/hooks.json", copilot: ".github/hooks/wat-guard.json", gemini: ".gemini/settings.json", cursor: ".cursor/hooks.json" };
+    for (const [agent, rel] of Object.entries(project)) {
+      const r = await runCli(["guard", "install", agent, "--project", "--yes"], { env: { ...env, ...self }, cwd });
+      expect(r.code, agent).toBe(0);
+      expect(readFileSync(join(cwd, rel), "utf8")).toContain(`guard hook ${agent}`);
+    }
+    expect(readdirSync(home).filter((f) => f.startsWith(".") && f !== ".wat")).toEqual([]);
+  });
+
+  it("the agent's own folder setting is where its hook goes", async () => {
+    const dirs = { CODEX_HOME: join(home, "cx"), COPILOT_HOME: join(home, "cp"), GEMINI_CLI_HOME: join(home, "gm") };
+    const e = { ...env, ...self, ...dirs };
+    for (const agent of ["codex", "copilot", "gemini"]) expect((await runCli(["guard", "install", agent, "--yes"], { env: e })).code).toBe(0);
+    expect(existsSync(join(dirs.CODEX_HOME, "hooks.json"))).toBe(true);
+    expect(existsSync(join(dirs.COPILOT_HOME, "hooks", "wat-guard.json"))).toBe(true);
+    expect(existsSync(join(dirs.GEMINI_CLI_HOME, ".gemini", "settings.json"))).toBe(true);
+  });
+
+  it("each installed command really runs this wat, and stays quiet for a safe command", async () => {
+    for (const agent of Object.keys(FILES) as (keyof typeof FILES)[]) {
+      expect((await runCli(["guard", "install", agent, "--yes"], { env })).code).toBe(0);
+      expect(readFileSync(join(home, FILES[agent]), "utf8")).toMatch(new RegExp(`bin/wat\\.mjs'? guard hook ${agent}"`));
+    }
   });
 });
 

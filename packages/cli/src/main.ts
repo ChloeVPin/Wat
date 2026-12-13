@@ -94,8 +94,8 @@ usage
   wat doctor               check the whole setup, including output capture
   wat forget               empty the field guide (the commands you've met)
   wat guard -- <cmd…>      ask in wat before running a risky cmd: exit 0 go, 2 no, 3 couldn't ask
-  wat guard install claude   let Claude Code ask wat before risky shell commands (shows what it adds)
-  wat guard uninstall claude take that back out
+  wat guard install <agent>    let a coding agent ask wat before risky shell commands (shows what it adds)
+  wat guard uninstall <agent>  take that back out     agent: claude, codex, copilot, gemini or cursor
   wat trash -- <path…>     move files or folders to the Trash (what the guard offers instead of rm -rf)
   wat --help | --version
 
