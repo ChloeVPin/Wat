@@ -28,7 +28,7 @@ recorded screens and its footer says "Recorded response". Set `WAT_API_KEY`, `WA
 
 ## Install
 
-**Download: [wat v0.1.1](https://github.com/ChloeVPin/Wat/releases/tag/v0.1.1)**, built and checked by `.github/workflows/release.yml`:
+**Download: [the latest release](https://github.com/ChloeVPin/Wat/releases/latest)** (v0.1.2), built and checked by `.github/workflows/release.yml`:
 
 - **macOS** (`arm64` for Apple silicon, `x64` for Intel): open the `.dmg` and drag wat to
   Applications. It is signed ad hoc, not with an Apple Developer ID, and not notarized, so the first
@@ -68,7 +68,7 @@ the panel away. `Ctrl+Shift+C` / `Ctrl+Shift+V` copy and paste (`Cmd+C` / `Cmd+V
 window comes back where you left it. In any other terminal, wat works as before: the hook below and
 the floating panel.
 
-What wat's terminal does on top of that (0.1.2 so far):
+What wat's terminal does on top of that:
 
 - **It catches failures.** A command that fails gets a small duck beside its prompt, and its fix is
   drawn behind the terminal while you read the error. Click the duck or press `Ctrl+.` (`Cmd+.` on a
