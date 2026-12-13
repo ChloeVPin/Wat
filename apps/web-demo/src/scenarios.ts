@@ -322,6 +322,14 @@ export function recordingFor(question: string | null, sim: Sim): { example: Exam
   };
   if (!question) return pick(failure() ?? "home");
   const q = question.toLowerCase();
+  // Your git, drawn: the recording's button says "your 2" and "the 3 new commits", so it is replayed
+  // only while the api repo is that far either side of origin; otherwise the drawing alone, which
+  // reads whatever the repo is now.
+  if (/\b(?:show|draw)\b.*\bgit\b|\bgit (?:graph|log|tree|history)\b/.test(q)) {
+    const g = sim.state.repos[`${sim.CODE}/api` as keyof typeof sim.state.repos];
+    if (g && g.commits.filter((c) => !c.pushed).length === 2 && g.incoming.length === 3 && !g.staged.length && !g.unstaged.length) return pick("graph");
+    return { example: null, lang: `root = Screen([g])\ngraph = Query("git_graph", {repo: "${sim.CODE}/api", n: 14}, {commits: []})\ng = GitGraph(graph, [])` };
+  }
   if (/undo|commit|amend|revert|\.env/.test(q)) return pick("env");
   if (/\btrash\b/.test(q)) return pick("trash");
   if (/where.*folder|find.*folder|folder (called|named)/.test(q)) return pick("folder-find");

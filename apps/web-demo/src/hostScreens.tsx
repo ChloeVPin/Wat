@@ -19,6 +19,7 @@ const HOME = "/Users/sam";
 const NOW = Date.parse("2026-12-09T10:00:00Z");
 const path = (shown: string, o: Partial<PathFacts>): PathFacts => ({ shown, path: `${HOME}/code/shop/${shown}`, kind: "dir" as const, entries: 0, bytes: 0, partial: false, where: "repo" as const, tracked: 0, modified: 0, ignored: false, ...o });
 
+const RESET: RiskFacts[] = [{ kind: "git-reset-hard", repo: `${HOME}/code/shop`, branch: "main", files: ["src/cart.ts", "src/checkout.ts", "README.md"], count: 3, untracked: 2, commits: 1, commitSubjects: ["c0ffee1 Cart total"] }];
 const GUARDS: Record<string, { agent?: string; command: string; facts: (RiskFacts | null)[] }> = {
   push: {
     command: "git push --force origin main",
@@ -26,7 +27,13 @@ const GUARDS: Record<string, { agent?: string; command: string; facts: (RiskFact
   },
   reset: {
     command: "git reset --hard HEAD~1",
-    facts: [{ kind: "git-reset-hard", repo: `${HOME}/code/shop`, branch: "main", files: ["src/cart.ts", "src/checkout.ts", "README.md"], count: 3, untracked: 2, commits: 1, commitSubjects: ["c0ffee1 Cart total"] }],
+    facts: RESET,
+  },
+  // (the web demo's 0.1.3 chip: the same reset, asked by Codex)
+  codex: {
+    agent: "Codex",
+    command: "git reset --hard HEAD~1",
+    facts: RESET,
   },
   rm: {
     agent: "an agent",

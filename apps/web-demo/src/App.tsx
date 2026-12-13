@@ -6,7 +6,8 @@ import { PRESETS } from "@wat/library/model";
 import { createSim, type TermLine } from "./sim";
 import { makeAsk } from "./ask";
 import { SCENARIOS, type Scenario } from "./scenarios";
-import { AGENT_AFTER, AGENT_LINES, CLONE_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DOCS_LINES, FEATURES, LINK_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, type Feature } from "./features";
+import { AGENT_AFTER, AGENT_LINES, CLONE_LINES, CODEX_AFTER, CODEX_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DIVERGED_LINES, DIVERGED_OUT, DOCS_LINES, FEATURES, FEATURES_0_1_3, LANDING_LINES, LINK_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, type Feature } from "./features";
+import { SHOW_0_1_3 } from "./landing/release";
 import { Lines, Services, TabStrip, type Line, type Svc, type SvcAction, type TermLink } from "./term";
 
 type Theme = "light" | "dark";
@@ -66,7 +67,9 @@ type Tab = { id: string; cwd: string; lines: Line[]; busy: string | null; failed
 const MAIN = "t1";
 const MAX_TABS = 6;
 const tabName = (cwd: string) => cwd.split("/").filter(Boolean).pop() ?? "~";
-const DEFAULT_HINT = "New in 0.1.2: wat is a terminal now. Pick something below, or type in it.";
+const DEFAULT_HINT = SHOW_0_1_3 ? "New in 0.1.3: your git, drawn, and screens that show where each part came from. Pick something below, or type in it." : "New in 0.1.2: wat is a terminal now. Pick something below, or type in it.";
+/** The chips' features: 0.1.3's first once it is out (or with ?next). */
+const ALL_FEATURES = SHOW_0_1_3 ? [...FEATURES_0_1_3, ...FEATURES] : FEATURES;
 /** Servers the demo page starts itself (a fresh clone's, a restarted api) get pids from here. */
 let nextPid = 81200;
 
@@ -160,14 +163,18 @@ export function App() {
   const tools = useMemo(() => cachedTools(sim.tools, reads), [sim, reads]);
   /** the next ask is for a screen wat drew ahead (a caught failure's): a recording comes whole */
   const ahead = useRef(false);
+  /** the next ask replays its recording even with a live model (a chip that needs a screen it knows: the one that updates itself) */
+  const replayNext = useRef(false);
   const ask = useMemo<AskFn>(() => {
     const live = makeAsk(sim, { reads, thinkMs: THINK });
     const replay = makeAsk(sim, { forceRecorded: true, reads, thinkMs: THINK });
     const drawn = makeAsk(sim, { forceRecorded: true, reads, instant: true });
     return (req, signal) => {
       const now = ahead.current;
+      const once = replayNext.current;
       ahead.current = false;
-      return (recorded.current ? (now ? drawn : replay) : live)(req, signal);
+      replayNext.current = false;
+      return (recorded.current || once ? (now ? drawn : replay) : live)(req, signal);
     };
   }, [sim, reads]);
   const { current, depth, start, startLocal, back, saveState } = useSessions(ask);
@@ -249,15 +256,15 @@ export function App() {
   }, [open]);
 
   /* ── the agent guard: a question from the "agent" in a tab, answered in the panel ── */
-  const guarding = useRef<{ view: GuardView | null; asks: Set<(v: GuardView) => void>; overs: Set<(o: { id: string; how: GuardOver }) => void> }>({ view: null, asks: new Set(), overs: new Set() });
+  const guarding = useRef<{ view: GuardView | null; after: typeof AGENT_AFTER; asks: Set<(v: GuardView) => void>; overs: Set<(o: { id: string; how: GuardOver }) => void> }>({ view: null, after: AGENT_AFTER, asks: new Set(), overs: new Set() });
   const endGuard = useCallback(
-    (how: GuardOver) => {
+    (how: GuardOver, movedOn = false) => {
       const g = guarding.current;
       const view = g.view;
       if (!view) return;
       g.view = null;
       for (const cb of g.overs) cb({ id: view.id, how });
-      print(AGENT_AFTER[how.by === "click" ? how.choice : "closed"], "shop");
+      print(movedOn ? [{ kind: "dim", text: `  ↳ (something else was picked on the demo page: ${view.agent} stopped waiting, and nothing ran)` }] : g.after[how.by === "click" ? how.choice : "closed"], "shop");
       patchTab("shop", () => ({ busy: null }));
     },
     [print, patchTab],
@@ -433,7 +440,7 @@ export function App() {
   /** A plain shell tab to play a scenario in: the one in front if it is at a prompt, else the first. */
   const shellTab = useCallback(() => {
     const t = store.current.find((x) => x.id === frontRef.current);
-    if (t && !t.busy && !["shop", "storefront", "api", "docs"].includes(t.id)) return t.id;
+    if (t && !t.busy && !["shop", "storefront", "api", "docs", "landing"].includes(t.id)) return t.id;
     setFront(MAIN);
     return MAIN;
   }, [setFront]);
@@ -451,9 +458,14 @@ export function App() {
   // The pause between a scenario's lines and its `wat`: one at a time, so a second chip picked
   // inside it cancels the first one's ask instead of landing after (or before) its own.
   const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // (a chip's later step, after its screen is drawn: cancelled by the next chip or `wat`, as above)
+  const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const play = useCallback(
     (s: Scenario) => {
       clearTimeout(pending.current);
+      clearTimeout(later.current);
+      // (an agent still waiting for an answer is a scene of its own: picking another one hands its question back)
+      endGuard({ by: "closed" }, true);
       const { cwd: dir, lines: l } = s.setup(sim);
       const id = shellTab();
       setActive(s.id);
@@ -462,7 +474,7 @@ export function App() {
       print(l, id, s.question, true);
       pending.current = setTimeout(() => runWat(s.question, id), l.length ? 650 : 150);
     },
-    [sim, runWat, shellTab, cd, print],
+    [sim, runWat, shellTab, cd, print, endGuard],
   );
 
   /** A tab of a feature's own, in front and as it was at the start. */
@@ -475,9 +487,20 @@ export function App() {
   );
   const guardN = useRef(0);
   const planN = useRef(1);
+  /** old-landing on port 3000, as the demo machine starts (a chip that is about it puts it back, and nothing else on 3000). */
+  const oldLanding = useCallback(() => {
+    sim.state.ports = sim.state.ports.filter((p) => p.port !== 3000 || p.project === "old-landing");
+    if (!sim.state.ports.some((p) => p.port === 3000)) sim.state.ports.unshift({ port: 3000, free: false, pid: 48211 + nextPid++ - 81200, command: "node /Users/sam/code/old-landing/node_modules/.bin/next dev", cwd: `${sim.CODE}/old-landing`, project: "old-landing", startedAt: new Date(Date.now() - 3 * 86400000).toISOString(), uptimeSec: 3 * 86400, rssBytes: 184e6, user: "sam", isDocker: false });
+    return sim.state.ports.find((p) => p.port === 3000)!;
+  }, [sim]);
+  // The screen on show, for a chip that waits until it is drawn.
+  const shown = useRef(current);
+  shown.current = current;
   const tryFeature = useCallback(
     (f: Feature) => {
       clearTimeout(pending.current);
+      clearTimeout(later.current);
+      if (f.id !== "guard" && f.id !== "codex") endGuard({ by: "closed" }, true);
       setActive(f.id);
       setHint(f.hint.replace("{fix}", FIX_KEY));
       if (f.id === "catch") {
@@ -491,15 +514,17 @@ export function App() {
         const id = shellTab();
         cd(id, `${sim.CODE}/new-app`);
         print(LINK_LINES, id);
-      } else if (f.id === "guard") {
+      } else if (f.id === "guard" || f.id === "codex") {
         endGuard({ by: "gone" });
-        featureTab("shop", "~/code/shop", "claude");
-        print(AGENT_LINES, "shop");
-        const view = { ...guardExample("push")!.view, id: `g_demo_${++guardN.current}` };
+        const codex = f.id === "codex";
+        featureTab("shop", "~/code/shop", codex ? "codex" : "claude");
+        print(codex ? CODEX_LINES : AGENT_LINES, "shop");
+        const view = { ...guardExample(codex ? "codex" : "push")!.view, id: `g_demo_${++guardN.current}` };
         // (the agent "thinks" for a moment before it asks to run the command)
         pending.current = setTimeout(() => {
           closeTops();
           guarding.current.view = view;
+          guarding.current.after = codex ? CODEX_AFTER : AGENT_AFTER;
           for (const cb of guarding.current.asks) cb(view);
           watTab.current = "shop";
           setOpen(true);
@@ -521,13 +546,53 @@ export function App() {
         print(CRASH_LINES, "api");
         sim.record(`h_${Date.now()}_s1`, CRASH_CMD, api, 1, CRASH_OUT);
         setExtra((list) => [...list.filter((s) => s.id !== "api"), { id: "api", tab: "api", kind: "server", name: "api", port: 8787, status: "crashed", exitCode: 1, startedAt: Date.now(), pid: null, command: CRASH_CMD, cwd: "~/code/api" }]);
+      } else if (f.id === "draw-git" || f.id === "what-if") {
+        // the api repo two commits ahead of origin and three behind, as git status says
+        sim.shapeApi("push");
+        const api = `${sim.CODE}/api`;
+        const id = shellTab();
+        cd(id, api);
+        print(DIVERGED_LINES, id, null, true);
+        sim.record(`h_${Date.now()}_g1`, "git status", api, 0, DIVERGED_OUT);
+        pending.current = setTimeout(() => runWat(f.id === "draw-git" ? "show me my git" : "if git push --force", id), 650);
+      } else if (f.id === "knows" || f.id === "live") {
+        const holder = oldLanding();
+        const port = SCENARIOS.find((x) => x.id === "port")!;
+        if (f.id === "knows") {
+          play(port);
+        } else {
+          // old-landing's server in a tab of its own, behind; the fix is the recorded one, which reads the port again every 3 s
+          setTabs((ts) => [...ts.filter((t) => t.id !== "landing"), { id: "landing", cwd: "~/code/old-landing", lines: [], busy: "npm run dev", failed: false }]);
+          print(LANDING_LINES, "landing");
+          replayNext.current = true;
+          const before = shown.current?.id ?? null;
+          play(port);
+          // Once the fix is drawn, and read for a moment, old-landing is stopped in its tab (not from wat).
+          const stop = () => {
+            if (!sim.state.ports.some((p) => p.pid === holder.pid)) return;
+            sim.state.ports = sim.state.ports.filter((p) => p.pid !== holder.pid);
+            setFront("landing");
+            print([{ kind: "dim", text: "^C" }], "landing");
+            patchTab("landing", () => ({ busy: null }));
+            setHint("old-landing was stopped in its own tab. The screen reads port 3000 again every 3 s: in a moment the card says so, with no click.");
+          };
+          const until = Date.now() + 30_000;
+          const drawn = () => {
+            const c = shown.current;
+            if (c && c.id !== before && !c.streaming) later.current = setTimeout(stop, 2500);
+            else if (Date.now() < until) later.current = setTimeout(drawn, 250);
+          };
+          later.current = setTimeout(drawn, 900);
+        }
+        setActive(f.id);
+        setHint(f.hint);
       } else {
         runThis.close();
         card.open(SHARE_CARD);
         setOpen(true);
       }
     },
-    [sim, shellTab, cd, print, endGuard, featureTab, closeTops, patchTab, runWat, runThis, card],
+    [sim, shellTab, cd, print, endGuard, featureTab, closeTops, patchTab, runWat, runThis, card, oldLanding, play, setTabs, setFront],
   );
 
   // Deep links: ?play=port opens straight into a scenario (used for screenshots and sharing).
@@ -537,7 +602,7 @@ export function App() {
     booted.current = true;
     const id = params.get("play") ?? "";
     const s = SCENARIOS.find((x) => x.id === id);
-    const f = FEATURES.find((x) => x.id === id);
+    const f = ALL_FEATURES.find((x) => x.id === id);
     if (s) play(s);
     else if (f) tryFeature(f);
     else if (params.has("ask")) runWat(params.get("ask"));
@@ -563,6 +628,11 @@ export function App() {
       if (docs?.busy && !alive(61904)) {
         print([{ kind: "dim", text: "(stopped from wat's panel)" }], "docs");
         patchTab("docs", () => ({ busy: null }));
+      }
+      // (old-landing's tab, the 0.1.3 chip's: stopped there, its tab is already at a prompt)
+      if (store.current.find((x) => x.id === "landing")?.busy && !sim.state.ports.some((p) => p.project === "old-landing")) {
+        print([{ kind: "dim", text: "(stopped from wat's panel)" }], "landing");
+        patchTab("landing", () => ({ busy: null }));
       }
       setExtra((list) => {
         const gone = list.filter((s) => s.status === "up" && !alive(s.pid));
@@ -648,6 +718,7 @@ export function App() {
     const m = /^wat(?:\s+(.*))?$/.exec(text);
     if (m) {
       clearTimeout(pending.current);
+      clearTimeout(later.current);
       setActive(null);
       runWat(m[1]?.trim() || null);
     } else {
@@ -796,6 +867,7 @@ export function App() {
       </p>
       {(
         [
+          ...(SHOW_0_1_3 ? ([["New in wat 0.1.3", "new in 0.1.3", FEATURES_0_1_3.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))]] as const) : []),
           ["New in wat 0.1.2", "new in 0.1.2", FEATURES.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))],
           ["Bad moments to try", "or a bad moment", SCENARIOS.filter((s) => !s.hidden).map((s) => ({ id: s.id, chip: s.chip, go: () => play(s) }))],
         ] as const

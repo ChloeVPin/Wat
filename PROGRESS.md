@@ -1,5 +1,27 @@
 # Progress
 
+## Dec 13, 2026: 0.1.3 in the web demo, behind its release switch
+
+- `apps/web-demo/src/landing/release.ts` has `RELEASE_0_1_3`, off. While it is off the landing page
+  and the demo are what they were (the 44 demo and guard visual states match). `?next` on either
+  page previews what 0.1.3 adds: on the landing page a "New in 0.1.3" section above 0.1.2's, and in
+  the demo a first row of chips. The version and the download links follow only the switch, so a
+  preview never links to a release that isn't out. Releasing: flip it on, after the tag's release
+  is published.
+- The chips: **Draw my git** (`git status` says diverged, then `wat show me my git`), **wat if git
+  push --force** (drawn with no model), **Codex resets your work** (the guard for a second agent, a
+  hard reset, with Codex's own lines after each answer: its allow is no decision, so its own
+  approval settings decide), **How wat knows** (the port fix, with a hint to its footer button: `w` works only once the panel has the keys) and **A
+  screen that updates itself** (old-landing runs in a tab of its own; a moment after the fix is
+  drawn it is stopped there, and the card changes to "Port 3000 is free now" with no click).
+- "show me my git" replays the graph recording only while the demo repo is 2 ahead of origin and 3
+  behind, as its button's words say; after the pull it is the drawing alone. The self-updating chip
+  always replays the recorded fix, which reads the port every 3 s, so it works with a live model too.
+- Picking another chip while an agent's question waits hands the question back (before, the
+  Claude Code question stayed over the next chip's screen), and the agent's tab says nothing ran.
+- `docs/releases/v0.1.3.md`: the release notes `release.yml` puts above the install steps.
+- Measured here: 6 new flows (60 checks), all 15 demo flows pass; 3 new evals for the recordings.
+
 ## Dec 13, 2026: screens that show their work
 
 - **How wat knows** (`w`, or the footer button beside What wat sent): point at any part of a screen

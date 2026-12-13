@@ -2260,10 +2260,10 @@ for (const [play, asks, n] of [
 /* ───────────── the demo page as wat 0.1.2: a terminal window, and what it does ─────────────
  * All of it simulated on the page (apps/web-demo/src/features.ts): nothing here runs a command. */
 /** The demo page (recorded screens), then back to the gallery page for the checks every flow ends with. */
-async function onDemo(g, fn, size = { width: 1440, height: 900 }) {
+async function onDemo(g, fn, size = { width: 1440, height: 900 }, query = "?recorded&theme=light") {
   const back = g.page.url();
   await g.page.setViewportSize(size);
-  await g.page.goto(`${new URL(back).origin}/?recorded&theme=light`);
+  await g.page.goto(`${new URL(back).origin}/${query}`);
   await g.page.waitForSelector(".demo-win .demo-tab-pick");
   await g.page.waitForTimeout(300);
   try {
@@ -2279,6 +2279,10 @@ const chips = (page) => page.locator(".demo-services .chip").evaluateAll((els) =
 const tabsNow = (page) => page.locator(".demo-tab").evaluateAll((els) => els.map((e) => ({ name: e.querySelector(".name").textContent, state: e.dataset.state, front: e.querySelector("[role=tab]").getAttribute("aria-selected") === "true" })));
 const errorsShown = async (page) => ((await termText(page)).match(/EADDRINUSE: address already in use/g) ?? []).length;
 const tryIt = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.2" }).getByRole("button", { name }).click();
+// 0.1.3's chips: shown with ?next until RELEASE_0_1_3 (apps/web-demo/src/landing/release.ts) is on
+const onNext = (g, fn, size) => onDemo(g, fn, size, "?next&recorded&theme=light");
+const tryNew = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.3" }).getByRole("button", { name }).click();
+const settled = (page, re, ms = 6000) => page.waitForFunction((src) => new RegExp(src).test(document.getElementById("demo-term-body").innerText), re.source, { timeout: ms }).then(() => true, () => false);
 
 flow("demo: wat's terminal on arrival has tabs, a services chip and a caught failure; the duck opens the fix already drawn, and so does Ctrl+.", [], async (t, g) => {
   await onDemo(g, async (page, side) => {
@@ -2510,6 +2514,139 @@ flow("demo: on a phone the terminal is on top and the panel is a sheet under it;
     t.eq(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "nothing overflows the page sideways");
     t.eq(await page.locator(".demo-chips").first().evaluate((n) => n.scrollWidth > n.clientWidth && getComputedStyle(n).overflowX === "auto"), true, "the chips are one row that scrolls");
   }, { width: 390, height: 844 });
+});
+
+flow("demo: 0.1.3's chips and landing section show only with ?next until it is released, and change nothing else", [], async (t, g) => {
+  await onDemo(g, async (page) => {
+    t.eq(await page.getByRole("navigation", { name: "New in wat 0.1.3" }).count(), 0, "no 0.1.3 row without ?next");
+    t.ok(/^New in 0\.1\.2/.test(await page.locator(".demo-hint").innerText()), "the hint is 0.1.2's");
+  });
+  await onNext(g, async (page) => {
+    const rows = await page.locator("nav.demo-chips").evaluateAll((ns) => ns.map((n) => n.getAttribute("aria-label")));
+    t.eq(rows, ["New in wat 0.1.3", "New in wat 0.1.2", "Bad moments to try"], "with ?next, 0.1.3's row comes first and the others stay");
+    t.eq(await page.getByRole("navigation", { name: "New in wat 0.1.3" }).getByRole("button").allInnerTexts(), ["Draw my git", "wat if git push --force", "Codex resets your work", "How wat knows", "A screen that updates itself"], "five chips");
+    t.ok(/^New in 0\.1\.3/.test(await page.locator(".demo-hint").innerText()), "the hint is 0.1.3's");
+  });
+  const back = g.page.url();
+  try {
+    const origin = new URL(back).origin;
+    await g.page.goto(`${origin}/landing.html`);
+    await g.page.waitForSelector("#how");
+    t.eq(await g.page.locator("#new-0-1-3").count(), 0, "the landing page has no 0.1.3 section yet");
+    await g.page.goto(`${origin}/landing.html?next`);
+    await g.page.waitForSelector("#how");
+    t.eq(await g.page.locator("#new-0-1-3 li").count(), 5, "with ?next it lists 0.1.3's five");
+    t.ok(/releases\/tag\/v0\.1\.2$/.test(await g.page.locator(".download-section a").first().getAttribute("href")), "and still downloads v0.1.2: a preview never links to a release that isn't out");
+    t.ok(/v0\.1\.2/.test(await g.page.locator(".footer-copyright").innerText()), "the version is still v0.1.2");
+    t.eq(await g.page.getByRole("link", { name: "Try it in your browser" }).getAttribute("href"), "/demo?next", "its demo link keeps the preview");
+  } finally {
+    await g.page.goto(back);
+    await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
+  }
+});
+
+flow("demo: Draw my git: git status says diverged, the graph is drawn for it, and the pull puts your 2 on top; asked again, the drawing alone", [], async (t, g) => {
+  await onNext(g, async (page, side) => {
+    await tryNew(page, "Draw my git");
+    t.ok(await side.getByRole("heading", { name: "main in api" }).waitFor({ timeout: 6000 }).then(() => true, () => false), "the graph screen");
+    t.ok(/api \$ git status[\s\S]*have 2 and 3 different commits each[\s\S]*api \$ wat show me my git/.test(await termText(page)), "after git status, wat show me my git in the api tab");
+    t.ok(/2 commits of yours aren't on origin\/main, and it has 3 you don't\./.test(await side.locator("main").innerText()), "the screen says how far apart they are");
+    const pull = side.getByRole("button", { name: /^Pull, then put your 2 on top/ });
+    await pull.waitFor({ timeout: 5000 });
+    await page.waitForTimeout(500);
+    await pull.click();
+    const confirm = side.locator("[data-phase=confirm] button").first();
+    if (await confirm.waitFor({ timeout: 2500 }).then(() => true, () => false)) {
+      await page.waitForTimeout(450);
+      await confirm.click();
+    }
+    t.ok(await side.getByText("Caught up with origin").first().waitFor({ timeout: 6000 }).then(() => true, () => false), "the pull ran");
+    // the recording's words would be wrong now: asked again, only the drawing, of the repo as it is
+    await page.locator("#demo-input").fill("wat show me my git");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(2500);
+    const main = await side.locator("main").innerText();
+    t.ok(!/Pull, then put your 2 on top/.test(main), "no pull button the second time");
+    t.ok(/Add webhook retries/.test(main) && /Rename orders\.total to orders\.amount/.test(main), "both sides' commits are drawn, now in one line");
+  });
+});
+
+flow("demo: wat if git push --force is drawn with no model; it names Rae's 3 commits and copies the safe version", [], async (t, g) => {
+  await onNext(g, async (page, side) => {
+    await tryNew(page, "wat if git push --force");
+    t.ok(await side.locator("[data-wat-if]").waitFor({ timeout: 6000 }).then(() => true, () => false), "the WhatIf screen");
+    t.ok(/api \$ wat if git push --force/.test(await termText(page)), "typed in the api tab");
+    t.ok(!/Recorded response|Live/.test(await side.locator("footer").innerText()), "no model was asked for it");
+    const main = (await side.locator("main").innerText()).replace(/\s+/g, " ");
+    t.ok(/Rae's 3 commits would be gone from origin\/main/.test(main), "it says whose commits would go");
+    const copy = side.getByRole("button", { name: /^Copy the safe version/ });
+    t.ok((await copy.count()) === 1, "one button: copy the safe version");
+    t.ok(/kept\/main-\w+ origin\/main && git push --force-with-lease/.test(main), "keeping origin's commits first, then the lease");
+  });
+});
+
+flow("demo: Codex's hard reset is asked about in the panel; Stash first, Deny and Allow once each tell Codex, and another chip hands a waiting question back", [], async (t, g) => {
+  await onNext(g, async (page, side) => {
+    for (const [pick, said] of [
+      ["[data-wat-guard-safe]", /wat: not that one\. Run git stash push -m 'wat: before reset --hard' && git reset --hard HEAD~1 instead[\s\S]*git stash pop brings them back/],
+      ["[data-wat-guard-deny]", /Denied by wat: the person said no to git reset --hard HEAD~1[\s\S]*I won't reset/],
+      ["[data-wat-guard-allow]", /Codex's own approval settings decide[\s\S]*allowed once/],
+    ]) {
+      await tryNew(page, "Codex resets your work");
+      t.ok(await side.getByRole("heading", { name: /Codex\s+wants to run this/ }).waitFor({ timeout: 5000 }).then(() => true, () => false), "Codex's question shows in the docked panel");
+      t.eq((await tabsNow(page)).at(-1), { name: "shop", state: "running", front: true }, "Codex runs in a tab of its own");
+      t.ok(/git reset --hard HEAD~1/.test(await side.locator("[data-wat-guard-command]").innerText()), "with the command");
+      t.ok(/Stash first, then reset\s*\$ git stash push -m 'wat: before reset --hard' && git reset --hard HEAD~1/.test(await side.locator("main").innerText()), "the safe version stashes first, as the agent's tab will say");
+      await page.waitForTimeout(500);
+      await side.locator(pick).first().click();
+      t.ok(await settled(page, said, 4000), `Codex's tab shows how ${pick} ended`);
+      if (pick === "[data-wat-guard-allow]") t.ok(/still goes by its own approval settings/.test(await side.locator("main").innerText()), "after Allow once the panel says Codex's own approval still applies");
+      await side.locator("[data-wat-guard-done]").click();
+    }
+    await tryNew(page, "Codex resets your work");
+    await side.getByRole("heading", { name: /Codex\s+wants to run this/ }).waitFor({ timeout: 5000 });
+    await tryNew(page, "How wat knows");
+    t.ok(await side.getByRole("heading", { name: "Port 3000 is taken" }).waitFor({ timeout: 6000 }).then(() => true, () => false), "the next chip's screen is in front");
+    await page.locator(".demo-tab").filter({ hasText: "shop" }).locator("[role=tab]").click();
+    t.ok(/Codex stopped waiting, and nothing ran/.test(await termText(page)), "and Codex's tab says it stopped waiting, with nothing run");
+    t.eq((await tabsNow(page)).find((x) => x.name === "shop")?.state, "idle", "its tab is at a prompt");
+  });
+});
+
+flow("demo: How wat knows on the port fix: w, then the pid's receipt names the read that found it", [], async (t, g) => {
+  await onNext(g, async (page, side) => {
+    await tryNew(page, "How wat knows");
+    await side.getByRole("button", { name: /^Stop it and rerun/ }).first().waitFor({ timeout: 6000 });
+    t.ok(/^Click How wat knows, under the screen/.test(await page.locator(".demo-hint").innerText()), "the hint says how");
+    await side.locator("[data-wat-knows-toggle]").click();
+    t.ok(await side.locator("[data-wat-knows-list]").waitFor({ timeout: 4000 }).then(() => true, () => false), "How wat knows is on");
+    const part = side.getByText("old-landing", { exact: true }).first();
+    const b = await part.boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    const card = side.locator("[data-wat-knows-card]");
+    t.ok(await card.waitFor({ timeout: 4000 }).then(() => true, () => false), "a receipt is pinned");
+    const said = (await card.innerText()).replace(/\s+/g, " ");
+    t.ok(/owner = port_owner\(port: 3000\)/.test(said) && /pid: 48211/.test(said), `naming the read and what came back (${said.slice(0, 160)})`);
+  });
+});
+
+flow("demo: a screen that updates itself: old-landing is stopped in its own tab, and the card says Port 3000 is free now with no click; Rerun brings new-app up", [], async (t, g) => {
+  await onNext(g, async (page, side) => {
+    await tryNew(page, "A screen that updates itself");
+    t.ok(await side.getByRole("heading", { name: "Port 3000 is taken" }).waitFor({ timeout: 6000 }).then(() => true, () => false), "first, the fix for the taken port");
+    t.eq((await tabsNow(page)).find((x) => x.name === "old-landing")?.state, "running", "old-landing runs in a tab of its own");
+    t.ok(await settled(page, /old-landing \$ npm run dev[\s\S]*Ready in 1\.9s\n\^C/, 12_000), "then it is stopped there");
+    t.ok(!(await side.locator("[data-phase=confirm]").count()), "nothing was pressed in the panel");
+    const t0 = Date.now();
+    t.ok(await side.locator("[data-wat-freed]").waitFor({ timeout: 8000 }).then(() => true, () => false), "the card changes by itself");
+    t.ok(Date.now() - t0 < 6000, `within a read and a moment (${Date.now() - t0} ms)`);
+    t.ok(await side.getByRole("heading", { name: "Port 3000 is free now" }).isVisible(), "Port 3000 is free now");
+    t.ok(/old-landing stopped, and not from here/.test(await side.locator("main").innerText()), "and says what stopped, and that wat didn't");
+    const rerun = side.locator("[data-wat-freed-rest]");
+    await rerun.click();
+    t.ok(await side.getByText(/new-app has the port now/).first().waitFor({ timeout: 8000 }).then(() => true, () => false), "Rerun brings new-app up on 3000");
+  });
 });
 
 /* ───────────── run ───────────── */

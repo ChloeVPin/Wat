@@ -2,14 +2,29 @@ import { HeroFilm } from "./HeroFilm";
 import { LiveLogo } from "./LiveLogo";
 import { Pill } from "./Pill";
 import { useEntrance } from "./useEntrance";
-import { RELEASE_0_1_2 } from "./release";
+import { RELEASE_0_1_2, RELEASE_0_1_3, SHOW_0_1_3 } from "./release";
 
 const REPO = "https://github.com/ChloeVPin/Wat";
-// 0.1.2 has builds for both Macs and for Linux: its links go to the release, where each one is named.
-const RELEASE = `${REPO}/releases/tag/v0.1.2`;
+// 0.1.2 on have builds for both Macs and for Linux: their links go to the release, where each one is named.
+const RELEASE = `${REPO}/releases/tag/${RELEASE_0_1_3 ? "v0.1.3" : "v0.1.2"}`;
 const MAC_ARM = RELEASE_0_1_2 ? RELEASE : `${REPO}/releases/download/v0.1.1/wat-0.1.1-mac-arm64.dmg`;
 const MAC_INTEL = RELEASE_0_1_2 ? RELEASE : `${REPO}/releases/download/v0.1.1/wat-0.1.1-mac-x64.dmg`;
-const VERSION = RELEASE_0_1_2 ? "v0.1.2" : "v0.1.1";
+// (a preview with ?next keeps it on the way to the demo)
+const DEMO = SHOW_0_1_3 && !RELEASE_0_1_3 ? "/demo?next" : "/demo";
+const VERSION = RELEASE_0_1_3 ? "v0.1.3" : RELEASE_0_1_2 ? "v0.1.2" : "v0.1.1";
+
+const NEW_0_1_3 = [
+  <>
+    Your git, drawn. <code>wat show me my git</code> draws your commits and origin's on either side of where they split. Point at a
+    button and the drawing shows what it would do.
+  </>,
+  <>
+    <code>wat if &lt;command&gt;</code> reads what a command would do here before it runs, with a safer version to copy.
+  </>,
+  <>A risky command from Codex, Copilot CLI, Gemini CLI or Cursor asks you first, as Claude Code's does.</>,
+  <>How wat knows. Click any part of a screen to see which read on your machine found it, and when.</>,
+  <>Screens that update themselves. Stop a server in another tab and its card changes to say so.</>,
+];
 
 const NEW = [
   <>wat is a terminal now. Your shell runs in wat's own window.</>,
@@ -111,7 +126,7 @@ export function Landing() {
             {RELEASE_0_1_2 ? "Intel Mac and Linux" : "Intel Mac"}
           </a>
           <Pill
-            href="/demo"
+            href={DEMO}
             icon={<BrowserIcon />}
             label="Try it in your browser"
           />
@@ -123,6 +138,21 @@ export function Landing() {
       </section>
 
       <main className="col">
+        {SHOW_0_1_3 && (
+          <section className="how-section" id="new-0-1-3">
+            <h2 className="statement-heading">New in 0.1.3</h2>
+            <ol className="how-steps">
+              {NEW_0_1_3.map((line, i) => (
+                <li className="how-step" key={i}>
+                  <span className="how-step-num" aria-hidden="true">
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
+                  <span>{line}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
         {RELEASE_0_1_2 && (
           <section className="how-section" id="new">
             <h2 className="statement-heading">New in 0.1.2</h2>

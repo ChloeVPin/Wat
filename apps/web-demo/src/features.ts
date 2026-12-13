@@ -1,6 +1,7 @@
 /**
- * What wat 0.1.2 added, as the demo page plays it: all of it fixed data on the demo machine. No
- * command here runs anywhere; the "agent", the clone and the servers are lines in a fake terminal.
+ * What wat 0.1.2 and 0.1.3 added, as the demo page plays it: all of it fixed data on the demo
+ * machine. No command here runs anywhere; the agents, the clone and the servers are lines in a fake
+ * terminal.
  */
 import type { Example } from "@wat/library";
 import type { RunThisView } from "@wat/library/host";
@@ -8,7 +9,7 @@ import { planRun } from "@wat/tools/runthis";
 import type { ShareInput } from "@wat/tools/sharecard";
 import type { TermLine } from "./sim";
 
-export type Feature = { id: "catch" | "link" | "guard" | "runthis" | "crash" | "share"; chip: string; hint: string };
+export type Feature = { id: "catch" | "link" | "guard" | "runthis" | "crash" | "share" | "draw-git" | "what-if" | "codex" | "knows" | "live"; chip: string; hint: string };
 export const FEATURES: Feature[] = [
   { id: "catch", chip: "A dev server fails", hint: "wat caught it: a red stroke and a duck beside npm run dev. Click the duck, or press {fix}, for the fix." },
   { id: "link", chip: "Click a port in the output", hint: "Ports, pids and file:line in the output are links. Click localhost:5173 to see who holds it." },
@@ -16,6 +17,15 @@ export const FEATURES: Feature[] = [
   { id: "runthis", chip: "Run a fresh clone", hint: "wat run this read the project's own files. Each step is typed into the terminal on your click." },
   { id: "crash", chip: "A service crashes", hint: "api crashed and its chip turned red. Click the duck on the chip for the fix, then Restart." },
   { id: "share", chip: "Share a fix", hint: "A card of a fix that worked, drawn here. Saving it downloads the PNG; nothing is uploaded." },
+];
+
+/** 0.1.3's, shown once it is released (or with ?next): landing/release.ts. */
+export const FEATURES_0_1_3: Feature[] = [
+  { id: "draw-git", chip: "Draw my git", hint: "Your 2 commits and origin's 3 new ones, either side of where they split. Point at the button to see what the pull would do before you click it." },
+  { id: "what-if", chip: "wat if git push --force", hint: "What the command would do here, read before anything runs: origin's 3 new commits would go. The one button copies the safer version." },
+  { id: "codex", chip: "Codex resets your work", hint: "The guard asks about Codex, Copilot CLI, Gemini CLI and Cursor too. Codex wants to throw away a commit and the changes to 3 files: stash them first, deny it, or allow it once." },
+  { id: "knows", chip: "How wat knows", hint: "Click How wat knows, under the screen (or press w in the panel). Then click any part of the screen, like the pid: you see which read on the demo machine found it, when, and Read again." },
+  { id: "live", chip: "A screen that updates itself", hint: "old-landing holds port 3000 in a tab of its own. A few seconds after the fix is drawn, it is stopped there, not from wat. Watch the card." },
 ];
 
 const HOME = "/Users/sam";
@@ -62,6 +72,53 @@ export const AGENT_AFTER: Record<"allow" | "deny" | "safe" | "closed", TermLine[
   ],
   closed: [{ kind: "dim", text: "  ↳ wat's panel was put away: Claude Code asks in its own prompt instead (the demo stops here)" }],
 };
+
+/* ── 0.1.3: your git, drawn, and wat if: the api repo two commits ahead of origin and three behind ── */
+export const DIVERGED_OUT = "On branch main\nYour branch and 'origin/main' have diverged,\nand have 2 and 3 different commits each, respectively.\n  (use \"git pull\" if you want to integrate the remote branch with yours)\n\nnothing to commit, working tree clean";
+export const DIVERGED_LINES: TermLine[] = [{ kind: "cmd", text: "git status" }, ...out(DIVERGED_OUT)];
+
+/* ── 0.1.3: the guard for another agent: Codex, about to throw work away ── */
+export const CODEX_LINES: TermLine[] = [
+  { kind: "cmd", text: "codex" },
+  { kind: "dim", text: "Codex (simulated: no agent is running here)" },
+  { kind: "out", text: "" },
+  { kind: "out", text: "> the Cart total commit broke checkout, get rid of it" },
+  { kind: "out", text: "" },
+  { kind: "out", text: "• Going back to the commit before it." },
+  { kind: "out", text: "• Running git reset --hard HEAD~1" },
+  { kind: "dim", text: "  ↳ waiting: wat is asking you first" },
+];
+/** What Codex does after each answer. Codex gets no allow from wat (it doesn't support one yet), and no answer at all is no decision: its own approval settings decide. */
+export const CODEX_AFTER: Record<"allow" | "deny" | "safe" | "closed", TermLine[]> = {
+  allow: [
+    { kind: "dim", text: "  ↳ wat let it through; Codex's own approval settings decide (on the demo machine they let it run)" },
+    { kind: "out", text: "  ↳ HEAD is now at 7a1e04b Checkout copy" },
+    { kind: "out", text: "• Done. The Cart total commit is off main." },
+    { kind: "dim", text: "(allowed once: the changes to src/cart.ts, src/checkout.ts and README.md are gone)" },
+  ],
+  deny: [
+    { kind: "err", text: "  ↳ Denied by wat: the person said no to git reset --hard HEAD~1" },
+    { kind: "out", text: "• I won't reset. The commit and your changes are as they were." },
+  ],
+  safe: [
+    { kind: "dim", text: "  ↳ wat: not that one. Run git stash push -m 'wat: before reset --hard' && git reset --hard HEAD~1 instead" },
+    { kind: "out", text: "• Running git stash push -m 'wat: before reset --hard' && git reset --hard HEAD~1" },
+    { kind: "out", text: "  ↳ Saved working directory and index state On main: wat: before reset --hard" },
+    { kind: "out", text: "  ↳ HEAD is now at 7a1e04b Checkout copy" },
+    { kind: "out", text: "• Done. Your changes to 3 files are in a stash: git stash pop brings them back." },
+  ],
+  closed: [{ kind: "dim", text: "  ↳ wat's panel was put away: Codex decides by its own approval settings (the demo stops here)" }],
+};
+
+/* ── 0.1.3: a screen that updates itself: the old landing page's server, up for days in a tab of its own ── */
+export const LANDING_LINES: TermLine[] = [
+  { kind: "cmd", text: "npm run dev" },
+  ...out("> old-landing@0.3.0 dev\n> next dev", "dim"),
+  { kind: "out", text: "" },
+  { kind: "out", text: "   ▲ Next.js 15.0.3" },
+  { kind: "out", text: "   - Local:        http://localhost:3000" },
+  { kind: "ok", text: " ✓ Ready in 1.9s" },
+];
 
 /* ── wat run this, in a clone made a moment ago ── */
 export const CLONE_LINES: TermLine[] = [{ kind: "cmd", text: "git clone git@github.com:sam/storefront.git && cd storefront" }, ...out("Cloning into 'storefront'...\nReceiving objects: 100% (412/412), 1.08 MiB | 6.20 MiB/s, done.")];
