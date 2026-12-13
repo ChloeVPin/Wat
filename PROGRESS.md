@@ -1,5 +1,31 @@
 # Progress
 
+## Dec 13, 2026: what macOS CI found, and two polish fixes
+
+- **Share cards on macOS CI** were saved, but to the runner's real `~/Downloads`: macOS answers
+  for the signed-in user whatever `$HOME` says, and the checks looked in their scratch home.
+  The app still uses the system's Downloads folder; `WAT_DOWNLOADS=/full/path` names another, and
+  both checks set it to the scratch home's, so nothing lands outside it. The packaged check's
+  failure line now says the state of the card's screen, the path it showed and what is in the folder.
+- **"A click on a step types its command" on macOS (packaged):** the step was ticked (env done,
+  setup next), so the click, the typing and the exit code all worked. What failed was the check's
+  own reading of the terminal: it looked for the command on one line, and a long prompt in a
+  narrow terminal wraps it. It now reads without line ends, and on failure prints each part
+  (logged, ticked, on screen, file made), the tab's state, prompt and last command, the terminal's
+  width and its last lines. Not confirmed on a Mac: neither fix could be run here.
+- **A command after a secret** (`API_TOKEN=… npm run dev`) lost everything after the assignment on
+  its way to the model, because a second pass of the redactor took the whole line. A value that
+  is already out now stays out and the rest is redacted as a command (`redact.ts`, tested both
+  ways). On a share card such an assignment reads `NAME=…` wherever it stands, and a long command
+  ends between words (`cardCommand`, `cutWords`). The screen check for a rerun button now accepts
+  a command that starts with assignments of its own (`guard.ts`).
+- **Commands on the guard and run-this screens** wrap between words (`Words` in
+  `components/shared.tsx`): `--force` no longer breaks after its first hyphen. 26 host baselines
+  redrawn (guard and run-this only).
+- Measured here: tools 576 passed, 4 failed (the root-only ones), 1 skipped; cli 226; evals 457; panel 254;
+  visual 356/356 after the update; flows 165/165; e2e 139/140 (root-only `trash_list`); tier-2
+  64/64; packaged tar.gz 46/46.
+
 ## Dec 13, 2026: 0.1.2, the four new features checked in the packaged app
 
 - `apps/panel/scripts/packaged-e2e.cjs` now covers them in the unpacked tar.gz, with no Node on the

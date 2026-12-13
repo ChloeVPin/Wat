@@ -180,6 +180,8 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
     // ── Opened by hand, the first time ──
     const appEnv = {
       HOME, PATH: USER_PATH, LANG: "C.UTF-8", SHELL: ZSH, EDITOR: "code",
+      // (macOS names the signed-in user's Downloads whatever $HOME says: share cards go to the scratch one)
+      WAT_DOWNLOADS: path.join(HOME, "Downloads"),
       ...(MAC ? { USER: os.userInfo().username, TMPDIR: os.tmpdir() } : { DISPLAY: process.env.DISPLAY, XAUTHORITY: process.env.XAUTHORITY || "" }),
       ...(appImage && noFuse ? { APPIMAGE_EXTRACT_AND_RUN: "1", TMPDIR: tmp } : {}),
       // A live model needs this machine's network setup: a proxy and its CA, in sandboxes. Not
@@ -584,7 +586,9 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
         const bytes = cards.length === 1 ? fs.readFileSync(path.join(downloads, cards[0])) : null;
         // (a PNG says its size in its first chunk: width and height at bytes 16 and 20)
         const size = bytes && bytes.subarray(1, 4).toString() === "PNG" ? { w: bytes.readUInt32BE(16), h: bytes.readUInt32BE(20) } : null;
-        check("the card is saved to Downloads as one PNG, 1200×630, with no home folder in its bytes", before === 0 && cards.length === 1 && size?.w === 1200 && size?.h === 630 && bytes.length > 20000 && !bytes.includes(HOME), JSON.stringify({ cards, size, bytes: bytes?.length }));
+        const savedAs = await dock.locator("[data-wat-share-path]").innerText().catch(() => "");
+        const state = await dock.locator("[data-wat-share]").getAttribute("data-wat-share").catch(() => null);
+        check("the card is saved to Downloads as one PNG, 1200×630, with no home folder in its bytes", before === 0 && cards.length === 1 && size?.w === 1200 && size?.h === 630 && bytes.length > 20000 && !bytes.includes(HOME), JSON.stringify({ cards, size, bytes: bytes?.length, state, savedAs, folder: downloads, there: fs.existsSync(downloads) ? fs.readdirSync(downloads) : null }));
         if (bytes) fs.copyFileSync(path.join(downloads, cards[0]), path.join(SHOTS, "packaged-21-share-card-file.png"));
       } finally {
         await putAway();
@@ -626,7 +630,15 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
         await dock.locator("[data-wat-runthis-go]").click().catch(() => {});
         const copied = await ranLine("cp .env.example .env");
         const ticked = await until(async () => (await stepsOf()).find((s) => s.kind === "env" && s.state === "done"), 15000);
-        check("a click on a step types its command into the tab, where it runs and shows", !!copied && !!ticked && /cp \.env\.example \.env/.test(await termText()) && fs.existsSync(path.join(shop, ".env")), JSON.stringify(await stepsOf()));
+        // (a long prompt wraps the line in a narrow terminal: read without the line ends)
+        const onScreen = /cp \.env\.example \.env/.test((await termText()).replace(/\n/g, ""));
+        const made = fs.existsSync(path.join(shop, ".env"));
+        const tabNow = (await termTabs()).find((t) => t.active);
+        check("a click on a step types its command into the tab, where it runs and shows", !!copied && !!ticked && onScreen && made, JSON.stringify({
+          logged: !!copied, ticked: !!ticked, onScreen, made, steps: await stepsOf(),
+          tab: { title: tabNow?.title, state: tabNow?.state, running: await termData("watRunning"), atPrompt: await termData("watPrompt"), lastCommand: await termData("watLastCommand"), lastExit: await termData("watLastExit"), cols: await term.evaluate(() => window.__watTerm.term.cols).catch(() => null) },
+          said: (await dockSays()).replace(/\s+/g, " ").slice(-160), screen: (await termText()).trimEnd().split("\n").slice(-4),
+        }));
         await putAway();
 
         // A coding agent's hook, as Claude Code runs it from some other terminal: the facts on the

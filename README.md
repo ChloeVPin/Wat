@@ -236,6 +236,7 @@ that said so; what fixed it; the command; the duck.
 
 - You see the picture first. One click then saves the PNG to your Downloads folder and copies it
   to the clipboard (Settings: "Ask where to save share cards" opens a save dialog instead).
+  `WAT_DOWNLOADS=/some/folder` in wat's environment names another folder than the system's.
 - Before anything is drawn, every string goes through the same redactor as everything wat shows,
   home folders become `~`, and long lines are cut
   ([`sharecard.ts`](packages/tools/src/sharecard.ts)). Nothing is uploaded.

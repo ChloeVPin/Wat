@@ -70,7 +70,7 @@ module.exports = async function tier2(ctx) {
       fs.writeFileSync(path.join(home, ".bashrc"), "PS1='\\W $ '\n");
       fs.writeFileSync(path.join(home, ".bash_profile"), "[ -r ~/.bashrc ] && . ~/.bashrc\n");
     }
-    const appEnv = { ...env, HOME: home, XDG_DATA_HOME: path.join(home, ".local/share"), XDG_CONFIG_HOME: path.join(home, ".config"), WAT_HOME: watHome, WAT_ROOTS: home, SHELL: "/bin/bash", WAT_NO_MOTION: "1", WAT_BASE_URL: `http://127.0.0.1:${mockPort}/v1`, WAT_API_KEY: "mock", WAT_MODEL: "mock", GIT_CONFIG_GLOBAL: "/dev/null", ...extraEnv };
+    const appEnv = { ...env, HOME: home, XDG_DATA_HOME: path.join(home, ".local/share"), XDG_CONFIG_HOME: path.join(home, ".config"), WAT_HOME: watHome, WAT_ROOTS: home, WAT_DOWNLOADS: path.join(home, "Downloads"), SHELL: "/bin/bash", WAT_NO_MOTION: "1", WAT_BASE_URL: `http://127.0.0.1:${mockPort}/v1`, WAT_API_KEY: "mock", WAT_MODEL: "mock", GIT_CONFIG_GLOBAL: "/dev/null", ...extraEnv };
     for (const k of ["TMUX", "TMUX_PANE", "VISUAL", "WAT_TERMINAL_SESSION", "CLAUDE_CONFIG_DIR"]) delete appEnv[k];
     const app = await launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox", "--terminal", `--user-data-dir=${userData}`, ...(scale !== 1 ? [`--force-device-scale-factor=${scale}`] : [])], env: appEnv });
     // WAT_DEBUG=1: the app's own log (each screen's outcome, each tool call) beside the checks.

@@ -683,8 +683,13 @@ ipcMain.handle("wat:runthis:fix", (e, plan: unknown, step: unknown) => {
 
 // ── Share cards (share.ts): the PNG the panel drew is checked, saved and copied here ──
 const shareHost: ShareHost = {
-  // (where the system names no Downloads folder, Electron says the home folder: a Downloads folder in it, then)
+  // The system's Downloads folder. (Where the system names none, Electron says the home folder: a
+  // Downloads folder in it, then.) WAT_DOWNLOADS, a full path, is used instead when it is set: macOS
+  // answers for the signed-in user whatever $HOME says, so a check that runs in a scratch home
+  // names its own folder and nothing lands in the real one.
   downloads: () => {
+    const own = process.env.WAT_DOWNLOADS;
+    if (own && path.isAbsolute(own)) return path.resolve(own);
     const d = app.getPath("downloads");
     return path.resolve(d) === path.resolve(os.homedir()) ? path.join(os.homedir(), "Downloads") : d;
   },
