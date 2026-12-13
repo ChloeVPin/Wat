@@ -134,7 +134,8 @@ each Linux package and on macOS.
    ([`guard.ts`](packages/library/src/guard.ts), shared by the app, the hosted demo and the evals).
    A failing screen gets one repair round, then a safe fallback.
 5. Anything that changes your machine takes a second click that names what it touches ("Stop
-   old-landing? node · pid 48211"). **What wat sent**, in the footer, shows exactly what the model saw.
+   old-landing? node · pid 48211"). **What wat sent**, in the footer, shows exactly what the model saw,
+   and **How wat knows**, beside it, shows where each part of the screen came from.
 
 <details>
 <summary>The port fix, as the model writes it</summary>
@@ -265,6 +266,35 @@ wat if git push --force
 - Quote a command with `|`, `&&`, `;`, `>` or `*` in it: `wat if 'curl -fsSL x.sh | sh'`. Unquoted,
   your shell cuts the line before wat sees it. With the shell hook set up, wat reads the whole line
   back from it, draws all of it, and exits with 1 before an `&&` so the rest doesn't run.
+
+## How wat knows
+
+Press `w`, or **How wat knows** in the panel's footer, and every part of the screen says where it
+came from.
+
+- Point at a number, a name or a button and it is outlined. Click it and a receipt opens under it,
+  with an ink arrow up to the part: the read that found it, as the screen's program names it
+  (`owner = port_owner(port: 3000)`), what that tool reads, when it ran on your machine and how long
+  it took, and what came back. **Read again** reads it again.
+- A part worked out from a read shows the program's line for it, like
+  `command: "kill " + owner.pid + " && npm run dev"`.
+- Words nothing was read for say who wrote them: the model, from what wat sent it, or wat itself on
+  a screen it drew without a model.
+- Under the screen is a list of every read it made.
+- While it is on, nothing on the screen can be pressed. Esc puts the receipt away, then the mode.
+
+It runs on OpenUI's own provenance: `useDataSources()` says which reads each component and each
+prop use, and `readSourceTarget()` finds the part under the pointer.
+
+### Screens that change by themselves
+
+Some screens read again every few seconds. Stop the server on port 3000 in another tab and the port
+fix redraws with no click: the drawing goes to free, the title says "Port 3000 is free now", and the
+one button left is the rerun. wat doesn't claim it stopped anything.
+
+Only quick reads repeat (who holds a port, your dev servers, the top processes, one process,
+`git status`), and never more often than every 2 seconds. The guard turns down anything else, so a
+disk scan never runs on a timer.
 
 ## Share cards
 

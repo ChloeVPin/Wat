@@ -1,5 +1,35 @@
 # Progress
 
+## Dec 13, 2026: screens that show their work
+
+- **How wat knows** (`w`, or the footer button beside What wat sent): point at any part of a screen
+  to outline it, click to pin a receipt under it with an ink arrow up to it. A receipt names the
+  read as the program does (`owner = port_owner(port: 3000)`), what the tool reads, when it ran and
+  how long it took, whether it reads again by itself, what came back (redacted, one line), and has
+  Read again. A part worked out from a read shows the program's line for it. Words nothing was read
+  for are credited to the model (or to wat, on a local screen) only when they are in the program
+  word for word.
+- Built on OpenUI 1.3's provenance: `useDataSources()`, `readSourceTarget()`, `bindSource()` (Fact's
+  label and value, FixCard's title, cause and output lines), composed under `Renderer.DefaultContent`
+  so screens draw exactly as before (all 408 visual states matched with it in place). Timings come
+  from each screen's own read log.
+- OpenUI's component-level lists include every child's reads, so a card would have been credited
+  with what its children read; wat uses each part's own props, and a container says it holds
+  several parts and lists the reads inside it.
+- Screens that change by themselves: the prompt says which reads may repeat (`port_owner`,
+  `ports_list`, `process_top`, `process_info`, `git_status`, 3 to 10 s), and the guard refuses any
+  other or anything under 2 s. The what's-running example reads every 5 s.
+- The port fix after its server was stopped somewhere else: it used to keep saying "Port 3000 is
+  taken" while its own drawing said free. Now the title says "Port 3000 is free now", names what
+  stopped and that wat didn't, folds the old fixes away, and offers what is left of the first fix
+  (Rerun npm run dev), which then comes up as Running on :3000.
+- Flows for How wat knows, the port freed outside wat, the git graph's pull and the safe-version
+  copy (the coverage check had flagged those two buttons since the graph landed).
+- Measured here (full `pnpm check`): typecheck 6/6, evals 493 (13 new), CLI 260, panel 254, tools
+  816 (the 4 chmod-000 ones fail as root), flows 181/181, visual 414/414 (6 new How wat knows
+  states; the footer's new button changed 196 others, each checked to differ only in its bottom
+  60 px, plus the key sheet's new row), e2e 142/143 (the unreadable-Trash check, root again).
+
 ## Dec 13, 2026: your git, drawn, and `wat if <command>`
 
 - `git_graph` reads a repo's history for drawing (commits around HEAD with parents, the names on

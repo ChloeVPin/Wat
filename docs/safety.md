@@ -75,6 +75,16 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
   the command, and nothing is fetched: a force push is read against what the clone last saw of the
   remote, and the screen says so. A line the shell cut at `|`, `&&` or `;` is read whole from the
   shell hook's copy of it; wat writes nothing into the pipe and exits 1 before an `&&`.
+- **How wat knows only reads.** Turning it on lays a sheet over the screen that catches the
+  pointer: a click there pins a receipt and presses nothing, and Enter, Space and the number keys
+  press nothing on the screen either. Read again runs a read the screen already has (a Query, by its
+  statement), never a Mutation. What came back is redacted like everything else, then cut to one
+  line. Where it says the model wrote some words, those exact words are in the program as written;
+  otherwise it says only that the program reads nothing for that part.
+- **A screen reads again by itself only for quick reads.** A Query may repeat every 2 seconds or
+  more, and only for `port_owner`, `ports_list`, `process_top`, `process_info` or `git_status`; the
+  guard sends any other back for repair. When the port a fix is about comes free without a click,
+  the card says it is free and that wat didn't stop it, and offers only the rest of the fix.
 - **The services strip names chips, not commands.** The strip along the bottom of wat's terminal is
   drawn by the terminal's page, which can send the main process a chip's id and one of five buttons.
   Restart types the command that tab's own log holds, after the click, only at a prompt and only for
