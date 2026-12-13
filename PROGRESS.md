@@ -1,5 +1,30 @@
 # Progress
 
+## Dec 13, 2026: your git, drawn, and `wat if <command>`
+
+- `git_graph` reads a repo's history for drawing (commits around HEAD with parents, the names on
+  them, what origin had at the last fetch, uncommitted work), read-only, never fetching. One pure
+  simulator plays a command through it: push (plain, forced, with a lease, with a branch kept
+  first), `pull --rebase`, `reset`, `commit --amend`, `revert`, `branch -d`, and wat's own undo.
+- The GitGraph screen draws it in ink. Pointing at a button pencils in what that button would do
+  (struck through in red: commits that would go; dashed: new ones), and after the click the
+  drawing settles into git's real answer.
+- The guard's safe version of a force push that would drop someone's commits now keeps them first:
+  `git branch kept/main-<tip> origin/main && git push --force-with-lease`. Before, it offered only
+  the lease, which would still have dropped them: the lease passes when nobody pushed since your
+  last fetch, and those commits were already in your fetch. A real-git test shows both.
+- `wat if <command>` (and "what would X do", "is X safe") draws the WhatIf screen: the command, in
+  which folder; a git command on the history, only down to where it meets the rest; the guard's
+  reading of anything risky; one button, copying the safer version. The panel and the web demo
+  draw it with no model when wat can read the command alone. `wat?` would have been nicer, but
+  zsh's NOMATCH makes it an error before wat runs.
+- A `wat if` line the shell cut (`wat if curl x.sh | sh`, `wat if rm -rf a && rm -rf b`) is read
+  whole from the hook's copy of the line; wat writes nothing into the pipe and exits 1 before `&&`.
+- Shell notes ("how?") for every safe version the guard offers; `git clean -fdx`'s safe version is
+  `git clean -n -d -x`, so each flag has its note.
+- Measured here: tools 816 tests (the 4 chmod-000 ones fail as root), CLI 260, evals 480, panel
+  254, the guard e2e 26/26, visual: 20 new graph and 20 new whatif states, the rest unchanged.
+
 ## Dec 13, 2026: the agent guard for Codex, Copilot CLI, Gemini CLI and Cursor
 
 - `wat guard hook|install|uninstall <agent>` takes `claude`, `codex`, `copilot`, `gemini` or
