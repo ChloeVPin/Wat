@@ -1,5 +1,15 @@
 # Progress
 
+## Dec 13, 2026: the tab flow waits for its tab; the README links the latest release
+
+- The flow "Delete on the tab closes it" failed once on CI with three tabs left. It pressed `End`
+  before the new tab had rendered, so `End` went to docs, whose running server makes Delete ask
+  instead of close. The flow now waits for the third tab, checks that `End` reached it, and waits
+  for the close and for the focus to move (one frame later), with no fixed sleeps. 11 runs here,
+  6 of them side by side under load: all pass. The product's behaviour is unchanged.
+- README: "Download" goes to the latest release (`/releases/latest`), so it no longer names v0.1.1,
+  and the terminal's list drops "0.1.2 so far".
+
 ## Dec 13, 2026: a share card names the pid that was stopped
 
 - Found while filming: a fix that stopped a process and reran the command, shared later, said

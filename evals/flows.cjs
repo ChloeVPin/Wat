@@ -2186,13 +2186,15 @@ flow("demo: wat's terminal on arrival has tabs, a services chip and a caught fai
     await page.locator('.demo-tab .x[title="Close tab code"]').click();
     t.eq((await tabsNow(page)).length, 2, "and its cross closes it");
     await page.getByRole("button", { name: "New tab" }).click();
+    // End must see the new tab: pressed before it renders, End lands on docs, whose server makes Delete ask instead
+    await page.waitForFunction(() => document.querySelectorAll(".demo-tab").length === 3, null, { timeout: 3000 }).catch(() => {});
     await page.locator("#demo-tab-t1").focus();
     await page.keyboard.press("End");
-    await page.waitForFunction(() => document.activeElement?.textContent === "code", null, { timeout: 3000 }).catch(() => {});
+    t.ok(await page.waitForFunction(() => document.activeElement?.textContent === "code", null, { timeout: 3000 }).then(() => true, () => false), "End moves to the last tab");
     await page.keyboard.press("Delete");
-    await page.waitForTimeout(100);
+    await page.waitForFunction(() => document.querySelectorAll(".demo-tab").length === 2, null, { timeout: 3000 }).catch(() => {});
     t.eq((await tabsNow(page)).map((x) => x.name), ["new-app", "docs"], "from the keys, Delete on the tab closes it");
-    t.ok(await page.evaluate(() => document.activeElement?.getAttribute("role") === "tab"), "and the keys stay in the tabs");
+    t.ok(await page.waitForFunction(() => document.activeElement?.getAttribute("role") === "tab", null, { timeout: 3000 }).then(() => true, () => false), "and the keys stay in the tabs");
   });
 });
 
