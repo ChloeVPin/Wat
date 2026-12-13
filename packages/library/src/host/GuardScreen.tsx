@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "cn";
 import type { GuardChoice, GuardView } from "@wat/tools/risk-view";
-import { promptsWithoutAnswer } from "@wat/tools/agent-hooks";
+import { promptsWithoutAnswer, runsOnAllow } from "@wat/tools/agent-hooks";
 import { INK, InkBox, OK, RED, ReturnKey, Tick } from "../ink/ink";
 import { Duck, type DuckMood, type DuckPose } from "../ink/art";
 import { Lede, Page, Title, Words } from "../components/shared";
@@ -131,12 +131,16 @@ export function GuardScreen({ state, onAnswer, onDone }: { state: GuardState; on
       </div>
     );
     if (over.by === "click" && over.choice === "allow") {
-      said.current = `Allowed once. ${Who} runs it now.`;
+      // (an agent whose allow doesn't skip its own approval may still ask, or stop it there)
+      const runs = runsOnAllow(who);
+      said.current = runs ? `Allowed once. ${Who} runs it now.` : `Allowed once. ${Who}'s own approval settings still apply.`;
       body = (
         <>
           <Head title="Allowed, this once" mood="plain" pose="stand" seed={61} />
           {command}
-          <Lede>{Who} runs it now. The next risky command is asked about again.</Lede>
+          <Lede>
+            {runs ? `${Who} runs it now.` : `wat let it through. ${Who} still goes by its own approval settings, so it may ask you too.`} The next risky command is asked about again.
+          </Lede>
           {done()}
         </>
       );

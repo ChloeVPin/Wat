@@ -11,10 +11,16 @@
   the hook removes it), `~/.gemini/settings.json`, `~/.cursor/hooks.json`, or the project's. The
   agent's own folder setting is followed (`CODEX_HOME`, `COPILOT_HOME`, `GEMINI_CLI_HOME`). A
   Gemini CLI settings file with comments is left alone, with the JSON to add by hand.
-- No answer from wat: Claude Code still gets `ask`, its own prompt. The other four get no output
-  and exit 0, which each documents as no decision. Codex gets nothing for Allow once either: its
-  `allow` isn't supported yet, and wouldn't skip its own approval. The panel's hand-back line says
-  which happens.
+- No answer from wat: Claude Code and Cursor get `ask`, their own prompt (Cursor's docs don't say
+  what no output means, so it is told explicitly). Codex, Copilot and Gemini CLI get no output and
+  exit 0, which they document as no decision. Codex gets nothing for Allow once either: its `allow`
+  isn't supported yet, and wouldn't skip its own approval. The panel's hand-back line says which
+  happens, and after Allow once it says "runs it now" only for Claude Code and Cursor, whose docs
+  say their allow skips their own approval; for the other three it says their own approval
+  settings still apply.
+- Checked against each agent's live docs on Dec 13 (Codex hooks, Copilot CLI hooks reference,
+  Gemini CLI hooks reference and shell tool, Cursor hooks): files, events, matchers, timeout units,
+  input fields and answers match.
 - Settings has a row per agent, each with its own file, JSON, add and remove; Codex's row says to
   trust the hook in `/hooks`. After adding or removing, focus stays on that row: before, the
   pressed button went away and Settings jumped to its top.

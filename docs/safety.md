@@ -150,8 +150,8 @@ is empty.
 - The facts are names, counts and sizes: commit subjects, file and folder names, volume names. No
   file's contents are read, nothing is fetched, and none of it goes to a model.
 
-What each agent is told. "Nothing" is no output and exit 0, which each of these agents documents as
-no decision: its own approval settings decide, exactly as without wat.
+What each agent is told. "Nothing" is no output and exit 0, which Codex, Copilot and Gemini CLI
+treat as no decision: their own approval settings decide, exactly as without wat.
 
 | Agent | Allow once | Deny, or the safe version | No answer |
 | --- | --- | --- | --- |
@@ -159,7 +159,7 @@ no decision: its own approval settings decide, exactly as without wat.
 | Codex | nothing | `permissionDecision: "deny"` and the reason | nothing |
 | Copilot | `permissionDecision: "allow"` and the reason | `permissionDecision: "deny"` and the reason | nothing |
 | Gemini CLI | `decision: "allow"` | `decision: "deny"` and the reason | nothing |
-| Cursor | `permission: "allow"` | `permission: "deny"`, a `user_message` and the reason as `agent_message` | nothing |
+| Cursor | `permission: "allow"` | `permission: "deny"`, a `user_message` and the reason as `agent_message` | `permission: "ask"`: Cursor's own prompt |
 
 - **Codex** doesn't support `allow` (without changed input) or `ask` yet: it marks such a hook as
   failed and goes on. Its allow wouldn't skip Codex's own approval anyway, so Allow once prints
@@ -167,10 +167,14 @@ no decision: its own approval settings decide, exactly as without wat.
   `/hooks`.
 - **Copilot**'s own `ask` turns into a denial in autopilot mode and in the cloud, so wat doesn't use
   it. Copilot denies on a crash or a non-zero exit, so the hook exits 0 whatever happens.
-- **Gemini CLI**'s allow doesn't skip its own confirmation. Its `ask` isn't in its reference, so wat
-  doesn't use it.
-- **Cursor**'s `ask` isn't enforced everywhere (its docs say `preToolUse` ignores it), so wat doesn't
-  use it. Malformed output would block the command, so the hook prints one line of JSON or nothing.
+- **Gemini CLI**'s `ask` isn't in its reference, so wat doesn't use it.
+- **Copilot** and **Gemini CLI** don't say whether their `allow` skips their own confirmation, and
+  Codex's doesn't. So after Allow once the panel says only that wat let it through and that the
+  agent's own approval settings still apply. "Runs it now" is said for Claude Code and Cursor.
+- **Cursor** takes `ask` for `beforeShellExecution` (its `preToolUse` ignores it; wat doesn't use
+  that). Its docs don't say what no output means, so a question wat couldn't answer gets an explicit
+  `ask`. Malformed output would block the command, so the hook prints one line of JSON, or nothing
+  for a command that isn't risky.
 
 Each agent's part, with the documentation it follows, is in `packages/tools/src/agent-hooks.ts`.
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_HOOKS, AGENT_IDS, HOOK_TIMEOUT, hookEntry, hookSnippet, hookState, installHook, isAgentId, promptsWithoutAnswer, uninstallHook, type AgentId, type HookPlan } from "../src/agent-hooks.ts";
+import { AGENT_HOOKS, AGENT_IDS, HOOK_TIMEOUT, hookEntry, hookSnippet, hookState, installHook, isAgentId, promptsWithoutAnswer, runsOnAllow, uninstallHook, type AgentId, type HookPlan } from "../src/agent-hooks.ts";
 import type { GuardAnswer } from "../src/risk-view.ts";
 
 const WAT = "'/opt/wat/resources/cli/wat'";
@@ -102,7 +102,7 @@ const PRINTS: Record<AgentId, Record<keyof typeof ANSWERS, unknown>> = {
     allow: { permission: "allow" },
     deny: { permission: "deny", user_message: "You denied this in wat.", agent_message: ANSWERS.deny!.reason },
     safe: { permission: "deny", user_message: "You chose the safe version in wat: git push --force-with-lease", agent_message: ANSWERS.safe!.reason },
-    ask: "",
+    ask: { permission: "ask" },
   },
 };
 
@@ -242,7 +242,9 @@ describe("each agent's own details", () => {
   });
 
   it("without an answer only Claude Code shows its own prompt; the others decide as without wat", () => {
-    expect(["Claude Code", "an agent", "Codex", "Copilot", "Gemini CLI", "Cursor"].map(promptsWithoutAnswer)).toEqual([true, true, false, false, false, false]);
+    expect(["Claude Code", "an agent", "Codex", "Copilot", "Gemini CLI", "Cursor"].map(promptsWithoutAnswer)).toEqual([true, true, false, false, false, true]);
+    // "runs it now" only where the agent's documentation says its allow skips its own approval
+    expect(["Claude Code", "an agent", "Codex", "Copilot", "Gemini CLI", "Cursor"].map(runsOnAllow)).toEqual([true, true, false, false, false, true]);
   });
 
   it("Codex: a hook to trust in /hooks; Copilot: a file of its own", () => {

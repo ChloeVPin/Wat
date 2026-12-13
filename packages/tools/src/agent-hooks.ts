@@ -55,6 +55,12 @@ export type AgentHook = {
    * the agent goes on as without wat, by its own approval settings, which may not ask at all.
    */
   prompts: boolean;
+  /**
+   * Allow once runs the command without the agent asking again: its documentation says its allow
+   * skips its own approval. False where it doesn't (Codex) or the documentation doesn't say
+   * (Copilot CLI, Gemini CLI): the panel then says the agent's own approval settings still apply.
+   */
+  allowRuns: boolean;
   /** The command the agent is about to run, when stdin is that agent's shell-tool hook; null for anything else. */
   input(stdin: string): HookCall | null;
   /** What to print for wat's answer ("" prints nothing). Always with exit 0. */
@@ -236,6 +242,7 @@ const claude: AgentHook = {
   comments: false,
   after: null,
   prompts: true,
+  allowRuns: true,
   input: bashToolUse,
   output: claudeHookOutput,
 };
@@ -263,6 +270,7 @@ const codex: AgentHook = {
   comments: false,
   after: "Codex runs a new or changed hook only once you trust it: open /hooks in Codex and trust wat's.",
   prompts: false,
+  allowRuns: false,
   input: bashToolUse,
   output: (a) => (a.decision === "deny" ? JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reasonOf(a) } }) : ""),
 };
@@ -291,6 +299,7 @@ const copilot: AgentHook = {
   comments: false,
   after: null,
   prompts: false,
+  allowRuns: false,
   input(stdin) {
     const o = json(stdin);
     if (!o || o.toolName !== "bash") return null;
@@ -323,6 +332,7 @@ const gemini: AgentHook = {
   comments: true,
   after: null,
   prompts: false,
+  allowRuns: false,
   input(stdin) {
     const o = json(stdin);
     if (!o || o.hook_event_name !== "BeforeTool" || o.tool_name !== "run_shell_command" || !isObject(o.tool_input)) return null;
@@ -340,10 +350,11 @@ const gemini: AgentHook = {
  * https://cursor.com/docs/hooks (now https://docs.grok.com/build/agents-window/hooks)
  *   - beforeShellExecution: input { hook_event_name, command, cwd, workspace_roots, conversation_id };
  *     output { permission: "allow" | "deny" | "ask", user_message, agent_message }. timeout in seconds.
- *   - malformed JSON blocks a permission hook; a crash, a timeout or no output lets the command
- *     through (failClosed is off), and Cursor's own docs use a hook that prints nothing as a
- *     pass-through. So wat's "ask" prints nothing: Cursor's own approval decides. Cursor's "ask"
- *     isn't used: it isn't enforced everywhere (its docs say preToolUse ignores it).
+ *   - malformed JSON or a response that doesn't match the schema blocks a permission hook; a crash
+ *     or a timeout lets the command through (failClosed is off). What no output does isn't said,
+ *     so wat never prints nothing: its "ask" is Cursor's "ask", which beforeShellExecution takes,
+ *     and Cursor's own prompt asks, as Claude Code's does. (preToolUse ignores "ask"; wat doesn't
+ *     use preToolUse.)
  *   - only input that says it is beforeShellExecution is read. (Cursor's terminal UI reads this file
  *     too, with a format of its own that isn't documented for it: wat stays out of that.)
  */
@@ -356,7 +367,8 @@ const cursor: AgentHook = {
   ownFile: false,
   comments: false,
   after: null,
-  prompts: false,
+  prompts: true,
+  allowRuns: true,
   input(stdin) {
     const o = json(stdin);
     if (!o || o.hook_event_name !== "beforeShellExecution") return null;
@@ -369,7 +381,7 @@ const cursor: AgentHook = {
       ? JSON.stringify({ permission: "allow" })
       : a.decision === "deny"
         ? JSON.stringify({ permission: "deny", user_message: a.safe ? `You chose the safe version in wat: ${a.safe}` : "You denied this in wat.", agent_message: reasonOf(a) })
-        : "",
+        : JSON.stringify({ permission: "ask" }),
 };
 
 export const AGENT_HOOKS: Record<AgentId, AgentHook> = { claude, codex, copilot, gemini, cursor };
@@ -379,3 +391,5 @@ export const AGENT_HOOKS: Record<AgentId, AgentHook> = { claude, codex, copilot,
  * name the panel is given ("an agent", for `wat guard --`, is asked by whatever ran it: yes).
  */
 export const promptsWithoutAnswer = (name: string): boolean => !Object.values(AGENT_HOOKS).some((a) => a.name === name && !a.prompts);
+/** Whether Allow once runs the command without the agent asking again, by the name the panel is given ("an agent": the caller decides, so yes). */
+export const runsOnAllow = (name: string): boolean => !Object.values(AGENT_HOOKS).some((a) => a.name === name && !a.allowRuns);

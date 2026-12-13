@@ -206,17 +206,19 @@ describe.each(Object.entries(AGENTS))("wat guard hook %s", (agent, a) => {
     expect(r.stdout === "" ? "" : JSON.parse(r.stdout)).toEqual(a.allow);
   });
 
-  it("no answer from wat is no opinion at all: nothing printed, exit 0, the agent's own flow decides", async () => {
+  // (Cursor is told "ask", its own prompt, as it doesn't say what no output means; the rest get nothing)
+  it("no answer from wat allows nothing: exit 0, and the agent's own flow decides", async () => {
+    const none = agent === "cursor" ? { code: 0, stdout: '{"permission":"ask"}\n', stderr: "" } : quiet;
     app.replies["POST /guard"] = { body: { ok: true, decision: "ask", reason: "wat's panel was closed without an answer, so it is asked here instead." } };
-    expect(await runCli(["guard", "hook", agent], { env, input: a.send("git push -f") })).toEqual(quiet);
+    expect(await runCli(["guard", "hook", agent], { env, input: a.send("git push -f") })).toEqual(none);
     for (const reply of [{ status: 500, body: { ok: true, decision: "allow", reason: "x" } }, { body: { ok: true, decision: "yes", reason: "x" } }, { body: { ok: true, decision: "allow" } }]) {
       app.replies["POST /guard"] = reply;
-      expect(await runCli(["guard", "hook", agent], { env, input: a.send("git push -f") })).toEqual(quiet);
+      expect(await runCli(["guard", "hook", agent], { env, input: a.send("git push -f") })).toEqual(none);
     }
     app.replies["POST /guard"] = { body: { ok: true, decision: "allow", reason: "late" }, delayMs: 3000 };
-    expect(await runCli(["guard", "hook", agent], { env: { ...env, WAT_GUARD_WAIT_MS: "300" }, input: a.send("git push -f") })).toEqual(quiet);
+    expect(await runCli(["guard", "hook", agent], { env: { ...env, WAT_GUARD_WAIT_MS: "300" }, input: a.send("git push -f") })).toEqual(none);
     await app.close();
-    expect(await runCli(["guard", "hook", agent], { env, input: a.send("git push -f") })).toEqual(quiet);
+    expect(await runCli(["guard", "hook", agent], { env, input: a.send("git push -f") })).toEqual(none);
   });
 });
 
