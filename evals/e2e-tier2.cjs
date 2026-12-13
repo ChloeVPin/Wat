@@ -73,6 +73,8 @@ module.exports = async function tier2(ctx) {
     const appEnv = { ...env, HOME: home, XDG_DATA_HOME: path.join(home, ".local/share"), XDG_CONFIG_HOME: path.join(home, ".config"), WAT_HOME: watHome, WAT_ROOTS: home, SHELL: "/bin/bash", WAT_NO_MOTION: "1", WAT_BASE_URL: `http://127.0.0.1:${mockPort}/v1`, WAT_API_KEY: "mock", WAT_MODEL: "mock", GIT_CONFIG_GLOBAL: "/dev/null", ...extraEnv };
     for (const k of ["TMUX", "TMUX_PANE", "VISUAL", "WAT_TERMINAL_SESSION", "CLAUDE_CONFIG_DIR"]) delete appEnv[k];
     const app = await launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox", "--terminal", `--user-data-dir=${userData}`, ...(scale !== 1 ? [`--force-device-scale-factor=${scale}`] : [])], env: appEnv });
+    // WAT_DEBUG=1: the app's own log (each screen's outcome, each tool call) beside the checks.
+    if (process.env.WAT_DEBUG) app.process().stdout?.on("data", (d) => process.stdout.write(String(d).split("\n").filter((l) => l.startsWith("[wat]")).map((l) => `  ${l.slice(0, 700)}\n`).join("")));
     const term = await until(() => app.windows().find((w) => w.url().endsWith("terminal.html")), 15000);
     if (!term) throw new Error("no terminal window");
     await term.waitForFunction(() => document.documentElement.dataset.watReady === "1", null, { timeout: 15000 });
@@ -567,7 +569,7 @@ module.exports = async function tier2(ctx) {
       await ask.click().catch(() => {});
       const link = dock.locator("[data-wat-share-open]");
       await link.waitFor({ timeout: 20000 }).catch(() => {});
-      check("share card: once the fix worked, the screen offers \"share card\"", (await link.count()) === 1 && holder.signalCode !== null, `old-landing ${holder.signalCode ?? "alive"}`);
+      check("share card: once the fix worked, the screen offers \"share card\"", (await link.count()) === 1 && holder.signalCode !== null, `old-landing ${holder.signalCode ?? `alive: ${(await dock.evaluate(() => document.body.innerText).catch(() => "")).replace(/\s+/g, " ").slice(0, 400)}`}`);
       await sleep(1200);
       await link.click().catch(() => {});
       const preview = dock.locator("[data-wat-share=ready]");
@@ -576,8 +578,8 @@ module.exports = async function tier2(ctx) {
       const said = card ? [card.label, card.problem, ...card.error, card.fixed, card.command, card.stamp ?? ""].join("\n") : "";
       const img = await dock.evaluate(() => { const i = document.querySelector("[data-wat-share-preview]"); return i ? { w: i.naturalWidth, h: i.naturalHeight } : null; });
       check("share card: the picture is shown before anything is saved, at 1200×630", !!card && img?.w === 1200 && img?.h === 630 && !fs.existsSync(downloads), JSON.stringify({ img, files: fs.existsSync(downloads) ? fs.readdirSync(downloads) : [] }));
-      check("share card: it says what was wrong, what fixed it and the command", !!card && new RegExp(`Port ${port}`).test(card.problem) && card.error.join(" ").includes("EADDRINUSE") && card.fixed.length > 0 && new RegExp(`^kill ${holder.pid} && API_TOKEN=`).test(card.command), JSON.stringify(card));
-      check("share card: no secret and no home folder in anything it says: the token is redacted", !!card && !said.includes(SECRET) && !said.includes(home) && !said.includes(os.userInfo().username + "/") && /\[redacted/.test(card.command), card?.command);
+      check("share card: it says what was wrong, what fixed it and the command", !!card && new RegExp(`Port ${port}`).test(card.problem) && card.error.join(" ").includes("EADDRINUSE") && card.fixed.length > 0 && card.command === `kill ${holder.pid} && API_TOKEN=… node ~/code/shop/server.js`, JSON.stringify(card));
+      check("share card: no secret and no home folder in anything it says: the token is redacted", !!card && !said.includes(SECRET) && !said.includes(home) && !said.includes(os.userInfo().username + "/") && !/redacted/.test(card.command), card?.command);
       const where = await dock.locator("[data-wat-share-where]").innerText().catch(() => "");
       await sleep(500);
       await shot(dock, "share-card-preview");

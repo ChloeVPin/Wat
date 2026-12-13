@@ -59,13 +59,41 @@ export function tildeHome(text: string, home = ""): string {
   return out.replace(/(?<![\w.~-])\/(?:Users|home)\/[^/\s:'"`)]+/g, "~");
 }
 
-/** Cut to `max` characters with an ellipsis; a command keeps its start and its end. */
+/** Cut to `max` characters with an ellipsis; `middle` keeps the start and the end. */
 export function cut(text: string, max: number, middle = false): string {
   const chars = [...text];
   if (chars.length <= max) return text;
   if (!middle) return `${chars.slice(0, max - 1).join("").trimEnd()}…`;
   const head = Math.ceil((max - 1) * 0.62), tail = max - 1 - head;
   return `${chars.slice(0, head).join("")}…${chars.slice(chars.length - tail).join("")}`;
+}
+
+/** Cut a command to `max` characters between its words: whole words from the start, then an ellipsis. A first word longer than the line is cut where it must be. */
+export function cutWords(text: string, max: number): string {
+  if ([...text].length <= max) return text;
+  let out = "";
+  for (const word of text.split(" ")) {
+    const next = out ? `${out} ${word}` : word;
+    if ([...next].length > max - 2) break;
+    out = next;
+  }
+  return out ? `${out} …` : cut(text, max);
+}
+
+const MARK = String.raw`["']?\[redacted:[a-z0-9-]+\]["']?`;
+const ASSIGNED_MARK_RE = new RegExp(String.raw`(^|[\s;&|(])((?:export\s+)?[A-Za-z_][A-Za-z0-9_]*)=${MARK}(?=\s|$|[;&|)])`, "g");
+
+/**
+ * The command as a card shows it. Redacted whole, then each part between `&&`, `||`, `;` and `|`
+ * again as a command of its own, so an assignment in the middle (`kill 1 && API_KEY=… npm start`)
+ * gets the same care as one at the start. An assignment whose value was taken out reads `NAME=…`,
+ * and the command it was set for stays.
+ */
+export function cardCommand(command: string, home?: string): string {
+  const whole = redactCommand(plain(command.replace(/^\s*\$\s+/, ""))).text;
+  const parts = whole.split(/(\s*(?:&&|\|\||;|\|)\s*)/);
+  const each = parts.map((p, i) => (i % 2 ? p : redactCommand(p).text)).join("");
+  return tildeHome(each.replace(ASSIGNED_MARK_RE, "$1$2=…"), home);
 }
 
 /** Break one line into at most `lines` of at most `width` characters, at spaces where it can; the last ends in an ellipsis if more is left. */
@@ -98,7 +126,7 @@ const clean = (text: string | undefined, home: string | undefined) => tildeHome(
 /** The card for a fix: every string cleaned, redacted and cut to fit. */
 export function buildShareCard(input: ShareInput): ShareCard {
   const typed = input.kind === "typed";
-  const command = cut(tildeHome(redactCommand(plain((input.command ?? "").replace(/^\s*\$\s+/, ""))).text, input.home), LIMITS.command, true);
+  const command = cutWords(cardCommand(input.command ?? "", input.home), LIMITS.command);
   const when = input.at ? new Date(input.at) : null;
   const stamp = typed ? `BY HAND${when && !Number.isNaN(when.getTime()) ? ` · ${MONTHS[when.getUTCMonth()]} ${when.getUTCDate()}` : ""}` : null;
   return {

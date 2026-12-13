@@ -9,7 +9,7 @@ import { cn } from "cn";
 import type { GuardChoice, GuardItem, GuardPicture, GuardView } from "@wat/tools/risk-view";
 import { draw, HL, INK, InkBox, OK, RED, ReturnKey, seedOf, Sketch, SOFT, Tick, type Drawable } from "../ink/ink";
 import { Duck, middleEllipsis, type DuckMood, type DuckPose } from "../ink/art";
-import { Lede, Page, Title } from "../components/shared";
+import { Lede, Page, Title, Words } from "../components/shared";
 
 export type { GuardChoice, GuardView };
 /** How a question ended: a click here, or without one (the agent's own prompt asks instead). */
@@ -159,7 +159,7 @@ function Item({ item, many }: { item: GuardItem; many: boolean }) {
       {many && (
         <code className="font-mono text-[12px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
           <span className="select-none opacity-60" aria-hidden="true">$ </span>
-          {item.segment}
+          <Words>{item.segment}</Words>
         </code>
       )}
       {item.picture && <Picture picture={item.picture} />}
@@ -246,7 +246,7 @@ export function GuardScreen({ state, onAnswer, onDone }: { state: GuardState; on
     <InkBox dashed radius={8} weight={1.2} className="flex flex-col gap-1 px-3 py-2" data-wat-guard-command="">
       <code className="font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
         <span className="select-none opacity-50" aria-hidden="true">$ </span>
-        {view.command}
+        <Words>{view.command}</Words>
       </code>
       <span className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
         in <span className="font-mono text-[12px]">{view.cwd}</span>
@@ -282,10 +282,10 @@ export function GuardScreen({ state, onAnswer, onDone }: { state: GuardState; on
           </Lede>
           <InkBox radius={8} weight={1.4} stroke={OK} className="flex items-start gap-2 px-3 py-2" data-wat-guard-safe-told="">
             <Tick size={15} className="mt-0.5 shrink-0" />
-            <code className="min-w-0 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{view.safe.command}</code>
+            <code className="min-w-0 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"><Words>{view.safe.command}</Words></code>
           </InkBox>
           <p className="text-[13.5px] leading-snug text-muted-foreground">
-            Instead of <span className="font-mono text-[12px] [overflow-wrap:anywhere]">{view.command}</span>
+            Instead of <span className="font-mono text-[12px] [overflow-wrap:anywhere]"><Words>{view.command}</Words></span>
           </p>
           {done()}
         </>
@@ -334,7 +334,7 @@ export function GuardScreen({ state, onAnswer, onDone }: { state: GuardState; on
               </Big>
               <code className="px-1 font-mono text-[12px] leading-snug [overflow-wrap:anywhere]" data-wat-guard-safe-command="">
                 <span className="select-none opacity-50" aria-hidden="true">$ </span>
-                {safe.command}
+                <Words>{safe.command}</Words>
               </code>
               <p className="px-1 pb-1 text-[13.5px] leading-snug text-muted-foreground text-pretty">{safe.why}</p>
             </div>

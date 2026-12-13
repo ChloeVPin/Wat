@@ -577,11 +577,18 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
         const { prelude, main } = splitRerun(last);
         const lead = prelude.trim();
         const body = lead && shown.startsWith(lead) ? shown.slice(lead.length).trim() : shown;
-        const sets = /^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+/.exec(body)?.[0] ?? "";
-        // One KEY=value word each; a value may hold "=" itself (NODE_OPTIONS=--max-old-space-size=4096).
-        const keys = sets.trim().split(/\s+/).filter(Boolean).map((w) => w.slice(0, w.indexOf("=")));
         const env = used.map((c) => at(c.args, ["env"])).find((e) => e && typeof e === "object") as Record<string, unknown> | undefined;
-        const rest = body.slice(sets.length).trim();
+        // One KEY=value word each in front, for what the rerun sets; a value may hold "=" itself
+        // (NODE_OPTIONS=--max-old-space-size=4096). They stop where the command itself starts,
+        // which may be with assignments of its own (`API_TOKEN=… node server.js`).
+        let rest = body;
+        const keys: string[] = [];
+        while (rest !== last && rest !== main) {
+          const set = /^([A-Za-z_][A-Za-z0-9_]*)=\S*\s+/.exec(rest);
+          if (!set) break;
+          keys.push(set[1]!);
+          rest = rest.slice(set[0].length).trim();
+        }
         if ((rest !== last && rest !== main) || keys.some((k) => !env || !(k in env)))
           return { hard: true, text: `${name} ${id} shows \`${shown}\` but its click only reruns \`${last}\`${env ? ` with ${Object.keys(env).join(", ") || "no"} env` : ""}; a click must do what the button shows (copy any other command)` };
       }

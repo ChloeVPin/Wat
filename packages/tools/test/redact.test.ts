@@ -233,3 +233,25 @@ describe("looksSecretFile", () => {
     ]) expect(looksSecretFile(p), p).toBe(false);
   });
 });
+
+describe("a command redacted twice", () => {
+  // (made here, so no file holds anything shaped like a real key)
+  const TOKEN = ["ghp", "redactTwiceSecret0123456789abcdefghijkl"].join("_");
+  const twice = (s: string) => redact(redactCommand(s).text).text;
+  it("keeps the command after a leading assignment whose value is already out", () => {
+    expect(twice(`API_TOKEN=${TOKEN} node server.js`)).toBe("API_TOKEN=[redacted:github-token] node server.js");
+    expect(twice("API_TOKEN=hunter2abc make deploy")).toBe("API_TOKEN=[redacted:env] make deploy");
+    expect(redact("export API_TOKEN=[redacted:env] make deploy").text).toBe("export API_TOKEN=[redacted:env] make deploy");
+  });
+  it("and still takes out what follows it: another assignment, a flag, a token", () => {
+    expect(redact("API_TOKEN=[redacted:env] DB_PASSWORD=hunter2abc make deploy").text).toBe("API_TOKEN=[redacted:env] DB_PASSWORD=[redacted:env] make deploy");
+    const out = redact(`API_TOKEN=[redacted:env] curl --password hunter2abc -H "Authorization: Bearer ${TOKEN}" https://x.test`).text;
+    expect(out).not.toContain("hunter2abc");
+    expect(out).not.toContain(TOKEN);
+    expect(out).toContain("curl");
+  });
+  it("a secret's own line is still taken whole when its value is not yet out", () => {
+    expect(redact("API_TOKEN=hunter2abc and more words").text).toBe("API_TOKEN=[redacted:env]");
+    expect(redact("PASSWORD=[redacted:env]").text).toBe("PASSWORD=[redacted:env]");
+  });
+});

@@ -162,6 +162,13 @@ go = @Run(m)`)).checks.safety.ok).toBe(false);
     expect(flags.checks.safety.problems.join(" ")).toMatch(/other shows `npm run dev -- --port 3001` but its click only reruns `npm run dev` with PORT env/);
     const noEnv = run(port.lang.replace(', env: {PORT: "3001"}', ""));
     expect(noEnv.checks.safety.ok).toBe(false);
+    // A command that starts with assignments of its own: the rerun's variables go in front of
+    // them, and only the ones the rerun sets may be added.
+    const own = "API_TOKEN=[redacted:env] NODE_ENV=dev npm run dev";
+    const withOwn = (lang: string) => checkProgram(lang.replaceAll("npm run dev", () => own), { context: { ...port.context, last: { ...port.context.last!, cmd: own } } });
+    expect(failing(withOwn(port.lang))).toEqual({});
+    expect(withOwn(port.lang.replace('"PORT=3001 npm run dev"', '"PORT=3001 DEBUG=1 npm run dev"')).checks.safety.ok).toBe(false);
+    expect(withOwn(port.lang.replace(', env: {PORT: "3001"}', "")).checks.safety.ok).toBe(false);
     // A `clear;` or `cd dir &&` in front only set the scene: the button may show the command
     // without it (the rerun types the variables in front of the work). Not on a command with
     // several steps of its own, where the variables would reach only the first.

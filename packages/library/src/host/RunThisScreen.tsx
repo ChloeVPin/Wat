@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { cn } from "cn";
 import { InkBox, ReturnKey } from "../ink/ink";
 import { Duck } from "../ink/art";
-import { Lede, Page, Title } from "../components/shared";
+import { Lede, Page, Title, Words } from "../components/shared";
 import { Mark, Trail, type StepState } from "../components/Plan";
 
 export type RunThisStep = { id: string; kind: string; label: string; why: string; command: string | null; from: string; fine?: string; long?: boolean };
@@ -168,7 +168,7 @@ export function RunThisScreen({ state, onRun, onSet, onFix }: { state: RunThisSt
                       {step.command && (
                         <code className="px-1 font-mono text-[12px] leading-snug [overflow-wrap:anywhere]" data-wat-runthis-command="">
                           <span className="select-none opacity-50" aria-hidden="true">$ </span>
-                          {step.command}
+                          <Words>{step.command}</Words>
                         </code>
                       )}
                       {s === "failed" && (
@@ -214,10 +214,10 @@ export function RunThisScreen({ state, onRun, onSet, onFix }: { state: RunThisSt
                     {(s === "done" || s === "marked") && (
                       <p className="text-[14px] leading-snug text-muted-foreground" data-wat-said="">
                         {s === "marked" ? "Done by you." : step.long ? "Running in the terminal." : "Ran in the terminal, exit 0."}
-                        {step.command && <code className="block pt-0.5 font-mono text-[12px] leading-5 [overflow-wrap:anywhere]">$ {step.command}</code>}
+                        {step.command && <code className="block pt-0.5 font-mono text-[12px] leading-5 [overflow-wrap:anywhere]">$ <Words>{step.command}</Words></code>}
                       </p>
                     )}
-                    {s === "todo" && step.command && <code className="font-mono text-[12px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">$ {step.command}</code>}
+                    {s === "todo" && step.command && <code className="font-mono text-[12px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">$ <Words>{step.command}</Words></code>}
                   </div>
                 )}
               </div>

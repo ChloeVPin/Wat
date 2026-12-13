@@ -120,6 +120,16 @@ export function redact(text: string): RedactResult {
       const secretKey = looksSecretKey(key);
       const envLike = /^[A-Z_][A-Z0-9_]*$/.test(key) || prefix.trim() !== "" && /export|declare|setenv|ENV/.test(prefix);
       if (secretKey || envLike) {
+        // A command whose leading assignment is already redacted (`API_TOKEN=[redacted:env] make
+        // deploy`, as redactCommand leaves it): the marker stays and the command after it is
+        // redacted as a command, so a second pass keeps what a first pass kept.
+        const done = DONE_ASSIGN_RE.exec(value);
+        if (done) {
+          const after = redactCommand(done[2]!);
+          for (const [k, n] of Object.entries(after.counts)) counts[k] = (counts[k] ?? 0) + n;
+          lines[i] = `${prefix}${key}=${done[1]}${after.text}` + cr;
+          continue;
+        }
         const keep = secretKey
           ? trivialValue(value) || referenceValue(value)
           : clearlyNonSecret(value) || referenceValue(value) || MARK_RE.test(value);
@@ -168,6 +178,8 @@ export function redact(text: string): RedactResult {
   return { text: lines.join("\n"), counts };
 }
 
+/** An assignment's value that is a marker and nothing else, then a space and the command it was set for. */
+const DONE_ASSIGN_RE = /^(["']?\[redacted:[a-z0-9-]+\]["']?\s+)(\S.*)$/;
 const CMD_ASSIGN_RE = /^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_]*)=("(?:[^"\\]|\\.)*"|'[^']*'|\S*)(\s+|$)/;
 
 /**

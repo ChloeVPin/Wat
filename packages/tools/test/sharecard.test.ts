@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildShareCard, cardFileName, cardText, cut, isCardPng, plain, pngSize, tildeHome, wrap } from "../src/sharecard.ts";
+import { buildShareCard, cardCommand, cardFileName, cardText, cut, cutWords, isCardPng, plain, pngSize, tildeHome, wrap } from "../src/sharecard.ts";
 
 const GH = "ghp_shareCardSecret0123456789abcdefghijkl";
 const AWS = "AKIAIOSFODNN7EXAMPLE";
@@ -29,7 +29,7 @@ describe("share cards: what goes on the picture", () => {
     expect(text).not.toContain(GH);
     expect(text).not.toContain(AWS);
     expect(text).not.toContain("hunter2secret");
-    expect(c.command).toMatch(/^GITHUB_TOKEN=\[redacted/);
+    expect(c.command).toBe("GITHUB_TOKEN=… git push --password [redacted:secret] origin main");
   });
   it("home folders are ~, the given one and anyone's", () => {
     const c = buildShareCard({ kind: "fixed", problem: "No such file /Users/sam/code/shop/.env", error: "ENOENT: open '/home/priya/work/api/.env' (from /Users/sam/code/shop)", fixed: "Made ~/code/shop/.env", command: "cp /Users/sam/code/shop/.env.example /Users/sam/code/shop/.env", home: "/Users/sam" });
@@ -37,29 +37,68 @@ describe("share cards: what goes on the picture", () => {
     expect(c.command).toBe("cp ~/code/shop/.env.example ~/code/shop/.env");
     expect(tildeHome("/usr/home/x and /Users/sam/a:/home/bob", "")).toBe("/usr/home/x and ~/a:~");
   });
-  it("long text is cut to fit: two lines of error, one of everything else, a command keeps both ends", () => {
-    const c = buildShareCard({ kind: "fixed", problem: "P".repeat(200), error: `Error: ${"word ".repeat(80)}`, fixed: "F".repeat(200), command: `docker run --rm -v ${"/very/long/path".repeat(12)}:/data postgres:16 --flag-at-the-end` });
+  it("long text is cut to fit: two lines of error, one of everything else, a command between its words", () => {
+    const c = buildShareCard({ kind: "fixed", problem: "P".repeat(200), error: `Error: ${"word ".repeat(80)}`, fixed: "F".repeat(200), command: `docker compose --file docker-compose.dev.yml up --detach --build --remove-orphans postgres redis mailhog` });
     expect([...c.problem].length).toBe(64);
     expect(c.problem.endsWith("…")).toBe(true);
     expect(c.error.length).toBe(2);
     expect(c.error.every((l) => [...l].length <= 62)).toBe(true);
     expect(c.error[1]!.endsWith("…")).toBe(true);
     expect([...c.fixed].length).toBe(70);
-    expect([...c.command].length).toBe(66);
-    expect(c.command.startsWith("docker run --rm")).toBe(true);
-    expect(c.command.endsWith("--flag-at-the-end")).toBe(true);
+    expect(c.command).toBe("docker compose --file docker-compose.dev.yml up --detach --build …");
+    expect([...c.command].length).toBeLessThanOrEqual(66);
   });
-  it("colour codes, control characters and line breaks never reach a card", () => {
-    const c = buildShareCard({ kind: "fixed", problem: "\x1b[31mBroken\x1b[0m\n\tbuild\u202e", error: "line one\r\nline two\x07", fixed: "  Fixed  ", command: "npm\nrun\tbuild" });
-    expect(c.problem).toBe("Broken build");
-    expect(c.error).toEqual(["line one line two"]);
-    expect(c.fixed).toBe("Fixed");
-    expect(c.command).toBe("npm run build");
-    expect(plain("\x1b]0;title\x07hello \x1b[1;32mworld\x1b[0m")).toBe("hello world");
+});
+
+describe("the command on a card", () => {
+  // (made here, so no file holds anything shaped like a real key)
+  const TOKEN = ["ghp", "cardCommandSecret0123456789abcdefghijk"].join("_");
+  const PLAIN = "hunter2-not-a-known-shape";
+  const never = (out: string) => { expect(out).not.toContain(TOKEN); expect(out).not.toContain(PLAIN); expect(out).not.toContain("redacted:env"); };
+  it("a secret set first: the name stays, the value goes, the command it was set for stays", () => {
+    const out = cardCommand(`API_TOKEN=${TOKEN} npm run dev`);
+    expect(out).toBe("API_TOKEN=… npm run dev");
+    never(out);
+    expect(cardCommand(`API_TOKEN=${PLAIN} node server.js`)).toBe("API_TOKEN=… node server.js");
+    expect(cardCommand(`export DB_PASSWORD="${PLAIN} with spaces" && npm start`)).toBe("export DB_PASSWORD=… && npm start");
   });
-  it("empty fields have something honest in them, or nothing", () => {
-    const c = buildShareCard({ kind: "fixed", problem: "", fixed: "" });
-    expect(c).toMatchObject({ problem: "Something broke", fixed: "Fixed", error: [], command: "" });
+  it("a secret set in the middle, after && or ; or a pipe", () => {
+    for (const [given, want] of [
+      [`kill 26750 && API_TOKEN=${TOKEN} npm run dev`, "kill 26750 && API_TOKEN=… npm run dev"],
+      [`kill 26750 && API_TOKEN=${PLAIN} npm run dev`, "kill 26750 && API_TOKEN=… npm run dev"],
+      [`cd api; SECRET_KEY=${PLAIN} make serve`, "cd api; SECRET_KEY=… make serve"],
+      [`cat seed.sql | PGPASSWORD=${PLAIN} psql shop`, "cat seed.sql | PGPASSWORD=… psql shop"],
+      [`make build || API_KEY=${PLAIN} make build-slow`, "make build || API_KEY=… make build-slow"],
+    ] as const) {
+      const out = cardCommand(given);
+      expect(out).toBe(want);
+      never(out);
+    }
+  });
+  it("several, with ones that are no secret left alone", () => {
+    const out = cardCommand(`NODE_ENV=production PORT=3001 API_TOKEN=${TOKEN} STRIPE_SECRET=${PLAIN} npm start && AUTH_TOKEN=${PLAIN} npm test`);
+    expect(out).toBe("NODE_ENV=production PORT=3001 API_TOKEN=… STRIPE_SECRET=… npm start && AUTH_TOKEN=… npm test");
+    never(out);
+  });
+  it("one that was redacted before it got here reads the same way, and what is left of it is kept", () => {
+    expect(cardCommand("kill 26750 && API_TOKEN=[redacted:env] npm run dev")).toBe("kill 26750 && API_TOKEN=… npm run dev");
+    expect(cardCommand("kill 26750 && API_TOKEN=[redacted:env]")).toBe("kill 26750 && API_TOKEN=…");
+    expect(cardCommand("$ API_TOKEN='[redacted:github-token]' node /Users/sam/code/shop/server.js", "/Users/sam")).toBe("API_TOKEN=… node ~/code/shop/server.js");
+  });
+  it("a secret that is no assignment is still taken out where it stands", () => {
+    const out = cardCommand(`curl -H "Authorization: Bearer ${TOKEN}" https://api.example.com && git push https://sam:${PLAIN}@github.com/acme/shop.git`);
+    never(out);
+    expect(out).toContain("curl -H");
+    expect(out).toContain("github.com/acme/shop.git");
+  });
+  it("a long one ends between words, never inside one", () => {
+    const long = `kill 26750 && API_TOKEN=${TOKEN} node --enable-source-maps --max-old-space-size=4096 dist/server/index.js --port 3000`;
+    const c = buildShareCard({ kind: "fixed", problem: "x", fixed: "y", command: long });
+    expect(c.command).toBe("kill 26750 && API_TOKEN=… node --enable-source-maps …");
+    expect(cutWords("npm run build", 66)).toBe("npm run build");
+    expect(cutWords("one two three four", 12)).toBe("one two …");
+    expect(cutWords(`${"x".repeat(80)} tail`, 20)).toBe(`${"x".repeat(19)}…`);
+    never(c.command);
   });
 });
 

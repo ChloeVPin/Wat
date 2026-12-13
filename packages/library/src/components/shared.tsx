@@ -310,6 +310,25 @@ export function Project({ name }: { name: string }) {
   );
 }
 
+/**
+ * A command's text, wrapped between its words: each word is a box of its own, so a line never
+ * ends inside `--force` or a path (a browser would break after the hyphen). A word longer than the
+ * line is the one thing that breaks inside. The text itself is unchanged.
+ */
+export function Words({ children }: { children: string }) {
+  return (
+    <>
+      {children.split(/(\s+)/).map((part, i) =>
+        !part || /^\s+$/.test(part) ? part : (
+          <span key={i} className="inline-block max-w-full align-baseline [overflow-wrap:anywhere]">
+            {part}
+          </span>
+        ),
+      )}
+    </>
+  );
+}
+
 export function Cmd({ children, prompt = true, className }: { children: ReactNode; prompt?: boolean; className?: string }) {
   return (
     <code className={cn("font-mono text-xs [overflow-wrap:anywhere] text-muted-foreground", className)}>
