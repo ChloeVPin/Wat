@@ -49,9 +49,9 @@ const settings: SettingsBridge = {
   installCommand: (shell, token, parts) => bridge.installCommand!(shell, token, parts),
   terminalPrefs: () => bridge.terminalPrefs!(),
   setTerminalPrefs: (patch) => bridge.setTerminalPrefs!(patch),
-  guardPlan: (scope) => bridge.guardPlan!(scope),
-  installGuard: (scope, token) => bridge.installGuard!(scope, token),
-  uninstallGuard: (scope, token) => bridge.uninstallGuard!(scope, token),
+  guardPlan: (scope, agent) => bridge.guardPlan!(scope, agent),
+  installGuard: (scope, token, agent) => bridge.installGuard!(scope, token, agent),
+  uninstallGuard: (scope, token, agent) => bridge.uninstallGuard!(scope, token, agent),
 };
 
 /** Turn the IPC event stream into the async iterable the shared host expects. */

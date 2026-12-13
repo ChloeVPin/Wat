@@ -101,10 +101,10 @@ contextBridge.exposeInMainWorld("wat", {
       return () => ipcRenderer.removeListener("wat:guard:over", f);
     },
   },
-  // "Guard coding agents" (Settings): what the hook would add to Claude Code's settings file, then exactly that.
-  guardPlan: (scope?: string) => ipcRenderer.invoke("wat:guard:plan", scope ?? "user"),
-  installGuard: (scope: string, token: string) => ipcRenderer.invoke("wat:guard:install", scope, token),
-  uninstallGuard: (scope: string, token: string) => ipcRenderer.invoke("wat:guard:uninstall", scope, token),
+  // "Guard coding agents" (Settings): what the hook would add to an agent's config file (Claude Code's by default), then exactly that.
+  guardPlan: (scope?: string, agent?: string) => ipcRenderer.invoke("wat:guard:plan", scope ?? "user", agent ?? "claude"),
+  installGuard: (scope: string, token: string, agent?: string) => ipcRenderer.invoke("wat:guard:install", scope, token, agent ?? "claude"),
+  uninstallGuard: (scope: string, token: string, agent?: string) => ipcRenderer.invoke("wat:guard:uninstall", scope, token, agent ?? "claude"),
   // The Trash screen's "Open Full Disk Access settings" (src/main/fda-helper.ts). macOS only.
   ...(process.platform === "darwin" ? { openFullDiskAccess: () => ipcRenderer.invoke("wat:fda:open") } : {}),
 });

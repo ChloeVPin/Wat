@@ -16,10 +16,12 @@ import path from "node:path";
 import { redactCommand } from "@wat/tools/redact";
 import { classify, safeVersion, type Risk, type SafeVersion } from "@wat/tools/risk";
 import { guardAnswer, guardUnanswered, guardView, type GuardAnswer, type GuardChoice, type GuardView, type RiskFacts } from "@wat/tools/risk-view";
+import { AGENT_HOOKS } from "@wat/tools/agent-hooks";
 
 export type GuardAsk = { command: string; cwd: string; agent: string; session: string | null };
 
-const AGENTS = new Set(["Claude Code", "an agent"]);
+/** The names the panel may show for who is asking ("Claude Code", "Codex"…); anything else is "an agent". */
+const AGENTS = new Set([...Object.values(AGENT_HOOKS).map((a) => a.name), "an agent"]);
 
 /** The body of `POST /guard`, checked field by field; null when it isn't one. */
 export function readGuardAsk(body: unknown): GuardAsk | null {

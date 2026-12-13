@@ -149,7 +149,8 @@ module.exports = async function tier2(ctx) {
       check("guard: a command that isn't risky gets no answer and no screen", quiet.code === 0 && quiet.stdout === "" && quiet.stderr === "", JSON.stringify(quiet));
     }
 
-    const h = await open("guard", { cwd: repo, home, config: { guardTimeoutSec: 5 } });
+    // (the agents' own config folders are this HOME's, never the developer's)
+    const h = await open("guard", { cwd: repo, home, config: { guardTimeoutSec: 5 }, extraEnv: { CLAUDE_CONFIG_DIR: "", CODEX_HOME: "", COPILOT_HOME: "", GEMINI_CLI_HOME: "" } });
     try {
       const headBefore = git(repo, "rev-parse", "HEAD").stdout.trim();
       const remoteBefore = git(path.join(home, "shop.git"), "rev-parse", "main").stdout.trim();
@@ -258,7 +259,7 @@ module.exports = async function tier2(ctx) {
       const before = JSON.stringify({ model: "sonnet", permissions: { allow: ["Bash(npm test:*)"] }, hooks: { PreToolUse: [{ matcher: "Edit", hooks: [{ type: "command", command: "npx prettier --check ." }] }] } }, null, 2) + "\n";
       fs.writeFileSync(claude, before);
       await dock.locator('button[aria-label^="Settings"]').click().catch(() => {});
-      const setup = dock.locator("[data-guard-setup]");
+      const setup = dock.locator('[data-guard-agent="claude"]');
       await setup.waitFor({ timeout: 8000 }).catch(() => {});
       await setup.scrollIntoViewIfNeeded().catch(() => {});
       const off = await setup.getAttribute("data-guard-setup").catch(() => null);
@@ -274,7 +275,7 @@ module.exports = async function tier2(ctx) {
       await sleep(400);
       await shot(dock, "guard-settings-asking");
       await setup.locator("[data-guard-go]").click().catch(() => {});
-      await dock.locator("[data-guard-setup=on]").waitFor({ timeout: 5000 }).catch(() => {});
+      await dock.locator('[data-guard-agent="claude"][data-guard-setup=on]').waitFor({ timeout: 5000 }).catch(() => {});
       const added = JSON.parse(fs.readFileSync(claude, "utf8"));
       const ours = added.hooks.PreToolUse.filter((x) => x.hooks.some((k) => / guard hook claude$/.test(k.command)));
       check(
@@ -298,8 +299,38 @@ module.exports = async function tier2(ctx) {
       const asksRemove = await setup.locator("[data-guard-asking=remove]").innerText({ timeout: 3000 }).catch(() => "");
       const still = fs.readFileSync(claude, "utf8").includes("guard hook claude");
       await setup.locator("[data-guard-go]").click().catch(() => {});
-      await dock.locator("[data-guard-setup=off]").waitFor({ timeout: 5000 }).catch(() => {});
+      await dock.locator('[data-guard-agent="claude"][data-guard-setup=off]').waitFor({ timeout: 5000 }).catch(() => {});
       check("guard setup: Remove asks first, then takes out exactly what was added: the file is byte for byte what it was", /Nothing else in the file changes/.test(asksRemove) && still && fs.readFileSync(claude, "utf8") === before, asksRemove.replace(/\s+/g, " ").slice(0, 80));
+
+      // 7. The other agents: a row each. Codex's says to trust the hook in /hooks; Copilot's is a file of wat's own, which Remove takes away again.
+      const agents = await dock.locator("[data-guard-agent]").evaluateAll((els) => els.map((el) => el.getAttribute("data-guard-agent")));
+      check("guard setup: one row per agent", agents.join(" ") === "claude codex copilot gemini cursor", agents.join(" "));
+      const row = (id, state = "") => dock.locator(`[data-guard-agent="${id}"]${state}`);
+      await row("codex").locator("[data-guard-open]").click().catch(() => {});
+      await row("codex").locator("[data-guard-go]").click().catch(() => {});
+      await row("codex", "[data-guard-setup=on]").waitFor({ timeout: 5000 }).catch(() => {});
+      const codexSays = await row("codex").innerText().catch(() => "");
+      const codexFile = path.join(home, ".codex", "hooks.json");
+      const codexHook = fs.existsSync(codexFile) ? JSON.parse(fs.readFileSync(codexFile, "utf8")).hooks?.PreToolUse?.[0] : null;
+      check("guard setup: Codex's hook goes in ~/.codex/hooks.json, and Settings says to trust it in /hooks", /~\/\.codex\/hooks\.json/.test(codexSays) && /open \/hooks in Codex/.test(codexSays) && codexHook?.matcher === "Bash" && / guard hook codex$/.test(codexHook?.hooks?.[0]?.command), codexSays.replace(/\s+/g, " ").slice(0, 160));
+      const copilotFile = path.join(home, ".copilot", "hooks", "wat-guard.json");
+      await row("copilot").locator("[data-guard-open]").click().catch(() => {});
+      const copilotAsks = await row("copilot").locator("[data-guard-asking=add]").innerText({ timeout: 3000 }).catch(() => "");
+      await row("copilot").locator("[data-guard-go]").click().catch(() => {});
+      await row("copilot", "[data-guard-setup=on]").waitFor({ timeout: 5000 }).catch(() => {});
+      const copilotHook = fs.existsSync(copilotFile) ? JSON.parse(fs.readFileSync(copilotFile, "utf8")) : null;
+      await dock.locator('section[aria-label="Guard coding agents"]').evaluate((el) => el.scrollIntoView({ block: "end" })).catch(() => {});
+      await sleep(300);
+      await shot(dock, "guard-settings-agents");
+      await row("copilot").locator("[data-guard-remove]").click().catch(() => {});
+      const copilotRemove = await row("copilot").locator("[data-guard-asking=remove]").innerText({ timeout: 3000 }).catch(() => "");
+      await row("copilot").locator("[data-guard-go]").click().catch(() => {});
+      await row("copilot", "[data-guard-setup=off]").waitFor({ timeout: 5000 }).catch(() => {});
+      check(
+        "guard setup: Copilot's hook is a file of wat's own: shown, added, and removed whole",
+        /~\/\.copilot\/hooks\/wat-guard\.json, a new file/.test(copilotAsks) && copilotHook?.version === 1 && / guard hook copilot$/.test(copilotHook?.hooks?.preToolUse?.[0]?.bash) && /Only wat's hook is in it/.test(copilotRemove) && !fs.existsSync(copilotFile),
+        `${copilotAsks.replace(/\s+/g, " ").slice(0, 80)} | ${copilotRemove.replace(/\s+/g, " ").slice(0, 80)}`,
+      );
     } finally {
       await h.close();
     }

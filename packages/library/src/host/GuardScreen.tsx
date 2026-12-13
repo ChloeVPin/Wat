@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "cn";
 import type { GuardChoice, GuardView } from "@wat/tools/risk-view";
+import { promptsWithoutAnswer } from "@wat/tools/agent-hooks";
 import { INK, InkBox, OK, RED, ReturnKey, Tick } from "../ink/ink";
 import { Duck, type DuckMood, type DuckPose } from "../ink/art";
 import { Lede, Page, Title, Words } from "../components/shared";
@@ -106,6 +107,8 @@ export function GuardScreen({ state, onAnswer, onDone }: { state: GuardState; on
   const left = useLeft(state);
   const who = view.agent;
   const Who = who.charAt(0).toUpperCase() + who.slice(1);
+  // What happens without an answer: Claude Code shows its own prompt; the others go on as without wat.
+  const prompts = promptsWithoutAnswer(who);
   const said = useRef("");
   const command = (
     <InkBox dashed radius={8} weight={1.2} className="flex flex-col gap-1 px-3 py-2" data-wat-guard-command="">
@@ -169,13 +172,14 @@ export function GuardScreen({ state, onAnswer, onDone }: { state: GuardState; on
       );
     } else {
       const why = over.by === "timeout" ? `No answer in ${view.timeoutSec} seconds` : over.by === "gone" ? `${Who} stopped waiting` : "Closed without an answer";
-      said.current = `${why}. ${Who}'s own prompt asks instead.`;
+      said.current = prompts ? `${why}. ${Who}'s own prompt asks instead.` : `${why}. ${Who} decides as it would without wat.`;
       body = (
         <>
           <Head title="Handed back" mood="plain" pose="stand" seed={64} />
           {command}
           <Lede data-wat-guard-told="">
-            {why}, so wat allowed nothing: {who}'s own permission prompt asks you instead.
+            {why}, so wat allowed nothing: {who}
+            {prompts ? "'s own permission prompt asks you instead." : " decides as it would without wat, by its own approval settings."}
           </Lede>
           {done()}
         </>
@@ -219,7 +223,8 @@ export function GuardScreen({ state, onAnswer, onDone }: { state: GuardState; on
         <p className="text-[13.5px] leading-snug text-muted-foreground text-pretty" data-wat-guard-left="">
           {safe ? `The safe version and Deny both stop this command; ${who} is told which, and why. ` : `Deny stops this command; ${who} is told why. `}
           No answer in <span className="tabular-nums" aria-hidden="true">{left}</span>
-          <span className="sr-only">{view.timeoutSec}</span> s and {who}'s own prompt asks instead. wat never allows by itself.
+          <span className="sr-only">{view.timeoutSec}</span> s and {who}
+          {prompts ? "'s own prompt asks instead. wat never allows by itself." : " decides as it would without wat. wat never allows by itself."}
         </p>
       </>
     );

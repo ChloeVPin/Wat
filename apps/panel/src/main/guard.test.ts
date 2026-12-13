@@ -28,6 +28,7 @@ const ask = (command: string, session: string | null = null) => ({ command, cwd:
 test("the body is checked field by field", () => {
   assert.deepEqual(readGuardAsk({ command: "rm -rf x", cwd: "/a", agent: "Claude Code", session: "abc123" }), { command: "rm -rf x", cwd: "/a", agent: "Claude Code", session: "abc123" });
   assert.deepEqual(readGuardAsk({ command: "rm -rf x", cwd: "/a", agent: "<b>me</b>", session: "../x" }), { command: "rm -rf x", cwd: "/a", agent: "an agent", session: null });
+  for (const agent of ["Codex", "Copilot", "Gemini CLI", "Cursor"]) assert.equal(readGuardAsk({ command: "rm -rf x", cwd: "/a", agent })?.agent, agent);
   for (const bad of [null, 3, {}, { command: "", cwd: "/a" }, { command: "x", cwd: "rel" }, { command: 5, cwd: "/a" }, { command: "x".repeat(100_001), cwd: "/a" }]) assert.equal(readGuardAsk(bad), null);
 });
 

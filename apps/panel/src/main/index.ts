@@ -22,7 +22,8 @@ import { giveBackRoom, makeRoom } from "./room";
 import { clearNotice, nudgeRoute, watchTray } from "./nudge";
 import { commandPlan, installCommand } from "./command";
 import { GuardDesk, readGuardAsk } from "./guard";
-import { allRiskFacts, guardPlan, installGuard, repoRoot, runThisPlan, settingsFile, shellQuote, uninstallGuard, type GuardScope } from "@wat/tools/node";
+import { allRiskFacts, guardPlan, hookFile, installGuard, noPlan, repoRoot, runThisPlan, shellQuote, uninstallGuard, type GuardScope } from "@wat/tools/node";
+import { isAgentId, type AgentId } from "@wat/tools/agent-hooks";
 import { RunThisDesk } from "./runthis";
 import { saveShareCard, shareWhere, type ShareHost } from "./share";
 import { trustSystemCAs } from "./trust";
@@ -1026,33 +1027,34 @@ ipcMain.handle("wat:terminal:set-prefs", (e, patch: unknown) => {
   return next.terminal;
 });
 
-// ── The agent guard: the panel's answer, and the hook in Claude Code's settings (Settings shows the file and the JSON first) ──
+// ── The agent guard: the panel's answer, and the hook in each agent's own config file (Settings shows the file and the JSON first) ──
 ipcMain.handle("wat:guard:current", (e) => guardDesk.current(fromPanel(e)));
 ipcMain.handle("wat:guard:answer", (e, id: unknown, choice: unknown) => guardDesk.answer(id, choice, fromPanel(e)));
-/** The settings file for a scope: yours, or the project of the terminal tab in front (its folder's `.claude/settings.json`). */
-const guardFile = (scope: unknown): { scope: GuardScope; file: string | null } => {
+/** The agent's hook file for a scope: yours, or the project of the terminal tab in front (its folder's `.claude/settings.json`, `.codex/hooks.json`…). */
+const guardFile = (scope: unknown, agent: unknown): { agent: AgentId; scope: GuardScope; file: string | null } => {
   const sc: GuardScope = scope === "project" ? "project" : "user";
-  return { scope: sc, file: settingsFile(sc, { home: os.homedir(), env: process.env, project: shownSession()?.log.cwd ?? null }) };
+  const id: AgentId = isAgentId(agent) ? agent : "claude";
+  return { agent: id, scope: sc, file: hookFile(id, sc, { home: os.homedir(), env: process.env, project: shownSession()?.log.cwd ?? null }) };
 };
-const guardSetup = (scope: unknown) => {
-  const { scope: sc, file } = guardFile(scope);
-  if (!file) return { scope: sc, file: "", shown: "", exists: false, installed: false, stale: false, snippet: "", problem: "Open a tab of wat's terminal in the project first.", token: "" };
+const guardSetup = (scope: unknown, agent: unknown) => {
+  const { agent: id, scope: sc, file } = guardFile(scope, agent);
+  if (!file) return noPlan(id, sc, "Open a tab of wat's terminal in the project first.");
   const wat = watCommand();
-  const plan = guardPlan(file, sc, wat, os.homedir());
+  const plan = guardPlan(id, file, sc, wat, os.homedir());
   return !wat && !plan.problem ? { ...plan, problem: "Put wat in your terminal first (above): the hook needs a wat command that stays where it is." } : plan;
 };
-ipcMain.handle("wat:guard:plan", (e, scope: unknown) => (fromPanel(e), guardSetup(scope)));
-ipcMain.handle("wat:guard:install", (e, scope: unknown, token: unknown) => {
+ipcMain.handle("wat:guard:plan", (e, scope: unknown, agent: unknown) => (fromPanel(e), guardSetup(scope, agent)));
+ipcMain.handle("wat:guard:install", (e, scope: unknown, token: unknown, agent: unknown) => {
   fromPanel(e);
-  const { scope: sc, file } = guardFile(scope);
-  if (!file) return { ok: false, message: "No project folder.", plan: guardSetup(scope) };
-  return installGuard(file, sc, watCommand(), token, os.homedir());
+  const { agent: id, scope: sc, file } = guardFile(scope, agent);
+  if (!file) return { ok: false, message: "No project folder.", plan: guardSetup(scope, agent) };
+  return installGuard(id, file, sc, watCommand(), token, os.homedir());
 });
-ipcMain.handle("wat:guard:uninstall", (e, scope: unknown, token: unknown) => {
+ipcMain.handle("wat:guard:uninstall", (e, scope: unknown, token: unknown, agent: unknown) => {
   fromPanel(e);
-  const { scope: sc, file } = guardFile(scope);
-  if (!file) return { ok: false, message: "No project folder.", plan: guardSetup(scope) };
-  return uninstallGuard(file, sc, watCommand(), token, os.homedir());
+  const { agent: id, scope: sc, file } = guardFile(scope, agent);
+  if (!file) return { ok: false, message: "No project folder.", plan: guardSetup(scope, agent) };
+  return uninstallGuard(id, file, sc, watCommand(), token, os.homedir());
 });
 
 // ── "wat in your terminal" (Settings, installed app only): shows what it would change, then does that ──
