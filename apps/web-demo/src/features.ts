@@ -45,7 +45,7 @@ export const AGENT_LINES: TermLine[] = [
 export const AGENT_AFTER: Record<"allow" | "deny" | "safe" | "closed", TermLine[]> = {
   allow: [
     { kind: "out", text: "  ↳ To github.com:sam/shop.git" },
-    { kind: "out", text: "     + 41d07e6...c0ffee1 main -> main (forced update)" },
+    { kind: "out", text: "     + 9f3c2ab...c0ffee1 main -> main (forced update)" },
     { kind: "out", text: "● Pushed. origin/main now matches this branch." },
     { kind: "dim", text: "(allowed once: the 2 commits that were only on origin are gone)" },
   ],
@@ -54,10 +54,11 @@ export const AGENT_AFTER: Record<"allow" | "deny" | "safe" | "closed", TermLine[
     { kind: "out", text: "● I won't force-push. Your squash is committed here; origin is as it was." },
   ],
   safe: [
-    { kind: "dim", text: "  ↳ wat: not that one. Run git push --force-with-lease origin main instead" },
-    { kind: "out", text: "● Bash(git push --force-with-lease origin main)" },
-    { kind: "err", text: "  ↳ ! [rejected] main -> main (stale info)" },
-    { kind: "out", text: "● origin/main has 2 commits I haven't seen, so the push stopped. Nothing was dropped." },
+    { kind: "dim", text: "  ↳ wat: not that one. Run git branch kept/main-9f3c2ab origin/main && git push --force-with-lease origin main instead" },
+    { kind: "out", text: "● Bash(git branch kept/main-9f3c2ab origin/main && git push --force-with-lease origin main)" },
+    { kind: "out", text: "  ↳ To github.com:sam/shop.git" },
+    { kind: "out", text: "     + 9f3c2ab...c0ffee1 main -> main (forced update)" },
+    { kind: "out", text: "● Pushed. The 2 commits that were only on origin are on a branch here, kept/main-9f3c2ab." },
   ],
   closed: [{ kind: "dim", text: "  ↳ wat's panel was put away: Claude Code asks in its own prompt instead (the demo stops here)" }],
 };

@@ -278,6 +278,30 @@ describe("safeVersion", () => {
     expect(safe("npm test && git -C ../o push --force origin HEAD:main; echo ok")).toBe("npm test && git -C ../o push --force-with-lease origin HEAD:main; echo ok");
     expect(safe("git push --mirror")).toBeNull();
   });
+  it("force push over commits this clone has fetched → keep them on a branch first, then the lease", () => {
+    const facts = (lost: number, o: Record<string, unknown> = {}) => ({ kind: "git-force-push" as const, repo: "/r", branch: "main", remote: "origin", remoteBranch: "main", tracking: true, lost, lostSubjects: [], ahead: 1, fetchedAt: null, remoteTip: "9f3c2ab", ...o });
+    const kept = (line: string, f: ReturnType<typeof facts> | null) => safeVersion(line, classify(line), { wat: "wat", facts: [f] });
+    const two = kept("git push --force origin main", facts(2));
+    expect(two).toEqual({
+      command: "git branch kept/main-9f3c2ab origin/main && git push --force-with-lease origin main",
+      label: "Keep those commits on a branch, then push",
+      why: "The 2 commits only on origin/main stay here on a branch, kept/main-9f3c2ab. Then the push goes through only if nobody pushed after your last fetch.",
+    });
+    expect(kept("git push -f", facts(1))?.label).toBe("Keep that commit on a branch, then push");
+    // the same git: -C dir, sudo, env in front
+    expect(kept("cd api && git -C ../o push -uf origin HEAD:release", facts(1, { remoteBranch: "release" }))?.command).toBe("cd api && git -C ../o branch kept/release-9f3c2ab origin/release && git -C ../o push --force-with-lease -u origin HEAD:release");
+    expect(kept("git push --force", facts(1, { remote: "up stream" }))?.command).toBe("git branch kept/main-9f3c2ab 'up stream/main' && git push --force-with-lease");
+    // a tip that isn't a sha is left out of the name
+    expect(kept("git push --force", facts(1, { remoteTip: "$(x)" }))?.command).toBe("git branch kept/main origin/main && git push --force-with-lease");
+    // nothing there it would drop, nothing read, or no record of the branch: the lease alone
+    expect(kept("git push --force", facts(0))?.command).toBe("git push --force-with-lease");
+    expect(kept("git push --force", null)?.command).toBe("git push --force-with-lease");
+    expect(kept("git push --force", facts(3, { tracking: false }))?.command).toBe("git push --force-with-lease");
+    // facts line up with the risks: the second risky part's facts are its own
+    const line = "git reset --hard && git push --force";
+    expect(safeVersion(line, classify(line), { facts: [null, facts(2)] })?.command).toBe("git stash push -m 'wat: before reset --hard' && git reset --hard && git branch kept/main-9f3c2ab origin/main && git push --force-with-lease");
+    expect(classify(two!.command)).toEqual([]);
+  });
   it("reset and discard → stash first", () => {
     expect(safe("git reset --hard origin/main")).toBe("git stash push -m 'wat: before reset --hard' && git reset --hard origin/main");
     expect(safe("git -C sub checkout -- .")).toBe("git -C sub stash push -m 'wat: before discard' && git -C sub checkout -- .");

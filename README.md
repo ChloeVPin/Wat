@@ -181,8 +181,9 @@ A coding agent in your terminal wants to run `git push --force`, `git reset --ha
 script piped into a shell. wat shows what that command would do on this machine before it runs:
 the commits on the remote it would drop (from your clone's own refs; wat never fetches), the
 uncommitted files it would discard, what is in each folder and whether git ignores it. Then three
-buttons: **the safe version** where there is one (`--force-with-lease`, a stash first, the Trash
-instead of `rm -rf`, download the script and print it), **Deny**, **Allow once**.
+buttons: **the safe version** where there is one (the commits a force push would drop kept on a
+branch, then `--force-with-lease`; a stash first; the Trash instead of `rm -rf`; download the
+script and print it), **Deny**, **Allow once**.
 
 - **Claude Code**: Settings, "Guard coding agents" shows the file (`~/.claude/settings.json`, or the
   project's) and the exact JSON, then adds one `PreToolUse` hook on a click; Remove takes out exactly

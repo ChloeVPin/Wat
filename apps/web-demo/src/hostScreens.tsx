@@ -22,7 +22,7 @@ const path = (shown: string, o: Partial<PathFacts>): PathFacts => ({ shown, path
 const GUARDS: Record<string, { agent?: string; command: string; facts: (RiskFacts | null)[] }> = {
   push: {
     command: "git push --force origin main",
-    facts: [{ kind: "git-force-push", repo: `${HOME}/code/shop`, branch: "main", remote: "origin", remoteBranch: "main", tracking: true, lost: 2, lostSubjects: ["9f3c2ab Add coupons", "41d07e6 Fix the cart total on empty carts"], ahead: 1, fetchedAt: "2026-12-09T07:40:00Z" }],
+    facts: [{ kind: "git-force-push", repo: `${HOME}/code/shop`, branch: "main", remote: "origin", remoteBranch: "main", tracking: true, lost: 2, lostSubjects: ["9f3c2ab Add coupons", "41d07e6 Fix the cart total on empty carts"], ahead: 1, fetchedAt: "2026-12-09T07:40:00Z", remoteTip: "9f3c2ab" }],
   },
   reset: {
     command: "git reset --hard HEAD~1",
@@ -51,7 +51,7 @@ export function guardExample(name: string): { view: GuardView; over: GuardOver |
   const g = GUARDS[end?.of ?? name];
   if (!g) return null;
   const risks = classify(g.command);
-  const view = guardView({ id: `g_${name}`, command: g.command, cwd: `${HOME}/code/shop`, agent: g.agent ?? "Claude Code", risks, facts: g.facts, safe: safeVersion(g.command, risks, { wat: "wat" }), timeoutSec: 60, home: HOME, now: NOW });
+  const view = guardView({ id: `g_${name}`, command: g.command, cwd: `${HOME}/code/shop`, agent: g.agent ?? "Claude Code", risks, facts: g.facts, safe: safeVersion(g.command, risks, { wat: "wat", facts: g.facts }), timeoutSec: 60, home: HOME, now: NOW });
   return { view, over: end?.how ?? null };
 }
 

@@ -24,6 +24,7 @@
  * `sudo`, `env`, `VAR=x`, `time`, `nohup`, `xargs` and the like in front are looked through, and so
  * are `sh -c '…'`, `eval '…'`, `$(…)` and backticks. Anything else is not risky and gets no screen.
  */
+import type { RiskFacts } from "./risk-view.ts";
 
 export type Word = {
   /** the word as the program would get it (quotes and escapes resolved; `$VAR` left as written) */
@@ -734,8 +735,10 @@ export const isRisky = (line: string): boolean => classify(line).length > 0;
 
 const sq = (s: string) => (/^[\w@%+=:,./~-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
 
-/** A safer command for one risky segment; null where there is none. */
-function safeSegment(r: Risk, o: { wat?: string | null }): { command: string; label: string; why: string } | null {
+const count = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
+
+/** A safer command for one risky segment; null where there is none. `f`: what was read about it, if anything. */
+function safeSegment(r: Risk, o: { wat?: string | null }, f: RiskFacts | null): { command: string; label: string; why: string } | null {
   const words = parseLine(r.segment).segments[0]?.words ?? [];
   switch (r.kind) {
     case "git-force-push": {
@@ -750,7 +753,23 @@ function safeSegment(r: Risk, o: { wat?: string | null }): { command: string; la
         out.push(w.value.startsWith("+") && !w.value.startsWith("+-") ? w.raw.replace("+", "") : w.raw);
       });
       out.splice(at + 1, 0, "--force-with-lease");
-      return { command: out.join(" "), label: "Use --force-with-lease", why: "It only overwrites the branch if nobody pushed to it since your last fetch." };
+      const lease = out.join(" ");
+      // The lease stops a push only when the remote moved after the last fetch. Commits this clone
+      // has already fetched (the ones the facts count) it lets the push drop: those go on a branch
+      // here first, made from what the clone has for the remote branch, so the push can't drop
+      // anything that isn't kept.
+      const g = f?.kind === "git-force-push" ? f : null;
+      if (g && g.tracking && g.lost > 0 && g.remote && g.remoteBranch) {
+        const there = `${g.remote}/${g.remoteBranch}`;
+        const keep = `kept/${g.remoteBranch}${g.remoteTip && /^[0-9a-f]{4,40}$/.test(g.remoteTip) ? `-${g.remoteTip}` : ""}`;
+        const git = words.slice(0, at).map((w) => w.raw).join(" ");
+        return {
+          command: `${git} branch ${sq(keep)} ${sq(there)} && ${lease}`,
+          label: g.lost === 1 ? "Keep that commit on a branch, then push" : "Keep those commits on a branch, then push",
+          why: `The ${count(g.lost, "commit")} only on ${there} stay here on a branch, ${keep}. Then the push goes through only if nobody pushed after your last fetch.`,
+        };
+      }
+      return { command: lease, label: "Use --force-with-lease", why: "It only overwrites the branch if nobody pushed to it since your last fetch." };
     }
     case "git-reset-hard":
     case "git-discard": {
@@ -798,11 +817,11 @@ export type SafeVersion = { command: string; label: string; why: string };
  * and is a plain part of the line (not inside `sh -c` or `$(…)`). The agent is told this exact
  * command; it runs it, and it goes through the guard like any other.
  */
-export function safeVersion(line: string, risks: Risk[], o: { wat?: string | null } = {}): SafeVersion | null {
+export function safeVersion(line: string, risks: Risk[], o: { wat?: string | null; facts?: (RiskFacts | null)[] } = {}): SafeVersion | null {
   if (!risks.length) return null;
   const parts: { at: { start: number; end: number }; safe: SafeVersion }[] = [];
-  for (const r of risks) {
-    const safe = r.at ? safeSegment(r, o) : null;
+  for (const [i, r] of risks.entries()) {
+    const safe = r.at ? safeSegment(r, o, o.facts?.[i] ?? null) : null;
     if (!r.at || !safe) return null;
     parts.push({ at: r.at, safe });
   }

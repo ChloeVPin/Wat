@@ -26,7 +26,7 @@ export type PathFacts = {
 };
 
 export type RiskFacts =
-  | { kind: "git-force-push"; repo: string | null; branch: string | null; remote: string | null; remoteBranch: string | null; tracking: boolean; lost: number; lostSubjects: string[]; ahead: number; fetchedAt: string | null }
+  | { kind: "git-force-push"; repo: string | null; branch: string | null; remote: string | null; remoteBranch: string | null; tracking: boolean; lost: number; lostSubjects: string[]; ahead: number; fetchedAt: string | null; /** the remote branch's commit as this clone last fetched it (short sha) */ remoteTip?: string | null }
   | { kind: "git-reset-hard"; repo: string | null; branch: string | null; files: string[]; count: number; untracked: number; commits: number; commitSubjects: string[] }
   | { kind: "git-discard"; repo: string | null; files: string[]; count: number }
   | { kind: "git-clean"; repo: string | null; would: string[]; count: number }

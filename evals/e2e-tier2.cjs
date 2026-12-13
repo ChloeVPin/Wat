@@ -208,7 +208,7 @@ module.exports = async function tier2(ctx) {
       await dock.locator("[data-wat-guard-safe]").click();
       await h.entry("wat guard hook claude < .ask.json > .answer.json");
       const safe = decisionOf({ stdout: fs.readFileSync(path.join(repo, ".answer.json"), "utf8") });
-      check("guard: the safe version answers deny and tells the agent the exact command to run instead", safe?.permissionDecision === "deny" && /run this instead: git push --force-with-lease origin main$/.test(safe.permissionDecisionReason), safe?.permissionDecisionReason);
+      check("guard: the safe version answers deny and tells the agent the exact command to run instead: the commit it would drop kept on a branch first", safe?.permissionDecision === "deny" && /run this instead: git branch kept\/main-[0-9a-f]{7} origin\/main && git push --force-with-lease origin main$/.test(safe.permissionDecisionReason), safe?.permissionDecisionReason);
       await dock.locator("[data-wat-guard=safe]").waitFor({ timeout: 5000 }).catch(() => {});
       await sleep(500);
       await shotWindow(h, "guard-safe-version-window");

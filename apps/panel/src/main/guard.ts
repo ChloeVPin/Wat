@@ -79,7 +79,7 @@ export class GuardDesk<W> {
       void gone?.then(() => (left = true));
       const facts = await this.host.facts(risks, req.cwd).catch(() => risks.map(() => null));
       if (left) return guardUnanswered("closed");
-      const safe = safeVersion(req.command, risks, { wat: this.host.wat() ?? undefined });
+      const safe = safeVersion(req.command, risks, { wat: this.host.wat() ?? undefined, facts });
       const timeoutSec = this.host.timeoutSec();
       const drawn = guardView({
         id: `g_${(this.host.now ?? Date.now)().toString(36)}_${++this.n}`,

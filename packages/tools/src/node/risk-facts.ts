@@ -204,7 +204,7 @@ async function forcePush(r: Extract<Risk, { kind: "git-force-push" }>, cwd: stri
     git(repo, ["rev-list", "--count", `${ref}..${src}`]),
     git(repo, ["log", "--format=%h %s", "-n", "20", `${src}..${ref}`]),
   ]);
-  return { kind: "git-force-push", repo, branch, remote, remoteBranch, tracking: lost.ok, lost: Number(lost.stdout.trim()) || 0, lostSubjects: lines(subjects.stdout).map((l) => l.slice(0, 100)), ahead: Number(ahead.stdout.trim()) || 0, fetchedAt };
+  return { kind: "git-force-push", repo, branch, remote, remoteBranch, tracking: lost.ok, lost: Number(lost.stdout.trim()) || 0, lostSubjects: lines(subjects.stdout).map((l) => l.slice(0, 100)), ahead: Number(ahead.stdout.trim()) || 0, fetchedAt, remoteTip: has.stdout.trim().slice(0, 7) || null };
 }
 
 const DOCKER_MS = 2500;

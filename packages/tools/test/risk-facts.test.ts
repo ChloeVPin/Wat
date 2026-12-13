@@ -85,6 +85,41 @@ describe("facts: git", () => {
     expect(item.notes.join(" ")).toContain("wat did not fetch");
     expect(item.picture).toEqual({ kind: "commits", there: "origin/main", lost: 2, ahead: 1 });
   });
+  it("a force push over fetched commits: the lease alone would drop them; the safe version keeps them on a branch first", async () => {
+    // a world of its own (the shared repo above stays as it is): theirs pushed, fetched here, mine diverged
+    const o2 = path.join(box.base, "lease-origin.git");
+    mkdirSync(o2);
+    sh(o2, "git", "init", "--bare", "-b", "main");
+    const a = path.join(box.root, "lease-a");
+    const b = path.join(box.base, "lease-b");
+    sh(box.root, "git", "clone", o2, a);
+    write(path.join(a, "base.txt"), "base\n");
+    sh(a, "git", "add", "-A");
+    sh(a, "git", "commit", "-m", "base");
+    sh(a, "git", "push", "-u", "origin", "main");
+    sh(box.base, "git", "clone", o2, b);
+    write(path.join(b, "theirs.txt"), "t\n");
+    sh(b, "git", "add", "-A");
+    sh(b, "git", "commit", "-m", "theirs");
+    sh(b, "git", "push");
+    const theirs = sh(b, "git", "rev-parse", "HEAD");
+    sh(a, "git", "fetch");
+    write(path.join(a, "mine.txt"), "m\n");
+    sh(a, "git", "add", "-A");
+    sh(a, "git", "commit", "-m", "mine");
+    const line = "git push --force";
+    const risks = classify(line);
+    const facts = await allRiskFacts(risks, a, box.home);
+    expect(facts[0]).toMatchObject({ lost: 1, remoteTip: theirs.slice(0, 7) });
+    // what 0.1.2 offered: git would let it through (dry run: nothing sent)
+    expect(sh(a, "sh", "-c", "git push --force-with-lease --dry-run --porcelain 2>&1")).toMatch(/^\+\s.*\(forced update\)/m);
+    const safe = safeVersion(line, risks, { facts });
+    expect(safe?.command).toBe(`git branch kept/main-${theirs.slice(0, 7)} origin/main && git push --force-with-lease`);
+    sh(a, "sh", "-c", safe!.command);
+    // the push happened, and what it dropped from origin is on the branch here
+    expect(sh(o2, "git", "rev-parse", "main")).toBe(sh(a, "git", "rev-parse", "HEAD"));
+    expect(sh(a, "git", "rev-parse", `kept/main-${theirs.slice(0, 7)}`)).toBe(theirs);
+  });
   it("a force push to a branch this clone never saw says it can't count", async () => {
     const r = first("git push -f origin main:release");
     const f = await riskFacts(r, repo, box.home);

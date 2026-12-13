@@ -2226,7 +2226,7 @@ flow("demo: a port, a pid and a file:line in the output are links; the port open
 flow("demo: Claude Code's force push is asked about in the panel; the safe version, Deny and Allow once each tell the agent", [], async (t, g) => {
   await onDemo(g, async (page, side) => {
     for (const [pick, title, said] of [
-      ["[data-wat-guard-safe]", "The safe version, then", /force-with-lease origin main[\s\S]*stale info[\s\S]*Nothing was dropped/],
+      ["[data-wat-guard-safe]", "The safe version, then", /git branch kept\/main-9f3c2ab origin\/main && git push --force-with-lease origin main[\s\S]*forced update[\s\S]*on a branch here, kept\/main-9f3c2ab/],
       ["[data-wat-guard-deny]", null, /Denied by wat[\s\S]*I won't force-push/],
       ["[data-wat-guard-allow]", null, /forced update[\s\S]*allowed once/],
     ]) {
@@ -2235,7 +2235,7 @@ flow("demo: Claude Code's force push is asked about in the panel; the safe versi
       t.eq((await tabsNow(page)).at(-1), { name: "shop", state: "running", front: true }, "the agent runs in a tab of its own");
       t.ok(/git push --force origin main/.test(await side.locator("[data-wat-guard-command]").innerText()), "with the command");
       t.ok(/Commits there it would drop\s*2/.test((await side.locator("main").innerText()).replace(/\n/g, " ")), "and what it would drop");
-      t.ok(!/forced update|Denied|stale info/.test(await termText(page)), "nothing has run while it asks");
+      t.ok(!/forced update|Denied|kept\/main/.test(await termText(page)), "nothing has run while it asks");
       // (the facts are taller than the docked panel: the three choices stay in view all the same)
       for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }]) {
         await page.setViewportSize(size);
