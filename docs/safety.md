@@ -120,24 +120,29 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 | Keys meant for the terminal never press a button | `packages/library/src/host/keys.ts` |
 | The agent guard: which commands are risky, the safe version of each | `packages/tools/src/risk.ts` |
 | The agent guard: facts are read-only (no fetch, no file contents), "allow" only from a click, everything else is "ask" | `packages/tools/src/node/risk-facts.ts`, `packages/tools/src/risk-view.ts`, `apps/panel/src/main/guard.ts`, `packages/cli/src/guard.ts` |
-| The guard's hook in Claude Code's settings: shown first, merged beside what is there, removed exactly | `packages/tools/src/claude-hook.ts`, `packages/tools/src/node/claude-settings.ts` |
+| The guard's hook in each agent's own config file: shown first, merged beside what is there, removed exactly; files wat can't read back are never rewritten | `packages/tools/src/agent-hooks.ts`, `packages/tools/src/node/agent-settings.ts` (Claude Code's: `claude-hook.ts`, `node/claude-settings.ts`) |
+| What each agent's hook prints: "allow" only for Allow once, and where wat has no answer, whatever leaves the agent's own permission flow in charge | `packages/tools/src/agent-hooks.ts` (each agent's `output`), `packages/cli/src/guard.ts` |
 | The hosted demo: body cap, one context shape, rate limits | `apps/web-demo/server/` |
 
 ## The agent guard
 
-`wat guard hook claude` is what Claude Code's `PreToolUse` hook runs before a shell command. It reads
-the hook's JSON on stdin and answers in Claude Code's own format.
+`wat guard hook <agent>` is what a coding agent's hook runs before a shell command, for `claude`
+(Claude Code), `codex`, `copilot` (GitHub Copilot CLI), `gemini` (Gemini CLI) and `cursor`. It reads
+that agent's JSON on stdin and answers in that agent's own format. It always exits 0 and writes
+nothing to stderr: Copilot takes a non-zero exit as a denial, and Gemini CLI reads stderr when stdout
+is empty.
 
-- A command `risk.ts` doesn't call risky: no output, exit 0, the app is not contacted. Claude Code
-  carries on as without wat.
+- A command `risk.ts` doesn't call risky, another tool, input it can't read: no output, exit 0, the
+  app is not contacted. The agent carries on as without wat.
 - A risky one: the CLI asks the running app over the local bridge (it never starts the app). The
   app reads what the command would do, shows it on a panel that does not take the keys, and waits.
-- **Allow once** answers `allow` for that one command. **Deny** answers `deny` with what the command
-  would have done. **The safe version** answers `deny` with the exact command to run instead; the
+- **Allow once** answers allow for that one command. **Deny** answers deny with what the command
+  would have done. **The safe version** answers deny with the exact command to run instead; the
   agent runs it, and it comes back through the guard like any other.
 - wat not running, no click within the timeout (60 s by default, 5 to 300 in Settings), the panel
-  closed, a second question while one waits, a malformed reply, any error: `ask`. Claude Code's own
-  prompt then decides. There is no path that answers `allow` without the click.
+  closed, a second question while one waits, a malformed reply, any error: wat has no answer, and
+  says what leaves the agent's own permission flow in charge (below). There is no path that answers
+  allow without the click.
 - Allow is never the yellow button and never Enter, and a click in the first 400 ms of a question
   answers nothing. Only the panel's page can answer; the terminal's page has no such call.
 - What the screen shows has secrets redacted. The safe command the agent is told to run is its own
@@ -145,7 +150,35 @@ the hook's JSON on stdin and answers in Claude Code's own format.
 - The facts are names, counts and sizes: commit subjects, file and folder names, volume names. No
   file's contents are read, nothing is fetched, and none of it goes to a model.
 
-The hook that Settings (or `wat guard install claude`) adds, with this app's own `wat` in it:
+What each agent is told. "Nothing" is no output and exit 0, which each of these agents documents as
+no decision: its own approval settings decide, exactly as without wat.
+
+| Agent | Allow once | Deny, or the safe version | No answer |
+| --- | --- | --- | --- |
+| Claude Code | `permissionDecision: "allow"` | `permissionDecision: "deny"` and the reason | `permissionDecision: "ask"`: Claude Code's own prompt |
+| Codex | nothing | `permissionDecision: "deny"` and the reason | nothing |
+| Copilot | `permissionDecision: "allow"` and the reason | `permissionDecision: "deny"` and the reason | nothing |
+| Gemini CLI | `decision: "allow"` | `decision: "deny"` and the reason | nothing |
+| Cursor | `permission: "allow"` | `permission: "deny"`, a `user_message` and the reason as `agent_message` | nothing |
+
+- **Codex** doesn't support `allow` (without changed input) or `ask` yet: it marks such a hook as
+  failed and goes on. Its allow wouldn't skip Codex's own approval anyway, so Allow once prints
+  nothing and Codex's own rules decide. Codex runs a new or changed hook only once it is trusted in
+  `/hooks`.
+- **Copilot**'s own `ask` turns into a denial in autopilot mode and in the cloud, so wat doesn't use
+  it. Copilot denies on a crash or a non-zero exit, so the hook exits 0 whatever happens.
+- **Gemini CLI**'s allow doesn't skip its own confirmation. Its `ask` isn't in its reference, so wat
+  doesn't use it.
+- **Cursor**'s `ask` isn't enforced everywhere (its docs say `preToolUse` ignores it), so wat doesn't
+  use it. Malformed output would block the command, so the hook prints one line of JSON or nothing.
+
+Each agent's part, with the documentation it follows, is in `packages/tools/src/agent-hooks.ts`.
+
+What Settings (or `wat guard install <agent>`) adds, with this app's own `wat` in it. Each agent's
+own folder setting is followed (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `GEMINI_CLI_HOME`).
+Codex also reads hooks from `config.toml`; wat only writes `hooks.json`.
+
+Claude Code, `~/.claude/settings.json` or the project's `.claude/settings.json`:
 
 ```json
 {
@@ -153,6 +186,59 @@ The hook that Settings (or `wat guard install claude`) adds, with this app's own
     "PreToolUse": [
       { "matcher": "Bash", "hooks": [{ "type": "command", "command": "/path/to/wat guard hook claude", "timeout": 330 }] }
     ]
+  }
+}
+```
+
+Codex, `~/.codex/hooks.json` or the project's `.codex/hooks.json` (timeout in seconds):
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "/path/to/wat guard hook codex", "timeout": 330 }] }
+    ]
+  }
+}
+```
+
+Copilot, a file of wat's own, `~/.copilot/hooks/wat-guard.json` or the project's
+`.github/hooks/wat-guard.json` (removing the hook removes the file, if nothing else was added to it):
+
+```json
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      { "type": "command", "bash": "/path/to/wat guard hook copilot", "matcher": "bash", "timeoutSec": 330 }
+    ]
+  }
+}
+```
+
+Gemini CLI, `~/.gemini/settings.json` or the project's `.gemini/settings.json` (timeout in
+milliseconds; a file with comments is left alone, with this JSON shown to add by hand):
+
+```json
+{
+  "hooks": {
+    "BeforeTool": [
+      {
+        "matcher": "run_shell_command",
+        "hooks": [{ "name": "wat-guard", "type": "command", "command": "/path/to/wat guard hook gemini", "timeout": 330000, "description": "Ask wat before a risky shell command" }]
+      }
+    ]
+  }
+}
+```
+
+Cursor, `~/.cursor/hooks.json` or the project's `.cursor/hooks.json` (timeout in seconds):
+
+```json
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [{ "command": "/path/to/wat guard hook cursor", "timeout": 330 }]
   }
 }
 ```

@@ -1,5 +1,29 @@
 # Progress
 
+## Dec 13, 2026: the agent guard for Codex, Copilot CLI, Gemini CLI and Cursor
+
+- `wat guard hook|install|uninstall <agent>` takes `claude`, `codex`, `copilot`, `gemini` or
+  `cursor`. Each agent's file, entry, input and answers are in one pure module
+  (`agent-hooks.ts`, with the documentation each follows); `node/agent-settings.ts` reads and
+  writes the files. `claude-hook.ts` and `node/claude-settings.ts` keep their exports, as Claude
+  Code's part of those, and their tests pass unchanged.
+- Files: `~/.codex/hooks.json`, `~/.copilot/hooks/wat-guard.json` (a file of wat's own: removing
+  the hook removes it), `~/.gemini/settings.json`, `~/.cursor/hooks.json`, or the project's. The
+  agent's own folder setting is followed (`CODEX_HOME`, `COPILOT_HOME`, `GEMINI_CLI_HOME`). A
+  Gemini CLI settings file with comments is left alone, with the JSON to add by hand.
+- No answer from wat: Claude Code still gets `ask`, its own prompt. The other four get no output
+  and exit 0, which each documents as no decision. Codex gets nothing for Allow once either: its
+  `allow` isn't supported yet, and wouldn't skip its own approval. The panel's hand-back line says
+  which happens.
+- Settings has a row per agent, each with its own file, JSON, add and remove; Codex's row says to
+  trust the hook in `/hooks`. After adding or removing, focus stays on that row: before, the
+  pressed button went away and Settings jumped to its top.
+- Measured here (Linux, xvfb): tools 708 tests (the 4 chmod-000 ones fail as root, as before),
+  CLI 254, panel 254, 26 guard checks in the e2e (were 23), visual 378/378 with no baseline changed.
+- Not verified here: none of the four agents is installed, so no real session ran these hooks.
+  Their input and output follow each agent's documentation (and Codex's and Gemini CLI's source)
+  and are tested against those shapes.
+
 ## Dec 13, 2026: the tab flow waits for its tab; the README links the latest release
 
 - The flow "Delete on the tab closes it" failed once on CI with three tabs left. It pressed `End`

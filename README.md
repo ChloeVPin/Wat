@@ -185,15 +185,30 @@ buttons: **the safe version** where there is one (the commits a force push would
 branch, then `--force-with-lease`; a stash first; the Trash instead of `rm -rf`; download the
 script and print it), **Deny**, **Allow once**.
 
-- **Claude Code**: Settings, "Guard coding agents" shows the file (`~/.claude/settings.json`, or the
-  project's) and the exact JSON, then adds one `PreToolUse` hook on a click; Remove takes out exactly
-  that. Or `wat guard install claude` / `wat guard uninstall claude`.
+Settings, "Guard coding agents" has a row for each agent below. It names the file and shows the
+exact JSON, then adds one hook on a click; Remove takes out exactly that and nothing else. From a
+terminal: `wat guard install <agent>` and `wat guard uninstall <agent>`, with `--project` for the
+file in the folder you're in.
+
+| Agent | `<agent>` | Your file | A project's file |
+| --- | --- | --- | --- |
+| Claude Code | `claude` | `~/.claude/settings.json` | `.claude/settings.json` |
+| Codex | `codex` | `~/.codex/hooks.json` | `.codex/hooks.json` |
+| GitHub Copilot CLI | `copilot` | `~/.copilot/hooks/wat-guard.json` | `.github/hooks/wat-guard.json` |
+| Gemini CLI | `gemini` | `~/.gemini/settings.json` | `.gemini/settings.json` |
+| Cursor | `cursor` | `~/.cursor/hooks.json` | `.cursor/hooks.json` |
+
+- **Codex** runs a new or changed hook only once you trust it: open `/hooks` in Codex and trust wat's.
+- **Copilot** reads every file in its hooks folder, so wat's hook is a file of its own. Removing the
+  hook removes that file.
+- **Gemini CLI** allows comments in its settings. wat doesn't rewrite a file with comments in it; it
+  shows the JSON to add by hand instead.
 - **Anything else**: `wat guard -- <command>` exits 0 to go ahead, 2 for no (the reason on stderr),
   3 when wat couldn't ask.
 - A command that isn't risky is answered at once, with no screen. What counts is one tested function,
   [`risk.ts`](packages/tools/src/risk.ts).
 - wat never allows by itself. Not running, no answer in 60 seconds (Settings), the panel closed, any
-  error: the agent's own permission prompt asks, as if wat weren't there.
+  error: the agent's own permission settings decide, as if wat weren't there.
 
 ## What's running
 
