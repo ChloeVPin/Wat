@@ -2,7 +2,7 @@
 // Electron app with wat's terminal open, real shells, the real `wat` CLI. electron-e2e.cjs runs
 // these after its own; alone (to work on one of them):
 //
-//   pnpm --filter @wat/cli build && pnpm --filter @wat/panel build && xvfb-run -a node evals/e2e-tier2.cjs [--only=guard,services,runthis,share]
+//   pnpm --filter @wat/cli build && pnpm --filter @wat/panel build && xvfb-run -a node evals/e2e-tier2.cjs [--only=guard,services,runthis,share,knows]
 //
 // WAT_SHOTS_DIR=<dir> keeps the screenshots; WAT_E2E_SCALE=2 takes them at 2x (needs a screen
 // twice as big: xvfb-run -s "-screen 0 2560x1600x24").
@@ -675,6 +675,70 @@ module.exports = async function tier2(ctx) {
       await h.key("wat run this");
       await dock.locator("[data-wat-runthis]").waitFor({ timeout: 15000 }).catch(() => {});
       check("share card: a card left open gives way to the next screen asked for", cardUp === 1 && (await dock.locator("[data-wat-runthis]").count()) === 1 && (await dock.locator("[data-wat-share]").count()) === 0, `card ${cardUp}, then ${await dock.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 80)).catch(() => "")}`);
+    } finally {
+      holder.kill();
+      await h.term.evaluate(() => window.__watTerm.term.focus()).catch(() => {});
+      await h.term.keyboard.press("Control+c").catch(() => {});
+      await h.close();
+    }
+  }
+
+  // ── 7e. How wat knows, and a screen that changes by itself ────────────────────────────────
+  // The port fix on a real port: How wat knows pins the read that found who holds it (made on this
+  // machine, with the real pid), Read again reads it, nothing is stopped. Then the holder is killed
+  // from outside the app: the screen says the port is free, with no click, and offers the rerun.
+  if (wants("knows")) {
+    const home = path.join(tmp, "knows-home");
+    const repo = path.join(home, "code", "shop");
+    fs.mkdirSync(repo, { recursive: true });
+    lendKeychains(home);
+    const port = await freePort();
+    fs.writeFileSync(path.join(repo, "package.json"), JSON.stringify({ name: "shop", private: true }));
+    fs.writeFileSync(path.join(repo, "server.js"), `require("node:http").createServer((q, r) => r.end("shop")).listen(${port}, "127.0.0.1");\n`);
+    const oldDir = path.join(home, "code", "old-landing");
+    fs.mkdirSync(oldDir, { recursive: true });
+    fs.writeFileSync(path.join(oldDir, "package.json"), JSON.stringify({ name: "old-landing" }));
+    fs.writeFileSync(path.join(oldDir, "server.js"), `require("node:http").createServer((q, r) => r.end("old")).listen(${port}, "127.0.0.1");\n`);
+    const holder = spawn(process.execPath, ["server.js"], { cwd: oldDir, stdio: "ignore" });
+    for (let i = 0; i < 40 && !(await portOpen(port)); i++) await sleep(100);
+    const h = await open("knows", { cwd: repo, home, width: 1180, height: 760 });
+    const serve = `node ${repo}/server.js`;
+    try {
+      await h.key(serve);
+      await h.entry(serve);
+      await h.atPrompt();
+      await h.key("wat");
+      const dock = await h.dock();
+      await dock.getByRole("button", { name: /Stop it/ }).first().waitFor({ timeout: 20000 }).catch(() => {});
+      await sleep(800);
+      await dock.locator("[data-wat-knows-toggle]").click().catch(() => {});
+      await dock.locator("[data-wat-knows-list]").waitFor({ timeout: 5000 }).catch(() => {});
+      const who = await dock.getByText("old-landing", { exact: true }).first().boundingBox().catch(() => null);
+      if (who) await dock.mouse.click(who.x + who.width / 2, who.y + who.height / 2);
+      const card = dock.locator("[data-wat-knows-card]");
+      await card.waitFor({ timeout: 5000 }).catch(() => {});
+      const said = (await card.innerText().catch(() => "")).replace(/\s+/g, " ");
+      check("knows: a click on who holds the port pins the read that found it, made on this machine", new RegExp(`= port_owner\\(port: ${port}\\)`).test(said) && /Read on this machine (just now|\d+ s ago), in \d+ ms\./.test(said) && new RegExp(`pid: ${holder.pid}\\b`).test(said), said.slice(0, 260));
+      check("knows: and that it reads again by itself", /It reads again every 3 s by itself/.test(said));
+      await card.locator("[data-wat-reread]").click().catch(() => {});
+      const again = await until(async () => (/just now/.test(await card.locator("[data-wat-receipt-when]").innerText().catch(() => "")) ? true : null), 5000);
+      check("knows: Read again reads it again", !!again);
+      check("knows: nothing was stopped by any of it", holder.exitCode === null && holder.signalCode === null);
+      await shot(dock, "knows-pinned");
+      await dock.keyboard.press("Escape").catch(() => {});
+      await dock.keyboard.press("Escape").catch(() => {});
+      check("knows: Esc twice ends it", (await dock.locator("[data-wat-knows-layer]").count()) === 0);
+      // stopped outside wat
+      holder.kill();
+      const freed = await until(async () => ((await dock.locator("[data-wat-freed]").count()) ? true : null), 12000);
+      const title = (await dock.locator("main [data-current] [data-wat-freed]").first().innerText().catch(() => "")).trim();
+      check("live: the server stopped outside wat, and the fix screen says the port is free, with no click", !!freed && title === `Port ${port} is free now`, title);
+      const rest = (await dock.locator("[data-wat-freed-rest] button").first().innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+      check("live: the one button left is the rerun", /^Rerun node /.test(rest), rest);
+      await sleep(1500);
+      const now = (await dock.locator("main [data-current]").innerText().catch(() => "")).replace(/\s+/g, " ");
+      check("live: it says what stopped, and that wat didn't; the stop is put away", /old-landing stopped, and not from here\./.test(now) && !(await dock.getByRole("button", { name: /^Stop it and rerun/ }).isVisible().catch(() => false)), now.slice(0, 200));
+      await shot(dock, "knows-freed");
     } finally {
       holder.kill();
       await h.term.evaluate(() => window.__watTerm.term.focus()).catch(() => {});
