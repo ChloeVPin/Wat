@@ -6,7 +6,7 @@ import { InkBox, InkPlaceholder } from "../ink/ink";
 import { PenCircle } from "../ink/ink";
 import { DockerScene, MissingModuleScene, NodeVersionScene, OtherScene, PermissionScene, PushRejectedScene, SCENES, type SceneKind } from "../ink/art";
 import { ActionTools, LookUp, RunOutcome, type Outcome, Check, Lede, onToolEvent, Page, setMood, ShareHost, Skeleton, stepTools, Title } from "./shared";
-import { ActionButton, Fact, LeadAction, Notice, PortHolder, PortOwner, type Holder } from "./basics";
+import { ActionButton, Fact, LeadAction, Notice, PortHolder, PortOwner, shareCommand, type Holder } from "./basics";
 import { AfterFix, useMetByFix } from "./FieldGuide";
 import { PracticeSlot } from "./YourTurn";
 
@@ -699,12 +699,13 @@ export const FixCard = defineComponent({
         )}
         {worked && share && (
           // A picture of this fix to keep or send: the host builds it (secrets out, home as ~), shows it, and saves only on a click there.
-          // (once a stop has run the port reads as free and the live command says "kill 0": the card names the pid that was stopped)
+          // The card names the pid this fix stopped: the button's live command follows the port, which
+          // reads free after the stop ("kill 0") and then names whoever holds it now (the new server).
           <p className="-mt-1 text-[14px] leading-5">
             <button
               type="button"
               className="text-muted-foreground underline decoration-ink-soft/60 underline-offset-4 hover:text-foreground"
-              onClick={() => share({ kind: byHand ? "typed" : "fixed", problem: title, error: evidence[0] ? tidy(evidence[0]) : "", fixed: typedOnly ? "It ran without errors" : byHand ? "Typed by hand, exit 0" : outcome?.told || doneTitle, command: byHand?.ran || str(worked.props.command).replace(/\bkill 0\b/, holder.current.pid ? `kill ${holder.current.pid}` : "kill 0") })}
+              onClick={() => share({ kind: byHand ? "typed" : "fixed", problem: title, error: evidence[0] ? tidy(evidence[0]) : "", fixed: typedOnly ? "It ran without errors" : byHand ? "Typed by hand, exit 0" : outcome?.told || doneTitle, command: byHand?.ran || shareCommand(str(worked.props.command), outcome?.stopped || holder.current.pid) })}
               data-wat-share-open=""
             >
               share card

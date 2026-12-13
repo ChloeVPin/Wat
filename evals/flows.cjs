@@ -2307,6 +2307,27 @@ flow("demo: a crashed service turns its chip red with a duck; the fix, then Rest
   });
 });
 
+flow("demo: the share card of a stop names the pid it stopped, after the new server took the port", [], async (t, g) => {
+  await onDemo(g, async (page, side) => {
+    await page.locator(".demo-line .term-duck").click();
+    const fix = side.getByRole("button", { name: /^Stop it and rerun/ }).first();
+    await fix.waitFor({ timeout: 4000 });
+    await page.waitForFunction(() => !document.querySelector("#demo-side main [data-current] [data-streaming]"), null, { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    await fix.click();
+    await page.waitForTimeout(450);
+    await side.locator("[data-phase=confirm] button").first().click();
+    t.ok(await side.locator("[data-phase=done]").first().waitFor({ timeout: 8000 }).then(() => true, () => false), "old-landing is stopped and npm run dev typed");
+    // the fix's own command follows the port: once the new server holds it, it names that pid
+    const moved = await page.waitForFunction(() => /\$ kill (?!48211\b)\d+ && npm run dev/.test(document.querySelector("#demo-side main [data-current]")?.textContent ?? ""), null, { timeout: 15000 }).then(() => true, () => false);
+    const open = side.locator("[data-wat-share-open]").first();
+    await open.waitFor({ timeout: 8000 });
+    await open.click();
+    const card = JSON.parse((await side.locator("[data-wat-share-card]").first().getAttribute("data-wat-share-card", { timeout: 8000 })) ?? "null");
+    t.eq(card?.command, "kill 48211 && npm run dev", `the card names the process that was stopped${moved ? ", not the port's holder now" : ""}`);
+  });
+});
+
 flow("demo: Share a fix previews the real card, and saving downloads one 1200×630 PNG", [], async (t, g) => {
   await onDemo(g, async (page, side) => {
     await tryIt(page, "Share a fix");

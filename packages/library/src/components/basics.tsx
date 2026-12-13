@@ -28,6 +28,13 @@ export function killedPid(command: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
+/** A fix's command as its share card shows it: a stop names the pid that was stopped, whatever the
+ *  button's live command says by then ("kill 0" once the port is free, or the pid of whoever holds
+ *  the port since). */
+export function shareCommand(command: string, stopped: number): string {
+  return stopped > 0 ? command.replace(/((?:^|[;&|(]\s*)kill\s+(?:-(?:TERM|15|s\s+TERM)\s+)?)\d+\b/, `$1${stopped}`) : command;
+}
+
 /** The process itself, as `ps` would name it: "node" for "/usr/local/bin/node …/next dev". */
 export const processName = (command: string) => (command.trim().split(/\s+/)[0] ?? "").split("/").pop() ?? "";
 

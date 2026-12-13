@@ -1,5 +1,15 @@
 # Progress
 
+## Dec 13, 2026: a share card names the pid that was stopped
+
+- Found while filming: a fix that stopped a process and reran the command, shared later, said
+  `kill 70630 && npm run dev`, the pid of the new server, not old-landing's 48211. The button's
+  command follows the port (`kill 0` once it is free, then whoever holds it), and the card took
+  it at share time. The button now reports the pid its own `process_kill` stopped
+  (`Outcome.stopped`), and the card writes that one (`shareCommand` in `basics.tsx`).
+- New flow: the demo's port fix, the new server on the port, then the card; it failed before
+  the change (`kill 70630`) and passes after.
+
 ## Dec 13, 2026: v0.1.2 released
 
 - Tagged `v0.1.2` at 2fdeb70 and published by `release.yml` after both packages passed their

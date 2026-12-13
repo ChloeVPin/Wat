@@ -285,6 +285,8 @@ export type Outcome = {
   typedOnly?: boolean;
   /** what the fix's own tool said happened, for the fixes whose word is the result ("Docker is running.") */
   told?: string;
+  /** the pid this fix's own process_kill stopped (the port's next holder may have another by the time anyone asks) */
+  stopped?: number;
   /** Your turn: the person typed the fix's command themselves and the shell hook saw it end with
    *  exit 0. `id`: its note; `ran`: what they typed; `rest`: the button's rerun of their own command, still theirs to type. */
   byHand?: { id: string; ran: string; rest?: string };
@@ -757,7 +759,8 @@ export function RunButton(p: RunButtonProps) {
     // (a rerun typed into the terminal is sent, not a fix: how it went is the terminal's to say)
     const typedOnly = !p.reportAs && changes.length > 0 && changes.every((e) => e.tool === "command_rerun");
     const told = changes.filter((e) => TELLS.has(e.tool) && e.said).map((e) => e.said!).pop();
-    report?.({ label: as, phase: "done", note: n, changed: !!p.reportAs || changes.length > 0, typedOnly, told });
+    const stopped = Number(changes.filter((e) => e.tool === "process_kill").map((e) => e.args?.pid).pop()) || undefined;
+    report?.({ label: as, phase: "done", note: n, changed: !!p.reportAs || changes.length > 0, typedOnly, told, stopped });
     setMood(typedOnly ? "look" : "happy");
   };
 
