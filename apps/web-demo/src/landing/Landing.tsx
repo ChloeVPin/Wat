@@ -2,10 +2,25 @@ import { HeroFilm } from "./HeroFilm";
 import { LiveLogo } from "./LiveLogo";
 import { Pill } from "./Pill";
 import { useEntrance } from "./useEntrance";
+import { RELEASE_0_1_2 } from "./release";
 
 const REPO = "https://github.com/ChloeVPin/Wat";
-const MAC_ARM = `${REPO}/releases/download/v0.1.1/wat-0.1.1-mac-arm64.dmg`;
-const MAC_INTEL = `${REPO}/releases/download/v0.1.1/wat-0.1.1-mac-x64.dmg`;
+// 0.1.2 has builds for both Macs and for Linux: its links go to the release, where each one is named.
+const RELEASE = `${REPO}/releases/tag/v0.1.2`;
+const MAC_ARM = RELEASE_0_1_2 ? RELEASE : `${REPO}/releases/download/v0.1.1/wat-0.1.1-mac-arm64.dmg`;
+const MAC_INTEL = RELEASE_0_1_2 ? RELEASE : `${REPO}/releases/download/v0.1.1/wat-0.1.1-mac-x64.dmg`;
+const VERSION = RELEASE_0_1_2 ? "v0.1.2" : "v0.1.1";
+
+const NEW = [
+  <>wat is a terminal now. Your shell runs in wat's own window.</>,
+  <>It catches failures. A duck stands by the command that failed; click it and the fix is drawn.</>,
+  <>It guards coding agents. A risky command from Claude Code asks you first.</>,
+  <>It shows your services. Dev servers sit along the bottom, with Open, Stop and Restart.</>,
+  <>
+    <code>wat run this</code> lists the steps to run a project. One click each.
+  </>,
+  <>Share cards. A hand-drawn picture of a fix, to keep or send.</>,
+];
 
 const SAFETY = [
   "Only a click changes anything.",
@@ -93,7 +108,7 @@ export function Landing() {
         <div className="pill-row">
           <Pill href={MAC_ARM} icon={<DownloadIcon />} label="Download for Mac" />
           <a className="intel-link" href={MAC_INTEL}>
-            Intel Mac
+            {RELEASE_0_1_2 ? "Intel Mac and Linux" : "Intel Mac"}
           </a>
           <Pill
             href="/demo"
@@ -108,6 +123,21 @@ export function Landing() {
       </section>
 
       <main className="col">
+        {RELEASE_0_1_2 && (
+          <section className="how-section" id="new">
+            <h2 className="statement-heading">New in 0.1.2</h2>
+            <ol className="how-steps">
+              {NEW.map((line, i) => (
+                <li className="how-step" key={i}>
+                  <span className="how-step-num" aria-hidden="true">
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
+                  <span>{line}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
         <section className="how-section" id="how">
           <h2 className="statement-heading">How it works</h2>
           <ol className="how-steps">
@@ -170,7 +200,7 @@ export function Landing() {
               Chloe V
             </a>
           </p>
-          <p className="footer-copyright">© 2026 wat · MIT License · v0.1.1</p>
+          <p className="footer-copyright">{`© 2026 wat · MIT License · ${VERSION}`}</p>
           <p className="footer-disclaimer">Built for OpenUI's Burn The Chat.</p>
         </div>
       </footer>
