@@ -63,7 +63,9 @@ function looksFor(sim: Sim, last: WatContext["last"]): Look[] {
 }
 
 /** Replay a recording through the real Renderer at a believable token cadence. */
-async function* replay(lang: string, signal: AbortSignal): AsyncGenerator<AskEvent> {
+async function* replay(lang: string, signal: AbortSignal, instant = false): AsyncGenerator<AskEvent> {
+  // A screen wat drew ahead (a caught failure's): it is whole the moment it is asked for.
+  if (instant) return void (yield { type: "text", delta: lang });
   await sleep(380);
   let i = 0;
   while (i < lang.length && !signal.aborted) {
@@ -82,9 +84,10 @@ let asks = 0;
  * `reads`: the reads the screen will most likely make start against the demo machine the moment the
  * context is in (as the desktop app's do), and the first frame says what they found; the screen's
  * Queries take the answers through the same cache (App.tsx). `thinkMs`: the model takes that long
- * before its first word (&slow), and the reads don't wait for it.
+ * before its first word (&slow), and the reads don't wait for it. `instant`: a recording is
+ * written at once (a screen drawn ahead of the click that shows it).
  */
-export function makeAsk(sim: Sim, opts: { forceRecorded?: boolean; reads?: ReadCache; thinkMs?: number } = {}): AskFn {
+export function makeAsk(sim: Sim, opts: { forceRecorded?: boolean; reads?: ReadCache; thinkMs?: number; instant?: boolean } = {}): AskFn {
   return async function* ask({ question }, signal) {
     // Redacted here, as the app does before anything leaves it: "What wat sent" shows what the
     // model gets (the route redacts again; a question typed with a key in it never shows that key).
@@ -168,6 +171,6 @@ export function makeAsk(sim: Sim, opts: { forceRecorded?: boolean; reads?: ReadC
     }
 
     yield { type: "source", source: "recorded" };
-    yield* replay(recordingFor(question, sim).lang, signal);
+    yield* replay(recordingFor(question, sim).lang, signal, opts.instant);
   }
 }

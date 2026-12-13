@@ -1904,8 +1904,9 @@ flow("app: an ask cut off by a second one is not kept to go back to; picking chi
     return !!s && !s.querySelector("[data-streaming], [data-wat-first]");
   }, null, { timeout: 25_000 }).then(() => true, () => false);
   t.ok(await settle(), "a screen is written");
-  const asked = await g.page.locator(".demo-line.is-cmd", { hasText: /^% wat/ }).allTextContents();
-  t.eq(asked.map((x) => x.replace(/^%\s*/, "")), ["wat which branches can I delete"], "only the last chip asked");
+  // (a command's line starts with its prompt, the folder's name and a $, as in wat's terminal)
+  const asked = await g.page.locator(".demo-line.is-cmd", { hasText: /\$ wat/ }).allTextContents();
+  t.eq(asked.map((x) => x.replace(/^.*?\$\s*/, "")), ["wat which branches can I delete"], "only the last chip asked");
   t.eq(await side.locator('button[aria-label^="Back ("]').count(), 0, "nothing to go back to yet");
   // slow: the second ask comes while the first is being written (picked in the same frame its
   // words start to come, as a recorded screen takes only a second to write)
@@ -2127,6 +2128,198 @@ for (const [play, asks, n] of [
     await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
   });
 }
+
+/* ───────────── the demo page as wat 0.1.2: a terminal window, and what it does ─────────────
+ * All of it simulated on the page (apps/web-demo/src/features.ts): nothing here runs a command. */
+/** The demo page (recorded screens), then back to the gallery page for the checks every flow ends with. */
+async function onDemo(g, fn, size = { width: 1440, height: 900 }) {
+  const back = g.page.url();
+  await g.page.setViewportSize(size);
+  await g.page.goto(`${new URL(back).origin}/?recorded&theme=light`);
+  await g.page.waitForSelector(".demo-win .demo-tab-pick");
+  await g.page.waitForTimeout(300);
+  try {
+    await fn(g.page, g.page.locator("#demo-side"));
+  } finally {
+    await g.page.setViewportSize({ width: 468, height: 880 });
+    await g.page.goto(back);
+    await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
+  }
+}
+const termText = (page) => page.locator("#demo-term-body").innerText();
+const chips = (page) => page.locator(".demo-services .chip").evaluateAll((els) => els.map((e) => ({ id: e.dataset.id, status: e.dataset.status, says: e.getAttribute("aria-label"), buttons: [...e.querySelectorAll(".act")].map((b) => b.textContent), duck: !!e.querySelector(".term-duck") })));
+const tabsNow = (page) => page.locator(".demo-tab").evaluateAll((els) => els.map((e) => ({ name: e.querySelector(".name").textContent, state: e.dataset.state, front: e.querySelector("[role=tab]").getAttribute("aria-selected") === "true" })));
+const tryIt = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.2" }).getByRole("button", { name }).click();
+
+flow("demo: wat's terminal on arrival has tabs, a services chip and a caught failure; the duck opens the fix already drawn, and so does Ctrl+.", [], async (t, g) => {
+  await onDemo(g, async (page, side) => {
+    t.eq(await tabsNow(page), [{ name: "new-app", state: "failed", front: true }, { name: "docs", state: "running", front: false }], "two tabs: the one in front failed, a server runs in the other");
+    const c = await chips(page);
+    t.eq(c.map((x) => [x.id, x.status, x.buttons]), [["docs", "up", ["Open", "Stop"]]], "the docs server has a chip with Open and Stop");
+    t.ok(/^docs :5173 up \d+h/.test(c[0]?.says ?? ""), `the chip says its port and how long it has been up (${c[0]?.says})`);
+    t.eq(await page.locator(".demo-line.wat-failed").count(), 1, "the failed command has its stroke of red pen");
+    const duck = page.locator(".demo-line .term-duck");
+    t.ok(await page.waitForFunction(() => document.querySelector(".demo-line .term-duck")?.dataset.state === "ready", null, { timeout: 4000 }).then(() => true, () => false), "its duck is ready (the fix is drawn ahead)");
+    const closed = (await page.locator(".demo-win").boundingBox()).width;
+    const term = (await page.locator(".demo-term").boundingBox()).width;
+    await duck.click();
+    t.ok(await side.getByRole("button", { name: /^Stop it and rerun/ }).first().waitFor({ timeout: 1500 }).then(() => true, () => false), "a click on the duck shows the fix at once");
+    t.eq(await page.locator(".demo-line.is-cmd", { hasText: /\$ wat/ }).count(), 0, "nothing was typed for it");
+    await page.waitForTimeout(700);
+    const grown = (await page.locator(".demo-win").boundingBox()).width;
+    t.ok(grown - closed >= 380 && Math.abs((await page.locator(".demo-term").boundingBox()).width - term) < 1, `the window grew by the panel and the terminal kept its width (${closed} -> ${grown})`);
+    t.ok(await side.locator('button[aria-label="Close"], button[aria-label^="Close"]').first().isVisible().catch(() => false), "the docked panel has its close cross");
+    await page.keyboard.press("Alt+Space");
+    await page.keyboard.press("Escape");
+    t.ok(await page.waitForFunction(() => document.getElementById("demo-side")?.getAttribute("aria-hidden") === "true", null, { timeout: 3000 }).then(() => true, () => false), "Esc puts the panel away");
+    await page.keyboard.press("Control+.");
+    t.ok(await page.waitForFunction(() => !!document.activeElement?.closest("#demo-side"), null, { timeout: 3000 }).then(() => true, () => false), "Ctrl+. opens it again, with the keys");
+    t.eq(await side.locator('button[aria-label^="Back ("]').count(), 0, "on the same screen: it was not asked for twice");
+    // the tabs are a tablist the arrow keys move through
+    await page.locator("#demo-tab-t1").focus();
+    await page.keyboard.press("ArrowRight");
+    t.eq((await tabsNow(page)).map((x) => x.front), [false, true], "ArrowRight brings the next tab forward");
+    t.ok(/VITE/.test(await termText(page)) && (await page.locator("#demo-input").count()) === 0, "it shows that tab's own lines, and no prompt while its server runs");
+    await page.getByRole("button", { name: "New tab" }).click();
+    t.eq((await tabsNow(page)).map((x) => x.name), ["new-app", "docs", "code"], "the + opens a new tab");
+    await page.locator('.demo-tab .x[title="Close tab code"]').click();
+    t.eq((await tabsNow(page)).length, 2, "and its cross closes it");
+    await page.getByRole("button", { name: "New tab" }).click();
+    await page.locator("#demo-tab-t1").focus();
+    await page.keyboard.press("End");
+    await page.waitForFunction(() => document.activeElement?.textContent === "code", null, { timeout: 3000 }).catch(() => {});
+    await page.keyboard.press("Delete");
+    await page.waitForTimeout(100);
+    t.eq((await tabsNow(page)).map((x) => x.name), ["new-app", "docs"], "from the keys, Delete on the tab closes it");
+    t.ok(await page.evaluate(() => document.activeElement?.getAttribute("role") === "tab"), "and the keys stay in the tabs");
+  });
+});
+
+flow("demo: a port, a pid and a file:line in the output are links; the port opens who holds it, and Stop there asks first", [], async (t, g) => {
+  await onDemo(g, async (page, side) => {
+    await tryIt(page, "Click a port in the output");
+    const port = page.locator(".demo-link[data-link=port]").last();
+    await port.hover();
+    t.ok(/port 5173: click to see who holds it/.test(await port.locator(".tip").innerText()), "the port says what a click does");
+    await page.locator(".demo-link[data-link=path]").last().click();
+    t.ok(/would open src\/app\/page\.tsx at line 12 in your editor/.test(await termText(page)), "the file:line says it would open in the editor (nothing opens here)");
+    await page.locator(".demo-link[data-link=pid]").last().click();
+    t.ok(await side.getByRole("heading", { name: "Process 61904" }).waitFor({ timeout: 5000 }).then(() => true, () => false), "the pid opens what that process is");
+    await port.click();
+    t.ok(await side.getByRole("heading", { name: "What's on port 5173" }).waitFor({ timeout: 5000 }).then(() => true, () => false), "the port opens who holds it");
+    t.ok(!/Recorded response|Live/.test(await side.locator("footer").innerText()), "no model was asked for it");
+    const stop = side.locator("main [data-current]").first().getByRole("button", { name: /^Stop it/ }).first();
+    await stop.waitFor({ timeout: 5000 });
+    await page.waitForTimeout(500);
+    await stop.click();
+    t.eq((await chips(page)).length, 1, "one click stops nothing");
+    await page.waitForTimeout(450);
+    await side.locator("[data-phase=confirm] button").first().click();
+    t.ok(await page.waitForFunction(() => !document.querySelector(".demo-services .chip"), null, { timeout: 5000 }).then(() => true, () => false), "the second does: the docs chip is gone");
+    t.eq((await tabsNow(page))[1], { name: "docs", state: "idle", front: false }, "and its tab is at a prompt again");
+  });
+});
+
+flow("demo: Claude Code's force push is asked about in the panel; the safe version, Deny and Allow once each tell the agent", [], async (t, g) => {
+  await onDemo(g, async (page, side) => {
+    for (const [pick, title, said] of [
+      ["[data-wat-guard-safe]", "The safe version, then", /force-with-lease origin main[\s\S]*stale info[\s\S]*Nothing was dropped/],
+      ["[data-wat-guard-deny]", null, /Denied by wat[\s\S]*I won't force-push/],
+      ["[data-wat-guard-allow]", null, /forced update[\s\S]*allowed once/],
+    ]) {
+      await tryIt(page, "Claude Code force-pushes");
+      t.ok(await side.getByRole("heading", { name: /Claude Code\s+wants to run this/ }).waitFor({ timeout: 5000 }).then(() => true, () => false), "the question shows in the docked panel");
+      t.eq((await tabsNow(page)).at(-1), { name: "shop", state: "running", front: true }, "the agent runs in a tab of its own");
+      t.ok(/git push --force origin main/.test(await side.locator("[data-wat-guard-command]").innerText()), "with the command");
+      t.ok(/Commits there it would drop\s*2/.test((await side.locator("main").innerText()).replace(/\n/g, " ")), "and what it would drop");
+      t.ok(!/forced update|Denied|stale info/.test(await termText(page)), "nothing has run while it asks");
+      await page.waitForTimeout(500);
+      const b = side.locator(pick).first();
+      t.ok((await b.count()) === 1, `${pick} is offered`);
+      await b.click();
+      t.ok(await page.waitForFunction((re) => new RegExp(re).test(document.getElementById("demo-term-body").innerText), said.source, { timeout: 4000 }).then(() => true, () => false), `the agent's tab shows how ${pick} ended`);
+      if (title) t.ok(await side.getByRole("heading", { name: title }).isVisible().catch(() => false), "the panel says what it told the agent");
+      t.eq((await tabsNow(page)).at(-1).state === "running", false, "the agent is done");
+      await side.locator("[data-wat-guard-done]").click();
+    }
+  });
+});
+
+flow("demo: wat run this in a fresh clone lists the steps; each runs in the terminal on its click, and the dev server gets a chip", [], async (t, g) => {
+  await onDemo(g, async (page, side) => {
+    await tryIt(page, "Run a fresh clone");
+    const plan = side.locator("[data-wat-runthis]");
+    t.ok(await plan.waitFor({ timeout: 6000 }).then(() => true, () => false), "the plan shows");
+    t.ok(/storefront \$ wat run this/.test(await termText(page)), "after wat run this is typed in the clone's tab");
+    const steps = () => plan.locator("li[data-step-kind]").evaluateAll((ls) => ls.map((l) => `${l.dataset.stepKind}:${l.dataset.step}`));
+    t.eq(await steps(), ["runtime:fine", "install:todo", "env:todo", "setup:todo", "dev:todo"], "five steps, Node already fine");
+    t.ok(!/pnpm install/.test((await termText(page)).replace(/wat run this/g, "")), "nothing ran before a click");
+    const go = side.locator("[data-wat-runthis-go]");
+    for (const [kind, printed] of [["install", /storefront \$ pnpm install[\s\S]*Done in 4\.1s/], ["env", /storefront \$ cp \.env\.example \.env/], ["setup", /storefront \$ pnpm run setup[\s\S]*Seeded 24 products/]]) {
+      await page.waitForTimeout(500);
+      await go.click();
+      t.ok(await plan.locator(`li[data-step-kind=${kind}][data-step=done]`).waitFor({ timeout: 6000 }).then(() => true, () => false), `${kind} ticks once it has run`);
+      t.ok(printed.test(await termText(page)), `${kind} was typed into the terminal, with what it printed`);
+    }
+    await page.waitForTimeout(500);
+    await go.click();
+    t.ok(await page.waitForFunction(() => document.querySelector('.demo-services .chip[data-id="storefront"]')?.dataset.status === "up", null, { timeout: 6000 }).then(() => true, () => false), "the dev server's chip joins the strip");
+    t.eq((await steps()).at(-1), "dev:running", "its step says it keeps running");
+    t.ok(/storefront :3001 up/.test((await chips(page)).find((c) => c.id === "storefront")?.says ?? ""), "on 3001, as 3000 is taken on the demo machine");
+  });
+});
+
+flow("demo: a crashed service turns its chip red with a duck; the fix, then Restart, brings it back up", [], async (t, g) => {
+  await onDemo(g, async (page, side) => {
+    await tryIt(page, "A service crashes");
+    const api = async () => (await chips(page)).find((c) => c.id === "api");
+    t.has(await api(), { status: "crashed", says: "api :8787 crashed, exit 1", buttons: ["Restart", "×"], duck: true }, "the crashed chip");
+    t.eq((await tabsNow(page)).at(-1), { name: "api", state: "failed", front: true }, "its tab's dot says it failed");
+    await page.getByRole("button", { name: "Restart api" }).click();
+    t.eq((await api())?.status, "crashed", "Restart before the fix crashes the same way");
+    await page.getByRole("button", { name: /^Fix api: crashed/ }).click();
+    const fix = side.getByRole("button", { name: /^Add ioredis/ }).first();
+    t.ok(await fix.waitFor({ timeout: 6000 }).then(() => true, () => false), "the chip's duck opens the fix for that crash");
+    await page.waitForFunction(() => !document.querySelector("#demo-side main [data-current] [data-streaming]"), null, { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    await fix.click();
+    await page.waitForTimeout(450);
+    await side.locator("[data-phase=confirm] button").first().click();
+    t.ok(await side.locator("[data-phase=done]").first().waitFor({ timeout: 8000 }).then(() => true, () => false), "the package is added after the second click");
+    await page.getByRole("button", { name: "Restart api" }).click();
+    t.has(await api(), { status: "up", buttons: ["Open", "Stop"], duck: false }, "Restart now brings it up: Open and Stop, no duck");
+    t.eq((await tabsNow(page)).at(-1).state, "running", "and its tab runs it");
+    await page.getByRole("button", { name: "Open api" }).click();
+    t.ok(/would open http:\/\/localhost:8787/.test(await termText(page)), "Open says what it would open (nothing opens here)");
+  });
+});
+
+flow("demo: Share a fix previews the real card, and saving downloads one 1200×630 PNG", [], async (t, g) => {
+  await onDemo(g, async (page, side) => {
+    await tryIt(page, "Share a fix");
+    t.ok(await side.locator("[data-wat-share=ready]").waitFor({ timeout: 8000 }).then(() => true, () => false), "the preview is drawn");
+    const size = await side.locator("[data-wat-share-preview]").evaluate((img) => [img.naturalWidth, img.naturalHeight]);
+    t.eq(size, [1200, 630], "the picture is 1200 × 630");
+    await page.waitForTimeout(500);
+    const [file] = await Promise.all([page.waitForEvent("download", { timeout: 8000 }).catch(() => null), side.locator("[data-wat-share-save]").click()]);
+    t.ok(/^wat-card-.*\.png$/.test(file?.suggestedFilename() ?? ""), `a PNG is downloaded (${file?.suggestedFilename()})`);
+    t.ok(await side.locator("[data-wat-share=saved]").waitFor({ timeout: 5000 }).then(() => true, () => false), "and the screen says so");
+  });
+});
+
+flow("demo: on a phone the terminal is on top and the panel is a sheet under it; the chips scroll sideways", [], async (t, g) => {
+  await onDemo(g, async (page, side) => {
+    await page.locator(".demo-line .term-duck").click();
+    await side.getByRole("button", { name: /^Stop it and rerun/ }).first().waitFor({ timeout: 5000 });
+    await page.waitForTimeout(700);
+    const term = await page.locator(".demo-term").boundingBox();
+    const sheet = await side.boundingBox();
+    t.ok(sheet.y >= term.y + term.height && sheet.height > term.height && Math.abs(sheet.width - term.width) < 2, `the sheet is under the terminal, as wide, and taller (${JSON.stringify([term, sheet])})`);
+    t.ok(term.height >= 130, "the terminal keeps its tabs and last lines");
+    t.eq(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "nothing overflows the page sideways");
+    t.eq(await page.locator(".demo-chips").first().evaluate((n) => n.scrollWidth > n.clientWidth && getComputedStyle(n).overflowX === "auto"), true, "the chips are one row that scrolls");
+  }, { width: 390, height: 844 });
+});
 
 /* ───────────── run ───────────── */
 

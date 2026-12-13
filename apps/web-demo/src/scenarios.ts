@@ -1,6 +1,7 @@
 import { apiOld, DOCKER_OUT, EXAMPLES, PLAN_OUT, PUSH_OUT, SEED_OUT, type Example } from "@wat/library";
 import type { Sim, TermLine } from "./sim";
 import { guideProgram, type Guide } from "@wat/tools/guide";
+import { CRASH_EXAMPLE } from "./features";
 
 export type Scenario = {
   id: string;
@@ -291,7 +292,7 @@ ${choices.map((c, i) => `${names[i]} = ${c}`).join("\n")}`;
 /** Pick the recording to replay when the live model is unavailable. */
 export function recordingFor(question: string | null, sim: Sim): { example: Example | null; lang: string } {
   const pick = (id: string) => {
-    const example = EXAMPLES.find((e) => e.id === id) ?? PLAN_EXAMPLES.find((e) => e.id === id) ?? sceneExample(id);
+    const example = id === CRASH_EXAMPLE.id ? CRASH_EXAMPLE : (EXAMPLES.find((e) => e.id === id) ?? PLAN_EXAMPLES.find((e) => e.id === id) ?? sceneExample(id));
     return { example, lang: example.lang };
   };
   // The last failure, when there is one, decides which recorded fix to replay.
@@ -301,6 +302,8 @@ export function recordingFor(question: string | null, sim: Sim): { example: Exam
     // several causes at once (an old Node, a missing package, a taken port): the plan
     if (/^\[\w+\] Error: Cannot find module/m.test(h.output) && /EADDRINUSE/.test(h.output)) return /Docker daemon/.test(h.output) ? "plan-long" : "plan";
     if (/EADDRINUSE/.test(h.output)) return "port";
+    // (the demo's crashed service: a server that was up, not the seed script)
+    if (/Cannot find module 'ioredis'/.test(h.output)) return CRASH_EXAMPLE.id;
     if (/EBADENGINE|UNSUPPORTED_ENGINE/.test(h.output)) return "node-version";
     if (/\[rejected\]/.test(h.output)) return "push-rejected";
     if (/Docker daemon/.test(h.output)) return "docker";

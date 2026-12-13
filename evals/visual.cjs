@@ -11,7 +11,7 @@
 //
 // States, each in light and dark: every example id × (settled screen, half-streamed, cut off,
 // model failed, no key), the idle screen (it does not depend on the id), the screens a press leads
-// to (undo, the keys sheet, "how?" under a button), the field guide's screens, and the art sheet before and fixed. Output: evals/out/visual/ (current/, diff/, index.html side by side).
+// to (undo, the keys sheet, "how?" under a button), the field guide's screens, the art sheet before and fixed, and the demo page itself as wat's terminal (its window on a desktop, the page on a phone). Output: evals/out/visual/ (current/, diff/, index.html side by side).
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -58,6 +58,7 @@ const SYMBOLS = "U+2190, U+2192, U+2194-21FF, U+2300-23FF, U+25A0-25FF, U+2700-2
 const PINNED_FALLBACK = [
   ["Shantell Sans Variable", "300 800", "DejaVu Sans"],
   ["Geist Mono Variable", "100 900", "DejaVu Sans Mono"],
+  ["JetBrains Mono Variable", "100 800", "DejaVu Sans Mono"],
 ]
   .map(([family, weight, local]) => `@font-face { font-family: "${family}"; font-style: normal; font-weight: ${weight}; src: local("${local}"); unicode-range: ${SYMBOLS}; }`)
   .join("\n");
@@ -280,6 +281,54 @@ const GUIDE = [
 // Screens the desktop app draws itself, with fixed data (apps/web-demo/src/hostScreens.tsx).
 const HOST = ["guard-push", "guard-reset", "guard-rm", "guard-pipe", "guard-prune", "guard-safe", "guard-denied", "guard-allowed", "guard-timeout", "runthis-plan", "runthis-midrun", "runthis-failed", "runthis-done", "runthis-copy", "share-fixed", "share-typed", "share-saved"];
 
+// The demo page itself as wat 0.1.2's terminal (apps/web-demo/src/App.tsx): the window at a desktop
+// width (the terminal, and the panel docked on its right), and the whole page at a phone's (the
+// terminal on top, the panel a sheet under it). Each state is reached the way a visitor reaches
+// it, by its chip. None holds a clock that runs (a chip's "up 3s"): the run stops before the server.
+const DESK = { width: 1440, height: 900 };
+const PHONE = { width: 390, height: 844 };
+const tryChip = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.2" }).getByRole("button", { name }).click();
+const duckReady = (page) => page.waitForFunction(() => document.querySelector(".demo-line .term-duck")?.dataset.state === "ready", null, { timeout: 5000 });
+const DEMO = {
+  idle: async (page) => duckReady(page),
+  catch: async (page) => {
+    await tryChip(page, "A dev server fails");
+    await duckReady(page);
+  },
+  fix: async (page) => {
+    await duckReady(page);
+    await page.locator(".demo-line .term-duck").click();
+    await page.locator("#demo-side").getByRole("button", { name: /^Stop it and rerun/ }).first().waitFor({ timeout: 5000 });
+  },
+  link: async (page) => {
+    await tryChip(page, "Click a port in the output");
+    await page.locator(".demo-link[data-link=port]").last().hover();
+  },
+  guard: async (page) => {
+    await tryChip(page, "Claude Code force-pushes");
+    await page.locator("#demo-side #wat-guard-title").waitFor({ timeout: 5000 });
+  },
+  runthis: async (page) => {
+    await tryChip(page, "Run a fresh clone");
+    const go = page.locator("#demo-side [data-wat-runthis-go]");
+    await go.waitFor({ timeout: 6000 });
+    for (const kind of ["install", "env"]) {
+      await page.waitForTimeout(500);
+      await go.click();
+      await page.locator(`#demo-side li[data-step-kind=${kind}][data-step=done]`).waitFor({ timeout: 6000 });
+    }
+  },
+  crash: async (page) => {
+    await tryChip(page, "A service crashes");
+    await page.locator('.demo-services .chip[data-status="crashed"]').waitFor({ timeout: 5000 });
+  },
+  share: async (page) => {
+    await tryChip(page, "Share a fix");
+    await page.locator("#demo-side [data-wat-share=ready]").waitFor({ timeout: 8000 });
+  },
+};
+const DEMO_PHONE = ["idle", "fix", "guard"];
+
 function statesFor(ids) {
   const out = [];
   for (const theme of ["light", "dark"]) {
@@ -288,6 +337,8 @@ function statesFor(ids) {
     out.push({ name: `idle.${theme}`, query: `?gallery&still&idle&theme=${theme}` });
     for (const id of HOST) out.push({ name: `host.${id}.${theme}`, query: `?gallery&still&host=${id}&theme=${theme}`, host: id });
     for (const [name, id, extra = ""] of ACTED) out.push({ name: `${name}.${theme}`, query: `?gallery&still&log&id=${id}&theme=${theme}${extra}`, act: name.replace(".", "-") });
+    for (const id of Object.keys(DEMO)) out.push({ name: `demo.${id}.desk.${theme}`, query: `?recorded&still&theme=${theme}`, demo: id, view: DESK, target: ".demo-win" });
+    for (const id of DEMO_PHONE) out.push({ name: `demo.${id}.phone.${theme}`, query: `?recorded&still&theme=${theme}`, demo: id, view: PHONE, target: "page" });
     out.push({ name: `art.before.${theme}`, query: `?gallery&still&art&theme=${theme}`, full: true });
     out.push({ name: `art.fixed.${theme}`, query: `?gallery&still&art&fixed&theme=${theme}`, full: true });
   }
@@ -295,7 +346,7 @@ function statesFor(ids) {
 }
 
 async function render(browser, url, s) {
-  const ctx = await browser.newContext({ viewport: VIEW, deviceScaleFactor: 1, colorScheme: s.name.endsWith(".dark") ? "dark" : "light", timezoneId: "UTC", locale: "en-US", reducedMotion: "no-preference" });
+  const ctx = await browser.newContext({ viewport: s.view ?? VIEW, deviceScaleFactor: 1, colorScheme: s.name.endsWith(".dark") ? "dark" : "light", timezoneId: "UTC", locale: "en-US", reducedMotion: "no-preference" });
   await ctx.clock.install({ time: NOW });
   const page = await ctx.newPage();
   const errors = [];
@@ -319,7 +370,12 @@ async function render(browser, url, s) {
       // (the duck in the corner reacts to a press for a moment, 4 s at most: it is back to plain by then)
       await page.waitForTimeout(4500);
     }
-    const target = s.full ? page : page.locator(".demo-panel");
+    if (s.demo) {
+      await DEMO[s.demo](page);
+      // (the window has grown, the screen has drawn, the duck that reacted is back to plain)
+      await page.waitForTimeout(4500);
+    }
+    const target = s.full || s.target === "page" ? page : page.locator(s.target ?? ".demo-panel");
     // Settled means two shots in a row agree. A state that never settles is a bug in itself:
     // something still moves with every animation frozen.
     let prev = null;
