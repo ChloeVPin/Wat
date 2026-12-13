@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld("wat", {
     pass: (id: string) => ipcRenderer.invoke("wat:practice:pass", id),
     typed: (id: string, entryId: string) => ipcRenderer.invoke("wat:practice:typed", id, entryId),
   },
+  // `wat if <command>`: the folder the panel was asked from, and the repo it is in (nothing runs)
+  whereAsked: () => ipcRenderer.invoke("wat:where"),
   // `wat run this`: the plan for the folder the panel was asked from. This page names a plan and a
   // step; the command a click types into wat's terminal is the main process's own.
   runThis: {

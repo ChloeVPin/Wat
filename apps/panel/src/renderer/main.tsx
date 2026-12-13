@@ -1,7 +1,7 @@
 import "@wat/library/jitless";
 import { StrictMode, useCallback, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
-import { asksToRunThis, currentChain, localProgram, PanelView, RunThisScreen, useRunThis, useSessions, type AskEvent, type AskFn, type GuardBridge, type PracticeHost, type RunThisBridge, type SettingsBridge, type ShareBridge, type TopScreen, type UndoBridge } from "@wat/library/host";
+import { asksToRunThis, asksWhatIf, currentChain, localProgram, PanelView, RunThisScreen, useRunThis, useSessions, whatIfProgram, type AskEvent, type AskFn, type GuardBridge, type PracticeHost, type RunThisBridge, type SettingsBridge, type ShareBridge, type TopScreen, type UndoBridge } from "@wat/library/host";
 import { TOOL_NAMES } from "@wat/tools/specs";
 import "./panel.css";
 
@@ -25,6 +25,8 @@ type Bridge = SettingsBridge & {
   docked?: boolean;
   /** the agent guard: a risky command an agent wants to run, and this panel's answer (src/main/guard.ts) */
   guard?: GuardBridge;
+  /** `wat if <command>`: the folder the panel was asked from and its repo, or null (src/main/index.ts) */
+  whereAsked?: () => Promise<{ cwd: string; repo: string | null } | null>;
   /** `wat run this`: the steps to run the project in the folder the panel was asked from (src/main/runthis.ts) */
   runThis?: RunThisBridge;
   /** share cards: save the PNG this page drew, and copy it (src/main/share.ts) */
@@ -91,9 +93,14 @@ function Panel() {
     async (question: string | null) => {
       if (asksToRunThis(question) && (await openRunThis())) return;
       closeRunThis();
+      // `wat if <command>` that wat can read alone (a git op it can draw, a line the guard knows is
+      // risky) is drawn here with no model; anything else is a question like any other.
+      const command = asksWhatIf(question);
+      const at = command ? await bridge.whereAsked?.().catch(() => null) : null;
+      if (command && at?.cwd) return startLocal(question!.trim(), whatIfProgram(command, at));
       void start(question);
     },
-    [start, openRunThis, closeRunThis],
+    [start, startLocal, openRunThis, closeRunThis],
   );
   useEffect(() => bridge.onAsk(({ question }) => void ask1(question)), [ask1]);
   useEffect(() => bridge.onDrop?.(drop), [drop]);

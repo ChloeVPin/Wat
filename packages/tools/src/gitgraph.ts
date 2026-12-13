@@ -80,6 +80,25 @@ export const EMPTY_WORK: GraphWork = { staged: 0, unstaged: 0, untracked: 0, cha
 
 const SHA = /^[0-9a-f]{4,64}$/i;
 
+/**
+ * How many of `commits` (newest first) a drawing needs to show each commit in `matters`, the commit
+ * each of those comes off (where its line meets the rest), and `context` rows below that; null
+ * when that is all of them anyway, or nothing matters. The rest is "older commits".
+ */
+export function rowsFor(commits: Pick<GraphCommit, "sha" | "parents">[], matters: Iterable<string>, context = 1): number | null {
+  const at = new Map(commits.map((c, i) => [c.sha, i]));
+  let last = -1;
+  for (const sha of matters) {
+    const i = at.get(sha);
+    if (i === undefined) continue;
+    last = Math.max(last, i);
+    for (const p of commits[i]!.parents) last = Math.max(last, at.get(p) ?? -1);
+  }
+  if (last < 0) return null;
+  const keep = last + 1 + Math.max(0, context);
+  return keep < commits.length ? keep : null;
+}
+
 /** Everything reachable from `tips` through parents, within the commits the graph has. */
 export function reachable(g: Pick<Graph, "commits">, tips: Iterable<string>): Set<string> {
   const by = new Map(g.commits.map((c) => [c.sha, c]));

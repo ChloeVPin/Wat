@@ -4,7 +4,8 @@
  * Names of files, branches and volumes only; never a file's contents.
  */
 import { formatBytes, tildify, timeAgo } from "./format.ts";
-import type { Risk, RiskKind, SafeVersion } from "./risk.ts";
+import { redactCommand } from "./redact.ts";
+import { safeVersion, type Risk, type RiskKind, type SafeVersion } from "./risk.ts";
 
 export type Where = "repo" | "home" | "outside" | "is-home" | "is-root" | "is-repo" | "system" | "unknown";
 export type PathFacts = {
@@ -310,6 +311,28 @@ export function describeRisk(r: Risk, f: RiskFacts | null, o: { home?: string; n
       return item({ title: `Format ${r.device ?? "a disk"}`, would: `format ${r.device ?? "a disk"} with ${r.program}: whatever is on it is gone`, stakes: "high", facts: [{ label: "With", value: r.program, code: true }, ...(r.device ? [{ label: "Device", value: r.device, code: true }] : [])], notes: ["A new filesystem replaces what was there."] });
   }
   void tilde;
+}
+
+/**
+ * `what_if`'s answer: what a command would do, from the facts read about each risky part (the
+ * real machine's, or the demo machine's). What is shown never carries a secret typed on the line;
+ * `safe.run` is the safer line exactly as it would be typed, for Copy.
+ */
+export function whatIfView(o: { command: string; cwd: string; repo: string | null; risks: Risk[]; facts: (RiskFacts | null)[]; home?: string; now?: number }) {
+  const items = o.risks.map((r, i) => {
+    const item = describeRisk(r, o.facts[i] ?? null, { home: o.home, now: o.now });
+    return { ...item, segment: redactCommand(item.segment).text, picture: item.picture as Record<string, unknown> | undefined };
+  });
+  // `wat trash --` for an rm -rf: the person asking has wat on their PATH (they just typed it)
+  const safer = safeVersion(o.command, o.risks, { wat: "wat", facts: o.facts });
+  return {
+    command: redactCommand(o.command).text,
+    cwd: o.cwd,
+    repo: o.repo ?? "",
+    items,
+    safe: safer ? { ...safer, command: redactCommand(safer.command).text, run: safer.command } : null,
+    stakes: items.length ? worst(items.map((i) => i.stakes)) : ("none" as const),
+  };
 }
 
 /** The whole question, ready for the screen. */

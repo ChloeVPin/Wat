@@ -15,6 +15,7 @@ import {
   commitsSince, gitBranches, gitDeleteBranches, gitDiscardLast, gitignoreAdd, gitLog, gitPullRebase, gitPush, gitRevert, gitStatus, gitUndoCommit, gitUntrack, reposScan,
 } from "./git.ts";
 import { gitGraph } from "./gitgraph.ts";
+import { whatIf } from "./whatif.ts";
 import { lastContext } from "./history.ts";
 import type { Copy, SendResult } from "./terminal.ts";
 import { inverseOf, type Inverse } from "./inverse.ts";
@@ -71,6 +72,7 @@ export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
     git_log: (a) => gitLog(a, home()),
     git_status: (a) => gitStatus(a, home()),
     git_graph: (a) => gitGraph(a, home()),
+    what_if: (a) => whatIf(a, home()),
     git_branches: (a) => gitBranches(a, home()),
     repos_scan: (a) => reposScan(a, home()),
     disk_junk: (a) => diskJunk(a, home()),
@@ -147,7 +149,7 @@ export { parseLsof, parsePs } from "./ports.ts";
 export { captureTerminal, copyToClipboard, sendToTerminal } from "./terminal.ts";
 export { satisfiesNode } from "./toolchain.ts";
 export { inRun, listActions, passUndo, planUndo, runUndo, undoLast, type Action, type Inverse, type UndoDone, type UndoPlan, type UndoStep } from "./undo.ts";
-export { allRiskFacts, riskFacts } from "./risk-facts.ts";
+export { allRiskFacts, repoRoot, riskFacts } from "./risk-facts.ts";
 export { guardPlan, installGuard, settingsFile, shellQuote, uninstallGuard, type GuardPlan, type GuardResult, type Scope as GuardScope } from "./claude-settings.ts";
 export { dockerRows, probeServices } from "./services.ts";
 export { installedPrograms, readManifests, runThisPlan } from "./runthis.ts";

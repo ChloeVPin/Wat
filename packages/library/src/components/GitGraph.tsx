@@ -32,7 +32,7 @@ export function standing(g: Graph): string {
 const fetched = (g: Graph) => (g.upstream ? (g.fetchedAt ? `What origin has is as of your last fetch, ${timeAgo(g.fetchedAt)}.` : "This clone has never fetched, so wat can't say what origin has now.") : "");
 
 /** What the button pointed at would do, said plainly under the drawing. */
-function Said({ label, preview, pressed, typed }: { label: string; preview: Preview; pressed: boolean; typed?: boolean }) {
+export function Said({ label, preview, pressed, typed }: { label: string; preview: Preview; pressed: boolean; typed?: boolean }) {
   const refused = !preview.ok;
   return (
     <InkBox fill="wash" tone={refused ? "color-mix(in srgb, var(--pen) 10%, transparent)" : "var(--hl-wash)"} stroke={refused ? "var(--pen)" : SOFT} weight={1.2} radius={8} className="px-4 py-3" data-graph-said={refused ? "refused" : "ok"}>
@@ -51,6 +51,33 @@ function Said({ label, preview, pressed, typed }: { label: string; preview: Prev
         ))}
       </ul>
     </InkBox>
+  );
+}
+
+/** What the dots and the grey mean, and how fresh what origin has is. */
+export function Legend({ graph }: { graph: Graph }) {
+  return (
+    <p className="text-[13px] leading-snug text-muted-foreground">
+      <span aria-hidden="true">● on origin · ○ only on this machine · grey: not on {graph.branch || "HEAD"}. </span>
+      {fetched(graph)}
+    </p>
+  );
+}
+
+/**
+ * A git command they typed, drawn: what it would do to this history, said and pencilled in. Null
+ * from `ok` when wat can't draw that command (the caller says so its own way).
+ */
+export function CommandPreview({ graph, command, focus = false }: { graph: Graph; command: string; /** draw only the part it changes */ focus?: boolean }) {
+  const found = useMemo(() => gitOpOf(command), [command]);
+  const preview = useMemo(() => (found ? simulate(graph, found.op) : null), [found, graph]);
+  const where = graph.branch ? `${graph.branch} in ${graph.repoName}` : `${graph.repoName}, no branch`;
+  return (
+    <>
+      {preview && <Said label={command} preview={preview} pressed={false} typed />}
+      <GitDrawing graph={graph} preview={preview} label={`History of ${where}, newest first`} className="-mx-1" focus={focus} />
+      <Legend graph={graph} />
+    </>
   );
 }
 
@@ -165,10 +192,7 @@ export const GitGraph = defineComponent({
 
           <GitDrawing graph={graph} preview={preview} label={`History of ${where}, newest first`} className="-mx-1" />
 
-          <p className="text-[13px] leading-snug text-muted-foreground">
-            <span aria-hidden="true">● on origin · ○ only on this machine · grey: not on {graph.branch || "HEAD"}. </span>
-            {fetched(graph)}
-          </p>
+          <Legend graph={graph} />
         </Page>
       </GitPreview.Provider>
     );

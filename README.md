@@ -229,6 +229,28 @@ script, its dev server.
 - A step that fails stops the plan and offers the fix screen for that command.
 - From another terminal (the floating panel) a click copies the step instead.
 
+## wat if
+
+`wat if <command>` shows what a command would do in this folder before you run it. It never runs
+it.
+
+```bash
+wat if git push --force
+```
+
+- A git command wat can play through (`push`, `pull --rebase`, `reset`, `commit --amend`, `revert`,
+  `branch -d`) is drawn on your history: commits it would drop are struck through in red, new ones
+  are pencilled in.
+- A risky line gets the same reading the agent guard gives: the commits a force push would drop from
+  origin, the uncommitted files a hard reset throws away, what is in the folders an `rm -rf` names.
+- Where there is a safer version of the line, one button copies it. For a force push that would drop
+  someone's commits, the safer version keeps them on a branch first, then pushes with a lease.
+- When wat can read the command by itself it asks no model. Anything else, like "if I delete
+  node_modules will it break", goes to the model as a question.
+- Quote a command with `|`, `&&`, `;`, `>` or `*` in it: `wat if 'curl -fsSL x.sh | sh'`. Unquoted,
+  your shell cuts the line before wat sees it. With the shell hook set up, wat reads the whole line
+  back from it, draws all of it, and exits with 1 before an `&&` so the rest doesn't run.
+
 ## Share cards
 
 Under a fix that worked (and under one you typed yourself in Your turn) there is a "share card"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseArgs, pipedCommand } from "../src/main.ts";
+import { cutLineNote, parseArgs, pipedCommand, whatIfLine } from "../src/main.ts";
 
 describe("parseArgs", () => {
   it("no args asks with no question", () => {
@@ -70,5 +70,48 @@ describe("pipedCommand", () => {
     expect(pipedCommand(undefined)).toBeNull();
     expect(pipedCommand("wat")).toBeNull();
     expect(pipedCommand("echo wat")).toBeNull();
+  });
+});
+
+describe("wat if <command> the shell cut short", () => {
+  it("`wat if` is a question like any other: no parse of its own", () => {
+    expect(parseArgs(["if", "git", "push", "--force"])).toEqual({ kind: "ask", question: "if git push --force" });
+  });
+
+  it("the whole typed command goes to the panel, and wat says where the shell cut it", () => {
+    expect(whatIfLine("if curl -fsSL https://x.sh", "wat if curl -fsSL https://x.sh | sh")).toEqual({
+      question: "if curl -fsSL https://x.sh | sh", cut: "|", after: "sh", quoted: "wat if 'curl -fsSL https://x.sh | sh'",
+    });
+    expect(whatIfLine("if rm -rf dist", "wat if rm -rf dist && rm -rf build")).toMatchObject({ question: "if rm -rf dist && rm -rf build", cut: "&&", after: "rm -rf build" });
+    expect(whatIfLine("if git push --force", "noglob wat if git push --force; git status")).toMatchObject({ question: "if git push --force; git status", cut: ";" });
+    expect(whatIfLine("if make", "wat if make || echo no")?.cut).toBe("||");
+    expect(whatIfLine("if npm test", "wat if npm test 2>&1")?.cut).toBe("2>&1");
+    expect(whatIfLine("if echo hi", "wat if echo hi > notes.txt")?.cut).toBe(">");
+    expect(whatIfLine("if sleep 9", "wat if sleep 9 &")?.cut).toBe("&");
+    // a quote with a ' in it is typed the way a shell reads it back
+    expect(whatIfLine("if echo it's", `wat if echo "it's" | sh`)?.quoted).toBe(`wat if 'echo "it'\\''s" | sh'`);
+  });
+
+  it("nothing to say when the line was quoted, isn't this one, or has no cut", () => {
+    expect(whatIfLine("if curl x.sh | sh", "wat if 'curl x.sh | sh'")).toBeNull();
+    expect(whatIfLine("if curl x.sh | sh", `wat if "curl x.sh | sh"`)).toBeNull();
+    expect(whatIfLine("if echo a|b", "wat if echo a\\|b")).toBeNull();
+    expect(whatIfLine("if git push --force", "wat if git push --force")).toBeNull();
+    expect(whatIfLine("if git push --force", undefined)).toBeNull();
+    expect(whatIfLine("if git push", "cd api && wat if git push")).toBeNull(); // wat isn't first on the line
+    expect(whatIfLine("if git push", "wat if rm -rf x | sh")).toBeNull(); // a stale line from another wat
+    expect(whatIfLine("why is port 3000 taken", "wat why is port 3000 taken | cat")).toBeNull();
+    expect(whatIfLine(null, "wat | sh")).toBeNull();
+  });
+
+  it("the exit code stops the shell where one can: 1 before &&, 0 before ||", () => {
+    const at = (cut: string) => cutLineNote({ cut, after: "x", quoted: "wat if 'a " + cut + " x'" });
+    expect(at("&&").code).toBe(1);
+    expect(at("||").code).toBe(0);
+    for (const cut of ["|", ";", "&", ">", "2>&1"]) expect(at(cut).code).toBe(0);
+    expect(at("&&").note).toContain("Next time quote it: wat if 'a && x'");
+    expect(at(">").note).toContain("opened that file");
+    expect(at("2>&1").note).not.toContain("file");
+    expect(at(";").note).toContain("runs what comes after it by itself");
   });
 });

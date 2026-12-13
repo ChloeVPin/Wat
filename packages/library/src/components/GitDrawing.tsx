@@ -14,7 +14,7 @@
  * each state at once.
  */
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { isNew, layout, reachable, type Fate, type Graph, type GraphCommit, type GraphRef, type GraphWork, type Preview } from "@wat/tools/gitgraph";
+import { isNew, layout, reachable, rowsFor, type Fate, type Graph, type GraphCommit, type GraphRef, type GraphWork, type Preview } from "@wat/tools/gitgraph";
 import { timeAgo } from "@wat/tools/format";
 import { cn } from "cn";
 import { draw, INK, RED, seedOf, Sketch, SOFT, Strike, type Drawable } from "../ink/ink";
@@ -150,12 +150,19 @@ const x = (col: number) => PAD + col * LANE + LANE / 2;
 /** Tag widths come from their names: the font is monospaced (11.5px Geist Mono ≈ 6.9px a letter). */
 const tagW = (name: string) => Math.min(150, Math.ceil(Math.min(name.length, 20) * 6.9 + 14));
 
-function sceneOf(g: Graph, p: Preview | null, keyOf: (sha: string) => string): Scene {
+function sceneOf(g: Graph, p: Preview | null, keyOf: (sha: string) => string, focus = false): Scene {
   const after = p?.ok ? p.after : g;
   const fates: Record<string, Fate> = p?.ok ? p.fates : {};
   // what leaves stays drawn where it was, struck through
   const gone = p?.ok ? g.commits.filter((c) => !after.commits.some((a) => a.sha === c.sha)) : [];
-  const all = inOrder([...after.commits, ...gone], g.commits);
+  let all = inOrder([...after.commits, ...gone], g.commits);
+  // Focused on a change: only down to where it meets the rest of the history, and a row more.
+  let cut = false;
+  if (focus && p?.ok) {
+    const matters = [...Object.keys(fates), g.head, after.head, ...p.moves.flatMap((m) => [m.from ?? "", m.to ?? ""])];
+    const keep = rowsFor(all, matters);
+    if (keep !== null) [all, cut] = [all.slice(0, keep), true];
+  }
   const work = workLine(after.work, p?.ok ? p.lostWork : 0);
   const top = work ? 1 : 0;
   const l = layout(all, after.head);
@@ -164,7 +171,8 @@ function sceneOf(g: Graph, p: Preview | null, keyOf: (sha: string) => string): S
   const rows: Row[] = all.map((c, i) => ({ key: keyOf(c.sha), c, row: i + top, col: l.rows[i]!.col, tone: toneOf(c), head: c.sha === after.head }));
   const rowOf = new Map(all.map((c, i) => [c.sha, i + top]));
   const yOf = (r: number) => r * ROW + ROW / 2;
-  const height = (all.length + top) * ROW + (after.more || g.more ? 22 : 6);
+  const more = after.more || g.more || cut;
+  const height = (all.length + top) * ROW + (more ? 22 : 6);
   const lines: Line[] = l.edges.map((e) => {
     const child = rows[e.from]!;
     const fy = yOf(e.from + top);
@@ -191,7 +199,7 @@ function sceneOf(g: Graph, p: Preview | null, keyOf: (sha: string) => string): S
     slots.set(row, slot + tagW(ref.name) + 5);
     tags.push({ key: `${ref.kind}|${ref.name}`, ref, row, slot, current: ref.kind === "branch" && (ref.name === after.branch || ref.name === "HEAD"), moved: !!p?.ok && was.get(`${ref.kind}|${ref.name}`) !== ref.sha });
   }
-  return { rows, tags, lines, lanes: l.lanes, height, work, more: after.more || g.more };
+  return { rows, tags, lines, lanes: l.lanes, height, work, more };
 }
 
 /* ---- Drawing ----------------------------------------------------------------------------------- */
@@ -269,7 +277,7 @@ const when = (iso: string) => (iso ? timeAgo(iso) : "");
  * The drawing. `preview`: what a command would leave (nothing for the graph as it is). `label`
  * names it for screen readers ("History of main in api, newest first").
  */
-export function GitDrawing({ graph, preview, label, className }: { graph: Graph; preview?: Preview | null; label?: string; className?: string }) {
+export function GitDrawing({ graph, preview, label, className, focus = false }: { graph: Graph; preview?: Preview | null; label?: string; className?: string; /** draw only the part a preview changes */ focus?: boolean }) {
   // A commit git made in answer to a press takes over the key of the one pencilled in for it, so
   // it is the same drawing that settles into ink, not a new one.
   const alias = useRef(new Map<string, string>());
@@ -283,7 +291,7 @@ export function GitDrawing({ graph, preview, label, className }: { graph: Graph;
     }
   }
   const shownPreview = preview?.ok ? preview : null;
-  const scene = useMemo(() => sceneOf(graph, shownPreview, (s) => alias.current.get(s) ?? s), [graph, shownPreview]);
+  const scene = useMemo(() => sceneOf(graph, shownPreview, (s) => alias.current.get(s) ?? s, focus), [graph, shownPreview, focus]);
   useLayoutEffect(() => {
     lastShown.current = { g: graph, p: shownPreview };
   });

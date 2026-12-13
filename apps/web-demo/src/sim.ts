@@ -9,6 +9,9 @@ import { emptyGuide, GuideError, metBy, parseGuide, recordMet, type Guide } from
 import type { PracticeHost, UndoBridge, UndoDone, UndoPlan, UndoStep } from "@wat/library/host";
 import { matchNote, noteById, segmentsOf } from "@wat/tools/notes";
 import { formatBytes, formatDuration } from "@wat/tools/format";
+import { classify } from "@wat/tools/risk";
+import { reachable, resolveRev } from "@wat/tools/gitgraph";
+import { whatIfView, type RiskFacts } from "@wat/tools/risk-view";
 import { firstErrorLine, passOffer, practicable, recordTyped, setPledge, typedIn } from "@wat/tools/practice";
 
 const HOME = "/Users/sam";
@@ -346,6 +349,31 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     async git_graph({ repo, n }) {
       await read(260);
       return graphOf(repo, n);
+    },
+    async what_if({ command, cwd }) {
+      await read(240);
+      const risks = classify(command);
+      const at = (Object.keys(state.repos) as (keyof typeof state.repos)[]).find((p) => cwd === p || cwd.startsWith(`${p}/`)) ?? null;
+      const g = at ? repoOf(at) : null;
+      // what the guard would read on a real machine, read off the demo's repo instead
+      const facts = risks.map((r): RiskFacts | null => {
+        if (!g || !at) return null;
+        const [remote = "origin", ...rest] = g.upstream.split("/");
+        if (r.kind === "git-force-push") {
+          const remoteTip = g.incoming[0] ?? g.commits.find((c) => c.pushed);
+          return { kind: "git-force-push", repo: at, branch: g.branch, remote, remoteBranch: rest.join("/") || g.branch, tracking: true, lost: g.incoming.length, lostSubjects: g.incoming.map((c) => `${c.short} ${c.subject}`), ahead: g.commits.filter((c) => !c.pushed).length, fetchedAt: ago(4 * MIN), remoteTip: remoteTip?.short ?? null };
+        }
+        if (r.kind === "git-reset-hard") {
+          const files = [...new Set([...g.staged, ...g.unstaged])];
+          // the commits it would take the branch off: on HEAD's line, not on the target's (as git's own rev-list target..HEAD)
+          const graph = graphOf(at, 40);
+          const to = r.target && !/^HEAD$/i.test(r.target) ? resolveRev(graph, r.target) : null;
+          const off = to ? graph.commits.filter((c) => reachable(graph, [graph.head]).has(c.sha) && !reachable(graph, [to]).has(c.sha)) : [];
+          return { kind: "git-reset-hard", repo: at, branch: g.branch, files, count: files.length, untracked: 0, commits: off.length, commitSubjects: off.slice(0, 20).map((c) => `${c.short} ${c.subject}`) };
+        }
+        return null;
+      });
+      return whatIfView({ command, cwd, repo: at, risks, facts, home: HOME, now: now() });
     },
     async git_branches({ repos, mergedOnly }) {
       await read(320);

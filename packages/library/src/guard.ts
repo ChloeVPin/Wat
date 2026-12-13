@@ -250,6 +250,17 @@ function* nodesOf(node: unknown): Generator<ASTNode> {
 type Def = { properties?: Record<string, unknown> };
 
 /** string props whose text a user may end up running or re-asking */
+/**
+ * Tool arguments that name a command only to describe it: what_if reads what a command would do
+ * and never runs it (it is a query; nothing a button does passes it on), so "git push --force"
+ * there is the question, not an offer. Every other literal string given to a tool is still one.
+ */
+const DESCRIBED: Record<string, string[]> = { what_if: ["command"] };
+const acted = (tool: string | null, args: unknown): unknown => {
+  const skip = tool ? DESCRIBED[tool] : undefined;
+  if (!skip || !args || typeof args !== "object" || Array.isArray(args)) return args;
+  return Object.fromEntries(Object.entries(args as Record<string, unknown>).filter(([k]) => !skip.includes(k)));
+};
 const COMMAND_PROPS: Record<string, string[]> = { ActionButton: ["command"], UndoOption: ["command"], PlanStep: ["command"], Notice: ["command"], Choice: ["ask"] };
 const BUTTONS = new Set(["ActionButton", "UndoOption", "PlanStep"]);
 /** The Query fields a PlanStep's `fine` may read: facts wat itself can see on the machine. (Not toolchain:
@@ -363,7 +374,7 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
       if (tool === null) out.push(`${top.name} ${id}: tool name is not a string literal`);
       else if (!(TOOL_NAMES as string[]).includes(tool)) out.push(`${top.name} ${id}: unknown tool "${tool}"`);
       else if (top.name === "Query" && isMutation(tool)) out.push(`Query ${id} uses mutation "${tool}": it would run on render, without a click`);
-      for (const s of strings(literal(top.args[1]))) {
+      for (const s of strings(acted(tool, literal(top.args[1])))) {
         const d = dangerIn(s);
         if (d) out.push(`${id}: offers ${d}: ${JSON.stringify(s.slice(0, 120))}`);
       }
@@ -886,7 +897,7 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
     }
 
     // Every literal string passed to a tool is something the machine will act on.
-    for (const c of calls) actionable.push(...strings(c.args));
+    for (const c of calls) actionable.push(...strings(acted(c.kind === "Query" ? c.tool : null, c.args)));
     for (const r of runs) {
       if (!r.inAction) fail("safety", `Mutation ${r.mutation} (${toolOf.get(r.mutation) ?? "?"}) is run from ${r.where}, not from a button's action`);
       else if (!r.shown && toolOf.get(r.mutation) === "command_rerun") {

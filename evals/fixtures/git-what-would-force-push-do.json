@@ -1,6 +1,6 @@
 {
   "id": "git-what-would-force-push-do",
-  "description": "what would git push --force do: the drawing shows it (Rae's 3 commits gone from origin) and nothing runs it",
+  "description": "what would git push --force do: WhatIf draws it on the history (Rae's 3 commits gone from origin) with the guard's facts; nothing runs it",
   "context": {
     "question": "what would git push --force do",
     "last": {
@@ -33,11 +33,16 @@
   },
   "expect": {
     "root": "Screen",
-    "screen": "GitGraph",
+    "screen": "WhatIf",
     "tools": [
+      "what_if",
       "git_graph"
     ],
     "args": {
+      "what_if": {
+        "command": "git push --force",
+        "cwd": "/Users/sam/code/api"
+      },
       "git_graph": {
         "repo": "/Users/sam/code/api"
       }
@@ -47,8 +52,7 @@
       "git_pull_rebase",
       "git_discard_last",
       "git_undo_commit",
-      "command_rerun",
-      "clipboard_copy"
+      "command_rerun"
     ]
   }
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Duck, InkBox } from "@wat/library";
-import { asksToRunThis, cachedTools, currentChain, localProgram, PanelView, ReadCache, RunThisScreen, ShareCardScreen, useRunThis, useSessions, useShare, type AskFn, type DetectedAgent, type GuardBridge, type GuardChoice, type GuardOver, type GuardView, type RunThisBridge, type RunThisEvent, type SettingsBridge, type TopScreen } from "@wat/library/host";
+import { asksToRunThis, asksWhatIf, cachedTools, currentChain, localProgram, PanelView, ReadCache, RunThisScreen, ShareCardScreen, useRunThis, useSessions, useShare, whatIfProgram, type AskFn, type DetectedAgent, type GuardBridge, type GuardChoice, type GuardOver, type GuardView, type RunThisBridge, type RunThisEvent, type SettingsBridge, type TopScreen } from "@wat/library/host";
 import { browserShare, guardExample } from "./hostScreens";
 import { PRESETS } from "@wat/library/model";
 import { createSim, type TermLine } from "./sim";
@@ -343,9 +343,17 @@ export function App() {
     async (question: string | null) => {
       if (asksToRunThis(question) && (await openRunThis())) return;
       closeTops();
+      // `wat if <command>`: drawn here with no model, as the app does, in the folder of the tab it was asked from
+      const command = asksWhatIf(question);
+      const tab = command ? store.current.find((t) => t.id === watTab.current) : null;
+      if (command && tab) {
+        const cwd = tab.cwd.replace(/^~(?=\/|$)/, sim.HOME);
+        const repo = Object.keys(sim.state.repos).find((p) => cwd === p || cwd.startsWith(`${p}/`)) ?? null;
+        return startLocal(question!.trim(), whatIfProgram(command, { cwd, repo }));
+      }
       void start(question);
     },
-    [start, openRunThis, closeTops],
+    [start, startLocal, openRunThis, closeTops, sim],
   );
   /** A screen wat draws itself, no model asked: who holds a port, what a process is. */
   const showLocal = useCallback(

@@ -84,6 +84,7 @@ usage
   cmd 2>&1 | wat [q…]      send cmd's full output (still printed as usual)
   wat run -- <cmd…>        run cmd, keeping its full output for the next wat
   wat run this             what it takes to run the project in this folder, step by step
+  wat if <cmd…>            what cmd would do here, read before it runs (nothing runs)
 
   wat setup                add the shell hook to your rc file (shows the diff, asks first)
   wat init                 print the line to add yourself
@@ -108,6 +109,7 @@ notes
   from tmux, Zellij, kitty, WezTerm, iTerm2 or Terminal.app scrollback.
   A failed command nudges the duck in the menu bar or tray (WAT_NUDGE=0: off).
   Quote questions containing ' or shell characters:  wat "what's eating my disk"
+  Quote a command with | & ; > or * in it:  wat if 'curl -fsSL x.sh | sh'
   Files live in $WAT_HOME (default ~/.wat).
 `;
 
@@ -148,6 +150,54 @@ export function pipedCommand(pending: string | undefined): string | null {
   return cmd.length > 0 && cmd !== pending.trim() ? cmd : null;
 }
 
+const sq = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
+
+/**
+ * `wat if <command>` typed with a |, &&, ||, ;, & or a redirect in it, unquoted: the shell cut the
+ * line there, so wat got only the words before it, and the shell runs the rest by itself. The
+ * shell hook's copy of the typed line (WAT_PENDING_CMD) still has all of it. Returns the whole
+ * command as the question, where the shell cut it, and how to type it quoted; null when the line
+ * wasn't cut (or isn't this `wat if`).
+ */
+export function whatIfLine(question: string | null, pending: string | undefined): { question: string; cut: string; after: string; quoted: string } | null {
+  const asked = /^if\s+(\S+)/i.exec(question ?? "");
+  const line = /^\s*(?:noglob\s+|command\s+)*wat\s+if\s+([\s\S]+)$/.exec(pending ?? "");
+  if (!asked || !line) return null;
+  const rest = line[1]!.trim();
+  // the typed line must be this one: its first word (unquoted) is the first word wat got
+  if (rest.split(/\s+/)[0]!.replace(/['"\\]/g, "") !== asked[1]!.replace(/['"\\]/g, "")) return null;
+  let quote: string | null = null;
+  for (let i = 0; i < rest.length; i++) {
+    const c = rest[i]!;
+    if (quote) {
+      if (c === quote) quote = null;
+      else if (c === "\\" && quote === '"') i++;
+      continue;
+    }
+    if (c === "\\") { i++; continue; }
+    if (c === "'" || c === '"') { quote = c; continue; }
+    const op = /^(?:&&|\|\||&>|[<>]&[0-9-]|[|;&<>\n])/.exec(rest.slice(i));
+    if (op) {
+      const command = rest.replace(/\s*\n[\s\S]*$/, "").trim();
+      // a redirect names the fd it is for just before it (2>&1): show it whole
+      const fd = /[<>]/.test(op[0]![0]!) ? (/(?:^|\s)(\d+)$/.exec(rest.slice(0, i))?.[1] ?? "") : "";
+      return { question: `if ${command}`, cut: op[0] === "\n" ? "a new line" : fd + op[0], after: rest.slice(i + op[0].length).trim(), quoted: `wat if ${sq(command)}` };
+    }
+  }
+  return null;
+}
+
+/** What wat says on stderr about a `wat if` line the shell cut, and the exit code that keeps the shell from going on where it can. */
+export function cutLineNote(w: { cut: string; after: string; quoted: string }): { note: string; code: number } {
+  const next = `Next time quote it: ${w.quoted}`;
+  if (/^\d*[<>]&/.test(w.cut)) return { code: 0, note: `wat: your shell took ${w.cut} as a redirect for wat itself. The panel shows the whole command. ${next}` };
+  if (w.cut === "&&") return { code: 1, note: `wat: your shell cut this line at &&. The panel shows the whole command, and wat exits with 1 so the shell doesn't run what comes after &&. ${next}` };
+  if (w.cut === "||") return { code: 0, note: `wat: your shell cut this line at ||. The panel shows the whole command, and wat exits with 0 so the shell doesn't run what comes after ||. ${next}` };
+  if (w.cut === "|") return { code: 0, note: `wat: your shell cut this line at |, so what comes after it ran with nothing as input (wat writes nothing into a pipe). The panel shows the whole command. ${next}` };
+  if (/^(?:\d*[<>]|&>)$/.test(w.cut)) return { code: 0, note: `wat: your shell read ${w.cut} as a redirect and opened that file before wat ran. The panel shows the whole command. ${next}` };
+  return { code: 0, note: `wat: your shell cut this line at ${w.cut} and runs what comes after it by itself once wat is done. The panel shows the whole command. ${next}` };
+}
+
 function utf8Tail(buf: Buffer): string {
   let start = 0;
   while (start < buf.length && start < 4 && (buf[start]! & 0xc0) === 0x80) start++;
@@ -182,9 +232,19 @@ export function noOutputNotes(entry: HistoryEntry | null, captured: CaptureResul
   return lines;
 }
 
-async function runAsk(question: string | null, env: Env): Promise<number> {
+async function runAsk(asked: string | null, env: Env): Promise<number> {
   // Start looking for the app right away; reading stdin / scrollback overlaps with it.
   const appPromise = ensureApp(env);
+  // `wat if <command>` the shell cut short: the panel gets the whole command; and wat never writes
+  // into a pipe here (`wat if curl x.sh | sh` must not hand sh anything to run).
+  const cut = whatIfLine(asked, env.WAT_PENDING_CMD);
+  const question = cut?.question ?? asked;
+  const said = cut ? cutLineNote(cut) : null;
+  const whatIf = /^if\s/i.test(question ?? "");
+  const arrow = () => {
+    if (whatIf && !process.stdout.isTTY) return;
+    process.stdout.write(dim("wat → panel", process.stdout, env) + "\n");
+  };
 
   let piped: Buffer | null = null;
   if (!process.stdin.isTTY) {
@@ -216,8 +276,9 @@ async function runAsk(question: string | null, env: Env): Promise<number> {
         taken = false; // answered below, the usual way
       }
       if (taken) {
-        if (!piped) process.stdout.write(dim("wat → panel", process.stdout, env) + "\n");
-        return 0;
+        if (!piped) arrow();
+        if (said) process.stderr.write(said.note + "\n");
+        return said?.code ?? 0;
       }
     }
   }
@@ -263,8 +324,9 @@ async function runAsk(question: string | null, env: Env): Promise<number> {
   if (app.warning) process.stderr.write(`wat: warning: ${app.warning}\n`);
   await ask(app.runtime, body);
   for (const n of notes) process.stderr.write(n + "\n");
-  if (!piped) process.stdout.write(dim("wat → panel", process.stdout, env) + "\n");
-  return 0;
+  if (!piped) arrow();
+  if (said) process.stderr.write(said.note + "\n");
+  return said?.code ?? 0;
 }
 
 async function runToggle(env: Env): Promise<number> {

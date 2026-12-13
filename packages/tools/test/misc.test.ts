@@ -30,6 +30,7 @@ describe("createNodeTools", () => {
       ["last_context", {}], ["ports_list", {}], ["process_top", {}], ["git_log", { repo }], ["git_status", { repo }], ["git_graph", { repo }],
       ["git_branches", {}], ["repos_scan", {}], ["disk_junk", {}], ["docker_summary", {}], ["media_probe", { path: "/nope.mov" }],
       ["commits_since", { since: "last friday" }], ["toolchain", { cwd: repo }], ["port_owner", { port: 1 }],
+      ["what_if", { command: "git reset --hard && rm -rf node_modules", cwd: repo }], ["what_if", { command: "ls", cwd: repo }],
     ];
     for (const [name, args] of calls) {
       const out = await g[name]!(args);

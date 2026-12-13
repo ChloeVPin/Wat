@@ -92,6 +92,27 @@ export const GitGraphOut = z.object({
   fetchedAt: z.string().describe("ISO time of the last fetch; empty when never"),
 });
 
+/** One risky part of a command and what was read about it: the agent guard's own words (risk-view.ts). */
+export const RiskItem = z.object({
+  kind: z.string().describe("git-force-push, git-reset-hard, rm-recursive…"),
+  segment: z.string().describe("the risky part of the line, as typed"),
+  title: z.string(),
+  would: z.string().describe("completes \"it would …\""),
+  stakes: z.enum(["low", "medium", "high"]),
+  facts: z.array(z.object({ label: z.string(), value: z.string(), code: z.boolean().optional(), tone: z.enum(["bad", "good", "plain"]).optional() })),
+  list: z.object({ label: z.string(), items: z.array(z.string()), more: z.number() }).optional(),
+  picture: z.record(z.string(), z.unknown()).optional().describe("what the guard draws for it"),
+  notes: z.array(z.string()),
+});
+export const WhatIfOut = z.object({
+  command: z.string(),
+  cwd: z.string(),
+  repo: z.string().describe("the git repo cwd is in; empty when none"),
+  items: z.array(RiskItem).describe("one per risky part; empty when wat sees nothing risky in it"),
+  safe: z.object({ command: z.string().describe("as shown: a secret typed on the line is redacted"), run: z.string().describe("exactly as it would be typed, for Copy"), label: z.string(), why: z.string() }).nullable().describe("the same line made safer, where every risky part has a safer form"),
+  stakes: z.enum(["none", "low", "medium", "high"]),
+});
+
 export const JunkKind = z.enum([
   "node_modules", "next", "dist", "build", "target", "venv", "derived-data",
   "docker", "brew-cache", "pnpm-store", "other",
@@ -245,6 +266,11 @@ export const TOOLS = {
     description: "A repo's history for drawing: the commits around HEAD (newest first, with parents), the branch, remote, tag and wat backup names on them, what origin had at the last fetch, and how much is uncommitted. Read-only, never fetches.",
     input: z.object({ repo: z.string().describe("absolute repo path"), n: z.number().int().min(2).max(40).default(14) }),
     output: GitGraphOut,
+  }),
+  what_if: def({
+    description: "What a shell command would do if it ran in cwd, read off this machine without running it: the agent guard's facts for each risky part (commits a force push drops, uncommitted files a reset discards, what is in a folder rm -rf names), and a safer version of the line where there is one. Read-only; nothing runs.",
+    input: z.object({ command: z.string().min(1).max(4000), cwd: scopedPath }),
+    output: WhatIfOut,
   }),
   git_branches: def({
     description: "Local branches across repos with merged/stale status.",

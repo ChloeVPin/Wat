@@ -5,7 +5,7 @@
  */
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { gitOpOf, isNew, layout, opOfTool, previewCommand, resolveRev, simulate, type Graph, type GraphCommit, type GraphRef, type Preview } from "../src/gitgraph.ts";
+import { gitOpOf, isNew, layout, opOfTool, previewCommand, resolveRev, rowsFor, simulate, type Graph, type GraphCommit, type GraphRef, type Preview } from "../src/gitgraph.ts";
 import { readGraph, workOf } from "../src/node/gitgraph.ts";
 import { createGuardedNodeTools, createNodeTools } from "../src/node/index.ts";
 import { TOOLS } from "../src/specs.ts";
@@ -72,6 +72,28 @@ describe("layout", () => {
     expect(l.rows.map((r) => r.col)).toEqual([0, 1, 0, 0]);
     expect(l.edges.filter((e) => e.merge)).toEqual([{ from: 0, to: 1, fromCol: 0, lane: 1, toCol: 1, merge: true }]);
     expect(l.lanes).toBe(2);
+  });
+});
+
+describe("rowsFor", () => {
+  const line = ["a1", "a2", "a3", "a4", "a5", "a6", "a7"].map((sha, i, all) => C(sha, all[i + 1] ? [all[i + 1]!] : []));
+  it("draws down to the commit a changed one comes off, and one more", () => {
+    // a2 matters; it comes off a3; one row of context: a1..a4
+    expect(rowsFor(line, ["a2"])).toBe(4);
+    expect(rowsFor(line, ["a2"], 0)).toBe(3);
+    expect(rowsFor(line, ["a1", "a2"], 2)).toBe(5);
+  });
+  it("Rae's commits on origin: down to the fork where her line meets yours", () => {
+    const g = diverged();
+    // R1 comes off BASE (row 4), the last row already
+    expect(rowsFor(g.commits, [R2, R1])).toBeNull();
+    const longer = [...g.commits.slice(0, 4), C(BASE, ["b1"], { onRemote: true }), C("b1", ["b2"]), C("b2", ["b3"]), C("b3", [])];
+    expect(rowsFor(longer, [R2, R1, M2])).toBe(6);
+  });
+  it("null when nothing in the drawing matters, or everything does", () => {
+    expect(rowsFor(line, [])).toBeNull();
+    expect(rowsFor(line, ["zz99"])).toBeNull();
+    expect(rowsFor(line, ["a6"])).toBeNull();
   });
 });
 

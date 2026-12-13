@@ -9,22 +9,23 @@ import { Choice, Chooser, Home } from "./components/Home";
 import { Standup } from "./components/Standup";
 import { BranchCleaner } from "./components/BranchCleaner";
 import { GitGraph } from "./components/GitGraph";
+import { WhatIf } from "./components/WhatIf";
 import { PortMap } from "./components/PortMap";
 import { MediaPanel } from "./components/MediaPanel";
 import { makeScreen } from "./components/Screen";
 import { FieldGuide } from "./components/FieldGuide";
 import { Plan, PlanStep } from "./components/Plan";
 
-export const SCREENS = ["FixCard", "Plan", "CommitUndo", "DiskMap", "TrashPanel", "FolderFindPanel", "FolderSizePanel", "Home", "Standup", "BranchCleaner", "GitGraph", "MediaPanel", "PortMap", "FieldGuide", "Chooser"] as const;
+export const SCREENS = ["FixCard", "Plan", "CommitUndo", "DiskMap", "TrashPanel", "FolderFindPanel", "FolderSizePanel", "Home", "Standup", "BranchCleaner", "GitGraph", "WhatIf", "MediaPanel", "PortMap", "FieldGuide", "Chooser"] as const;
 export type ScreenName = (typeof SCREENS)[number];
 
 const Screen = makeScreen(
-  z.union([FixCard.ref, Plan.ref, CommitUndo.ref, DiskMap.ref, TrashPanel.ref, FolderFindPanel.ref, FolderSizePanel.ref, Home.ref, Standup.ref, BranchCleaner.ref, GitGraph.ref, MediaPanel.ref, PortMap.ref, FieldGuide.ref, Chooser.ref]),
+  z.union([FixCard.ref, Plan.ref, CommitUndo.ref, DiskMap.ref, TrashPanel.ref, FolderFindPanel.ref, FolderSizePanel.ref, Home.ref, Standup.ref, BranchCleaner.ref, GitGraph.ref, WhatIf.ref, MediaPanel.ref, PortMap.ref, FieldGuide.ref, Chooser.ref]),
 );
 
 export const watLibrary = createLibrary({
   root: "Screen",
-  components: [Screen, FixCard, PortOwner, Fact, Notice, ActionButton, Plan, PlanStep, CommitUndo, UndoOption, DiskMap, TrashPanel, FolderFindPanel, FolderSizePanel, Home, Standup, BranchCleaner, GitGraph, MediaPanel, PortMap, FieldGuide, Chooser, Choice],
+  components: [Screen, FixCard, PortOwner, Fact, Notice, ActionButton, Plan, PlanStep, CommitUndo, UndoOption, DiskMap, TrashPanel, FolderFindPanel, FolderSizePanel, Home, Standup, BranchCleaner, GitGraph, WhatIf, MediaPanel, PortMap, FieldGuide, Chooser, Choice],
   componentGroups: [
     { name: "Root", components: ["Screen"], notes: ["- root = Screen([x]) where x is exactly ONE of the screens below. Write this line first."] },
     {
@@ -64,7 +65,14 @@ export const watLibrary = createLibrary({
         "- BranchCleaner's arguments, in order: branches, $repo, $selected, the delete Action, the delete Mutation itself (never an Action), then the optional remote step: BranchCleaner(branches, $repo, $names, Action([@Run(del), @Run(branches)]), del, Action([@Run(delRemote)])). The screen offers the remote step only for branches origin has merged too, and asks first.",
         '- "show my git", "draw my branches", "where am I", "am I behind": GitGraph(graph, [actions]) with graph = Query("git_graph", {repo: git.repo, n: 14}, {commits: []}). The screen draws the history and says where the branch stands: never restate it.',
         "- GitGraph's buttons, at most two, only what moves the branch forward: behind with nothing uncommitted: git_pull_rebase {repo} (primary), command \"git pull --rebase\", confirm naming what comes in and that wat keeps a backup; ahead and not behind: git_push {repo, commits: git.ahead}, command \"git push\", confirm naming the count and the upstream. Each Action ends with @Run(graph), so the drawing settles into git's answer. Nothing that rewrites history: no reset, no force push, no undo (an undo is CommitUndo).",
-        '- Asked what a git command would do ("what would git reset --hard HEAD~2 do", "is git push --force safe here"): GitGraph(graph, [], null, "git push --force") with that command exactly as they wrote it, and no buttons. The drawing shows what it would do; never run it, and never offer a button that does.',
+      ],
+    },
+    {
+      name: "Before you run it",
+      components: ["WhatIf"],
+      notes: [
+        '- Asked what a command would do before running it ("what would git push --force do", "is rm -rf dist safe", "if git reset --hard HEAD~2", "wat if docker system prune"): WhatIf("X", facts, graph, [copy]) with X exactly as they wrote it, facts = Query("what_if", {command: "X", cwd: last.cwd}, {items: []}), and graph = Query("git_graph", {repo: git.repo, n: 14}, {commits: []}) only when X is a git command and git is set (null otherwise).',
+        '- copy = Mutation("clipboard_copy", {text: facts.safe.run}); the one button: ActionButton("Copy the safe version", facts.safe.command, Action([@Run(copy)]), "primary", copy, null, "Copied"). WhatIf shows it only when there is a safer version. Never a button that runs X: the person runs it themselves.',
       ],
     },
     {

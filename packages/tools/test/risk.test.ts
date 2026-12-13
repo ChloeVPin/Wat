@@ -310,6 +310,7 @@ describe("safeVersion", () => {
   it("clean → dry run", () => {
     expect(safe("git clean -fd")).toBe("git clean -n -d");
     expect(safe("git clean -f -x --force")).toBe("git clean -n -x");
+    expect(safe("git clean -fdx")).toBe("git clean -n -d -x");
   });
   it("rm -rf → wat's trash, with the paths as typed; only when wat's command is known", () => {
     expect(safe("rm -rf node_modules 'my dir'", "'/opt/wat/cli/wat'")).toBe("'/opt/wat/cli/wat' trash -- node_modules 'my dir'");

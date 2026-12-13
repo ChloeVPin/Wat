@@ -70,6 +70,11 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
   Every command in a plan is a fixed shape with one checked word in it; the panel's page names a
   plan and a step, and the main process types that step's own command into the terminal, after the
   click, at a prompt.
+- **`wat if <command>` only reads.** The command goes into a fixed program as a quoted string, never
+  as code, and the screen's only button copies the safer version wat worked out. Nothing on it runs
+  the command, and nothing is fetched: a force push is read against what the clone last saw of the
+  remote, and the screen says so. A line the shell cut at `|`, `&&` or `;` is read whole from the
+  shell hook's copy of it; wat writes nothing into the pipe and exits 1 before an `&&`.
 - **The services strip names chips, not commands.** The strip along the bottom of wat's terminal is
   drawn by the terminal's page, which can send the main process a chip's id and one of five buttons.
   Restart types the command that tab's own log holds, after the click, only at a prompt and only for

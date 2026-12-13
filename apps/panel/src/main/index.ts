@@ -22,7 +22,7 @@ import { giveBackRoom, makeRoom } from "./room";
 import { clearNotice, nudgeRoute, watchTray } from "./nudge";
 import { commandPlan, installCommand } from "./command";
 import { GuardDesk, readGuardAsk } from "./guard";
-import { allRiskFacts, guardPlan, installGuard, runThisPlan, settingsFile, shellQuote, uninstallGuard, type GuardScope } from "@wat/tools/node";
+import { allRiskFacts, guardPlan, installGuard, repoRoot, runThisPlan, settingsFile, shellQuote, uninstallGuard, type GuardScope } from "@wat/tools/node";
 import { RunThisDesk } from "./runthis";
 import { saveShareCard, shareWhere, type ShareHost } from "./share";
 import { trustSystemCAs } from "./trust";
@@ -645,6 +645,20 @@ function fromPanel(e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): Surf
 
 // ── `wat run this` (runthis.ts): the plan is read and kept here; a click types one of its steps ──
 const runThisDesk = new RunThisDesk({ plan: (dir) => runThisPlan(dir), home: os.homedir(), quote: shellQuote });
+/** The folder a question was asked from, and its repo: `wat if <command>` reads the command there. */
+ipcMain.handle("wat:where", async (e) => {
+  const surface = fromPanel(e);
+  let cwd = "";
+  if (surface === "float") cwd = lastCliOf.float?.cwd ?? "";
+  else {
+    // the same choice as `wat run this`: the tab `wat if` was typed in a moment ago, else the tab in front
+    const typed = dockAsked && Date.now() - dockAsked.at < 5000 ? dockAsked : null;
+    const s = (typed && terminalSession(typed.session)) || shownSession();
+    cwd = (s && typed?.session === s.id && typed.cwd) || s?.log.cwd || "";
+  }
+  if (!cwd || !path.isAbsolute(cwd)) return null;
+  return { cwd, repo: await repoRoot(cwd).catch(() => null) };
+});
 ipcMain.handle("wat:runthis:plan", async (e) => {
   const surface = fromPanel(e);
   if (surface === "float") return runThisDesk.open(lastCliOf.float?.cwd ?? "", null);

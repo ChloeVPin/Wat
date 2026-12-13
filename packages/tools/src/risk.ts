@@ -787,7 +787,8 @@ function safeSegment(r: Risk, o: { wat?: string | null }, f: RiskFacts | null): 
     case "git-clean": {
       const at = words.findIndex((w) => w.value === "clean");
       if (at < 0) return null;
-      const out = words.map((w, i) => (i > at && !w.quoted && /^-[A-Za-z]+$/.test(w.value) ? w.raw.replace(/f/g, "") : w.raw)).filter((w) => w !== "-" && w !== "--force");
+      // (a cluster like -fdx comes apart into -d -x: the same flags, each one its own word)
+      const out = words.flatMap((w, i) => (i > at && !w.quoted && /^-[A-Za-z]+$/.test(w.value) ? [...w.value.slice(1).replace(/f/g, "")].map((c) => `-${c}`) : [w.raw])).filter((w) => w !== "--force");
       out.splice(at + 1, 0, "-n");
       return { command: out.join(" "), label: "Dry run first", why: "It lists what would be removed and removes nothing." };
     }

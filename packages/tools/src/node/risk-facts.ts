@@ -22,7 +22,8 @@ export function riskDir(cwd: string, dir: string | null, home = os.homedir()): s
   return path.resolve(cwd, d);
 }
 
-async function repoRoot(cwd: string): Promise<string | null> {
+/** The top folder of the git repo `cwd` is in; null outside one. */
+export async function repoRoot(cwd: string): Promise<string | null> {
   const r = await git(cwd, ["rev-parse", "--show-toplevel"]);
   return r.ok ? r.stdout.trim() || null : null;
 }

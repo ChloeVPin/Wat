@@ -64,6 +64,23 @@ describe("wat (ask)", () => {
     expect(body.context).toMatchObject({ historyId: null, cmd: null, exit: null, outputSource: "none" });
   });
 
+  it("wat if: the panel gets the whole command the shell cut, nothing goes into the pipe, && stops", async () => {
+    const r = await runCli(["if", "rm", "-rf", "dist"], { env: { ...env, WAT_PENDING_CMD: "wat if rm -rf dist && rm -rf build" } });
+    expect(r.code).toBe(1);
+    expect(r.stdout).toBe("");
+    expect(r.stderr).toContain("your shell cut this line at &&");
+    expect(r.stderr).toContain("Next time quote it: wat if 'rm -rf dist && rm -rf build'");
+    expect((asks()[0]!.body as { question: unknown }).question).toBe("if rm -rf dist && rm -rf build");
+  });
+
+  it("wat if, typed whole: an ordinary question, and nothing written into a pipe", async () => {
+    const r = await runCli(["if", "git", "push", "--force"], { env: { ...env, WAT_PENDING_CMD: "wat if git push --force" } });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe("");
+    expect(r.stderr).toBe("");
+    expect((asks()[0]!.body as { question: unknown }).question).toBe("if git push --force");
+  });
+
   it("warns when runtime.json is not 0600 but still works", async () => {
     app.writeRuntime(home, {}, 0o644);
     const r = await runCli(["hm"], { env });

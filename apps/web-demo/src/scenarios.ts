@@ -268,8 +268,8 @@ export const SCENARIOS: Scenario[] = [
       return { cwd: e.context.last.cwd, lines: [] };
     },
   })),
-  // (gallery only for now) the push story's repo, drawn: yours and origin's commits either side of the fork
-  ...(["graph", "graph-force"] as const).map((id) => ({
+  // (gallery only for now) the push story's repo, drawn: yours and origin's commits either side of the fork, and what a command would do to it
+  ...(["graph", "whatif-force", "whatif-pull"] as const).map((id) => ({
     id, chip: "", question: null, hidden: true,
     setup: (sim: Sim) => {
       sim.shapeApi("push");

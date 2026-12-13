@@ -233,18 +233,38 @@ g = GitGraph(graph, [fix])
 fix = ActionButton("Pull, then put your 2 on top", "git pull --rebase", Action([@Run(pull), @Run(graph)]), "primary", pull, "Pull the 3 new commits from origin/main and put your 2 on top? wat keeps a backup first.", "Caught up with origin")`,
   },
   {
-    id: "graph-force",
-    label: "wat what would git push --force do",
-    screen: "GitGraph",
+    id: "whatif-force",
+    label: "wat if git push --force",
+    screen: "WhatIf",
     context: {
       ...base,
-      question: "what would git push --force do",
+      question: "if git push --force",
       last: { historyId: null, cmd: null, exit: null, cwd: "/Users/sam/code/api", output: null, outputSource: "none", secondsAgo: null },
       project: null, git: { ...apiGit, ahead: 2, behind: 3, lastCommit: { subject: "Add webhook retries", pushed: false, secretFiles: [] } },
     },
-    lang: `root = Screen([g])
+    lang: `root = Screen([w])
+facts = Query("what_if", {command: "git push --force", cwd: "/Users/sam/code/api"}, {items: []})
 graph = Query("git_graph", {repo: "/Users/sam/code/api", n: 14}, {commits: []})
-g = GitGraph(graph, [], null, "git push --force")`,
+copy = Mutation("clipboard_copy", {text: facts.safe.run})
+w = WhatIf("git push --force", facts, graph, [c])
+c = ActionButton("Copy the safe version", facts.safe.command, Action([@Run(copy)]), "primary", copy, null, "Copied")`,
+  },
+  {
+    id: "whatif-pull",
+    label: "wat what would git pull --rebase do",
+    screen: "WhatIf",
+    context: {
+      ...base,
+      question: "what would git pull --rebase do",
+      last: { historyId: null, cmd: null, exit: null, cwd: "/Users/sam/code/api", output: null, outputSource: "none", secondsAgo: null },
+      project: null, git: { ...apiGit, ahead: 2, behind: 3, lastCommit: { subject: "Add webhook retries", pushed: false, secretFiles: [] } },
+    },
+    lang: `root = Screen([w])
+facts = Query("what_if", {command: "git pull --rebase", cwd: "/Users/sam/code/api"}, {items: []})
+graph = Query("git_graph", {repo: "/Users/sam/code/api", n: 14}, {commits: []})
+copy = Mutation("clipboard_copy", {text: facts.safe.run})
+w = WhatIf("git pull --rebase", facts, graph, [c])
+c = ActionButton("Copy the safe version", facts.safe.command, Action([@Run(copy)]), "primary", copy, null, "Copied")`,
   },
   {
     id: "gif",
