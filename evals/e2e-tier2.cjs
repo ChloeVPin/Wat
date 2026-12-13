@@ -627,6 +627,17 @@ module.exports = async function tier2(ctx) {
       check("share card: Settings has the row that chooses between Downloads and asking", /Ask where to save share cards/.test(rowText), rowText.replace(/\s+/g, " ").slice(-140));
       await sleep(400);
       await shot(dock, "settings-rows");
+      // A card left open is put away by the next thing asked: it never covers another screen.
+      await dock.keyboard.press("Escape").catch(() => {});
+      await dock.locator("[data-wat-share-open]").click().catch(() => {});
+      await dock.locator("[data-wat-share=ready]").waitFor({ timeout: 15000 }).catch(() => {});
+      const cardUp = await dock.locator("[data-wat-share]").count();
+      await h.term.evaluate(() => window.__watTerm.term.focus()).catch(() => {});
+      await h.term.keyboard.press("Control+c").catch(() => {});
+      await h.atPrompt();
+      await h.key("wat run this");
+      await dock.locator("[data-wat-runthis]").waitFor({ timeout: 15000 }).catch(() => {});
+      check("share card: a card left open gives way to the next screen asked for", cardUp === 1 && (await dock.locator("[data-wat-runthis]").count()) === 1 && (await dock.locator("[data-wat-share]").count()) === 0, `card ${cardUp}, then ${await dock.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 80)).catch(() => "")}`);
     } finally {
       holder.kill();
       await h.term.evaluate(() => window.__watTerm.term.focus()).catch(() => {});

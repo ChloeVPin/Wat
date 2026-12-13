@@ -852,7 +852,7 @@ export function PanelView(p: PanelProps) {
   // A share card's preview sits on top the same way; another screen arriving puts it away.
   const shared = useShare(p.share, p.session?.context?.home ?? "");
   const closeShare = shared.close;
-  const sharedFor = p.session?.id;
+  const sharedFor = `${p.session?.id ?? ""} ${p.top?.id ?? ""}`;
   useEffect(() => closeShare(), [sharedFor]); // eslint-disable-line react-hooks/exhaustive-deps
   const openShare = p.share ? shared.open : null;
   const top: TopScreen | null = guard.state

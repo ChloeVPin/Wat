@@ -124,7 +124,7 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
     console.log(`\n${results.length - failed}/${results.length} passed; screenshots in ${SHOTS}`);
     process.exit(code ?? (failed ? 1 : 0));
   };
-  setTimeout(() => (check("finished within 8 minutes", false), void done(1)), 8 * 60_000).unref();
+  setTimeout(() => (check("finished within 10 minutes", false), void done(1)), 10 * 60_000).unref();
 
   try {
     // ── The download, unpacked where a user would put it ──
@@ -532,6 +532,136 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
       await sleep(live ? 4000 : 1200);
       await term.screenshot({ path: path.join(SHOTS, "packaged-14-terminal-tabs.png") }).catch(() => {});
       await putAway();
+
+      // ── What came with 0.1.2, in the packaged app: what a tab has running, the steps to run a
+      //    project, a fix's share card, and the guard a coding agent's hook asks ──
+      const chips = () => term.evaluate(() => window.__watTerm.services()).catch(() => []);
+      const ranLine = async (line, ms = 15000) => until(async () => (await termData("watLastCommand")) === line && !(await termData("watRunning")), ms);
+      const sPort = await freePort();
+      const sLine = `${PYTHON} -m http.server ${sPort} --bind 127.0.0.1`;
+      await key(sLine);
+      const chip = await until(async () => (await chips()).find((c) => c.port === sPort && c.status === "up"), 20000, 200);
+      check("a server started in a tab shows in the strip under the terminal, with its port", !!chip && chip.name === "api" && chip.buttons.join() === "Open,Stop" && alive(chip.pid), JSON.stringify((await chips()).map((c) => c.text)));
+      await sleep(500);
+      await term.screenshot({ path: path.join(SHOTS, "packaged-20-services.png") }).catch(() => {});
+      await focusTerm();
+      await term.keyboard.press("Control+c");
+      const cleared = await until(async () => !(await chips()).some((c) => c.name === "api") && !(await termData("watRunning")), 10000, 200);
+      check("ended with Ctrl+C, it leaves the strip", !!cleared, JSON.stringify((await chips()).map((c) => c.text)));
+
+      // A share card: the port old-landing holds, the fix run from its screen, then the picture.
+      const downloads = path.join(HOME, "Downloads");
+      const landing = squatter;
+      try {
+        const had = (await termTabs())[1]?.ducks.length ?? 0;
+        await key(serve);
+        await ranLine(serve);
+        await until(async () => { const d = (await termTabs())[1]?.ducks ?? []; return d.length > had && d.every((x) => x.state === "ready"); }, MODEL_WAIT, 100);
+        await focusTerm();
+        await term.keyboard.press(KEYS.fix);
+        const dock = await dockOf();
+        const stopIt = dock.getByRole("button", { name: /Stop it/ }).first();
+        await stopIt.waitFor({ timeout: MODEL_WAIT }).catch(() => {});
+        await sleep(600);
+        await stopIt.click().catch(() => {});
+        const sure = dock.getByRole("button", { name: /^Stop old-landing\?/ });
+        await sure.waitFor({ timeout: 8000 }).catch(() => {});
+        await sleep(600);
+        await sure.click().catch(() => {});
+        const offer = dock.locator("[data-wat-share-open]");
+        await offer.waitFor({ timeout: MODEL_WAIT }).catch(() => {});
+        await until(() => landing.exitCode !== null || landing.signalCode !== null, 5000);
+        check("a fix that worked offers a share card", (await offer.count()) === 1 && landing.signalCode !== null, `old-landing ${landing.signalCode ?? "alive"}`);
+        await sleep(1200);
+        await offer.click().catch(() => {});
+        await dock.locator("[data-wat-share=ready]").waitFor({ timeout: 15000 }).catch(() => {});
+        const before = fs.existsSync(downloads) ? fs.readdirSync(downloads).length : 0;
+        await sleep(500);
+        await dock.screenshot({ path: path.join(SHOTS, "packaged-21-share-card.png") }).catch(() => {});
+        await dock.locator("[data-wat-share-save]").click().catch(() => {});
+        await dock.locator("[data-wat-share=saved]").waitFor({ timeout: 10000 }).catch(() => {});
+        const cards = fs.existsSync(downloads) ? fs.readdirSync(downloads).filter((f) => /^wat-card-\d{8}-\d{6}\.png$/.test(f)) : [];
+        const bytes = cards.length === 1 ? fs.readFileSync(path.join(downloads, cards[0])) : null;
+        // (a PNG says its size in its first chunk: width and height at bytes 16 and 20)
+        const size = bytes && bytes.subarray(1, 4).toString() === "PNG" ? { w: bytes.readUInt32BE(16), h: bytes.readUInt32BE(20) } : null;
+        check("the card is saved to Downloads as one PNG, 1200×630, with no home folder in its bytes", before === 0 && cards.length === 1 && size?.w === 1200 && size?.h === 630 && bytes.length > 20000 && !bytes.includes(HOME), JSON.stringify({ cards, size, bytes: bytes?.length }));
+        if (bytes) fs.copyFileSync(path.join(downloads, cards[0]), path.join(SHOTS, "packaged-21-share-card-file.png"));
+      } finally {
+        await putAway();
+        // The fix stopped old-landing and ran the command again, as its button said: the tab now
+        // serves port 3000. Ended there, and old-landing is put back for what comes after.
+        if (landing.signalCode !== null || landing.exitCode !== null) {
+          const reran = await until(async () => (await chips()).find((c) => c.name === "api" && c.port === 3000 && c.status === "up"), 10000, 200);
+          check("the fix's command ran again in the tab, and shows in the strip on the port it now holds", !!reran, JSON.stringify((await chips()).map((c) => c.text)));
+          await focusTerm();
+          await term.keyboard.press("Control+c");
+          await until(async () => !(await termData("watRunning")) && !(await portHeld()), 10000, 200);
+          squatter = spawn(PYTHON, ["-m", "http.server", "3000", "--bind", "127.0.0.1"], { stdio: "ignore", cwd: old });
+          await until(portHeld, 10000, 200);
+        }
+      }
+
+      if (appImage && noFuse) note("no FUSE here: `wat run this` and the agent guard need the packaged `wat`, checked only where the AppImage mounts");
+      else {
+        // The steps to run a project, read from its files; one of them typed into the tab by a click.
+        const KEY = ["sk", "live", "packagedRunThis0123456789abcdef"].join("_");
+        const shop = path.join(HOME, "code", "shop");
+        fs.mkdirSync(path.join(shop, "uploads"), { recursive: true });
+        fs.writeFileSync(path.join(shop, "Makefile"), ".PHONY: setup dev\n\nsetup:\n\t@echo set up\n\ndev:\n\t@echo dev\n");
+        fs.writeFileSync(path.join(shop, ".env.example"), `DATABASE_URL=postgres://user:${KEY}@localhost/shop\nSTRIPE_SECRET_KEY=${KEY}\n`);
+        for (const n of [1, 2]) fs.writeFileSync(path.join(shop, "uploads", `receipt-${n}.pdf`), "pdf".repeat(3000));
+        await key("cd ~/code/shop");
+        await ranLine("cd ~/code/shop");
+        await key("wat run this");
+        const dock = await dockOf();
+        await dock.locator("[data-wat-runthis]").waitFor({ timeout: 20000 }).catch(() => {});
+        await ranLine("wat run this");
+        const stepsOf = () => dock.evaluate(() => [...document.querySelectorAll("[data-wat-runthis-steps] > li")].map((li) => ({ kind: li.dataset.stepKind, state: li.dataset.step, current: li.getAttribute("aria-current") === "step" }))).catch(() => []);
+        const plan = await dock.evaluate(() => document.querySelector("[data-wat-runthis]")?.innerText ?? "").catch(() => "");
+        const steps = await stepsOf();
+        check("wat run this lists the steps from the folder's own files, and runs none of them", steps.map((s) => s.kind).join() === "env,setup,dev" && steps[0].current && /cp \.env\.example \.env/.test(plan) && /make setup/.test(plan) && !fs.existsSync(path.join(shop, ".env")), steps.length ? JSON.stringify(steps) : (await dockSays()).replace(/\s+/g, " ").slice(0, 300));
+        check("the env file is read for its names only: no value reaches the panel", /DATABASE_URL and STRIPE_SECRET_KEY/.test(plan) && !(await dock.evaluate(() => document.documentElement.outerHTML).catch(() => KEY)).includes(KEY), plan.replace(/\s+/g, " ").slice(0, 140));
+        await sleep(500);
+        await term.screenshot({ path: path.join(SHOTS, "packaged-22-run-this.png") }).catch(() => {});
+        await dock.locator("[data-wat-runthis-go]").click().catch(() => {});
+        const copied = await ranLine("cp .env.example .env");
+        const ticked = await until(async () => (await stepsOf()).find((s) => s.kind === "env" && s.state === "done"), 15000);
+        check("a click on a step types its command into the tab, where it runs and shows", !!copied && !!ticked && /cp \.env\.example \.env/.test(await termText()) && fs.existsSync(path.join(shop, ".env")), JSON.stringify(await stepsOf()));
+        await putAway();
+
+        // A coding agent's hook, as Claude Code runs it from some other terminal: the facts on the
+        // floating panel, and the answer the click gives it.
+        const hookIn = (command) => JSON.stringify({ session_id: "agent-1", transcript_path: "/dev/null", cwd: shop, permission_mode: "default", hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, tool_use_id: "toolu_1" });
+        const hook = (command, env = tmuxEnv) => {
+          const p = spawn(path.join(HOME, ".local/bin/wat"), ["guard", "hook", "claude"], { env, cwd: shop, stdio: ["pipe", "pipe", "pipe"] });
+          let out = "";
+          p.stdout.on("data", (d) => (out += d));
+          p.stdin.end(command === null ? "" : hookIn(command));
+          return new Promise((res) => p.on("close", (code) => { let d = null; try { d = JSON.parse(out).hookSpecificOutput; } catch {} res({ code, out, d }); }));
+        };
+        const quiet = await hook("ls -la && make setup");
+        check("the agent guard's hook says nothing about a command that isn't risky", quiet.code === 0 && quiet.out === "", JSON.stringify(quiet));
+        const asking = hook(`STRIPE_SECRET_KEY=${KEY} rm -rf uploads`);
+        const float = await findPage(first.browser, "float");
+        await float?.locator("[data-wat-guard=asking]").waitFor({ timeout: 15000 }).catch(() => {});
+        const facts = (await float?.evaluate(() => document.querySelector("[data-wat-guard]")?.innerText ?? "").catch(() => "")) ?? "";
+        check("a risky command from an agent's hook is shown first, with what it would do read from this machine", /wants to run this/.test(facts) && /uploads[\s\S]*2 files/.test(facts) && /Deny/.test(facts) && !facts.includes(KEY), facts.replace(/\s+/g, " ").slice(0, 200));
+        await sleep(600);
+        await float?.screenshot({ path: path.join(SHOTS, "packaged-23-guard.png") }).catch(() => {});
+        await float?.locator("[data-wat-guard-deny]").click().catch(() => {});
+        const denied = await Promise.race([asking, sleep(15000).then(() => ({ code: null, out: "(no answer in 15 s)", d: null }))]);
+        check("Deny answers the hook with deny and a reason, and nothing was deleted", denied.code === 0 && denied.d?.hookEventName === "PreToolUse" && denied.d.permissionDecision === "deny" && /^The user denied this in wat/.test(denied.d.permissionDecisionReason) && fs.existsSync(path.join(shop, "uploads", "receipt-1.pdf")), denied.out.slice(0, 260));
+        await float?.keyboard.press("Escape").catch(() => {});
+        // With no wat to ask (a home with no runtime.json), the hook hands the question back at once.
+        const nowhere = path.join(tmp, "no-wat-home");
+        fs.mkdirSync(nowhere, { recursive: true });
+        const t0 = Date.now();
+        const alone = await hook("rm -rf uploads", { ...tmuxEnv, WAT_HOME: nowhere, WAT_APP: "" });
+        check("with wat not running the hook answers ask, at once, and starts nothing", alone.code === 0 && alone.d?.permissionDecision === "ask" && Date.now() - t0 < 8000, `${alone.d?.permissionDecision}: ${alone.d?.permissionDecisionReason} (${Date.now() - t0} ms)`);
+        // (back where the tab was, for the tabs wat reopens)
+        await key("cd ~/code/api");
+        await until(async () => (await termTabs())[1]?.title === "api", 8000);
+      }
     }
     console.log(`\ntimings: bridge up ${first.bridgeMs} ms, settings drawn ${settingsMs} ms after launch; wat → panel ${cliMs} ms; "Port 3000" ${firstMs} ms, holder named ${screenMs} ms\n`);
 

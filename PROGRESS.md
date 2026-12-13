@@ -1,5 +1,27 @@
 # Progress
 
+## Dec 13, 2026: 0.1.2, the four new features checked in the packaged app
+
+- `apps/panel/scripts/packaged-e2e.cjs` now covers them in the unpacked tar.gz, with no Node on the
+  PATH: a server started in a tab shows as a chip with its port and leaves on Ctrl+C; the port fix
+  run from its screen offers a share card, and the click saves one 1200×630 PNG to the scratch
+  home's Downloads with no home folder in its bytes; `wat run this` in a folder with a Makefile and
+  `.env.example` lists env, setup and dev, shows no value from the env file, and a click types
+  `cp .env.example .env` into the tab; the packaged `wat guard hook claude` stays quiet for a safe
+  command, shows `rm -rf uploads` on the floating panel with what it would delete, answers deny
+  with a reason on Deny, and answers ask at once when no wat is running.
+- **Found by it, fixed:** a share card left open (saved, panel put away) stayed on top of the next
+  screen asked for, so `wat run this` showed the old card. The card is now put away when the
+  host shows a screen of its own (`PanelView`), and `evals/e2e-tier2.cjs` checks it.
+- Measured here (Linux, root, xvfb): `pnpm check` 10 of 12 steps pass; the two that fail are the
+  known five root-only cases (4 in `packages/tools/test/files.test.ts`, which need a folder root
+  cannot be locked out of, and the e2e's `trash_list` for the same reason). Tools 569 passed, 4
+  failed, 1 skipped; visual 356/356; flows 165/165 (1046 checks); e2e 139/140; the tier-2 part
+  alone 64/64. `pnpm package`, then the packaged check on the tar.gz: 46/46 (the cold start is
+  skipped as root, as before).
+- Not run here: the packaged check on macOS and on the AppImage with FUSE; without FUSE the
+  AppImage skips `wat run this` and the guard, which need the packaged `wat`.
+
 ## Dec 12, 2026: 0.1.2, share cards
 
 A hand-drawn PNG of a fix, to keep or send.
