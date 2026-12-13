@@ -1,5 +1,13 @@
 # Progress
 
+## Dec 13, 2026: v0.1.2 released
+
+- Tagged `v0.1.2` at 2fdeb70 and published by `release.yml` after both packages passed their
+  checks: Mac dmg and zip for arm64 and x64, Linux AppImage, deb and tar.gz, plus `SHA256SUMS.txt`.
+  CI on the same commit: pnpm check, macOS (typecheck, unit tests, real app) and hosted demo all green.
+- The landing page's `RELEASE_0_1_2` is on: it says v0.1.2, the download links go to the v0.1.2
+  release, and "New in 0.1.2" sits above "How it works".
+
 ## Dec 13, 2026: what macOS CI found, and two polish fixes
 
 - **Share cards on macOS CI** were saved, but to the runner's real `~/Downloads`: macOS answers
