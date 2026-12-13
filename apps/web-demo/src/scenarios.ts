@@ -268,6 +268,14 @@ export const SCENARIOS: Scenario[] = [
       return { cwd: e.context.last.cwd, lines: [] };
     },
   })),
+  // (gallery only for now) the push story's repo, drawn: yours and origin's commits either side of the fork
+  ...(["graph", "graph-force"] as const).map((id) => ({
+    id, chip: "", question: null, hidden: true,
+    setup: (sim: Sim) => {
+      sim.shapeApi("push");
+      return { cwd: `${sim.CODE}/api`, lines: [] };
+    },
+  })),
   failure("push-rejected", "git push was rejected", "git push", PUSH_OUT),
   failure("docker", "Docker isn't running", "docker compose up -d", DOCKER_OUT),
   failure("missing-module", "Cannot find module", "node scripts/seed.js", SEED_OUT),

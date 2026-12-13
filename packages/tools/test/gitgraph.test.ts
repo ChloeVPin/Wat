@@ -155,7 +155,7 @@ describe("simulate", () => {
     const p = previewCommand(diverged(), "git branch rae-keep origin/main && git push --force-with-lease")!;
     expect(p.fates).toEqual({});
     expect(p.after.refs).toContainEqual(R("rae-keep", "branch", R2));
-    expect(p.summary).toEqual(["2 commits of yours would go up to origin/main.", "Rae's 2 commits only on origin/main would stay on a branch here, rae-keep."]);
+    expect(p.summary).toEqual(["2 commits of yours would go up to origin/main.", "Rae's 2 commits would leave origin/main and stay here, on a new branch rae-keep."]);
     expect(previewCommand(diverged(), "git branch main origin/main && git push -f")!.refused).toBe(true);
   });
 

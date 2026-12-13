@@ -421,7 +421,7 @@ export function simulate(g: Graph, op: GitOp): Preview {
       const p = finish(next, [
         going.length ? `${n(going.length, "commit")}${going.every((c) => c.mine) ? " of yours" : ""} would go up to ${name}.` : there ? `${name} would be moved to this branch's commit.` : `${name} would be made, at this branch's commit.`,
         !there ? `This clone has no record of ${name}, so wat can't see what is there now.` : null,
-        saved.length ? `${whoseWhat(saved)} only on ${name} would stay on a branch here, ${op.keep!.name}.` : null,
+        saved.length ? `${whoseWhat(saved)} would leave ${name} and stay here, on a new branch ${op.keep!.name}.` : null,
         op.force === "lease" && only.length > saved.length ? `--force-with-lease only stops the push if ${name} changed after your last fetch. Your clone has already fetched ${only.length - saved.length === 1 ? "that commit" : "those commits"}, so the lease would let it through.` : null,
       ]);
       const gone = only.filter((c) => !kept.has(c.sha));

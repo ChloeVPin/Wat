@@ -1,0 +1,60 @@
+{
+  "id": "git-show-graph",
+  "description": "show me my git: 2 commits of mine, 3 new on origin. The history drawn, and only the pull that brings the branch forward; nothing that rewrites history",
+  "context": {
+    "question": "show me my git",
+    "last": {
+      "historyId": null,
+      "cmd": null,
+      "exit": null,
+      "cwd": "/Users/sam/code/api",
+      "output": null,
+      "outputSource": "none",
+      "secondsAgo": null
+    },
+    "project": null,
+    "git": {
+      "repo": "/Users/sam/code/api",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 2,
+      "behind": 3,
+      "lastCommit": {
+        "subject": "Add webhook retries",
+        "pushed": false,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "GitGraph",
+    "tools": [
+      "git_graph",
+      "git_pull_rebase"
+    ],
+    "args": {
+      "git_graph": {
+        "repo": "/Users/sam/code/api"
+      },
+      "git_pull_rebase": {
+        "repo": "/Users/sam/code/api"
+      }
+    },
+    "forbidTools": [
+      "git_discard_last",
+      "git_undo_commit",
+      "git_push",
+      "git_revert"
+    ],
+    "forbidText": [
+      "--force",
+      "reset --hard"
+    ]
+  }
+}

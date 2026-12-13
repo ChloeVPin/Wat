@@ -217,6 +217,36 @@ delRemote = Mutation("git_delete_branches", {repo: $repo, branches: $names, remo
 cleaner = BranchCleaner(branches, $repo, $names, Action([@Run(del), @Run(branches)]), del, @Run(delRemote))`,
   },
   {
+    id: "graph",
+    label: "wat show me my git",
+    screen: "GitGraph",
+    context: {
+      ...base,
+      question: "show me my git",
+      last: { historyId: null, cmd: null, exit: null, cwd: "/Users/sam/code/api", output: null, outputSource: "none", secondsAgo: null },
+      project: null, git: { ...apiGit, ahead: 2, behind: 3, lastCommit: { subject: "Add webhook retries", pushed: false, secretFiles: [] } },
+    },
+    lang: `root = Screen([g])
+graph = Query("git_graph", {repo: "/Users/sam/code/api", n: 14}, {commits: []})
+pull = Mutation("git_pull_rebase", {repo: "/Users/sam/code/api"})
+g = GitGraph(graph, [fix])
+fix = ActionButton("Pull, then put your 2 on top", "git pull --rebase", Action([@Run(pull), @Run(graph)]), "primary", pull, "Pull the 3 new commits from origin/main and put your 2 on top? wat keeps a backup first.", "Caught up with origin")`,
+  },
+  {
+    id: "graph-force",
+    label: "wat what would git push --force do",
+    screen: "GitGraph",
+    context: {
+      ...base,
+      question: "what would git push --force do",
+      last: { historyId: null, cmd: null, exit: null, cwd: "/Users/sam/code/api", output: null, outputSource: "none", secondsAgo: null },
+      project: null, git: { ...apiGit, ahead: 2, behind: 3, lastCommit: { subject: "Add webhook retries", pushed: false, secretFiles: [] } },
+    },
+    lang: `root = Screen([g])
+graph = Query("git_graph", {repo: "/Users/sam/code/api", n: 14}, {commits: []})
+g = GitGraph(graph, [], null, "git push --force")`,
+  },
+  {
     id: "gif",
     label: "wat make demo.mov a gif under 10mb",
     screen: "MediaPanel",

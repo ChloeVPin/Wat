@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useIsStreaming, useRendererQuery, useTriggerAction } from "@openuidev/react-lang";
 import { cn } from "cn";
 import { InkBox, InkSkeleton, ReturnKey, Scribble, Tick, INK, OK, RED } from "../ink/ink";
@@ -7,6 +7,8 @@ import { projectHue } from "@wat/tools/format";
 import { asksFirst, isMutation } from "@wat/tools/specs";
 import type { MutationState } from "../util";
 import { keyboardInUse, pressedByKey, useKeyboardInUse } from "../host/keys";
+import type { GitOp } from "@wat/tools/gitgraph";
+import { GitPreview, gitOpOfButton } from "./gitPreview";
 
 export type Kind = "primary" | "secondary" | "danger";
 
@@ -658,6 +660,8 @@ export type RunButtonProps = {
    *  command as it reads now: frozen at click time, so it keeps saying what actually ran. When
    *  given, the command is on screen already, so it isn't repeated in the panel's status line. */
   under?: (command: string) => ReactNode;
+  /** What it does to the repo, when a graph is drawn above it (else worked out from its tools and command). */
+  gitOp?: GitOp | null;
 };
 
 /**
@@ -699,12 +703,22 @@ export function RunButton(p: RunButtonProps) {
   }, [status, phase, partial]);
 
   const report = useContext(RunOutcome);
+  // Under a drawn graph, pointing at a git button draws what it would do; pressing it keeps that
+  // drawn until git's own answer is read.
+  const gitSink = useContext(GitPreview);
+  const gitFrom = useId();
+  const gitAsk = useMemo(() => {
+    if (!gitSink) return null;
+    const op = p.gitOp !== undefined ? p.gitOp : gitOpOfButton(stepTools(p.action, judge?.tool), p.command);
+    return op ? { op, label: p.label } : null;
+  }, [gitSink, p.gitOp, p.action, p.command, p.label, judge]);
   const [note, setNote] = useState("");
   // What is left of it, offered as its own button: the failed step and the ones after it.
   const [rest, setRest] = useState<Rest | null>(null);
   const as = p.reportAs ?? p.label;
   const run = async () => {
     ran.current = p.command;
+    if (gitAsk) gitSink?.press(gitAsk, gitFrom);
     setPhase("running");
     setLocalError("");
     setNote("");
@@ -747,6 +761,7 @@ export function RunButton(p: RunButtonProps) {
       const reads = runSteps(p.action).filter((s) => s.refType !== "mutation");
       if (changed && reads.length) void Promise.resolve(trigger(p.label, undefined, { steps: reads } as never)).catch(() => {});
       setLocalError(failure.message);
+      if (!changed) gitSink?.fail(gitFrom);
       setPhase("error");
       report?.({ label: as, phase: "error", note: failure.message, changed: changed || !!p.reportAs });
       setMood("worried");
@@ -802,7 +817,11 @@ export function RunButton(p: RunButtonProps) {
   // The equivalent shell command is shown in the panel's status line while the button is
   // hovered or focused, the way a browser shows where a link goes.
   const command = (phase === "running" || done ? ran.current : undefined) ?? p.command;
-  const tell = (on: boolean) => !p.under && window.dispatchEvent(new CustomEvent("wat:command", { detail: on ? command : "" }));
+  const tell = (on: boolean) => {
+    // (only while it can still be pressed: a done button has nothing left to show)
+    if (gitSink && gitAsk) gitSink.hover(on && (phase === "idle" || phase === "confirm") ? gitAsk : null, gitFrom);
+    if (!p.under) window.dispatchEvent(new CustomEvent("wat:command", { detail: on ? command : "" }));
+  };
   // Focus only tells while the keyboard is driving: a screen putting focus on its yellow button
   // for you is not you pointing at it.
   const onFocus = () => keyboardInUse() && tell(true);
@@ -822,6 +841,8 @@ export function RunButton(p: RunButtonProps) {
   }, [offered]);
   // A button that goes away while hovered must not leave its command in the status line.
   useEffect(() => () => void window.dispatchEvent(new CustomEvent("wat:command", { detail: "" })), []);
+  // nor its preview in the drawing
+  useEffect(() => () => gitSink?.hover(null, gitFrom), [gitSink, gitFrom]);
 
   return (
     <div ref={box} className={cn("flex flex-col gap-1.5", small && "items-end")} data-phase={failed ? "error" : phase} onMouseEnter={() => tell(true)} onMouseLeave={() => tell(false)} onFocus={(e) => !restRef.current?.contains(e.target) && onFocus()} onBlur={(e) => !restRef.current?.contains(e.target) && tell(false)}>

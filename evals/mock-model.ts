@@ -41,6 +41,10 @@ export function answer(ctx: WatContext): string {
   const sizePath = rawPath?.startsWith("~/") ? ctx.home + rawPath.slice(1) : rawPath === "~" ? ctx.home : rawPath;
   if (sizePath && /how big|what(?:'s| is)\s+(?:the\s+)?size|taking space|space in/.test(q)) return ex("folder-size").replaceAll("/Users/sam/Downloads", sizePath);
   if (/disk|space|eating/.test(q)) return ex("disk");
+  // A git command they ask about: the drawing shows what it would do.
+  const asked = /\b(git\s+[^?"'`]+?)\s*(?:\bdo\b|\bsafe\b|\?|$)/.exec(ctx.question ?? "")?.[1];
+  if (asked && /what would|what does|is .* safe|what happens/.test(q)) return ex("graph-force").replaceAll("/Users/sam/code/api", repo).replace('"git push --force"', lit(asked.trim()));
+  if (/\bmy git\b|draw|graph|where am i|am i behind|history/.test(q)) return ex("graph").replaceAll("/Users/sam/code/api", repo);
   if (/branch/.test(q)) return ex("branches");
   // The field guide: the cover, or the page of the tool the question names.
   if (/field guide|what have i learned|what did i learn/.test(q)) {

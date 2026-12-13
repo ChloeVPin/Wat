@@ -8,22 +8,23 @@ import { FolderFindPanel, FolderSizePanel, TrashPanel } from "./components/Files
 import { Choice, Chooser, Home } from "./components/Home";
 import { Standup } from "./components/Standup";
 import { BranchCleaner } from "./components/BranchCleaner";
+import { GitGraph } from "./components/GitGraph";
 import { PortMap } from "./components/PortMap";
 import { MediaPanel } from "./components/MediaPanel";
 import { makeScreen } from "./components/Screen";
 import { FieldGuide } from "./components/FieldGuide";
 import { Plan, PlanStep } from "./components/Plan";
 
-export const SCREENS = ["FixCard", "Plan", "CommitUndo", "DiskMap", "TrashPanel", "FolderFindPanel", "FolderSizePanel", "Home", "Standup", "BranchCleaner", "MediaPanel", "PortMap", "FieldGuide", "Chooser"] as const;
+export const SCREENS = ["FixCard", "Plan", "CommitUndo", "DiskMap", "TrashPanel", "FolderFindPanel", "FolderSizePanel", "Home", "Standup", "BranchCleaner", "GitGraph", "MediaPanel", "PortMap", "FieldGuide", "Chooser"] as const;
 export type ScreenName = (typeof SCREENS)[number];
 
 const Screen = makeScreen(
-  z.union([FixCard.ref, Plan.ref, CommitUndo.ref, DiskMap.ref, TrashPanel.ref, FolderFindPanel.ref, FolderSizePanel.ref, Home.ref, Standup.ref, BranchCleaner.ref, MediaPanel.ref, PortMap.ref, FieldGuide.ref, Chooser.ref]),
+  z.union([FixCard.ref, Plan.ref, CommitUndo.ref, DiskMap.ref, TrashPanel.ref, FolderFindPanel.ref, FolderSizePanel.ref, Home.ref, Standup.ref, BranchCleaner.ref, GitGraph.ref, MediaPanel.ref, PortMap.ref, FieldGuide.ref, Chooser.ref]),
 );
 
 export const watLibrary = createLibrary({
   root: "Screen",
-  components: [Screen, FixCard, PortOwner, Fact, Notice, ActionButton, Plan, PlanStep, CommitUndo, UndoOption, DiskMap, TrashPanel, FolderFindPanel, FolderSizePanel, Home, Standup, BranchCleaner, MediaPanel, PortMap, FieldGuide, Chooser, Choice],
+  components: [Screen, FixCard, PortOwner, Fact, Notice, ActionButton, Plan, PlanStep, CommitUndo, UndoOption, DiskMap, TrashPanel, FolderFindPanel, FolderSizePanel, Home, Standup, BranchCleaner, GitGraph, MediaPanel, PortMap, FieldGuide, Chooser, Choice],
   componentGroups: [
     { name: "Root", components: ["Screen"], notes: ["- root = Screen([x]) where x is exactly ONE of the screens below. Write this line first."] },
     {
@@ -54,13 +55,16 @@ export const watLibrary = createLibrary({
     },
     {
       name: "Git",
-      components: ["CommitUndo", "UndoOption", "BranchCleaner"],
+      components: ["CommitUndo", "UndoOption", "BranchCleaner", "GitGraph"],
       notes: [
         "- CommitUndo derives its headline, file list, pushed badge and secret warning from the git_log result. Do not restate them.",
         "- Not pushed: offer keep-staged first (recommended), then keep-unstaged, then message-only. Pushed (context.git.lastCommit.pushed): offer revert (recommended) and nothing that rewrites the commit: no git_undo_commit in any mode, amend-message included, and no git_discard_last.",
         "- Secret files (context.git.lastCommit.secretFiles not empty), not pushed: nothing has left this machine, so there is nothing to rotate; CommitUndo already says so. Never write rotate, leaked or exposed anywhere on the screen. The recommended option also untracks and ignores them: Action([@Run(undo), @Run(untrack), @Run(ignore), @Run(log)]).",
         "- Secret files, pushed: the keys have left this machine, and CommitUndo already tells them to rotate the keys. Never say they are safe or that rotating can wait. Never offer revert or reset for it: reverting a commit that added a file deletes that file from the user's disk, and rewriting history cannot unleak a key. Recommended: untrack and ignore only, keeping the files on disk: Action([@Run(untrack), @Run(ignore), @Run(log)]).",
         "- BranchCleaner's arguments, in order: branches, $repo, $selected, the delete Action, the delete Mutation itself (never an Action), then the optional remote step: BranchCleaner(branches, $repo, $names, Action([@Run(del), @Run(branches)]), del, Action([@Run(delRemote)])). The screen offers the remote step only for branches origin has merged too, and asks first.",
+        '- "show my git", "draw my branches", "where am I", "am I behind": GitGraph(graph, [actions]) with graph = Query("git_graph", {repo: git.repo, n: 14}, {commits: []}). The screen draws the history and says where the branch stands: never restate it.',
+        "- GitGraph's buttons, at most two, only what moves the branch forward: behind with nothing uncommitted: git_pull_rebase {repo} (primary), command \"git pull --rebase\", confirm naming what comes in and that wat keeps a backup; ahead and not behind: git_push {repo, commits: git.ahead}, command \"git push\", confirm naming the count and the upstream. Each Action ends with @Run(graph), so the drawing settles into git's answer. Nothing that rewrites history: no reset, no force push, no undo (an undo is CommitUndo).",
+        '- Asked what a git command would do ("what would git reset --hard HEAD~2 do", "is git push --force safe here"): GitGraph(graph, [], null, "git push --force") with that command exactly as they wrote it, and no buttons. The drawing shows what it would do; never run it, and never offer a button that does.',
       ],
     },
     {
