@@ -1,5 +1,19 @@
 # Progress
 
+## Dec 14, 2026: the 0.1.3 film on the landing page, behind the switch
+
+- The landing page's hero plays the 0.1.3 film (`public/launch/wat-0.1.3.mp4`, 88 s, 1080p, with
+  `poster-0.1.3.jpg`) when `SHOW_0_1_3` is on: after the flip, or with `?next` before it. Until then
+  it is the launch film, as before. The film is wat's own screens at this commit's parent, driven
+  frame by frame; its music is Mixkit's "House Vibes" (Mixkit free license, no credit needed).
+- A receipt quoted the "how?" link under a button as part of what the button says ("Stop it and
+  rerun $ kill 48211 && npm run dev how?"). It now leaves out wat's own controls inside the part;
+  the How wat knows flow checks the quote.
+- Measured here (full `pnpm check`, as root under xvfb): typecheck 5/5, gate 78/78, visual
+  414/414, flows 187/187 (1271 checks), e2e 150/151. The misses are this machine's: the 4
+  chmod-000 tool tests and the unreadable-Trash e2e check (root reads them anyway), and the fish
+  hook's 5 ms budget while a render held every CPU.
+
 ## Dec 13, 2026: 0.1.3 in the web demo, behind its release switch
 
 - `apps/web-demo/src/landing/release.ts` has `RELEASE_0_1_3`, off. While it is off the landing page

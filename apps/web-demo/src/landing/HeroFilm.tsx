@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { SHOW_0_1_3 } from "./release";
 
-const FILM = "/launch/wat-launch.mp4";
-const POSTER = "/launch/poster.jpg";
+/** 0.1.3's film once v0.1.3 is out (or previewed with ?next); the launch film before then. */
+const FILM = SHOW_0_1_3 ? "/launch/wat-0.1.3.mp4" : "/launch/wat-launch.mp4";
+const POSTER = SHOW_0_1_3 ? "/launch/poster-0.1.3.jpg" : "/launch/poster.jpg";
+const FILM_LABEL = SHOW_0_1_3
+  ? "The wat 0.1.3 film: wat if shows what a command would do before you run it, and each screen shows how wat knows."
+  : "The wat launch film: a broken terminal, one hand-drawn screen, and buttons that fix it.";
 
 /**
  * The launch film in a macOS window. Only the poster comes with the page: the
@@ -110,7 +115,7 @@ export function HeroFilm() {
             loop
             playsInline
             preload="none"
-            aria-label="The wat launch film: a broken terminal, one hand-drawn screen, and buttons that fix it."
+            aria-label={FILM_LABEL}
           />
           <button
             type="button"

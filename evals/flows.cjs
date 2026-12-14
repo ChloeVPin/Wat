@@ -2534,9 +2534,16 @@ flow("demo: 0.1.3's chips and landing section show only with ?next until it is r
     await g.page.goto(`${origin}/landing.html`);
     await g.page.waitForSelector("#how");
     t.eq(await g.page.locator("#new-0-1-3").count(), 0, "the landing page has no 0.1.3 section yet");
+    t.eq(await g.page.locator("video.hero-video").getAttribute("src"), "/launch/wat-launch.mp4", "its film is the launch film");
     await g.page.goto(`${origin}/landing.html?next`);
     await g.page.waitForSelector("#how");
     t.eq(await g.page.locator("#new-0-1-3 li").count(), 5, "with ?next it lists 0.1.3's five");
+    t.eq(await g.page.locator("video.hero-video").evaluate((v) => [v.getAttribute("src"), v.getAttribute("poster")]), ["/launch/wat-0.1.3.mp4", "/launch/poster-0.1.3.jpg"], "and plays the 0.1.3 film");
+    // The page server answers a missing file with the demo's page, so look at what came back.
+    const film = await (await g.page.request.get(`${origin}/launch/wat-0.1.3.mp4`)).body();
+    t.ok(film.subarray(4, 8).toString() === "ftyp" && film.length > 1e6, `the site serves the film (${film.length} bytes)`);
+    const poster = await (await g.page.request.get(`${origin}/launch/poster-0.1.3.jpg`)).body();
+    t.ok(poster[0] === 0xff && poster[1] === 0xd8, `and its poster (${poster.length} bytes)`);
     t.ok(/releases\/tag\/v0\.1\.2$/.test(await g.page.locator(".download-section a").first().getAttribute("href")), "and still downloads v0.1.2: a preview never links to a release that isn't out");
     t.ok(/v0\.1\.2/.test(await g.page.locator(".footer-copyright").innerText()), "the version is still v0.1.2");
     t.eq(await g.page.getByRole("link", { name: "Try it in your browser" }).getAttribute("href"), "/demo?next", "its demo link keeps the preview");
