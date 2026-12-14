@@ -1,5 +1,16 @@
 # Progress
 
+## Dec 14, 2026: v0.1.3 released
+
+- `release.yml` was run by hand with the tag `v0.1.3` (from a cloud session a tag push is refused, as it
+  was for v0.1.2). It built 3ae302b, checked both packages and published the release with the tag on
+  that commit: Mac dmg and zip for arm64 and x64, Linux AppImage, deb and tar.gz, plus `SHA256SUMS.txt`,
+  whose sums match GitHub's digest of each file. CI on the same commit: pnpm check, macOS (typecheck,
+  unit tests, real app) and hosted demo all green.
+- `RELEASE_0_1_3` is on: the landing page says v0.1.3, its downloads go to the v0.1.3 release, "New in
+  0.1.3" shows and the hero plays the 0.1.3 film; the demo's first row of chips is 0.1.3's. The 22 demo
+  page baselines are taken with it on, and the release-switch flow checks the released page.
+
 ## Dec 14, 2026: the 0.1.3 film on the landing page, behind the switch
 
 - The landing page's hero plays the 0.1.3 film (`public/launch/wat-0.1.3.mp4`, 88 s, 1080p, with

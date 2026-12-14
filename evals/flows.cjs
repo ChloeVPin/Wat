@@ -2280,7 +2280,7 @@ const chips = (page) => page.locator(".demo-services .chip").evaluateAll((els) =
 const tabsNow = (page) => page.locator(".demo-tab").evaluateAll((els) => els.map((e) => ({ name: e.querySelector(".name").textContent, state: e.dataset.state, front: e.querySelector("[role=tab]").getAttribute("aria-selected") === "true" })));
 const errorsShown = async (page) => ((await termText(page)).match(/EADDRINUSE: address already in use/g) ?? []).length;
 const tryIt = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.2" }).getByRole("button", { name }).click();
-// 0.1.3's chips: shown with ?next until RELEASE_0_1_3 (apps/web-demo/src/landing/release.ts) is on
+// 0.1.3's chips: RELEASE_0_1_3 is on (apps/web-demo/src/landing/release.ts); ?next, the preview before it was, still shows them
 const onNext = (g, fn, size) => onDemo(g, fn, size, "?next&recorded&theme=light");
 const tryNew = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.3" }).getByRole("button", { name }).click();
 const settled = (page, re, ms = 6000) => page.waitForFunction((src) => new RegExp(src).test(document.getElementById("demo-term-body").innerText), re.source, { timeout: ms }).then(() => true, () => false);
@@ -2517,14 +2517,10 @@ flow("demo: on a phone the terminal is on top and the panel is a sheet under it;
   }, { width: 390, height: 844 });
 });
 
-flow("demo: 0.1.3's chips and landing section show only with ?next until it is released, and change nothing else", [], async (t, g) => {
+flow("demo: 0.1.3 is out: its chips come first, and the landing page lists it, plays its film and downloads v0.1.3", [], async (t, g) => {
   await onDemo(g, async (page) => {
-    t.eq(await page.getByRole("navigation", { name: "New in wat 0.1.3" }).count(), 0, "no 0.1.3 row without ?next");
-    t.ok(/^New in 0\.1\.2/.test(await page.locator(".demo-hint").innerText()), "the hint is 0.1.2's");
-  });
-  await onNext(g, async (page) => {
     const rows = await page.locator("nav.demo-chips").evaluateAll((ns) => ns.map((n) => n.getAttribute("aria-label")));
-    t.eq(rows, ["New in wat 0.1.3", "New in wat 0.1.2", "Bad moments to try"], "with ?next, 0.1.3's row comes first and the others stay");
+    t.eq(rows, ["New in wat 0.1.3", "New in wat 0.1.2", "Bad moments to try"], "0.1.3's row comes first and the others stay");
     t.eq(await page.getByRole("navigation", { name: "New in wat 0.1.3" }).getByRole("button").allInnerTexts(), ["Draw my git", "wat if git push --force", "Codex resets your work", "How wat knows", "A screen that updates itself"], "five chips");
     t.ok(/^New in 0\.1\.3/.test(await page.locator(".demo-hint").innerText()), "the hint is 0.1.3's");
   });
@@ -2533,20 +2529,16 @@ flow("demo: 0.1.3's chips and landing section show only with ?next until it is r
     const origin = new URL(back).origin;
     await g.page.goto(`${origin}/landing.html`);
     await g.page.waitForSelector("#how");
-    t.eq(await g.page.locator("#new-0-1-3").count(), 0, "the landing page has no 0.1.3 section yet");
-    t.eq(await g.page.locator("video.hero-video").getAttribute("src"), "/launch/wat-launch.mp4", "its film is the launch film");
-    await g.page.goto(`${origin}/landing.html?next`);
-    await g.page.waitForSelector("#how");
-    t.eq(await g.page.locator("#new-0-1-3 li").count(), 5, "with ?next it lists 0.1.3's five");
-    t.eq(await g.page.locator("video.hero-video").evaluate((v) => [v.getAttribute("src"), v.getAttribute("poster")]), ["/launch/wat-0.1.3.mp4", "/launch/poster-0.1.3.jpg"], "and plays the 0.1.3 film");
+    t.eq(await g.page.locator("#new-0-1-3 li").count(), 5, "the landing page lists 0.1.3's five");
+    t.ok(/releases\/tag\/v0\.1\.3$/.test(await g.page.locator(".download-section a").first().getAttribute("href")), "its downloads point at the v0.1.3 release");
+    t.ok(/v0\.1\.3/.test(await g.page.locator(".footer-copyright").innerText()), "the version is v0.1.3");
+    t.eq(await g.page.getByRole("link", { name: "Try it in your browser" }).getAttribute("href"), "/demo", "its demo link needs no ?next");
+    t.eq(await g.page.locator("video.hero-video").evaluate((v) => [v.getAttribute("src"), v.getAttribute("poster")]), ["/launch/wat-0.1.3.mp4", "/launch/poster-0.1.3.jpg"], "it plays the 0.1.3 film");
     // The page server answers a missing file with the demo's page, so look at what came back.
     const film = await (await g.page.request.get(`${origin}/launch/wat-0.1.3.mp4`)).body();
     t.ok(film.subarray(4, 8).toString() === "ftyp" && film.length > 1e6, `the site serves the film (${film.length} bytes)`);
     const poster = await (await g.page.request.get(`${origin}/launch/poster-0.1.3.jpg`)).body();
     t.ok(poster[0] === 0xff && poster[1] === 0xd8, `and its poster (${poster.length} bytes)`);
-    t.ok(/releases\/tag\/v0\.1\.2$/.test(await g.page.locator(".download-section a").first().getAttribute("href")), "and still downloads v0.1.2: a preview never links to a release that isn't out");
-    t.ok(/v0\.1\.2/.test(await g.page.locator(".footer-copyright").innerText()), "the version is still v0.1.2");
-    t.eq(await g.page.getByRole("link", { name: "Try it in your browser" }).getAttribute("href"), "/demo?next", "its demo link keeps the preview");
   } finally {
     await g.page.goto(back);
     await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
