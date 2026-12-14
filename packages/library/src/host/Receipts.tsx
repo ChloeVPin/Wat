@@ -111,8 +111,18 @@ function targetAt(x: number, y: number, screen: Element): Target | null {
   return null;
 }
 
-/** What a part says, as laid out (innerText keeps a button's label and its command apart). */
-const textOf = (el: Element) => (el instanceof HTMLElement ? el.innerText : el.textContent) ?? "";
+/** What a part says, as laid out (innerText keeps a button's label and its command apart). wat's own
+ *  controls inside it, the "how?" under a button and what it opens, are not part of what it says. */
+const textOf = (el: Element) => {
+  const read = (e: Element) => (e instanceof HTMLElement ? e.innerText : e.textContent) ?? "";
+  let said = read(el);
+  for (const own of el.querySelectorAll("[data-wat-how], [data-wat-howfold]")) {
+    const t = read(own);
+    const at = t ? said.lastIndexOf(t) : -1;
+    if (at >= 0) said = said.slice(0, at) + said.slice(at + t.length);
+  }
+  return said;
+};
 
 type Box = { x: number; y: number; w: number; h: number };
 const boxIn = (el: Element, screen: Element): Box => {

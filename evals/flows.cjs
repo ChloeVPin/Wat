@@ -1440,6 +1440,7 @@ flow("knows: w, a read pinned, Read again, the model's words, nothing pressed, E
     card = await pin(side.getByRole("button", { name: /^Stop it and rerun/ }).first());
     said = (await card.innerText().catch(() => "")).replace(/\s+/g, " ");
     t.ok(/command: "kill " \+ owner\.pid \+ " && npm run dev"/.test(said), `the fix's command, as the program works it out (${said.slice(0, 200)})`);
+    t.ok(/^“Stop it and rerun \$ kill 48211 && npm run dev”/.test(said), `it quotes the button and its command, not its "how?" (${said.slice(0, 80)})`);
     t.ok(!(await side.locator("[data-phase=confirm]").count()), "a click while wat shows its work presses nothing");
     // keys press nothing on the screen meanwhile
     await g.page.keyboard.press("Escape");
