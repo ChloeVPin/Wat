@@ -3062,7 +3062,8 @@ flow("demo: Clone a stranger's repo: the clone ends, the duck beside it squeaks 
     t.ok(await duck.waitFor({ timeout: 4000 }).then(() => true, () => false), "the duck stands beside the clone, wide-eyed");
     t.eq(await duck.getAttribute("title"), `4 things in starter-kit run on their own, 3 of them as soon as you open it or start an agent in it. Click, or ${process.platform === "darwin" ? "⌘." : "Ctrl+."}`, "and says what it found");
     t.eq(await page.evaluate(() => window.__squeaks), 1, "one squeak");
-    t.ok(/^A made-up repo, built like the ones AI Hulud committed to/.test(await page.locator(".demo-hint").innerText()), "the hint says the repo is made up");
+    const hint = await page.locator(".demo-hint").innerText();
+    t.ok(/^A made-up repo, built like the ones AI Hulud committed to/.test(hint) && !/\.\.$/.test(hint.trim()), `the hint says the repo is made up (${hint.slice(-40)})`);
     await page.keyboard.press("Control+.");
     t.ok(await side.getByRole("heading", { name: "4 things here run on their own" }).waitFor({ timeout: 6000 }).then(() => true, () => false), "Ctrl+. opens the page for the clone");
     t.ok(!/Recorded response|Live/.test(await side.locator("footer").innerText()), "no model was asked for it");

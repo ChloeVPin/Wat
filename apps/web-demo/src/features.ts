@@ -36,7 +36,7 @@ export const FEATURES_0_1_4: Feature[] = [
 
 /** 0.1.5's chip: shown with SHOW_0_1_5 (landing/release.ts). */
 export const FEATURES_0_1_5: Feature[] = [
-  { id: "clone", chip: "Clone a stranger's repo", hint: "A made-up repo, built like the ones AI Hulud committed to on Dec 7: a hook in two agents' settings and an editor task, all running one packed script. The duck looked inside as the clone ended, before anything ran. Click it, or press {fix}." },
+  { id: "clone", chip: "Clone a stranger's repo", hint: "A made-up repo, built like the ones AI Hulud committed to on Dec 7: hooks in two agents' settings, an editor task and a Cursor rule, all running one packed script. The duck looked inside as the clone ended, before anything ran. Click it, or press {fix}, to see what runs." },
 ];
 
 const HOME = "/Users/sam";
