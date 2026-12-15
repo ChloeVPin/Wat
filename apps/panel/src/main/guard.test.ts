@@ -137,3 +137,39 @@ test("the screen never shows a secret typed on the line; the agent still gets it
   d.answer(v.id, "safe", "float");
   assert.match((await p).safe!, /^GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789 git push --force-with-lease$/);
 });
+
+test("when a question is over, the agents screen is told who asked, from where, the command as shown and how it ended", async () => {
+  const records: unknown[] = [];
+  const { d, shown, timers } = desk({ record: (r) => void records.push(r) });
+  const answerWith = async (command: string, choice: string | null, agent = "Claude Code") => {
+    const p = d.ask({ ...ask(command), agent });
+    await tick();
+    const v = shown.at(-1)!.view;
+    if (choice) d.answer(v.id, choice, "float");
+    else timers.at(-1)!.f();
+    await p;
+  };
+  await answerWith("git push -f", "allow");
+  await answerWith("git push -f", "deny", "Codex");
+  await answerWith("git push -f", "safe", "Gemini CLI");
+  await answerWith("rm -rf build", null, "Cursor");
+  await answerWith("GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789 git push --force", "deny", "Copilot");
+  assert.deepEqual(records.slice(0, 4), [
+    { agent: "claude", cwd: "/home/me/app", command: "git push -f", end: "allowed" },
+    { agent: "codex", cwd: "/home/me/app", command: "git push -f", end: "denied" },
+    { agent: "gemini", cwd: "/home/me/app", command: "git push -f", end: "safe" },
+    { agent: "cursor", cwd: "/home/me/app", command: "rm -rf build", end: "handed-back" },
+  ]);
+  const last = records[4] as { agent: string; command: string };
+  assert.equal(last.agent, "copilot");
+  assert.ok(!last.command.includes("ghp_abcdefghijklmnopqrstuvwxyz0123456789"), "the record has the redacted command");
+
+  // an agent wat can't name isn't written down; a record that throws changes no answer
+  await answerWith("git push -f", "deny", "<b>me</b>");
+  assert.equal(records.length, 5);
+  const broken = desk({ record: () => { throw new Error("disk full"); } });
+  const p = broken.d.ask(ask("git push -f"));
+  await tick();
+  broken.d.answer(broken.shown[0]!.view.id, "allow", "float");
+  assert.equal((await p).decision, "allow");
+});

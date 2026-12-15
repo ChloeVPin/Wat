@@ -11,12 +11,16 @@
  *   permission prompt decides, exactly as without wat. Nothing here ever answers "allow" by itself.
  *
  * One question at a time: a second one while the first waits is handed straight back ("ask").
+ *
+ * When a question on the panel is over, the host is told which agent asked, from where, the command
+ * as the panel showed it and how it ended (`record`), for the agents screen's "what the guard asked
+ * about today" (guardlog.ts keeps it).
  */
 import path from "node:path";
 import { redactCommand } from "@wat/tools/redact";
 import { classify, safeVersion, type Risk, type SafeVersion } from "@wat/tools/risk";
 import { guardAnswer, guardUnanswered, guardView, type GuardAnswer, type GuardChoice, type GuardView, type RiskFacts } from "@wat/tools/risk-view";
-import { AGENT_HOOKS } from "@wat/tools/agent-hooks";
+import { AGENT_HOOKS, type AgentId } from "@wat/tools/agent-hooks";
 
 export type GuardAsk = { command: string; cwd: string; agent: string; session: string | null };
 
@@ -47,13 +51,20 @@ export type GuardHost<W> = {
   show(view: GuardView, session: string | null): W | null;
   /** the question is over (answered, timed out, the agent went away): the panel says so */
   over(where: W, id: string, how: GuardOver): void;
+  /** and, for the agents screen, what it was and how it ended (never awaited, never in the way of the answer) */
+  record?(r: GuardRecord): void;
   now?(): number;
   setTimeout?(f: () => void, ms: number): unknown;
   clearTimeout?(t: unknown): void;
 };
 export type GuardOver = { by: "click"; choice: GuardChoice } | { by: "timeout" | "closed" | "gone" };
+/** A question that was on the panel, once it is over: `agent` is the hook's id (claude, codex…). */
+export type GuardRecord = { agent: AgentId; cwd: string; command: string; end: "allowed" | "denied" | "safe" | "handed-back" };
+const ENDS = { allow: "allowed", deny: "denied", safe: "safe" } as const;
+/** The hook's id for the name the CLI sent ("Claude Code" → claude); null for "an agent". */
+export const agentIdOf = (name: string): AgentId | null => (Object.entries(AGENT_HOOKS).find(([, h]) => h.name === name)?.[0] as AgentId | undefined) ?? null;
 
-type Pending<W> = { view: GuardView; safe: SafeVersion | null; where: W; timer: unknown; done(a: GuardAnswer): void };
+type Pending<W> = { view: GuardView; safe: SafeVersion | null; where: W; timer: unknown; done(a: GuardAnswer): void; asked: { agent: AgentId | null; cwd: string } };
 
 export class GuardDesk<W> {
   private pending: Pending<W> | null = null;
@@ -106,6 +117,7 @@ export class GuardDesk<W> {
           where,
           timer: (this.host.setTimeout ?? setTimeout)(() => this.end(view.id, { by: "timeout" }), timeoutSec * 1000),
           done: resolve,
+          asked: { agent: agentIdOf(req.agent), cwd: req.cwd },
         };
         this.pending = p;
         void gone?.then(() => this.end(view.id, { by: "gone" }));
@@ -146,6 +158,11 @@ export class GuardDesk<W> {
       this.host.over(p.where, id, how);
     } catch {
       /* the panel went away: the answer still goes out */
+    }
+    try {
+      if (p.asked.agent) this.host.record?.({ agent: p.asked.agent, cwd: p.asked.cwd, command: p.view.command, end: how.by === "click" ? ENDS[how.choice] : "handed-back" });
+    } catch {
+      /* a record that couldn't be kept changes nothing about the answer */
     }
     p.done(answer);
     return true;

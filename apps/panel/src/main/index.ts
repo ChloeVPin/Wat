@@ -22,7 +22,7 @@ import { giveBackRoom, makeRoom } from "./room";
 import { clearNotice, nudgeRoute, watchTray } from "./nudge";
 import { commandPlan, installCommand } from "./command";
 import { GuardDesk, readGuardAsk } from "./guard";
-import { allRiskFacts, guardPlan, hookFile, installGuard, noPlan, repoRoot, runThisPlan, shellQuote, uninstallGuard, type GuardScope } from "@wat/tools/node";
+import { allRiskFacts, guardPlan, hookFile, installGuard, noPlan, recordGuard, repoRoot, runThisPlan, shellQuote, uninstallGuard, type GuardScope } from "@wat/tools/node";
 import { isAgentId, type AgentId } from "@wat/tools/agent-hooks";
 import { RunThisDesk } from "./runthis";
 import { saveShareCard, shareWhere, type ShareHost } from "./share";
@@ -423,6 +423,10 @@ const guardDesk: GuardDesk<Surface> = new GuardDesk<Surface>({
   over(where, id, how) {
     if (where === "dock") sendToDock("wat:guard:over", { id, how });
     else win?.webContents.send("wat:guard:over", { id, how });
+  },
+  // the agents screen's "what the guard asked about today" (~/.wat/guard-log.jsonl, mode 600)
+  record(r) {
+    void recordGuard(r, os.homedir()).catch(() => {});
   },
 });
 function guardRoute(req: http.IncomingMessage, res: http.ServerResponse, reply: (code: number, body: unknown) => void) {
