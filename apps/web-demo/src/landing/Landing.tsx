@@ -2,16 +2,31 @@ import { HeroFilm } from "./HeroFilm";
 import { LiveLogo } from "./LiveLogo";
 import { Pill } from "./Pill";
 import { useEntrance } from "./useEntrance";
-import { RELEASE_0_1_2, RELEASE_0_1_3, SHOW_0_1_3 } from "./release";
+import { RELEASE_0_1_2, RELEASE_0_1_3, RELEASE_0_1_4, SHOW_0_1_3, SHOW_0_1_4 } from "./release";
 
 const REPO = "https://github.com/ChloeVPin/Wat";
 // 0.1.2 on have builds for both Macs and for Linux: their links go to the release, where each one is named.
-const RELEASE = `${REPO}/releases/tag/${RELEASE_0_1_3 ? "v0.1.3" : "v0.1.2"}`;
+const RELEASE = `${REPO}/releases/tag/${RELEASE_0_1_4 ? "v0.1.4" : RELEASE_0_1_3 ? "v0.1.3" : "v0.1.2"}`;
 const MAC_ARM = RELEASE_0_1_2 ? RELEASE : `${REPO}/releases/download/v0.1.1/wat-0.1.1-mac-arm64.dmg`;
 const MAC_INTEL = RELEASE_0_1_2 ? RELEASE : `${REPO}/releases/download/v0.1.1/wat-0.1.1-mac-x64.dmg`;
 // (a preview with ?next keeps it on the way to the demo)
-const DEMO = SHOW_0_1_3 && !RELEASE_0_1_3 ? "/demo?next" : "/demo";
-const VERSION = RELEASE_0_1_3 ? "v0.1.3" : RELEASE_0_1_2 ? "v0.1.2" : "v0.1.1";
+const DEMO = (SHOW_0_1_4 && !RELEASE_0_1_4) || (SHOW_0_1_3 && !RELEASE_0_1_3) ? "/demo?next" : "/demo";
+const VERSION = RELEASE_0_1_4 ? "v0.1.4" : RELEASE_0_1_3 ? "v0.1.3" : RELEASE_0_1_2 ? "v0.1.2" : "v0.1.1";
+
+const NEW_0_1_4 = [
+  <>
+    <code>wat show me my agents</code> draws every coding agent running on your machine: its folder and branch, the files it
+    changed, what isn't committed yet, its memory and the ports it serves.
+  </>,
+  <>A red line joins two agents changing the same file, in one folder or in two worktrees of the same project.</>,
+  <>When the agent guard asked you about one of an agent's commands today, that agent's card says which one and how it ended.</>,
+  <>A KEY SAVED stamp marks a key an agent saved in its settings, and says whether that file is only on your machine or in a pushed commit.</>,
+  <>
+    Every button asks first. Save an agent's uncommitted work to a branch while it keeps working, stop it, or take the key out of
+    the file. Undo puts the file back.
+  </>,
+  <>It finds Claude Code, Codex, Copilot CLI, Gemini CLI, Antigravity CLI, Cursor's agent and Grok Build.</>,
+];
 
 const NEW_0_1_3 = [
   <>
@@ -138,6 +153,21 @@ export function Landing() {
       </section>
 
       <main className="col">
+        {SHOW_0_1_4 && (
+          <section className="how-section" id="new-0-1-4">
+            <h2 className="statement-heading">New in 0.1.4</h2>
+            <ol className="how-steps">
+              {NEW_0_1_4.map((line, i) => (
+                <li className="how-step" key={i}>
+                  <span className="how-step-num" aria-hidden="true">
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
+                  <span>{line}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
         {SHOW_0_1_3 && (
           <section className="how-section" id="new-0-1-3">
             <h2 className="statement-heading">New in 0.1.3</h2>

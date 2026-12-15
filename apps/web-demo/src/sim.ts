@@ -12,6 +12,7 @@ import { formatBytes, formatDuration } from "@wat/tools/format";
 import { classify } from "@wat/tools/risk";
 import { reachable, resolveRev } from "@wat/tools/gitgraph";
 import { whatIfView, type RiskFacts } from "@wat/tools/risk-view";
+import { crewStart, demoAgents } from "./agents-sim";
 import { firstErrorLine, passOffer, practicable, recordTyped, setPledge, typedIn } from "@wat/tools/practice";
 
 const HOME = "/Users/sam";
@@ -206,7 +207,15 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     history: [] as HistoryEntry[],
     clipboard: "",
     trashed: 0,
+    /** the coding agents at work, and the keys in their settings (wat show me my agents) */
+    crew: crewStart(HOME, CODE),
   };
+
+  /** The coding agents at work on the demo machine (wat show me my agents). */
+  const agents = demoAgents({
+    crew: state.crew, home: HOME, code: CODE, now, ports: () => state.ports,
+    commitOn: (repo, subject) => state.repos[repo as keyof typeof state.repos]?.commits.find((c) => c.subject === subject)?.short ?? "",
+  });
 
   /** Each commit's parent as last seen, so a backup keeps its history after its branch moves on. */
   const parentOf = new Map<string, string>();
@@ -447,6 +456,8 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
 
     async process_kill({ pid, signal }) {
       await sleep(420);
+      const agent = agents.stop(pid);
+      if (agent) return agent;
       const p = state.ports.find((x) => x.pid === pid);
       if (!p) return { ok: false, pid, signal: signal ?? "SIGTERM", stillRunning: false, message: `No process with pid ${pid}.` };
       if (p.isDocker) throw new Error("That port belongs to Docker. Stop its container instead.");
@@ -577,12 +588,14 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
       const g = repoOf(repo);
       const added = !g.ignore.includes(pattern);
       if (added) g.ignore.push(pattern);
+      agents.ignored(repo, pattern);
       return { ok: true, added, message: added ? `${pattern} added to .gitignore.` : `${pattern} was already ignored.` };
     },
     async git_untrack({ repo, path }) {
       await sleep(160);
       const g = repoOf(repo);
       g.staged = g.staged.filter((p) => p !== path);
+      agents.untracked(repo, path);
       return { ok: true, message: `${path} is no longer tracked. The file is still on disk.` };
     },
     async git_delete_branches({ repo, branches, remote }) {
@@ -724,6 +737,30 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
       try { await navigator.clipboard?.writeText(text); } catch { /* demo clipboard only */ }
       return { ok: true };
     },
+    async agents_list() {
+      await read(260);
+      return agents.list();
+    },
+    async agent_keys() {
+      await read(220);
+      return agents.keys();
+    },
+    async work_save({ path, agent }) {
+      await sleep(380);
+      const out = agents.save(path, agent);
+      if (out.ok) onTerminal([{ kind: "dim", text: `(wat copied ${out.files} files from ${agents.folderOf(path)} to ${out.branch}; the folder wasn't touched)` }]);
+      return out;
+    },
+    async agent_key_remove({ file, id }) {
+      await sleep(240);
+      return agents.keyOut(file, id);
+    },
+    async key_page_open({ site }) {
+      const page = agents.page(site);
+      if (!page) return { ok: false, url: "", message: `wat doesn't know where ${site} keys are replaced.` };
+      onTerminal([{ kind: "dim", text: `(the demo machine would open ${page.url})` }]);
+      return { ok: true, url: page.url, message: `Opened ${page.site}'s keys page.` };
+    },
     async open_url({ url }) {
       const u = new URL(url);
       if (!["localhost", "127.0.0.1", "[::1]"].includes(u.hostname) && !u.hostname.endsWith(".localhost")) throw new Error("wat only opens localhost links.");
@@ -815,10 +852,10 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
    * repo's parts are as fine as the app's rules: a commit undo minds the commits and what is staged
    * (HEAD and the index), a .gitignore line only the ignore list. The demo machine is a Mac, so the
    * Trash words are Finder's. */
-  type Part = "junk" | "branches" | "projects" | "modes" | `repo:${string}`;
+  type Part = "junk" | "branches" | "projects" | "modes" | "keys" | `repo:${string}`;
   type RepoField = "commits" | "staged" | "unstaged" | "ignore" | "incoming";
   /** `repo`: the whole repo before and after (for the words); `stopped`: the process process_kill stopped, as it was (what started it, and where) */
-  type Done = { id: string; tool: string; args: Record<string, unknown>; out: Record<string, unknown>; at: string; run?: string; parts: Part[]; before: string[]; after: string[]; repo?: [string, string]; stopped?: PortInfo; undone?: boolean };
+  type Done = { id: string; tool: string; args: Record<string, unknown>; out: Record<string, unknown>; at: string; run?: string; parts: Part[]; before: string[]; after: string[]; repo?: [string, string]; stopped?: PortInfo; agent?: { name: string; cwd: string; command: string }; undone?: boolean };
   const changes: Done[] = [];
   let ids = 0;
   const partsOf = (tool: string, args: Record<string, unknown>): Part[] | null => {
@@ -833,8 +870,9 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
       case "git_delete_branches": return ["branches"];
       case "package_add": return ["projects"];
       case "chmod_exec": return ["modes"];
+      case "agent_key_remove": return ["keys"];
       // changed, but nothing wat can put back: undo says how
-      case "process_kill": case "git_push": case "docker_remove": case "media_convert": return [];
+      case "process_kill": case "git_push": case "docker_remove": case "media_convert": case "work_save": return [];
       // nothing to take back (a copy, a page, Docker started) or typed into the terminal
       default: return null;
     }
@@ -850,6 +888,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     if (p === "branches") return JSON.stringify({ b: state.branches, o: state.onOrigin });
     if (p === "projects") return JSON.stringify(state.projects);
     if (p === "modes") return JSON.stringify(state.modes);
+    if (p === "keys") return agents.snapshot();
     const [g, f] = field(p);
     return JSON.stringify(g[f]);
   };
@@ -859,6 +898,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     else if (p === "branches") Object.assign(state, { branches: v.b, onOrigin: v.o });
     else if (p === "projects") state.projects = v;
     else if (p === "modes") state.modes = v;
+    else if (p === "keys") agents.restore(json);
     else {
       const [g, f] = field(p);
       (g as Record<RepoField, unknown>)[f] = v;
@@ -872,12 +912,14 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
       const parts = partsOf(name, args ?? {});
       const before = parts?.map(take) ?? [];
       const stopped = name === "process_kill" ? state.ports.find((p) => p.pid === args?.pid) : undefined;
+      const stoppedAgent = name === "process_kill" ? agents.find(Number(args?.pid)) : null;
+      const agent = stoppedAgent ? { name: stoppedAgent.name, cwd: stoppedAgent.cwd, command: stoppedAgent.command } : undefined;
       const whole = () => JSON.stringify(state.repos[String(args?.repo) as keyof typeof state.repos] ?? null);
       const was = whole();
       const out = await impl(args);
       const after = parts?.map(take) ?? [];
       if (parts && out?.ok === true && (!parts.length || before.some((b, i) => b !== after[i])))
-        changes.push({ id: `c${++ids}`, tool: name, args: args ?? {}, out, at: new Date().toISOString(), run, parts, before, after, repo: [was, whole()], stopped });
+        changes.push({ id: `c${++ids}`, tool: name, args: args ?? {}, out, at: new Date().toISOString(), run, parts, before, after, repo: [was, whole()], stopped, agent });
       return out;
     };
   }
@@ -905,7 +947,9 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
       case "git_push": return "Pushed";
       case "package_add": return `Added ${list((a.names as string[]) ?? [])}`;
       case "chmod_exec": return `Made ${base(String(a.path))} runnable`;
-      case "process_kill": return c.stopped?.project ? `Stopped ${c.stopped.project} (pid ${String(a.pid)})` : `Stopped pid ${String(a.pid)}`;
+      case "process_kill": return c.agent ? `Stopped ${c.agent.name} (pid ${String(a.pid)})` : c.stopped?.project ? `Stopped ${c.stopped.project} (pid ${String(a.pid)})` : `Stopped pid ${String(a.pid)}`;
+      case "work_save": return "Saved an agent's work to a branch";
+      case "agent_key_remove": return `Took a saved key out of ${base(String(a.file))}`;
       case "docker_remove": return "Removed Docker images or volumes";
       case "media_convert": return "Converted a clip";
       default: return c.tool;
@@ -991,6 +1035,10 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
         return { ok: true, line: `Take the run bit off ${base(file)}`, title: `Take the run bit off ${base(file)}?`, items: [`${tilde(file)}  ${octal(to)} → ${octal(from)}`], note: "It goes back to the mode it had.", button: "Take it off", done: { title: `${base(file)} is back to ${octal(from)}`, items: [tilde(file)], message: `${base(file)} is back to mode ${octal(from)}.` } };
       }
       case "process_kill": {
+        if (c.agent) {
+          const ag = c.agent;
+          return how(c, `Stopping ${ag.name} can't be undone`, [{ text: `A stopped process can't be brought back as it was. Its changes are still in ${tilde(ag.cwd)}. To start ${ag.name} there again:`, cmd: `cd ${tilde(ag.cwd)} && ${ag.command.split(" ").pop()}` }]);
+        }
         const p = c.stopped;
         const who = p?.project || `pid ${String(a.pid)}`;
         return how(c, `Stopping ${who} can't be undone`, [{ text: `A stopped process can't be brought back as it was.${p ? ` To start ${who} again, run this in ${tilde(p.cwd)}:` : ""}`, ...(p ? { cmd: `cd ${tilde(p.cwd)} && ${p.command}` } : {}) }]);
@@ -1000,6 +1048,15 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
         return how(c, "A push can't be taken back", [{ text: `A push can't be taken back: others may already have ${n === 1 ? "the commit" : "the commits"}. To undo what ${n === 1 ? "it" : "they"} changed, revert and push again, in ${base(String(a.repo))}:`, cmd: `git revert --no-edit HEAD~${n}..HEAD && git push` }]);
       }
       case "docker_remove": return how(c, "How to undo it by hand", [{ text: "Removed Docker images can be pulled or rebuilt again; removed volumes cannot be restored." }]);
+      case "work_save": {
+        const branch = String(c.out.branch), repo = String(a.path);
+        return how(c, "How to undo it by hand", [{ text: `Nothing in the folder changed; the copy is on the branch ${branch}. To delete it, run this in ${base(repo)}:`, cmd: `git branch -D ${branch}` }]);
+      }
+      case "agent_key_remove": {
+        const file = String(a.file), name = base(file);
+        if (moved) return how(c, "How to undo it by hand", [{ text: `${name} has changed since wat took the key out, so wat left it.` }, { text: "wat's copy of the file as it was:", cmd: `cp ~/.wat/backups/${name} ${tilde(file)}` }]);
+        return { ok: true, line: `Put ${name} back`, title: `Put ${name} back as it was?`, items: [tilde(file)], note: "The saved approval, key and all, goes back into the file.", button: "Put it back", done: { title: `${name} is as it was`, items: [tilde(file)], message: `Put ${tilde(file)} back as it was.` } };
+      }
       case "media_convert": return how(c, "How to undo it by hand", [{ text: `The original is untouched. Delete ${tilde(String(c.out.output))} if you don't want the converted file.` }]);
       default: return how(c, "How to undo it by hand", [{ text: "wat can't undo this one itself." }]);
     }
@@ -1232,7 +1289,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     ]),
   );
 
-  return { state, tools, record, context, shapeApi, undo, HOME, CODE, guide: guideStore, shell, practice };
+  return { state, tools, record, context, shapeApi, undo, HOME, CODE, guide: guideStore, shell, practice, agents };
 }
 
 export type Sim = ReturnType<typeof createSim>;

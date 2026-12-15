@@ -1,18 +1,28 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Duck, InkBox } from "@wat/library";
-import { asksToRunThis, asksWhatIf, cachedTools, currentChain, localProgram, PanelView, ReadCache, RunThisScreen, ShareCardScreen, useRunThis, useSessions, useShare, whatIfProgram, type AskFn, type DetectedAgent, type GuardBridge, type GuardChoice, type GuardOver, type GuardView, type RunThisBridge, type RunThisEvent, type SettingsBridge, type TopScreen } from "@wat/library/host";
+import { agentsProgram, asksAgents, asksToRunThis, asksWhatIf, cachedTools, currentChain, localProgram, PanelView, ReadCache, RunThisScreen, ShareCardScreen, useRunThis, useSessions, useShare, whatIfProgram, type AskFn, type DetectedAgent, type GuardBridge, type GuardChoice, type GuardOver, type GuardView, type RunThisBridge, type RunThisEvent, type SettingsBridge, type TopScreen } from "@wat/library/host";
 import { browserShare, guardExample } from "./hostScreens";
 import { PRESETS } from "@wat/library/model";
 import { createSim, type TermLine } from "./sim";
 import { makeAsk } from "./ask";
 import { SCENARIOS, type Scenario } from "./scenarios";
-import { AGENT_AFTER, AGENT_LINES, CLONE_LINES, CODEX_AFTER, CODEX_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DIVERGED_LINES, DIVERGED_OUT, DOCS_LINES, FEATURES, FEATURES_0_1_3, LANDING_LINES, LINK_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, type Feature } from "./features";
-import { SHOW_0_1_3 } from "./landing/release";
+import { AGENT_AFTER, AGENT_LINES, AGENT_TABS, CLONE_LINES, CODEX_AFTER, CODEX_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DIVERGED_LINES, DIVERGED_OUT, DOCS_LINES, FEATURES, FEATURES_0_1_3, FEATURES_0_1_4, LANDING_LINES, LINK_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, type Feature } from "./features";
+import { SHOW_0_1_3, SHOW_0_1_4 } from "./landing/release";
 import { Lines, Services, TabStrip, type Line, type Svc, type SvcAction, type TermLink } from "./term";
 
 type Theme = "light" | "dark";
 const systemTheme = (): Theme => (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Scrolls the nearest scrolling box (the panel) so `el` is at its top: the page itself stays where it is. */
+function scrollWithin(el: HTMLElement) {
+  for (let box = el.parentElement; box; box = box.parentElement) {
+    const y = getComputedStyle(box).overflowY;
+    if ((y === "auto" || y === "scroll") && box.scrollHeight > box.clientHeight) {
+      box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 12, behavior: reducedMotion() ? "auto" : "smooth" });
+      return;
+    }
+  }
+}
 const params = new URLSearchParams(location.search);
 /** How long the panel takes to tuck away: --tuck in demo.css. It stays mounted until it's gone. */
 const CLOSE_MS = 300;
@@ -20,6 +30,7 @@ const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const HOTKEY = MAC ? "⌥Space" : "Alt+Space";
 /** The key that opens the fix wat drew for the last failure it caught, as in the app. */
 const FIX_KEY = MAC ? "⌘." : "Ctrl+.";
+const UNDO_KEY = MAC ? "⌘Z" : "Ctrl+Z";
 const DAY_DUCK = { "--ink": "#262a33", "--hl": "#ffcf33", "--beak": "#f08a24" } as React.CSSProperties;
 
 /** A few agents as the demo machine would find them: what the real settings show, nothing more. */
@@ -67,9 +78,13 @@ type Tab = { id: string; cwd: string; lines: Line[]; busy: string | null; failed
 const MAIN = "t1";
 const MAX_TABS = 6;
 const tabName = (cwd: string) => cwd.split("/").filter(Boolean).pop() ?? "~";
-const DEFAULT_HINT = SHOW_0_1_3 ? "New in 0.1.3: your git, drawn, and screens that show where each part came from. Pick something below, or type in it." : "New in 0.1.2: wat is a terminal now. Pick something below, or type in it.";
-/** The chips' features: 0.1.3's first once it is out (or with ?next). */
-const ALL_FEATURES = SHOW_0_1_3 ? [...FEATURES_0_1_3, ...FEATURES] : FEATURES;
+const DEFAULT_HINT = SHOW_0_1_4
+  ? "New in 0.1.4: every coding agent at work on this machine, on one screen. Pick something below, or type in it."
+  : SHOW_0_1_3 ? "New in 0.1.3: your git, drawn, and screens that show where each part came from. Pick something below, or type in it." : "New in 0.1.2: wat is a terminal now. Pick something below, or type in it.";
+/** The chips' features: the newest release's first once it is out (or with ?next). */
+const ALL_FEATURES = [...(SHOW_0_1_4 ? FEATURES_0_1_4 : []), ...(SHOW_0_1_3 ? FEATURES_0_1_3 : []), ...FEATURES];
+/** The agents' own tabs (0.1.4's chips): never a shell to play a scenario in. */
+const AGENT_TAB_IDS = AGENT_TABS.map((a) => a.id);
 /** Servers the demo page starts itself (a fresh clone's, a restarted api) get pids from here. */
 let nextPid = 81200;
 
@@ -358,6 +373,8 @@ export function App() {
         const repo = Object.keys(sim.state.repos).find((p) => cwd === p || cwd.startsWith(`${p}/`)) ?? null;
         return startLocal(question!.trim(), whatIfProgram(command, { cwd, repo }));
       }
+      // "show me my agents": wat's own screen, as in the app
+      if (asksAgents(question)) return startLocal(question!.trim(), agentsProgram());
       void start(question);
     },
     [start, startLocal, openRunThis, closeTops, sim],
@@ -440,7 +457,7 @@ export function App() {
   /** A plain shell tab to play a scenario in: the one in front if it is at a prompt, else the first. */
   const shellTab = useCallback(() => {
     const t = store.current.find((x) => x.id === frontRef.current);
-    if (t && !t.busy && !["shop", "storefront", "api", "docs", "landing"].includes(t.id)) return t.id;
+    if (t && !t.busy && !["shop", "storefront", "api", "docs", "landing", ...AGENT_TAB_IDS].includes(t.id)) return t.id;
     setFront(MAIN);
     return MAIN;
   }, [setFront]);
@@ -493,6 +510,12 @@ export function App() {
     if (!sim.state.ports.some((p) => p.port === 3000)) sim.state.ports.unshift({ port: 3000, free: false, pid: 48211 + nextPid++ - 81200, command: "node /Users/sam/code/old-landing/node_modules/.bin/next dev", cwd: `${sim.CODE}/old-landing`, project: "old-landing", startedAt: new Date(Date.now() - 3 * 86400000).toISOString(), uptimeSec: 3 * 86400, rssBytes: 184e6, user: "sam", isDocker: false });
     return sim.state.ports.find((p) => p.port === 3000)!;
   }, [sim]);
+  /** api's dev server on 8787, the one Claude Code started (the crash chip takes it down; the agents' chips put it back). */
+  const apiServer = useCallback(() => {
+    if (sim.state.ports.some((p) => p.pid === 60233)) return;
+    sim.state.ports = sim.state.ports.filter((p) => p.port !== 8787);
+    sim.state.ports.push({ port: 8787, free: false, pid: 60233, command: "node /Users/sam/code/api/node_modules/.bin/tsx watch src/server.ts", cwd: `${sim.CODE}/api`, project: "api", startedAt: new Date(Date.now() - 26 * 3600e3).toISOString(), uptimeSec: 26 * 3600, rssBytes: 142e6, user: "sam", isDocker: false });
+  }, [sim]);
   // The screen on show, for a chip that waits until it is drawn.
   const shown = useRef(current);
   shown.current = current;
@@ -502,7 +525,7 @@ export function App() {
       clearTimeout(later.current);
       if (f.id !== "guard" && f.id !== "codex") endGuard({ by: "closed" }, true);
       setActive(f.id);
-      setHint(f.hint.replace("{fix}", FIX_KEY));
+      setHint(f.hint.replace("{fix}", FIX_KEY).replace("{undo}", UNDO_KEY));
       if (f.id === "catch") {
         // (the squatter is back on 3000 if an earlier fix stopped it)
         if (!sim.state.ports.some((p) => p.port === 3000)) sim.state.ports.unshift({ port: 3000, free: false, pid: 48211 + nextPid++ - 81200, command: "node /Users/sam/code/old-landing/node_modules/.bin/next dev", cwd: `${sim.CODE}/old-landing`, project: "old-landing", startedAt: new Date(Date.now() - 3 * 86400000).toISOString(), uptimeSec: 3 * 86400, rssBytes: 184e6, user: "sam", isDocker: false });
@@ -555,6 +578,29 @@ export function App() {
         print(DIVERGED_LINES, id, null, true);
         sim.record(`h_${Date.now()}_g1`, "git status", api, 0, DIVERGED_OUT);
         pending.current = setTimeout(() => runWat(f.id === "draw-git" ? "show me my git" : "if git push --force", id), 650);
+      } else if (f.id === "agents" || f.id === "agent-key") {
+        // The three agents as the story starts, each in a tab of its own behind the one wat is asked
+        // from. (The guard's and the crash's tabs are other stories: they go.)
+        sim.agents.reset();
+        apiServer();
+        setExtra((list) => list.filter((s) => s.id !== "api"));
+        setTabs((ts) => [...ts.filter((t) => t.id !== "shop" && t.id !== "api" && !AGENT_TAB_IDS.includes(t.id)), ...AGENT_TABS.map((a) => ({ id: a.id, cwd: a.cwd, lines: [], busy: a.busy, failed: false }))]);
+        for (const a of AGENT_TABS) print(a.lines, a.id);
+        const id = shellTab();
+        cd(id, sim.CODE);
+        const before = shown.current?.id ?? null;
+        pending.current = setTimeout(() => runWat("show me my agents", id), 650);
+        if (f.id === "agent-key") {
+          // once the screen is drawn, its keys come into view
+          const until = Date.now() + 30_000;
+          const drawn = () => {
+            const c = shown.current;
+            const keys = document.querySelector<HTMLElement>("main [data-current] [data-agent-keys]");
+            if (c && c.id !== before && !c.streaming && keys) later.current = setTimeout(() => scrollWithin(keys), 400);
+            else if (Date.now() < until) later.current = setTimeout(drawn, 250);
+          };
+          later.current = setTimeout(drawn, 900);
+        }
       } else if (f.id === "knows" || f.id === "live") {
         const holder = oldLanding();
         const port = SCENARIOS.find((x) => x.id === "port")!;
@@ -592,7 +638,7 @@ export function App() {
         setOpen(true);
       }
     },
-    [sim, shellTab, cd, print, endGuard, featureTab, closeTops, patchTab, runWat, runThis, card, oldLanding, play, setTabs, setFront],
+    [sim, shellTab, cd, print, endGuard, featureTab, closeTops, patchTab, runWat, runThis, card, oldLanding, apiServer, play, setTabs, setFront],
   );
 
   // Deep links: ?play=port opens straight into a scenario (used for screenshots and sharing).
@@ -628,6 +674,13 @@ export function App() {
       if (docs?.busy && !alive(61904)) {
         print([{ kind: "dim", text: "(stopped from wat's panel)" }], "docs");
         patchTab("docs", () => ({ busy: null }));
+      }
+      // an agent stopped from the panel: its tab is at a prompt again
+      for (const a of AGENT_TABS) {
+        if (store.current.find((x) => x.id === a.id)?.busy && !sim.agents.find(a.pid)) {
+          print([{ kind: "err", text: "Terminated" }, { kind: "dim", text: "(stopped from wat's panel)" }], a.id);
+          patchTab(a.id, () => ({ busy: null }));
+        }
       }
       // (old-landing's tab, the 0.1.3 chip's: stopped there, its tab is already at a prompt)
       if (store.current.find((x) => x.id === "landing")?.busy && !sim.state.ports.some((p) => p.project === "old-landing")) {
@@ -867,6 +920,7 @@ export function App() {
       </p>
       {(
         [
+          ...(SHOW_0_1_4 ? ([["New in wat 0.1.4", "new in 0.1.4", FEATURES_0_1_4.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))]] as const) : []),
           ...(SHOW_0_1_3 ? ([["New in wat 0.1.3", "new in 0.1.3", FEATURES_0_1_3.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))]] as const) : []),
           ["New in wat 0.1.2", "new in 0.1.2", FEATURES.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))],
           ["Bad moments to try", "or a bad moment", SCENARIOS.filter((s) => !s.hidden).map((s) => ({ id: s.id, chip: s.chip, go: () => play(s) }))],

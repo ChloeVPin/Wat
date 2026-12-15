@@ -1,5 +1,5 @@
 /**
- * What wat 0.1.2 and 0.1.3 added, as the demo page plays it: all of it fixed data on the demo
+ * What wat 0.1.2, 0.1.3 and 0.1.4 added, as the demo page plays it: all of it fixed data on the demo
  * machine. No command here runs anywhere; the agents, the clone and the servers are lines in a fake
  * terminal.
  */
@@ -9,7 +9,7 @@ import { planRun } from "@wat/tools/runthis";
 import type { ShareInput } from "@wat/tools/sharecard";
 import type { TermLine } from "./sim";
 
-export type Feature = { id: "catch" | "link" | "guard" | "runthis" | "crash" | "share" | "draw-git" | "what-if" | "codex" | "knows" | "live"; chip: string; hint: string };
+export type Feature = { id: "catch" | "link" | "guard" | "runthis" | "crash" | "share" | "draw-git" | "what-if" | "codex" | "knows" | "live" | "agents" | "agent-key"; chip: string; hint: string };
 export const FEATURES: Feature[] = [
   { id: "catch", chip: "A dev server fails", hint: "wat caught it: a red stroke and a duck beside npm run dev. Click the duck, or press {fix}, for the fix." },
   { id: "link", chip: "Click a port in the output", hint: "Ports, pids and file:line in the output are links. Click localhost:5173 to see who holds it." },
@@ -26,6 +26,12 @@ export const FEATURES_0_1_3: Feature[] = [
   { id: "codex", chip: "Codex resets your work", hint: "The guard asks about Codex, Copilot CLI, Gemini CLI and Cursor too. Codex wants to throw away a commit and the changes to 3 files: stash them first, deny it, or allow it once." },
   { id: "knows", chip: "How wat knows", hint: "Click How wat knows, under the screen (or press w in the panel). Then click any part of the screen, like the pid: you see which read on the demo machine found it, when, and Read again." },
   { id: "live", chip: "A screen that updates itself", hint: "old-landing holds port 3000 in a tab of its own. A few seconds after the fix is drawn, it is stopped there, not from wat. Watch the card." },
+];
+
+/** 0.1.4's, shown once it is released (or with ?next). */
+export const FEATURES_0_1_4: Feature[] = [
+  { id: "agents", chip: "Show me my agents", hint: "Claude Code, Codex and Gemini CLI are at work in three tabs. One screen shows each of them: its folder, branch, uncommitted files and the port it serves. The red line joins the two changing the same file. Every button asks first." },
+  { id: "agent-key", chip: "A key in an agent's settings", hint: "Claude Code saved two keys in api. The GitHub token is in a pushed commit: replace it at GitHub. The Anthropic key is in a file git doesn't ignore: take it out of the file ({undo} puts it back), or add the file to .gitignore." },
 ];
 
 const HOME = "/Users/sam";
@@ -72,6 +78,48 @@ export const AGENT_AFTER: Record<"allow" | "deny" | "safe" | "closed", TermLine[
   ],
   closed: [{ kind: "dim", text: "  ↳ wat's panel was put away: Claude Code asks in its own prompt instead (the demo stops here)" }],
 };
+
+/* ── 0.1.4: three coding agents, each in a tab of its own (simulated: nothing runs) ── */
+export type AgentTab = { id: string; pid: number; cwd: string; busy: string; lines: TermLine[] };
+export const AGENT_TABS: AgentTab[] = [
+  {
+    id: "agent-claude", pid: 52114, cwd: "~/code/api", busy: "claude",
+    lines: [
+      { kind: "cmd", text: "claude" },
+      { kind: "dim", text: "Claude Code (simulated: no agent is running here)" },
+      { kind: "out", text: "" },
+      { kind: "out", text: "> add a checkout route, and refresh the session before it charges" },
+      { kind: "out", text: "" },
+      { kind: "out", text: "● Update(src/auth/session.ts)" },
+      { kind: "out", text: "● Update(src/routes/checkout.ts)" },
+      { kind: "dim", text: "  ↳ npm run dev is serving on localhost:8787" },
+    ],
+  },
+  {
+    id: "agent-codex", pid: 58830, cwd: "~/code/api-auth", busy: "codex",
+    lines: [
+      { kind: "cmd", text: "codex" },
+      { kind: "dim", text: "Codex (simulated: no agent is running here)" },
+      { kind: "out", text: "" },
+      { kind: "out", text: "> sessions expire mid-checkout, make the refresh retry on a 401" },
+      { kind: "out", text: "" },
+      { kind: "out", text: "• Edited src/auth/session.ts (+18 -6)" },
+      { kind: "out", text: "• Edited src/auth/tokens.ts (+9 -2)" },
+      { kind: "out", text: "• Writing test/auth.test.ts" },
+    ],
+  },
+  {
+    id: "agent-gemini", pid: 61377, cwd: "~/code/landing", busy: "gemini",
+    lines: [
+      { kind: "cmd", text: "gemini" },
+      { kind: "dim", text: "Gemini CLI (simulated: no agent is running here)" },
+      { kind: "out", text: "" },
+      { kind: "out", text: "> make the hero copy shorter" },
+      { kind: "out", text: "" },
+      { kind: "out", text: "✦ Edited app/page.tsx" },
+    ],
+  },
+];
 
 /* ── 0.1.3: your git, drawn, and wat if: the api repo two commits ahead of origin and three behind ── */
 export const DIVERGED_OUT = "On branch main\nYour branch and 'origin/main' have diverged,\nand have 2 and 3 different commits each, respectively.\n  (use \"git pull\" if you want to integrate the remote branch with yours)\n\nnothing to commit, working tree clean";
