@@ -105,6 +105,28 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
   A key's setting is shown as one line with the key as its kind; a value whose name says it is
   secret is shown as `[secret]` whole. Replace it at opens one of a fixed list of key pages, by site name; no URL comes from
   the screen.
+- **What runs here: read on this machine, and it never says safe.** `wat what runs here` is a fixed
+  program drawn with no model. `folder_autoruns` reads a fixed list of files in the folder (or the
+  top of its git work tree, when that is inside your home folder): agents', editors' and dev
+  containers' settings, `package.json` (and each workspace package's, 200 at most, never in
+  `node_modules`), git hooks, `.envrc` and agent instruction files. It reads the scripts their
+  commands run, up to 8 MB each, as text. It never runs one, and a link that leads out of the
+  folder is passed over. git is only read (`GIT_OPTIONAL_LOCKS=0`, never fetching), with
+  fsmonitor off and `--no-textconv`, so a folder that came with its own `.git/config` can't make
+  the read run a program it names. The page says what runs, when, what asks first and who committed
+  it; its words never call a folder or a command safe, and the checks fail on "safe" in its fixture.
+  Turn this off (`autorun_off`) asks first, naming the file, and finds the entry again by its id
+  before changing anything. A JSON entry comes out by itself, every other byte kept, through the
+  same copy-first rewrite as a saved key (`file-text`); a Cursor rule, a git hook or an `.envrc`
+  moves whole into `~/.wat/backups` (mode 600, `file-aside`). Only files inside the folder are
+  changed. Undo puts the file back only while it is still what wat left (or nothing is there again).
+  Instruction lines, hidden text and TOML are never rewritten: the card says which line to take out.
+- **After a clone, the duck only reads.** When `git clone` or `gh repo clone` ends with exit 0 in
+  wat's terminal, the main process works out the new folder from the command line and the tab's
+  folder (`clone.ts`). A line it can't read for certain (a `$`, a glob, a pipe, `--bare`,
+  `--no-checkout`) is left alone. It runs the same read, in the main process, and sends the tab
+  only a count, one sentence and whether to squeak. The page opens only on a click or the fix key.
+  The switch "Look inside what you clone" in Settings turns it off.
 - **The services strip names chips, not commands.** The strip along the bottom of wat's terminal is
   drawn by the terminal's page, which can send the main process a chip's id and one of five buttons.
   Restart types the command that tab's own log holds, after the click, only at a prompt and only for
@@ -156,6 +178,9 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 | Your agents: the reads, Save its work through wat's own index, a key taken out of one JSON entry with a copy kept, the key pages | `packages/tools/src/node/agents.ts` (`agentsList`, `agentKeys`, `workSave`, `agentKeyRemove`, `keyPageOpen`), `packages/tools/src/node/undo.ts` (`file-text`) |
 | The agents screen's buttons bound to their own card | `packages/library/src/guard.ts` (`OWN_ACTIONS.AgentsMap`) |
 | What the guard asked today: one redacted line per question, two days at most, matched to a card by agent and repo | `apps/panel/src/main/guard.ts` (`record`), `packages/tools/src/node/guardlog.ts`, `packages/tools/src/agents.ts` (`guardToday`) |
+| What runs here: the files read, the script read as text, what is never said | `packages/tools/src/autoruns.ts` (`RUN_FILES`, `runsInFile`, `scriptSigns`, `hiddenText`) |
+| What runs here: the read inside the folder, git with fsmonitor and textconv off, Turn this off with a copy first, its undo | `packages/tools/src/node/autoruns.ts` (`folderAutoruns`, `autorunOff`, `putAsideBack`), `packages/tools/src/node/undo.ts` (`file-text`, `file-aside`) |
+| The check after a clone: which command lines count, the switch, only a count and a sentence sent to the tab | `apps/panel/src/main/terminal/clone.ts`, `apps/panel/src/main/index.ts` (`checkClone`), `apps/panel/src/main/terminal/prefs.ts` (`checkClones`) |
 | The hosted demo: body cap, one context shape, rate limits | `apps/web-demo/server/` |
 
 ## The agent guard

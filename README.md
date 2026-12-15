@@ -172,6 +172,9 @@ fix = ActionButton("Stop it and rerun", "kill " + owner.pid + " && npm run dev",
 - wat never empties the Trash or deletes anything permanently.
 - A key in an agent's settings is shown by its kind (`[GitHub token]`), never its value. Taking it out
   of the file keeps a copy of the file first (`~/.wat/backups`, mode 600).
+- `wat what runs here`, and the duck after a clone, only read. Nothing from the folder runs, not even
+  a program its own git config names. The page never calls a folder safe, and turning one thing off
+  keeps a copy of its file first.
 - `Ctrl+Z` (or Undo in the footer) names what it would put back, and a second press puts it back:
   from the Trash, from the backup ref, the line wat added. If anything changed since, it changes
   nothing and says how to do it by hand.
@@ -316,6 +319,49 @@ script, its dev server.
 - A step that fails stops the plan and offers the fix screen for that command.
 - From another terminal (the floating panel) a click copies the step instead.
 
+## What runs here
+
+`wat what runs here` (or "what does this repo run on its own", "is this folder safe to open") reads
+the folder for everything it has set up to run by itself, and draws a card for each: when it runs,
+what asks you first, the command, the script that command runs and the commit that put it in. The
+page never answers "safe". It says what runs and when, and leaves the call to you.
+
+- **What it reads.** The files coding agents, editors, npm, git and direnv take commands from:
+  hooks and helpers in Claude Code's, Codex's, Gemini CLI's, Copilot CLI's and Cursor's settings
+  (`.claude/settings.json`, `.codex/hooks.json`, `.gemini/settings.json`, `.github/hooks/*.json`,
+  `.cursor/hooks.json`...), the tool servers they start (`.mcp.json`, `.vscode/mcp.json`...),
+  plugins Copilot CLI installs, VS Code tasks that run when the folder opens, dev container commands,
+  the install scripts in `package.json` and in each workspace package's, git hooks (husky's, a
+  `core.hooksPath` inside the folder, or ones put straight into `.git/hooks`), `.envrc`, and the
+  lines in `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, Copilot's instructions and Cursor rules that tell
+  an agent to run a script or a download. Text in those files that a person can't see (Unicode tag
+  characters, characters that reorder a line, zero-width ones) gets a card of its own. The full
+  list is in [`autoruns.ts`](packages/tools/src/autoruns.ts).
+- **The script behind it.** When a command runs a file in the folder, wat reads that file too: its
+  size, its first lines, and whether it is packed onto one line so no one can read it through.
+  Show the script quotes the lines where it reads your SSH keys or environment variables, reaches
+  the internet or starts other programs. Cards that run the same script point back to the first.
+- **Who put it in.** `git log` names the commit that added each entry, with its author and date,
+  and the page adds that a commit's date can be set to anything.
+- **Turn this off** asks first, naming the file. An entry in a JSON settings file comes out on its
+  own, and every other byte of the file stays as it was. A Cursor rule, a git hook or an `.envrc`
+  moves into `~/.wat/backups` whole. Either way wat keeps a copy first, and `Ctrl+Z` puts it back,
+  naming the command that comes back ("Took node .github/setup.js out of settings.json"). A line in
+  `AGENTS.md` or a table in Codex's TOML is left for you: the card says which line to take out.
+- No model is asked. The read runs nothing from the folder and sends nothing off the machine. Files
+  over 1 MB (scripts over 8 MB) and links that lead out of the folder aren't read. git is only read,
+  never fetched, and a program the folder's own `.git/config` names (an fsmonitor, a textconv
+  filter) doesn't run.
+
+**After a clone.** When `git clone` or `gh repo clone` finishes in wat's terminal, wat reads the new
+folder the same way, before you open it. If anything in it runs on its own, the duck stands beside
+the clone's line and says how many things, and how many of them start as soon as you open the
+folder or start an agent in it. When one of them starts that soon, runs a packed script or hides
+text, the duck squeaks once. Click it, or press `Ctrl+.` (`Cmd+.` on a Mac), for the page. git
+brings no hooks along with a clone, so cloning runs nothing from the repo; opening it in an editor
+or starting an agent in it can. Settings has a switch, "Look inside what you clone", that turns the
+check off.
+
 ## wat if
 
 `wat if <command>` shows what a command would do in this folder before you run it. It never runs
@@ -404,6 +450,7 @@ Both go through the same guard and harness. Details: [`apps/panel/src/main/ai/RE
 | BranchCleaner | merged local branches across your repos | `git branch -d` (never `-D`); then their copies on origin, if any, asked separately. Branches only on origin aren't listed |
 | PortMap | dev servers left running | stop one (SIGTERM first) |
 | AgentsMap | "show me my agents", "what are my agents doing" | save an agent's uncommitted work to a branch, stop it; for a key it saved: take it out of the file, add the file to `.gitignore`, stop tracking it, open the page where you replace it |
+| RunsHere | "what runs here", "is this repo safe to open", the duck beside a clone | turn one thing off (an entry out of its settings file, or a rule, git hook or `.envrc` into wat's backups); show the script it runs |
 | Standup | "what did I do yesterday" | copy an editable summary of your commits, oldest first, marking any not merged yet |
 | MediaPanel | a screen recording to share | ffmpeg to a GIF under a size budget |
 | Home / Chooser | nothing failed, the question is ambiguous, or it isn't something wat does | open the right screen |

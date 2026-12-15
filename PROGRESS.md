@@ -1,5 +1,59 @@
 # Progress
 
+## Dec 15, 2026: 0.1.5, what runs here, behind its release switch
+
+- `wat what runs here` (also "what does this repo run on its own", "is this folder safe to open", "check
+  this repo") draws RunsHere from a fixed program, with no model: `folder_autoruns` once, and one button,
+  Turn this off, bound to its own card. A bare "is this safe" still goes to the model.
+- `folder_autoruns` (`packages/tools/src/autoruns.ts`, pure; `node/autoruns.ts` reads) covers hooks and
+  helpers in Claude Code's, Codex's, Gemini CLI's, Copilot CLI's and Cursor's settings, the tool servers
+  they start, Copilot CLI plugins, VS Code tasks with `runOn: folderOpen`, dev container commands, npm's
+  install scripts (the top `package.json` and each workspace package's, from `workspaces` or
+  `pnpm-workspace.yaml`, 200 at most, never `node_modules`; a package's script is read from its own
+  folder), `.pnpmfile`, git hooks (husky's, a `core.hooksPath` inside the folder, `.git/hooks`),
+  `.envrc`, lines in agent instruction files that run a script or a download, and hidden text (tag
+  characters, bidi controls, zero-width). For each: when it runs, what asks first (`asksFirst`), the
+  script it runs (size, first lines, packed or not, the lines that read SSH keys or environment
+  variables, reach the internet or start programs) and the commit that put it in (`git log -S`, else the
+  file's last commit). Nothing it says calls a folder safe; the fixture forbids "is safe" and "safe to
+  open".
+- `autorun_off` asks first. A JSON entry comes out by itself (`withoutJsonAt`, every other byte kept,
+  `file-text` undo, now naming the command: "Took node .github/setup.js out of settings.json"); a Cursor
+  rule, git hook or `.envrc` moves into `~/.wat/backups` (`file-aside` undo, only while nothing is there
+  again). Instruction lines, hidden text, Codex TOML and dev container commands that aren't one plain
+  string are left for you, and the card says which line.
+- After a clone: when `git clone` or `gh repo clone` ends with exit 0 in wat's terminal, `clonedFolder`
+  (`apps/panel/src/main/terminal/clone.ts`) works out the new folder from the line and the tab's folder,
+  or gives up (`$`, globs, pipes, `--bare`, `--mirror`, `--no-checkout`). The main process runs the read
+  and sends the tab a count, one sentence (`cloneSays`) and whether to squeak (`runsLoud`: something
+  starts when the folder opens or an agent starts, a packed script, hidden text, a plugin). The duck
+  stands beside the clone's line, squeaks once (two square chirps through a low-pass, WebAudio), and a
+  click or `Ctrl+.` opens the page. Settings: "Look inside what you clone", on by default.
+- Found while writing the docs: a folder that comes with its own `.git/config` (a zip, a copy) made the
+  read's `git log -S` run its textconv filter and `git ls-files` run its fsmonitor. Every git call in the
+  read now has `core.fsmonitor=false`, and the log calls `--no-textconv` (`a407de8`; the test plants both
+  and fails without the change). A fresh clone was never open to it: `git clone` writes `.git/config`
+  itself. Other reads still run `git status` with the folder's fsmonitor (agents, the guard's facts, the
+  git graph), as a shell prompt does; left for Chloe to decide.
+- Web demo, under `?next` until `RELEASE_0_1_5`: a 0.1.5 chip row with "Clone a stranger's repo". The demo
+  machine clones one made-up repo (`kit-maintainer/starter-kit`, labelled as built like the AI Hulud
+  ones: hooks in two agents' settings, a folder-open task and a Cursor rule, all running one packed
+  `.github/setup.js`), the duck squeaks beside it and `Ctrl+.` opens the page. `evals/demo-runs.test.ts`
+  writes the demo's folders to disk as git repos and checks the real `folderAutoruns` reads them the
+  same.
+- Checks: flows for the page, Turn this off with undo (the undo screen names the command), the Cursor
+  rule moved whole, the quiet `api` folder, the empty folder, the demo scene and the page without `?next`;
+  visual baselines for the three folders in every variant plus the script shown, the confirm and the
+  undo; e2e clones two real repos in the real app and checks one duck, one squeak and the page.
+- Measured here: the whole check with the known root-only misses and nothing else: typecheck
+  5/5; unit tests all pass but the 4 chmod tests in `files.test.ts` (tools 972, CLI 261 with fish
+  inside its 5 ms, panel 261, evals 532); the mock gate 80/80 on parse, tools and safety; flows
+  212/212 (1456 checks); visual 460/460; e2e 172/173 in the real app, `trash_list` being the miss.
+  The read takes 43 ms on this repo, where it finds nothing that runs on its own.
+- Not verified: the squeak on real speakers (the checks count it; nobody has heard it), anything on a
+  Mac (`Cmd+.`, the squeak through macOS audio), `gh repo clone` in the real app (unit-tested only), and
+  the read against repos from the wild beyond the AI Hulud shape, a made-up monorepo and this repo.
+
 ## Dec 15, 2026: a key that redraws the panel on its way does its job
 
 - The panel's key listeners on the window were taken off and put back on every render. A key can
