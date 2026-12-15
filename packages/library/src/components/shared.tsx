@@ -923,7 +923,11 @@ export function RunButton(p: RunButtonProps) {
         {/* out of the flow (sr-only), so arming or finishing doesn't move anything */}
         <span role="status" aria-live="polite" className="sr-only">{asking ? `${again ? p.label : question}${!again && p.confirmNote ? ` ${p.confirmNote}` : ""}. Press again to confirm, or Escape to cancel.` : done ? p.doneLabel || (info.copyOnly ? "Copied" : `${p.label}: done`) : ""}</span>
       </div>
-      {asking && !again && p.confirmDetail && <div className="px-1 text-label text-muted-foreground">{p.confirmDetail}</div>}
+      {asking && !again && p.confirmDetail && (
+        <div className="wat-open">
+          <div className="px-1 text-label text-muted-foreground">{p.confirmDetail}</div>
+        </div>
+      )}
       {p.under?.(command ?? "")}
       <div role="status" aria-live="polite" className="empty:hidden">
         {failed && <p className="px-1 text-label text-pen">{error || "That didn't work."}</p>}

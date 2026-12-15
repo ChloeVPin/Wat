@@ -166,7 +166,7 @@ export const Plan = defineComponent({
       <Page data-tone={allDone && !nothing ? "ok" : "bad"} data-wat-plan="">
         <header className="flex flex-col gap-1.5">
           {allDone && !nothing ? (
-            <Title key="done" className="flex items-start gap-2 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_both]">
+            <Title key="done" className="flex items-start gap-2 motion-safe:animate-[wat-title-in_200ms_cubic-bezier(0.23,1,0.32,1)_both]">
               <Check className="mt-1 size-6 shrink-0" />
               {str(props.doneTitle) || "Every step is through"}
             </Title>

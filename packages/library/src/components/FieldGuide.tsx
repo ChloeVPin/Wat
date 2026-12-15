@@ -19,7 +19,7 @@ import { GUIDE_PAGES, guideAsk, guideNote, guideNoteFor, MORE_PAGES, nth, onPlat
 import { isPledged, offerShows, practicable } from "@wat/tools/practice";
 import type { Drawn, PageId } from "@wat/tools/notes";
 import { arr, obj, str } from "../util";
-import { BIRO, draw, HL, INK, InkBox, roundRect, Sketch, SOFT, Tick, type Drawable, PEN, FINE, MARKER, LOOSE, STEADY } from "../ink/ink";
+import { BIRO, CHANGE_MS, draw, HL, INK, InkBox, roundRect, Sketch, SOFT, Tick, type Drawable, PEN, FINE, MARKER, LOOSE, STEADY } from "../ink/ink";
 import { Duck } from "../ink/art";
 import { useKeyboardInUse, useWindowKey } from "../host/keys";
 import { MOD } from "../host/KeyLayer";
@@ -145,7 +145,7 @@ export function Stamp({ date, ghost, thump, size = 1, seed = 5, className }: { d
       aria-label={ghost ? "Not typed by hand yet" : `Typed by hand${date ? `, ${date}` : ""}`}
       data-wat-stamp={ghost ? "ghost" : thump ? "new" : ""}
     >
-      <Sketch shapes={shapes} animate={moving} duration={200} />
+      <Sketch shapes={shapes} animate={moving} duration={CHANGE_MS} />
       <text x="48" y={ghost ? 26.5 : date ? 21 : 27} textAnchor="middle" style={{ fontFamily: "var(--font-sans)", fontSize: ghost ? 12.5 : 13.5, fontWeight: ghost ? 600 : 800, letterSpacing: ghost ? 0.2 : 1.1, fill: color }}>
         {ghost ? "your turn?" : "TYPED IT"}
       </text>
@@ -157,7 +157,7 @@ export function Stamp({ date, ghost, thump, size = 1, seed = 5, className }: { d
     </svg>
   );
   // The drop is on a wrapper: wat-drop ends at `transform: none`, which would straighten the tilt.
-  return moving ? <span className="inline-flex shrink-0" style={{ animation: "wat-drop 520ms cubic-bezier(0.3,0.7,0.3,1) both" }}>{svg}</span> : svg;
+  return moving ? <span className="inline-flex shrink-0" style={{ animation: "wat-drop 520ms cubic-bezier(0.23,1,0.32,1) both" }}>{svg}</span> : svg;
 }
 
 /* ---- The data, as the pages see it ------------------------------------------------------------ */

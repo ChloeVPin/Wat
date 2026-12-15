@@ -66,7 +66,7 @@ const Treemap = memo(function Treemap() {
   }, []);
   return (
     <svg viewBox="0 0 392 168" className="block w-full animate-pulse overflow-visible" aria-hidden="true">
-      <Sketch shapes={shapes} animate={!still()} stagger={90} duration={300} />
+      <Sketch shapes={shapes} animate={!still()} stagger={90} />
     </svg>
   );
 });
@@ -76,7 +76,7 @@ const Dot = memo(function Dot({ size = 22, seed }: { size?: number; seed: number
   const shapes = useMemo(() => [draw.circle(size / 2, size / 2, size - 3, { seed, roughness: LOOSE, stroke: PENCIL, strokeWidth: FINE })], [size, seed]);
   return (
     <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} className="shrink-0 animate-pulse overflow-visible" aria-hidden="true">
-      <Sketch shapes={shapes} animate={!still()} duration={260} />
+      <Sketch shapes={shapes} animate={!still()} />
     </svg>
   );
 });
@@ -260,7 +260,7 @@ const seedFor = (k: string) => [...k].reduce((h, c) => (h * 31 + c.charCodeAt(0)
 
 /** How long the circled line stays once the screen has taken over: its own ring is drawn by then. */
 export const KEEP_LINE_MS = 1150;
-const AWAY = "animate-[wat-fade-out_180ms_ease-out_forwards]";
+const AWAY = "animate-[wat-fade-out_180ms_cubic-bezier(0.23,1,0.32,1)_forwards]";
 
 /**
  * The frame itself. `frame` null: the facts haven't arrived yet (a few milliseconds in the
@@ -285,7 +285,7 @@ export function FirstFrameView({ frame, found = [], keep = null }: { frame: Firs
           {frame.error && (
             <pre
               className="pt-4 font-mono text-note leading-[22px] whitespace-pre-wrap text-balance [overflow-wrap:anywhere] text-muted-foreground"
-              style={keep !== null ? { transform: `translateY(${keep}px)`, transition: "transform 220ms cubic-bezier(0.3, 0.7, 0.3, 1)", animation: `wat-fade-out 160ms ease-out ${KEEP_LINE_MS - 160}ms forwards` } : undefined}
+              style={keep !== null ? { transform: `translateY(${keep}px)`, transition: "transform 220ms cubic-bezier(0.23, 1, 0.32, 1)", animation: `wat-fade-out 160ms cubic-bezier(0.23, 1, 0.32, 1) ${KEEP_LINE_MS - 160}ms forwards` } : undefined}
               aria-label="The line wat is reading"
               data-wat-first-line=""
             >

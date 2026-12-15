@@ -5,7 +5,7 @@ import { formatBytes, tildify } from "@wat/tools/format";
 import { cn } from "../cn";
 import { arr, mutation, num, obj, plural, str, strs } from "../util";
 import { squarify } from "../treemap";
-import { draw, InkCheck, InkPlaceholder, seedOf, Sketch, Underline, INK, SOFT, FINE, PEN, MARKER, STEADY, LOOSE } from "../ink/ink";
+import { CHANGE_MS, DRAW_MS, draw, InkCheck, InkPlaceholder, seedOf, Sketch, Underline, INK, SOFT, FINE, PEN, MARKER, STEADY, LOOSE } from "../ink/ink";
 import { SweptScene, TrashCan } from "../ink/art";
 import { Check, Lede, MachineOS, Page, ReadFailed, Row, RunButton, Skeleton, Title, trashDir, useExiting, useReadFailure, useSettled } from "./shared";
 
@@ -182,13 +182,13 @@ const Tile = memo(function Tile({ r, on, hot, delay }: { r: Rect; on: boolean; h
   return (
     <g>
       <g className="wat-tile-fill" style={{ opacity: on ? 1 : hot ? 0.55 : 0 }}>
-        <Sketch shapes={[wash]} animate={first && on} delay={delay + 60} duration={200} />
+        <Sketch shapes={[wash]} animate={first && on} delay={delay + 60} />
         {/* only the picked tile draws its hatching; a hover just shows the wash */}
         <g style={{ opacity: on ? 1 : 0 }}>
-          <Sketch key={inked} shapes={[hatch]} animate={on} delay={first ? delay + 90 : 0} duration={first ? 260 : 200} />
+          <Sketch key={inked} shapes={[hatch]} animate={on} delay={first ? delay + 90 : 0} duration={first ? DRAW_MS : CHANGE_MS} />
         </g>
       </g>
-      <Sketch className="wat-tile-edge" shapes={[edge]} animate delay={delay} duration={220} />
+      <Sketch className="wat-tile-edge" shapes={[edge]} animate delay={delay} />
     </g>
   );
 });

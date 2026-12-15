@@ -286,7 +286,7 @@ export const BranchCleaner = defineComponent({
       view.find((v) => v.local && v.chosen.length > 0)?.repo ||
       "";
 
-    const enter = "motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_both]";
+    const enter = "motion-safe:animate-[wat-title-in_200ms_cubic-bezier(0.23,1,0.32,1)_both]";
     let title: ReactNode;
     let lede = "";
     if (allDone) {

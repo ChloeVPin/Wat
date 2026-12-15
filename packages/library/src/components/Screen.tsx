@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { nodes } from "../util";
-import { InkPlaceholder, InkSkeleton } from "../ink/ink";
+import { ARRIVAL_MS, finishDrawing, InkPlaceholder, InkSkeleton, markSeen, NORMAL_PACE, PaceProvider, SEEN_PACE, seenToday, type Pace } from "../ink/ink";
 import { WORDS_EVENT, type WordsDetail } from "../host/sessions";
 
 /** Filled in by library.ts once every screen component exists (avoids an import cycle). */
@@ -20,13 +20,42 @@ export function makeScreen(children: z.ZodType) {
       const kids = nodes(props.children);
       const root = useRef<HTMLDivElement>(null);
       useFirstWords(root);
+      const pace = useScreenPace(streaming, kids.map((k) => (k as { typeName?: string }).typeName ?? "").join("+"));
       return (
-        <div ref={root} data-streaming={streaming || undefined}>
-          {kids.length > 0 ? renderNode(kids) : streaming ? <ScreenSkeleton /> : null}
+        // A click while the screen is still drawing finishes the drawing at once.
+        <div ref={root} data-streaming={streaming || undefined} onPointerDownCapture={() => finishDrawing(root.current)}>
+          <PaceProvider value={pace}>{kids.length > 0 ? renderNode(kids) : streaming ? <ScreenSkeleton /> : null}</PaceProvider>
         </div>
       );
     },
   });
+}
+
+/**
+ * How fast this screen draws. A kind of screen already drawn today draws its arrival in a third of
+ * the time; whatever is drawn after the arrival (a press, a fix) keeps its full timing. The arrival
+ * lasts while the screen is written and a moment after.
+ */
+function useScreenPace(streaming: boolean, kind: string): () => Pace {
+  const live = useRef({ streaming, kind, done: 0 });
+  live.current.streaming = streaming;
+  if (kind) live.current.kind = kind;
+  useEffect(() => {
+    if (!streaming && !live.current.done) live.current.done = performance.now();
+  }, [streaming]);
+  const seen = useRef<boolean | null>(null);
+  return useMemo(
+    () => () => {
+      const l = live.current;
+      if (!l.streaming && l.done && performance.now() - l.done > ARRIVAL_MS) return NORMAL_PACE;
+      if (seen.current === null && l.kind) {
+        seen.current = seenToday(`screen:${l.kind}`);
+        markSeen(`screen:${l.kind}`);
+      }
+      return seen.current ? SEEN_PACE : NORMAL_PACE;
+    },
+    [],
+  );
 }
 
 /** Text that isn't the screen's own words: read only to screen readers, hidden, or drawn (a picture's labels). */

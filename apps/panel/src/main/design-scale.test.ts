@@ -1,5 +1,5 @@
 // The panel's design keeps to a few values on purpose (packages/library/src/ink/ink.tsx and
-// styles.css): three pens, two hands, five text sizes, three weights. A literal that slips in
+// styles.css): three pens, two hands, five text sizes, three weights, one stroke length. A literal that slips in
 // between them is how the look drifted before, one value at a time, so these fail on one.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -40,4 +40,10 @@ test("text uses the five sizes (text-note, text-label, text-body, text-section, 
   // screens; and code set inside a sentence at 0.9em of it.
   assert.deepEqual(hits(/(?<![\w-])text-(?:\[\d+(?:\.\d+)?(?:px|rem|em)\]|xs|sm|base|lg|xl|[2-57-9]xl)(?![\w-])/g, (m) => m[0] === "text-[0.9em]"), []);
   assert.deepEqual(hits(/(?<![\w-])font-(?:thin|extralight|light|medium|extrabold|black)(?![\w-])/g, () => false), []);
+});
+
+test("drawings take the one stroke length (DRAW_MS) or a change's (CHANGE_MS); never a length of their own", () => {
+  // A picture's own timing is in its delays and gaps; how long a stroke takes is the same everywhere,
+  // so a screen's pace (ScenePace, seen today) can squeeze every stroke alike.
+  assert.deepEqual(hits(/\bduration=\{\s*\d+\s*\}/g, () => false), []);
 });

@@ -10,7 +10,7 @@
 //   Loops only run when the user has not asked for less motion.
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "../cn";
-import { draw, roundRect, seedOf, Sketch, useDrawOn, HL, INK, OK, RED, SOFT, type Drawable, type SketchMotion, FINE, MARKER, PEN, STEADY, LOOSE } from "./ink";
+import { draw, roundRect, seedOf, Sketch, useDrawOn, useKeptPace, paced, still, ScenePace, CHANGE_MS, DRAW_MS, EASE_OUT, HL, INK, OK, RED, SOFT, type Drawable, type SketchMotion, FINE, MARKER, PEN, STEADY, LOOSE } from "./ink";
 
 
 /** A duck's painted eye stays dark on yellow, night or day. */
@@ -137,9 +137,16 @@ export function Duck({
     out.push(...duckFace(mood, seed + 5));
     return out;
   }, [seed, mood, pose]);
+  // Drawn on like everything else, then it settles onto its feet: a small squash once the last
+  // stroke is down.
+  const animate = !!motion.animate && !still();
+  const pace = paced(useKeptPace(animate));
+  const landed = pace.at((motion.delay ?? 0) + (shapes.length - 1) * (motion.stagger ?? 50)) + pace.len(motion.duration ?? DRAW_MS);
   return (
     <g transform={`translate(${x} ${y}) scale(${flip ? -scale : scale} ${scale})`} className={className} style={style}>
-      <Sketch shapes={shapes} {...motion} />
+      <g style={animate ? { transformBox: "fill-box", transformOrigin: "50% 100%", animation: `wat-land ${CHANGE_MS}ms ${EASE_OUT} ${landed}ms both` } : undefined}>
+        <Sketch shapes={shapes} {...motion} />
+      </g>
     </g>
   );
 }
@@ -268,7 +275,7 @@ function SceneDuck({ x, y = 132, flip, fixed, before = "worried", pose, seed, sc
   return (
     <>
       <g key="was" style={{ animation: `wat-fade-out 60ms linear ${delay}ms both` }} aria-hidden="true">{was}</g>
-      <g key="yay" style={{ opacity: 0, ...moving(`wat-fade 60ms linear ${delay}ms forwards, wat-duck-hop 640ms cubic-bezier(0.3, 0.7, 0.3, 1) ${delay}ms both`, "50% 100%") }}>
+      <g key="yay" style={{ opacity: 0, ...moving(`wat-fade 60ms linear ${delay}ms forwards, wat-duck-hop 640ms cubic-bezier(0.23, 1, 0.32, 1) ${delay}ms both`, "50% 100%") }}>
         <Duck x={x} y={y} flip={flip} scale={scale} mood="happy" seed={seed} />
       </g>
     </>
@@ -311,9 +318,10 @@ export function PortScene({ port, holder, since, state, you }: { port: number; h
   const held = state === "held";
   const done = state === "yours" || state === "free";
   return (
+    <ScenePace kind="port">
     <svg viewBox="0 0 400 140" className="w-full" role="img" aria-label={held ? `${holder} is sitting on port ${port}` : done ? `Port ${port} is yours` : `Port ${port}`}>
-      <Sketch shapes={crate} animate={intro} stagger={140} duration={300} />
-      <text x="200" y="121" className="animate-[wat-fade_200ms_ease-out_300ms_backwards]" textAnchor="middle" style={{ ...hand, fontSize: 19, fontWeight: 700 }}>{port || ""}</text>
+      <Sketch shapes={crate} animate={intro} stagger={140} />
+      <text x="200" y="121" className="animate-[wat-fade_200ms_cubic-bezier(0.23,1,0.32,1)_300ms_backwards]" textAnchor="middle" style={{ ...hand, fontSize: 19, fontWeight: 700 }}>{port || ""}</text>
       {held && (
         <>
           <g style={{ animation: reduced ? undefined : "wat-bob 2.6s ease-in-out infinite" }}>
@@ -328,13 +336,13 @@ export function PortScene({ port, holder, since, state, you }: { port: number; h
         </>
       )}
       {done && (
-        <g key="gone" style={{ animation: "wat-poof 420ms ease-out forwards" }}>
+        <g key="gone" style={{ animation: "wat-poof 420ms cubic-bezier(0.23, 1, 0.32, 1) forwards" }}>
           <Ghost x={200} y={54} seed={seed} asleep={false} />
         </g>
       )}
       {state === "yours" && (
         <>
-          <g key="hop" style={{ ["--from-x" as string]: "134px", ["--from-y" as string]: "50px", animation: "wat-hop 480ms cubic-bezier(0.3, 0.7, 0.3, 1) 180ms backwards" }}>
+          <g key="hop" style={{ ["--from-x" as string]: "134px", ["--from-y" as string]: "50px", animation: "wat-hop 480ms cubic-bezier(0.23, 1, 0.32, 1) 180ms backwards" }}>
             <Duck x={200} y={82} flip mood="happy" seed={seed} />
           </g>
           <Sketch shapes={extras.sparkle} animate={drawing} delay={620} stagger={120} />
@@ -345,11 +353,12 @@ export function PortScene({ port, holder, since, state, you }: { port: number; h
         <>
           <Duck x={334} y={132} flip seed={seed} />
           {/* written once the ghost has gone up in its puff, not over it */}
-          <text x="200" y="70" textAnchor="middle" style={{ ...hand, fontSize: 15, fontWeight: 600, fill: SOFT, opacity: 0, animation: "wat-fade 220ms ease-out 320ms forwards" }}>free</text>
+          <text x="200" y="70" textAnchor="middle" style={{ ...hand, fontSize: 15, fontWeight: 600, fill: SOFT, opacity: 0, animation: "wat-fade 220ms cubic-bezier(0.23, 1, 0.32, 1) 320ms forwards" }}>free</text>
         </>
       )}
       {state === "loading" && <text x="200" y="60" textAnchor="middle" style={{ ...hand, fontSize: 14, fill: SOFT }}>looking…</text>}
     </svg>
+    </ScenePace>
   );
 }
 
@@ -397,21 +406,21 @@ export const NodeVersionScene = memo(function NodeVersionScene({ have, need, nex
   const label = fixed ? `Switch this shell to Node ${next}` : `This shell has Node ${have}; the project needs ${need}`;
   return (
     <Scene label={label}>
-      <Sketch shapes={shapes.ground} animate={intro} duration={300} />
-      <Sketch shapes={shapes.nails} animate={intro} stagger={80} duration={160} />
+      <Sketch shapes={shapes.ground} animate={intro} />
+      <Sketch shapes={shapes.nails} animate={intro} stagger={80} />
       {/* what the project needs */}
       <g style={moving(undefined, "50% 0%", { transform: "rotate(2.5deg)" })}>
-        <Sketch shapes={shapes.need} animate={intro} delay={120} stagger={110} duration={260} />
+        <Sketch shapes={shapes.need} animate={intro} delay={120} stagger={110} />
         <Say x={R} y={65} size={13} weight={500} color={SOFT}>needs</Say>
         <Say x={R} y={85} size={17} weight={700} code>{clip(need, 9)}</Say>
       </g>
       {/* the tag on this shell */}
       {!fixed ? (
         <g key="old" style={moving(undefined, "50% 0%", { transform: "rotate(-3deg)" })}>
-          <Sketch shapes={shapes.old} animate={intro} stagger={110} duration={260} />
+          <Sketch shapes={shapes.old} animate={intro} stagger={110} />
           <Say x={L} y={65} size={13} weight={500} color={SOFT}>you have</Say>
           <Say x={L} y={85} size={17} weight={700} code>{clip(have, 9)}</Say>
-          <Sketch shapes={shapes.strike} animate={intro} delay={820} duration={320} />
+          <Sketch shapes={shapes.strike} animate={intro} delay={820} />
         </g>
       ) : (
         <>
@@ -423,7 +432,7 @@ export const NodeVersionScene = memo(function NodeVersionScene({ have, need, nex
               <Sketch shapes={shapes.strike} />
             </g>
           </g>
-          <g key="fresh" style={moving("wat-tag-swing 1100ms cubic-bezier(0.3, 0.6, 0.35, 1) 360ms both", "50% 0%")}>
+          <g key="fresh" style={moving("wat-tag-swing 1100ms cubic-bezier(0.23, 1, 0.32, 1) 360ms both", "50% 0%")}>
             <Sketch shapes={shapes.fresh} />
             <Say x={L} y={65} size={13} weight={500} color={SOFT}>use</Say>
             <Say x={L} y={85} size={17} weight={700} code color={OK}>{clip(next, 9)}</Say>
@@ -432,13 +441,13 @@ export const NodeVersionScene = memo(function NodeVersionScene({ have, need, nex
       )}
       {fixed ? (
         <>
-          <g key="neq-out" style={{ animation: "wat-fade-out 280ms ease-in 520ms both" }} aria-hidden="true"><Sketch shapes={[...shapes.neq, ...shapes.slash]} /></g>
-          <Sketch key="eq" shapes={shapes.eq} animate={drawing} delay={900} stagger={120} duration={220} />
+          <g key="neq-out" style={{ animation: "wat-fade-out 280ms cubic-bezier(0.23, 1, 0.32, 1) 520ms both" }} aria-hidden="true"><Sketch shapes={[...shapes.neq, ...shapes.slash]} /></g>
+          <Sketch key="eq" shapes={shapes.eq} animate={drawing} delay={900} stagger={120} />
         </>
       ) : (
-        <Sketch key="neq" shapes={[...shapes.neq, ...shapes.slash]} animate={intro} delay={600} stagger={120} duration={220} />
+        <Sketch key="neq" shapes={[...shapes.neq, ...shapes.slash]} animate={intro} delay={600} stagger={120} />
       )}
-      {fixed && <Sketch shapes={shapes.ok} animate={drawing} delay={1150} stagger={110} duration={240} />}
+      {fixed && <Sketch shapes={shapes.ok} animate={drawing} delay={1150} stagger={110} />}
       {/* the wing reaches the tag's corner; the head stays clear of it */}
       <SceneDuck x={360} flip fixed={fixed} seed={seed} pose="point" delay={900} />
     </Scene>
@@ -497,20 +506,20 @@ export const MissingModuleScene = memo(function MissingModuleScene({ name, fixed
   const drawing = useDrawOn(fixed, 1600);
   return (
     <Scene label={fixed ? `${name} goes in the box` : `${name} is missing: the box is empty`}>
-      <Sketch shapes={shapes.floor} animate={intro} duration={300} />
+      <Sketch shapes={shapes.floor} animate={intro} />
       <Sketch shapes={shapes.back} animate={intro} delay={80} stagger={120} />
-      <Sketch shapes={shapes.inside} animate={intro} delay={300} duration={300} />
+      <Sketch shapes={shapes.inside} animate={intro} delay={300} />
       {fixed && (
         <g key="parcel" style={moving("wat-drop 760ms cubic-bezier(0.55, 0, 0.8, 0.4) 120ms both", "50% 100%")}>
           <Sketch shapes={shapes.parcel} />
         </g>
       )}
       <Sketch shapes={shapes.front} animate={intro} delay={200} stagger={90} />
-      <Sketch shapes={shapes.tape} animate={intro} delay={640} duration={200} />
+      <Sketch shapes={shapes.tape} animate={intro} delay={640} />
       <Say x={178} y={113} size={12.5} weight={700} code tilt={-1.5}>{clip(name, 12)}</Say>
       {!fixed ? (
         <g key="moth">
-          <Sketch shapes={shapes.trail} animate={intro} delay={760} stagger={90} duration={160} />
+          <Sketch shapes={shapes.trail} animate={intro} delay={760} stagger={90} />
           <g transform="translate(198 36)">
             <g style={reduced ? undefined : moving("wat-hover 1.8s ease-in-out infinite", "50% 50%")}>
               <g style={reduced ? undefined : moving("wat-flutter 180ms ease-in-out infinite alternate", "50% 50%")}>
@@ -528,7 +537,7 @@ export const MissingModuleScene = memo(function MissingModuleScene({ name, fixed
           </g>
         </g>
       )}
-      {fixed && <Sketch shapes={shapes.ok} animate={drawing} delay={820} stagger={120} duration={240} />}
+      {fixed && <Sketch shapes={shapes.ok} animate={drawing} delay={820} stagger={120} />}
       <SceneDuck x={330} flip fixed={fixed} seed={seed} pose="point" delay={760} />
     </Scene>
   );
@@ -570,25 +579,25 @@ export const PermissionScene = memo(function PermissionScene({ target, fixed }: 
   const drawing = useDrawOn(fixed, 1800);
   return (
     <Scene label={fixed ? `${target}: unlocked` : `${target} is locked: permission denied`}>
-      <Sketch shapes={shapes.floor} animate={intro} duration={300} />
+      <Sketch shapes={shapes.floor} animate={intro} />
       {fixed && <Sketch shapes={shapes.light} />}
-      <g key={fixed ? "open" : "shut"} style={moving(fixed ? "wat-door 700ms cubic-bezier(0.3, 0.7, 0.3, 1) 900ms both" : undefined, "0% 50%")}>
+      <g key={fixed ? "open" : "shut"} style={moving(fixed ? "wat-door 700ms cubic-bezier(0.23, 1, 0.32, 1) 900ms both" : undefined, "0% 50%")}>
         <Sketch shapes={shapes.door} animate={intro} delay={120} stagger={90} />
         <Say x={222} y={48.5} size={Math.min(12.5, 78 / (Math.min(target.length, 12) * 0.6))} weight={700} code>{clip(target, 12)}</Say>
         <Sketch shapes={shapes.hasp} animate={intro} delay={500} />
       </g>
-      <Sketch shapes={shapes.frame} animate={intro} duration={360} />
+      <Sketch shapes={shapes.frame} animate={intro} />
       <g key={fixed ? "drop" : "lock"} style={moving(fixed ? "wat-lock-drop 520ms cubic-bezier(0.5, 0, 0.75, 0) 520ms both" : undefined, "50% 0%")}>
-        <g style={moving(fixed ? "wat-shackle 520ms cubic-bezier(0.3, 0.7, 0.3, 1) both" : undefined, "100% 100%")}>
-          <Sketch shapes={shapes.shackle} animate={intro} delay={560} duration={300} />
+        <g style={moving(fixed ? "wat-shackle 520ms cubic-bezier(0.23, 1, 0.32, 1) both" : undefined, "100% 100%")}>
+          <Sketch shapes={shapes.shackle} animate={intro} delay={560} />
         </g>
         <Sketch shapes={shapes.body} animate={intro} delay={620} stagger={80} />
-        <g style={moving(fixed ? "wat-turn 260ms ease-out both" : undefined, "50% 40%")}>
+        <g style={moving(fixed ? "wat-turn 260ms cubic-bezier(0.23, 1, 0.32, 1) both" : undefined, "50% 40%")}>
           <Sketch shapes={shapes.keyhole} />
         </g>
       </g>
-      {fixed && <Sketch shapes={shapes.click} animate={drawing} delay={140} stagger={60} duration={160} />}
-      {fixed && <Sketch shapes={shapes.ok} animate={drawing} delay={1300} stagger={120} duration={240} />}
+      {fixed && <Sketch shapes={shapes.click} animate={drawing} delay={140} stagger={60} />}
+      {fixed && <Sketch shapes={shapes.ok} animate={drawing} delay={1300} stagger={120} />}
       <SceneDuck x={92} fixed={fixed} seed={seed} delay={1200} />
     </Scene>
   );
@@ -596,7 +605,7 @@ export const PermissionScene = memo(function PermissionScene({ target, fixed }: 
 
 /** A dashed motion line. rough.js has no dashes, so this one is a plain path, slightly bent. */
 function Dashed({ d, color = SOFT, delay = 0, animate }: { d: string; color?: string; delay?: number; animate?: boolean }) {
-  return <path d={d} style={{ fill: "none", stroke: color, strokeWidth: FINE, strokeDasharray: "4 5", strokeLinecap: "round", ...(animate ? { opacity: 0, animation: `wat-fade 300ms ease-out ${delay}ms forwards` } : {}) }} />;
+  return <path d={d} style={{ fill: "none", stroke: color, strokeWidth: FINE, strokeDasharray: "4 5", strokeLinecap: "round", ...(animate ? { opacity: 0, animation: `wat-fade 300ms cubic-bezier(0.23, 1, 0.32, 1) ${delay}ms forwards` } : {}) }} />;
 }
 
 /**
@@ -637,34 +646,34 @@ export const PushRejectedScene = memo(function PushRejectedScene({ ahead, behind
   const bounce = `M${yourEnd + 14} ${LOW - 4}C${remoteEnd + 30} ${LOW - 4} ${remoteEnd + 42} ${TOP + 34} ${remoteEnd + 30} ${TOP + 16}`;
   return (
     <Scene label={fixed ? "Your commits replayed on top of the remote's, then pushed" : `Push rejected: ${b} new on the remote, ${a} of yours not on it`}>
-      <Sketch shapes={shapes.base} animate={intro} duration={240} />
-      <Sketch shapes={shapes.remoteLine} animate={intro} delay={160} duration={360} />
-      <Sketch shapes={shapes.remote} animate={intro} delay={420} stagger={90} duration={200} />
+      <Sketch shapes={shapes.base} animate={intro} />
+      <Sketch shapes={shapes.remoteLine} animate={intro} delay={160} />
+      <Sketch shapes={shapes.remote} animate={intro} delay={420} stagger={90} />
       <Say x={(X0 + remoteEnd) / 2} y={TOP - 17} size={13} weight={500} color={SOFT}>{behind > 4 ? `origin +${behind}` : "origin"}</Say>
-      <g key={fixed ? "gone" : "line"} style={fixed ? { animation: "wat-fade-out 360ms ease-in 120ms both" } : undefined}>
-        <Sketch shapes={shapes.yourLine} animate={intro} delay={260} duration={360} />
+      <g key={fixed ? "gone" : "line"} style={fixed ? { animation: "wat-fade-out 360ms cubic-bezier(0.23, 1, 0.32, 1) 120ms both" } : undefined}>
+        <Sketch shapes={shapes.yourLine} animate={intro} delay={260} />
         <Say x={(X0 + yourEnd) / 2} y={LOW + 27} size={13} weight={600}>{ahead > 4 ? `yours +${ahead}` : "yours"}</Say>
       </g>
       {!fixed && (
         <g key="bounce">
           <Dashed d={bounce} animate={intro} delay={900} />
-          <Sketch shapes={shapes.no} animate={intro} delay={1150} stagger={140} duration={200} />
+          <Sketch shapes={shapes.no} animate={intro} delay={1150} stagger={140} />
         </g>
       )}
-      {fixed && <Sketch shapes={shapes.link} animate={drawing} delay={300} duration={500} />}
+      {fixed && <Sketch shapes={shapes.link} animate={drawing} delay={300} />}
       {Array.from({ length: a }, (_, i) => {
         const from = { x: X0 + i * step, y: LOW };
         const to = { x: remoteEnd + (i + 1) * step, y: TOP };
         return (
           <g key={i} transform={`translate(${from.x} ${from.y})`}>
             <g style={fixed ? { ["--dx" as string]: `${to.x - from.x}px`, ["--dy" as string]: `${to.y - from.y}px`, animation: `wat-rebase 640ms cubic-bezier(0.5, 0, 0.3, 1) ${360 + i * 110}ms both` } : undefined}>
-              <Sketch shapes={[shapes.yours[i]!]} animate={intro} delay={520 + i * 90} duration={200} />
+              <Sketch shapes={[shapes.yours[i]!]} animate={intro} delay={520 + i * 90} />
             </g>
           </g>
         );
       })}
-      {fixed && <Sketch shapes={[...shapes.up, ...shapes.ok]} animate={drawing} delay={1100} stagger={140} duration={260} />}
-      <Sketch shapes={shapes.floor} animate={intro} duration={260} />
+      {fixed && <Sketch shapes={[...shapes.up, ...shapes.ok]} animate={drawing} delay={1100} stagger={140} />}
+      <Sketch shapes={shapes.floor} animate={intro} />
       <SceneDuck x={duckX} flip fixed={fixed} seed={seed} scale={0.92} pose="point" delay={1000} />
     </Scene>
   );
@@ -717,20 +726,20 @@ export const DockerScene = memo(function DockerScene({ fixed }: { fixed: boolean
   return (
     <Scene label={fixed ? "Docker is up: the whale is awake" : "Docker isn't running: the whale is asleep"}>
       <g style={{ opacity: 0.2 }}>
-        <Sketch shapes={shapes.sea} animate={intro} duration={400} />
+        <Sketch shapes={shapes.sea} animate={intro} />
       </g>
-      <g key={fixed ? "awake" : "asleep"} style={moving(fixed ? "wat-wake 900ms cubic-bezier(0.3, 0.7, 0.3, 1) both" : undefined, "50% 100%")}>
-        <Sketch shapes={shapes.whale} animate={intro} delay={80} stagger={120} duration={320} />
-        <Sketch shapes={shapes.dark} animate={!fixed && intro} delay={500} stagger={70} duration={200} />
-        {fixed && <Sketch shapes={shapes.lit} animate={drawing} delay={420} stagger={60} duration={200} />}
-        {fixed ? <Sketch shapes={shapes.open} /> : <Sketch shapes={shapes.shut} animate={intro} delay={700} duration={200} />}
+      <g key={fixed ? "awake" : "asleep"} style={moving(fixed ? "wat-wake 900ms cubic-bezier(0.23, 1, 0.32, 1) both" : undefined, "50% 100%")}>
+        <Sketch shapes={shapes.whale} animate={intro} delay={80} stagger={120} />
+        <Sketch shapes={shapes.dark} animate={!fixed && intro} delay={500} stagger={70} />
+        {fixed && <Sketch shapes={shapes.lit} animate={drawing} delay={420} stagger={60} />}
+        {fixed ? <Sketch shapes={shapes.open} /> : <Sketch shapes={shapes.shut} animate={intro} delay={700} />}
       </g>
-      {fixed ? <Sketch shapes={shapes.spout} animate={drawing} delay={260} stagger={70} duration={300} /> : <g style={reduced ? undefined : { animation: "wat-zzz 2.6s ease-in-out infinite" }}><Sketch shapes={shapes.zzz} animate={intro} delay={900} stagger={180} /></g>}
+      {fixed ? <Sketch shapes={shapes.spout} animate={drawing} delay={260} stagger={70} /> : <g style={reduced ? undefined : { animation: "wat-zzz 2.6s ease-in-out infinite" }}><Sketch shapes={shapes.zzz} animate={intro} delay={900} stagger={180} /></g>}
       <g style={reduced ? undefined : moving("wat-float 2.8s ease-in-out infinite", "50% 100%")}>
         <SceneDuck x={344} y={115} flip fixed={fixed} seed={seed} scale={0.9} delay={700} />
       </g>
-      <Sketch shapes={shapes.waves} animate={intro} delay={40} stagger={160} duration={420} />
-      {fixed && <Sketch shapes={shapes.ok} animate={drawing} delay={1000} stagger={120} duration={240} />}
+      <Sketch shapes={shapes.waves} animate={intro} delay={40} stagger={160} />
+      {fixed && <Sketch shapes={shapes.ok} animate={drawing} delay={1000} stagger={120} />}
     </Scene>
   );
 });
@@ -785,7 +794,7 @@ export const OtherScene = memo(function OtherScene({ word, fixed }: { word: stri
   );
   const intro = useDrawOn(0, 1600);
   const drawing = useDrawOn(fixed, 1600);
-  const ease = "transform 700ms cubic-bezier(0.3, 0.7, 0.25, 1)";
+  const ease = "transform 700ms cubic-bezier(0.23, 1, 0.32, 1)";
   const writing = (
     <>
       <Sketch shapes={shapes.rules} />
@@ -798,23 +807,23 @@ export const OtherScene = memo(function OtherScene({ word, fixed }: { word: stri
         <clipPath id={`${id}l`}><path d={NOTE} /></clipPath>
         <clipPath id={`${id}r`}><path d={CORNER} /></clipPath>
       </defs>
-      <Sketch shapes={shapes.floor} animate={intro} duration={260} />
+      <Sketch shapes={shapes.floor} animate={intro} />
       <g style={{ transform: fixed ? "none" : "translate(-8px, 2px) rotate(-4deg)", transformBox: "fill-box", transformOrigin: "0% 100%", transition: ease }}>
         <g style={{ opacity: 0.4 }} transform="translate(3 4)"><Sketch shapes={shapes.shadowL} /></g>
-        <Sketch shapes={shapes.sheetL} animate={intro} delay={100} duration={360} />
+        <Sketch shapes={shapes.sheetL} animate={intro} delay={100} />
         <g clipPath={`url(#${id}l)`}>{writing}</g>
       </g>
       <g style={{ transform: fixed ? "none" : "translate(16px, 7px) rotate(9deg)", transformBox: "fill-box", transformOrigin: "100% 100%", transition: ease }}>
         <g style={{ opacity: 0.4 }} transform="translate(3 4)"><Sketch shapes={shapes.shadowR} /></g>
-        <Sketch shapes={shapes.sheetR} animate={intro} delay={220} duration={360} />
+        <Sketch shapes={shapes.sheetR} animate={intro} delay={220} />
         <g clipPath={`url(#${id}r)`}>{writing}</g>
       </g>
       {fixed && (
         <>
           <path d={tearPath} style={{ fill: "none", stroke: "color-mix(in srgb, var(--ink-soft) 60%, transparent)", strokeWidth: FINE, strokeDasharray: "2 3" }} />
-          <g key="tape" style={moving("wat-tape 260ms cubic-bezier(0.3, 0.7, 0.3, 1) 640ms both", "0% 50%")}><Sketch shapes={shapes.tape.slice(0, 1)} /></g>
-          <g key="tape2" style={moving("wat-tape 260ms cubic-bezier(0.3, 0.7, 0.3, 1) 800ms both", "0% 50%")}><Sketch shapes={shapes.tape.slice(1)} /></g>
-          <Sketch shapes={shapes.ok} animate={drawing} delay={1000} stagger={120} duration={260} />
+          <g key="tape" style={moving("wat-tape 260ms cubic-bezier(0.23, 1, 0.32, 1) 640ms both", "0% 50%")}><Sketch shapes={shapes.tape.slice(0, 1)} /></g>
+          <g key="tape2" style={moving("wat-tape 260ms cubic-bezier(0.23, 1, 0.32, 1) 800ms both", "0% 50%")}><Sketch shapes={shapes.tape.slice(1)} /></g>
+          <Sketch shapes={shapes.ok} animate={drawing} delay={1000} stagger={120} />
         </>
       )}
       <SceneDuck x={60} fixed={fixed} seed={seed} pose="pencil" before="worried" delay={900} />
@@ -861,8 +870,8 @@ export function Mascot({ state, beat = 0, size = 40 }: { state: MascotState; bea
             <path d="M24 4q5 -5 10 0t10 0t10 0" className="wat-scribble-line" />
           </>
         )}
-        {state === "happy" && <Sketch shapes={extras.sparkle} animate stagger={120} duration={240} />}
-        {state === "worried" && <Sketch shapes={extras.worry} animate stagger={160} duration={260} />}
+        {state === "happy" && <Sketch shapes={extras.sparkle} animate stagger={120} />}
+        {state === "worried" && <Sketch shapes={extras.worry} animate stagger={160} />}
         {state === "asleep" && <g className="wat-zzz"><Sketch shapes={extras.zzz} /></g>}
       </g>
     </svg>
@@ -899,9 +908,9 @@ export function TrashCan({ open, full, className }: { open: boolean; full: boole
   return (
     <svg viewBox="0 0 42 48" className={cn("overflow-visible", className)} aria-hidden="true">
       <g className="wat-bin" data-full={full || undefined}>
-        <Sketch shapes={body} animate stagger={90} duration={240} />
+        <Sketch shapes={body} animate stagger={90} />
         <g className="wat-lid" data-open={open || undefined}>
-          <Sketch shapes={lid} animate delay={160} duration={200} />
+          <Sketch shapes={lid} animate delay={160} />
         </g>
       </g>
     </svg>
@@ -942,15 +951,17 @@ export const ReadyScene = memo(function ReadyScene({ className }: { className?: 
   }, []);
   const intro = useDrawOn(0, 1800);
   return (
+    <ScenePace kind="ready">
     <svg viewBox="0 0 240 88" className={cn("w-[240px] max-w-full overflow-visible", className)} aria-hidden="true">
-      <Sketch shapes={shapes.shade} animate={intro} duration={300} />
-      <Sketch shapes={shapes.book} animate={intro} delay={80} stagger={140} duration={320} />
+      <Sketch shapes={shapes.shade} animate={intro} />
+      <Sketch shapes={shapes.book} animate={intro} delay={80} stagger={140} />
       <g style={{ opacity: 0.6 }}>
-        <Sketch shapes={shapes.rules} animate={intro} delay={380} stagger={120} duration={260} />
+        <Sketch shapes={shapes.rules} animate={intro} delay={380} stagger={120} />
       </g>
-      <Sketch shapes={shapes.rings} animate={intro} delay={520} stagger={50} duration={120} />
-      <Duck x={48} y={73} pose="pencil" seed={seed} animate={intro} delay={700} stagger={70} duration={240} />
+      <Sketch shapes={shapes.rings} animate={intro} delay={520} stagger={50} />
+      <Duck x={48} y={73} pose="pencil" seed={seed} animate={intro} delay={700} stagger={70} />
     </svg>
+    </ScenePace>
   );
 });
 
@@ -968,12 +979,14 @@ export const SweptScene = memo(function SweptScene({ className }: { className?: 
   );
   const intro = useDrawOn(0, 1800);
   return (
+    <ScenePace kind="swept">
     <svg viewBox="0 0 240 80" className={cn("w-[240px] max-w-full overflow-visible", className)} aria-hidden="true">
-      <Sketch shapes={shapes.floor} animate={intro} stagger={120} duration={300} />
-      <Duck x={90} y={72} pose="sweep" mood="happy" seed={seed} animate={intro} delay={200} stagger={70} duration={240} />
-      <Sketch shapes={shapes.swish} animate={intro} delay={900} duration={220} />
-      <Sketch shapes={shapes.ok} animate={intro} delay={1100} stagger={140} duration={220} />
+      <Sketch shapes={shapes.floor} animate={intro} stagger={120} />
+      <Duck x={90} y={72} pose="sweep" mood="happy" seed={seed} animate={intro} delay={200} stagger={70} />
+      <Sketch shapes={shapes.swish} animate={intro} delay={900} />
+      <Sketch shapes={shapes.ok} animate={intro} delay={1100} stagger={140} />
     </svg>
+    </ScenePace>
   );
 });
 
@@ -1038,7 +1051,7 @@ export const RowIcon = memo(function RowIcon({ kind, quiet, className }: { kind:
   const intro = useDrawOn(0, 1200);
   return (
     <svg viewBox="0 0 28 28" className={cn("wat-icon overflow-visible", className)} aria-hidden="true">
-      <Sketch shapes={shapes} animate={intro} delay={140} stagger={70} duration={220} />
+      <Sketch shapes={shapes} animate={intro} delay={140} stagger={70} />
     </svg>
   );
 });

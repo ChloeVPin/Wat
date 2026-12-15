@@ -56,7 +56,7 @@ export function Glide({ on, clip, children, className }: { on: boolean; clip?: b
       o.style.overflowY = "";
       if (!live.current || still() || typeof o.animate !== "function") return;
       if (clip === "moving") o.style.overflowY = "clip";
-      anim = o.animate([{ height: `${from}px` }, { height: `${h}px` }], { duration: 320, easing: "cubic-bezier(0.3, 0.7, 0.3, 1)" });
+      anim = o.animate([{ height: `${from}px` }, { height: `${h}px` }], { duration: 320, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
       anim.onfinish = () => {
         anim = null;
         o.style.overflowY = "";
@@ -461,7 +461,7 @@ export const CommitUndo = defineComponent({
       lede = target.pushed ? `It's on ${upstream}, so rewriting it would break anyone who pulled.` : "Not pushed yet, so nobody else has it.";
     }
 
-    const enter = "motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_both]";
+    const enter = "motion-safe:animate-[wat-title-in_200ms_cubic-bezier(0.23,1,0.32,1)_both]";
     // Notes explain the choice; once it is made only warnings still matter.
     const keptNotes = finished ? notes.filter((n) => str(n.props.kind) === "warning") : notes;
     const foldedNotes = finished ? notes.filter((n) => str(n.props.kind) !== "warning") : [];

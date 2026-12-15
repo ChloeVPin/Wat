@@ -214,8 +214,8 @@ export function SegmentDrawing({ seg, delay = 0, hide }: { seg: Drawn; delay?: n
       </div>
       {below.length > 0 && <div className="grid items-start pt-[24px]">{row(below)}</div>}
       <svg className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden="true">
-        <Sketch shapes={shapes.under} animate={animate} delay={delay + 120} stagger={70} duration={240} />
-        <Sketch shapes={shapes.arrows} animate={animate} delay={delay + 220} stagger={70} duration={220} />
+        <Sketch shapes={shapes.under} animate={animate} delay={delay + 120} stagger={70} />
+        <Sketch shapes={shapes.arrows} animate={animate} delay={delay + 220} stagger={70} />
       </svg>
     </div>
   );

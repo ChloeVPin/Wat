@@ -103,7 +103,7 @@ export function KeyLayer({ main, on }: { main: RefObject<HTMLElement | null>; on
   useEffect(() => {
     const on = (e: Event) => {
       const dir = (e as CustomEvent<number>).detail;
-      loopRef.current?.animate([{ transform: "none" }, { transform: `translateY(${dir * 4}px)` }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(0.3, 0.7, 0.3, 1)" });
+      loopRef.current?.animate([{ transform: "none" }, { transform: `translateY(${dir * 4}px)` }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
     };
     window.addEventListener("wat:bump", on);
     return () => window.removeEventListener("wat:bump", on);
@@ -229,7 +229,7 @@ export function AskField({ onAsk, onClose }: { onAsk: (q: string) => void; onClo
   useEffect(() => ref.current?.focus({ preventScroll: true }), []);
   return (
     <form
-      className="w-full animate-[wat-row-open_200ms_cubic-bezier(0.2,0.7,0.2,1)_both] px-2.5 pt-1.5 pb-2.5"
+      className="w-full animate-[wat-row-open_200ms_cubic-bezier(0.23,1,0.32,1)_both] px-2.5 pt-1.5 pb-2.5"
       role="search"
       aria-label="Ask wat"
       onSubmit={(e) => {

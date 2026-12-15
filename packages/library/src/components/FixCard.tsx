@@ -3,7 +3,7 @@ import { defineComponent, useIsStreaming, useTriggerAction } from "@openuidev/re
 import { z } from "zod/v4";
 import { bool, nodes, num, obj, str, strs, type Node } from "../util";
 import { InkBox, InkPlaceholder, MARKER, PEN } from "../ink/ink";
-import { PenCircle } from "../ink/ink";
+import { PenCircle, ScenePace } from "../ink/ink";
 import { DockerScene, MissingModuleScene, NodeVersionScene, OtherScene, PermissionScene, PushRejectedScene, SCENES, type SceneKind } from "../ink/art";
 import { ActionTools, LookUp, restOf, RunButton, RunOutcome, type Outcome, Check, Lede, onToolEvent, Page, setMood, ShareHost, Skeleton, stepTools, Title } from "./shared";
 import { ActionButton, Fact, LeadAction, Notice, PortHolder, PortOwner, shareCommand, type Holder } from "./basics";
@@ -349,7 +349,7 @@ function RerunLine({ port, ending, looking, gaveUp }: { port: number; ending: En
           ? "Typed into your terminal. Still going, no error so far."
           : "Typed into your terminal. Watching for how it ends…";
   return (
-    <p className="pt-3 text-body leading-snug text-pretty text-muted-foreground motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_200ms_both]" role="status" aria-live="polite" data-wat-rerun={typeof ending === "string" ? ending : "failed"}>
+    <p className="pt-3 text-body leading-snug text-pretty text-muted-foreground motion-safe:animate-[wat-title-in_200ms_cubic-bezier(0.23,1,0.32,1)_200ms_both]" role="status" aria-live="polite" data-wat-rerun={typeof ending === "string" ? ending : "failed"}>
       {text}
     </p>
   );
@@ -583,7 +583,7 @@ export const FixCard = defineComponent({
         <header ref={box} className="flex flex-col" data-wat-running={worked && up ? reran?.port : undefined}>
           {worked && up && reran ? (
             <>
-              <Title key="up" className="flex items-start gap-2 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_both]">
+              <Title key="up" className="flex items-start gap-2 motion-safe:animate-[wat-title-in_200ms_cubic-bezier(0.23,1,0.32,1)_both]">
                 <Check className="mt-1 size-6 shrink-0" />
                 Running on :{reran.port}
               </Title>
@@ -591,26 +591,23 @@ export const FixCard = defineComponent({
                 {stopped ? `Stopped ${stopped}. ` : ""}
                 {up.project || "It"} has the port now (pid {up.pid}).
               </Lede>
-              <div className="flex flex-col pt-3">
-                <OpenPort port={reran.port} />
-              </div>
             </>
           ) : worked ? (
             <>
-              <Title key="done" className="flex items-start gap-2 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_both]">
+              <Title key="done" className="flex items-start gap-2 motion-safe:animate-[wat-title-in_200ms_cubic-bezier(0.23,1,0.32,1)_both]">
                 <Check className="mt-1 size-6 shrink-0" />
                 {typedOnly ? "It ran without errors" : byHand?.rest ? "Typed by hand" : doneTitle}
               </Title>
               {(outcome?.told || outcome?.note) && (
                 <Unfold>
-                  <Lede className="pt-1.5 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_120ms_both]" data-wat-told={outcome.told ? "" : undefined}>
+                  <Lede className="pt-1.5 motion-safe:animate-[wat-title-in_200ms_cubic-bezier(0.23,1,0.32,1)_120ms_both]" data-wat-told={outcome.told ? "" : undefined}>
                     {outcome.told || outcome.note}
                   </Lede>
                 </Unfold>
               )}
               {byHand ? (
                 <Unfold>
-                  <Lede className="pt-1.5 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_120ms_both]" data-wat-byhand="">
+                  <Lede className="pt-1.5 motion-safe:animate-[wat-title-in_200ms_cubic-bezier(0.23,1,0.32,1)_120ms_both]" data-wat-byhand="">
                     You typed it in your terminal, and it ended with exit 0.
                     {byHand.rest && (
                       <>
@@ -635,7 +632,7 @@ export const FixCard = defineComponent({
           ) : halted ? (
             <Title key="halted">It stopped part way</Title>
           ) : freed ? (
-            <Title key="freed" className="motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_both]" data-wat-freed="">
+            <Title key="freed" className="motion-safe:animate-[wat-title-in_200ms_cubic-bezier(0.23,1,0.32,1)_both]" data-wat-freed="">
               Port {ownerPort} is free now
             </Title>
           ) : (
@@ -645,7 +642,7 @@ export const FixCard = defineComponent({
               heading; the button that said it folds away with the problem). */}
           <p role="status" className="sr-only">{worked ? (typedOnly ? "It ran without errors" : byHand?.rest ? "Typed by hand" : doneTitle) : failedAgain ? "Still failing" : ""}</p>
           {freed && !worked ? (
-            <Lede className="pt-1.5 motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_120ms_both]" role="status" aria-live="polite">
+            <Lede className="pt-1.5 motion-safe:animate-[wat-title-in_200ms_cubic-bezier(0.23,1,0.32,1)_120ms_both]" role="status" aria-live="polite">
               {holder.current.name || `Process ${holder.current.pid}`} stopped, and not from here. Nothing is listening on port {ownerPort} now.
             </Lede>
           ) : cause && !quiet ? (
@@ -670,7 +667,9 @@ export const FixCard = defineComponent({
         </header>
         {scene && (
           <div className="-mx-1" data-scene={scene.kind}>
-            <FailureScene d={scene} fixed={drawnFixed || scene.resolved} />
+            <ScenePace kind={scene.kind}>
+              <FailureScene d={scene} fixed={drawnFixed || scene.resolved} />
+            </ScenePace>
           </div>
         )}
         {listed.length > 0 && (
@@ -685,6 +684,15 @@ export const FixCard = defineComponent({
               ),
             )}
           </div>
+        )}
+        {worked && up && reran && (
+          // Under the picture, where the fixes were: the header keeps its height, so the picture
+          // doesn't move when the server comes up.
+          <Unfold>
+            <div className="flex flex-col" data-wat-open-port="">
+              <OpenPort port={reran.port} />
+            </div>
+          </Unfold>
         )}
         {worked && followUps.length > 0 && (runsTool(worked, "git_pull_rebase") || followUps.includes(worked)) && (
           // Caught up: now the push, asked on its own (it leaves the machine). Once it has gone, the

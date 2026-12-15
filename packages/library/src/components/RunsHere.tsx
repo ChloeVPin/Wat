@@ -158,7 +158,7 @@ export const RunsHere = defineComponent({
 
         {!waiting && !n && (
           <>
-            <svg viewBox="0 0 120 64" className="w-28 motion-safe:animate-[wat-title-in_300ms_cubic-bezier(0.2,0.7,0.2,1)_both]" aria-hidden="true">
+            <svg viewBox="0 0 120 64" className="w-28 motion-safe:animate-[wat-title-in_300ms_cubic-bezier(0.23,1,0.32,1)_both]" aria-hidden="true">
               <Sketch shapes={[draw.line(4, 60, 116, 60, { seed: 11, roughness: LOOSE, stroke: "var(--ink-soft)", strokeWidth: FINE })]} />
               <Duck x={56} y={60} mood="asleep" seed={11} />
             </svg>

@@ -98,7 +98,7 @@ function Desk({ id, writing }: { id: string; writing: boolean }) {
   return (
     <svg viewBox="0 0 46 36" width={46} height={36} className="shrink-0 overflow-visible" aria-hidden="true" data-desk={writing ? "writing" : "idle"}>
       <Sketch shapes={shapes} />
-      <g className={cn(writing && "origin-left [transform-box:fill-box] motion-safe:animate-[wat-type_1.2s_ease-out_infinite]")}>
+      <g className={cn(writing && "origin-left [transform-box:fill-box] motion-safe:animate-[wat-type_1.2s_cubic-bezier(0.23,1,0.32,1)_infinite]")}>
         <Sketch shapes={lines} />
       </g>
     </svg>
@@ -294,7 +294,7 @@ export const AgentsMap = defineComponent({
         </header>
 
         {!waiting && !rows.length && (
-          <svg viewBox="0 0 120 64" className="w-28 motion-safe:animate-[wat-title-in_300ms_cubic-bezier(0.2,0.7,0.2,1)_both]" aria-hidden="true">
+          <svg viewBox="0 0 120 64" className="w-28 motion-safe:animate-[wat-title-in_300ms_cubic-bezier(0.23,1,0.32,1)_both]" aria-hidden="true">
             <Sketch shapes={[draw.line(4, 60, 116, 60, { seed: 9, roughness: LOOSE, stroke: "var(--ink-soft)", strokeWidth: FINE })]} />
             <Duck x={56} y={60} mood="asleep" seed={9} />
           </svg>

@@ -94,6 +94,7 @@
 
 @theme inline {
   /* One type scale, five sizes: notes and code, labels, body and buttons, sections, titles. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --text-note: 12px;
   --text-label: 14px;
   --text-body: 16px;
@@ -173,21 +174,22 @@
 @keyframes wat-bob { 50% { transform: translateY(-2px); } }
 @keyframes wat-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes wat-fade { to { opacity: 1; } }
+@keyframes wat-land { 0% { transform: none; } 35% { transform: scale(1.07, 0.9); } 70% { transform: scale(0.98, 1.03); } 100% { transform: none; } }
 
-/* react-lang fades the whole screen to 70% whenever any query is loading, polls included.
-   Screens show their own loading states, so the page stays still. (The Renderer sits one
-   wrapper deep, inside the "redrawing" dim layer.) */
-.wat-screen > div > [aria-busy] > div { opacity: 1 !important; transition: none !important; }
+/* react-lang fades the whole screen to 70% whenever any query is loading, polls included (a
+   Copy on the plan screen dimmed it twice). Screens show their own loading states, so the page
+   stays still. Matched by react-lang's own inline styles, wherever the Renderer sits. */
+.wat-root [aria-busy][style*="position"] > div[style*="opacity"] { opacity: 1 !important; transition: none !important; }
 
 /* What is written on the highlighter is in the ink that reads on it: dark at night too. */
 .wat-root [data-fill="hatch"] { color: var(--on-fill); }
 
 /* ---- The duck ---- */
-.wat-duck { transform-box: fill-box; transform-origin: 50% 100%; transition: transform 220ms cubic-bezier(0.3, 0.7, 0.3, 1); }
+.wat-duck { transform-box: fill-box; transform-origin: 50% 100%; transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1); }
 .wat-duck[data-state="idle"] { animation: wat-duck-bob 3.4s ease-in-out infinite; }
 .wat-duck[data-state="asleep"] { transform: rotate(-4deg) translateY(1px); }
 .wat-duck[data-state="writing"] { animation: wat-duck-peck 420ms ease-in-out infinite; }
-.wat-duck[data-state="happy"] { animation: wat-duck-hop 600ms cubic-bezier(0.3, 0.7, 0.3, 1) 1; }
+.wat-duck[data-state="happy"] { animation: wat-duck-hop 600ms cubic-bezier(0.23, 1, 0.32, 1) 1; }
 .wat-duck[data-state="worried"] { animation: wat-duck-shake 520ms ease-in-out 1; }
 .wat-duck[data-state="look"] { transform: rotate(8deg) translateX(2px); }
 .wat-blink { transform-box: fill-box; transform-origin: center; animation: wat-blink 4.8s infinite; }
@@ -217,7 +219,7 @@
 .wat-swap[data-dir="back"] > .wat-eraser { top: calc(var(--vh) - var(--wipe) - 16px); }
 .wat-eraser { position: absolute; left: 50%; top: calc(var(--wipe) - 16px); pointer-events: none; z-index: 5; }
 .wat-eraser > div { animation: wat-scrub 170ms ease-in-out infinite alternate; }
-.wat-crumb { position: absolute; width: 4px; height: 3px; border-radius: 2px; background: var(--eraser); opacity: 0; animation: wat-crumb 700ms ease-out both; }
+.wat-crumb { position: absolute; width: 4px; height: 3px; border-radius: 2px; background: var(--eraser); opacity: 0; animation: wat-crumb 700ms cubic-bezier(0.23, 1, 0.32, 1) both; }
 @keyframes wat-wipe { from { --wipe: 0px; } to { --wipe: var(--vh); } }
 @keyframes wat-scrub { from { transform: translateX(-120px) rotate(-26deg); } to { transform: translateX(80px) rotate(-12deg); } }
 @keyframes wat-crumb { 0% { opacity: 0; transform: scale(0.4); } 25% { opacity: 0.9; } 100% { opacity: 0; transform: translateY(10px) scale(0.8); } }
@@ -233,16 +235,16 @@
 .wat-lid { transform-box: fill-box; transform-origin: 8% 100%; transition: transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1); }
 .wat-lid[data-open] { transform: rotate(-32deg) translate(-2px, -3px); }
 .wat-bin { transform-box: fill-box; transform-origin: 50% 100%; }
-.wat-bin[data-full] { animation: wat-bin-land 420ms cubic-bezier(0.3, 0.7, 0.3, 1) 560ms 1 both; }
+.wat-bin[data-full] { animation: wat-bin-land 420ms cubic-bezier(0.23, 1, 0.32, 1) 560ms 1 both; }
 @keyframes wat-bin-land { 0% { transform: none; } 30% { transform: scale(1.08, 0.9); } 60% { transform: translateY(-4px) scale(0.97, 1.04); } 100% { transform: none; } }
 
 /* ---- A row that leaves a list is rubbed out and the list closes up ---- */
 .wat-row-out { display: grid; grid-template-rows: 1fr; animation: wat-row-close 380ms cubic-bezier(0.5, 0, 0.3, 1) 140ms forwards; }
-.wat-row-out > * { min-height: 0; overflow: hidden; animation: wat-row-rub 260ms ease-in forwards; }
+.wat-row-out > * { min-height: 0; overflow: hidden; animation: wat-row-rub 260ms cubic-bezier(0.23, 1, 0.32, 1) forwards; }
 @keyframes wat-row-close { to { grid-template-rows: 0fr; opacity: 0; } }
 /* A row is rubbed out from the left. clip-path can't ease from "none", so the stroke starts from an explicit empty inset (without it the row just vanished halfway). */
 @keyframes wat-row-rub { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 0 100%); opacity: 0.4; } }
-.wat-row-in { animation: wat-row-open 320ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.wat-row-in { animation: wat-row-open 320ms cubic-bezier(0.23, 1, 0.32, 1) both; }
 @keyframes wat-row-open { from { opacity: 0; transform: translateY(-4px); } }
 /* ...and the other way (FixCard's Unfold): a line that arrives opens out with the same ease and
    timing as the fold above it, so the two add up to one slide. Clipped while it opens, with room
@@ -250,6 +252,11 @@
 .wat-unfold { display: grid; grid-template-rows: 1fr; animation: wat-unfold 380ms cubic-bezier(0.5, 0, 0.3, 1) 140ms both; }
 .wat-unfold > * { min-height: 0; overflow: clip; overflow-clip-margin: 4px; }
 @keyframes wat-unfold { from { grid-template-rows: 0fr; } }
+/* A line that a press adds (a confirm's detail) opens in the time a change takes, so what's below
+   slides down instead of jumping; the button pressed never moves. */
+.wat-open { display: grid; grid-template-rows: 1fr; animation: wat-unfold 200ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+.wat-open > * { min-height: 0; overflow: clip; overflow-clip-margin: 4px; animation: wat-fade-in 200ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+@keyframes wat-fade-in { from { opacity: 0; } }
 
 /* Reduced motion: every drawing is there at once, finished. Delays go too: a draw-on's strokes are
    hidden until their turn, so with only the durations cut a drawing still popped in piece by piece. */
@@ -296,10 +303,10 @@ html[data-still] path[pathLength] { stroke-dasharray: none !important; }
 
 /* ---- DiskMap ---- */
 /* A picked tile's wash and hatching come and go; its outline darkens with it. */
-.wat-tile-fill { transition: opacity 160ms ease-out; }
-.wat-tile-edge path { transition: stroke 160ms ease-out, stroke-width 160ms ease-out; }
+.wat-tile-fill { transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+.wat-tile-edge path { transition: stroke 160ms cubic-bezier(0.23, 1, 0.32, 1), stroke-width 160ms cubic-bezier(0.23, 1, 0.32, 1); }
 /* The last folders are on their way to the Trash: the empty list and its button fade out under them. */
-.wat-disk-away { animation: wat-fade-out 260ms ease-in 380ms forwards; }
+.wat-disk-away { animation: wat-fade-out 260ms cubic-bezier(0.23, 1, 0.32, 1) 380ms forwards; }
 /* Paper behind the Free button only while the list is scrolling under it. A scroll timeline is
    inactive when nothing scrolls, so then (and at the very end) the graph paper shows through. */
 .wat-disk-dock { animation: wat-dock linear both; animation-timeline: scroll(nearest block); }
@@ -312,11 +319,11 @@ html[data-still] path[pathLength] { stroke-dasharray: none !important; }
 
 /* ---- Everyday screens (Home, Chooser, Standup, MediaPanel) ---- */
 /* A value that arrives settles in where its pencil line was. */
-.wat-settle { animation: wat-settle 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.wat-settle { animation: wat-settle 220ms cubic-bezier(0.23, 1, 0.32, 1) both; }
 @keyframes wat-settle { from { opacity: 0; transform: translateY(3px); } }
 /* The arrow on anything that opens another screen leans in when you point at it. */
-.wat-go { transition: transform 160ms cubic-bezier(0.3, 0.7, 0.3, 1); }
-.wat-go path { transition: stroke 160ms ease-out; }
+.wat-go { transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+.wat-go path { transition: stroke 160ms cubic-bezier(0.23, 1, 0.32, 1); }
 .group:not(:disabled):hover .wat-go { transform: translateX(3px); }
 .group:not(:disabled):hover .wat-go path { stroke: var(--ink) !important; }
 /* All quiet: the duck rides still water; the ripples breathe with it. */
@@ -353,9 +360,9 @@ html[data-still] path[pathLength] { stroke-dasharray: none !important; }
   80% { opacity: 1; }
   100% { transform: rotate(14deg) translate(125%, -18px); filter: drop-shadow(0 8px 6px rgb(0 0 0 / 0.1)); opacity: 0; }
 }
-.wat-git-sheet-out { animation: wat-fade-out 200ms ease-in 360ms forwards; }
+.wat-git-sheet-out { animation: wat-fade-out 200ms cubic-bezier(0.23, 1, 0.32, 1) 360ms forwards; }
 /* A revert is a new note slapped on top of the old one. */
-.wat-git-drop { animation: wat-git-drop 460ms cubic-bezier(0.3, 0.7, 0.3, 1) both; }
+.wat-git-drop { animation: wat-git-drop 460ms cubic-bezier(0.23, 1, 0.32, 1) both; }
 @keyframes wat-git-drop {
   0% { opacity: 0; transform: translate(10px, -22px) rotate(-4deg) scale(1.03); }
   55% { opacity: 1; transform: translate(0, 1px) rotate(0.5deg) scale(1); }

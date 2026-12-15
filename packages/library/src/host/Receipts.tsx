@@ -223,7 +223,7 @@ function Arrow({ from, to }: { from: [number, number]; to: [number, number] }) {
   }, [from, to]);
   return (
     <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
-      <Sketch shapes={shapes} animate duration={240} stagger={120} />
+      <Sketch shapes={shapes} animate stagger={120} />
     </svg>
   );
 }
@@ -378,7 +378,7 @@ export function Receipts({ on, onOff, origin, refresh, machine = "this machine",
     <div ref={anchor} data-wat-knows-ui="">
       {overlay}
       {on && (
-        <section className="relative z-40 mt-8 flex flex-col gap-3 border-t border-dashed border-current/25 pt-4 animate-[wat-drawer-in_200ms_cubic-bezier(0.2,0.7,0.2,1)_both]" data-wat-knows-list="" aria-label="How wat knows">
+        <section className="relative z-40 mt-8 flex flex-col gap-3 border-t border-dashed border-current/25 pt-4 animate-[wat-drawer-in_200ms_cubic-bezier(0.23,1,0.32,1)_both]" data-wat-knows-list="" aria-label="How wat knows">
           <div className="flex items-baseline gap-2">
             <p className="flex-1 text-body font-semibold">How wat knows</p>
             <button type="button" className="text-label underline decoration-current/40 underline-offset-4 hover:decoration-current" onClick={onOff}>

@@ -219,7 +219,7 @@ const Dot = memo(function Dot({ c, tone, head, appear }: { c: GraphCommit; tone:
     if (head) out.push(draw.circle(0, 0, DOT + 9, { seed: seed + 1, roughness: LOOSE, stroke: tone === "new" ? SOFT : INK, strokeWidth: FINE, strokeLineDash: tone === "new" ? [3, 3] : undefined }));
     return out;
   }, [c.subject, c.sha, c.onRemote, tone, head]);
-  return <Sketch shapes={shapes} animate={appear !== null} delay={appear ?? 0} stagger={90} duration={240} />;
+  return <Sketch shapes={shapes} animate={appear !== null} delay={appear ?? 0} stagger={90} />;
 });
 
 function Lines({ lines, animate, delay }: { lines: Line[]; animate: boolean; delay: number }) {
@@ -234,7 +234,7 @@ function Lines({ lines, animate, delay }: { lines: Line[]; animate: boolean; del
       }),
     [lines],
   );
-  return <Sketch shapes={shapes} animate={animate} delay={delay} stagger={18} duration={220} />;
+  return <Sketch shapes={shapes} animate={animate} delay={delay} stagger={18} />;
 }
 
 /** A line through its points with each bend rounded (a quarter of a row either side). */
@@ -263,7 +263,7 @@ function TagChip({ t, moving }: { t: Tag; moving: boolean }) {
   return (
     <span
       className={cn("absolute top-0 right-0 block truncate rounded-[5px] border-[1.3px] px-1.5 font-mono text-note leading-[19px] whitespace-nowrap", look, t.moved && "outline-2 outline-offset-1 outline-[var(--hl)]")}
-      style={{ maxWidth: tagW(ref.name), transform: `translate(${-t.slot}px, ${t.row * ROW + (ROW - 21) / 2 - 7}px)`, transition: moving ? `transform ${GLIDE_MS}ms cubic-bezier(0.3, 0.7, 0.3, 1)` : undefined }}
+      style={{ maxWidth: tagW(ref.name), transform: `translate(${-t.slot}px, ${t.row * ROW + (ROW - 21) / 2 - 7}px)`, transition: moving ? `transform ${GLIDE_MS}ms cubic-bezier(0.23, 1, 0.32, 1)` : undefined }}
       data-graph-ref={`${ref.kind}:${ref.name}`}
     >
       {ref.name}
@@ -323,20 +323,20 @@ export function GitDrawing({ graph, preview, label, className, focus = false }: 
   }, [scene]);
 
   return (
-    <div className={cn("relative", className)} style={{ height: scene.height, transition: moving ? `height ${GLIDE_MS}ms cubic-bezier(0.3, 0.7, 0.3, 1)` : undefined }} data-graph="">
+    <div className={cn("relative", className)} style={{ height: scene.height, transition: moving ? `height ${GLIDE_MS}ms cubic-bezier(0.23, 1, 0.32, 1)` : undefined }} data-graph="">
       <svg className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden="true">
         {/* the lines: inked again once the dots have glided to where they go */}
         <g key={inked}>
           <Lines lines={scene.lines} animate={moving} delay={inked ? GLIDE_MS - 120 : 160} />
         </g>
         {scene.rows.map((r) => (
-          <g key={r.key} style={{ transform: `translate(${x(r.col)}px, ${r.row * ROW + ROW / 2}px)`, transition: moving ? `transform ${GLIDE_MS}ms cubic-bezier(0.3, 0.7, 0.3, 1)` : undefined }}>
+          <g key={r.key} style={{ transform: `translate(${x(r.col)}px, ${r.row * ROW + ROW / 2}px)`, transition: moving ? `transform ${GLIDE_MS}ms cubic-bezier(0.23, 1, 0.32, 1)` : undefined }}>
             <Dot c={r.c} tone={r.tone} head={r.head} appear={appearAt(r)} />
           </g>
         ))}
         {ghosts.flatMap((gh) =>
           gh.rows.map((r) => (
-            <g key={`ghost${gh.n}${r.key}`} style={{ transform: `translate(${x(r.col)}px, ${r.row * ROW + ROW / 2}px)`, animation: "wat-fade-out 380ms ease-out forwards" }}>
+            <g key={`ghost${gh.n}${r.key}`} style={{ transform: `translate(${x(r.col)}px, ${r.row * ROW + ROW / 2}px)`, animation: "wat-fade-out 380ms cubic-bezier(0.23, 1, 0.32, 1) forwards" }}>
               <Dot c={r.c} tone={r.tone} head={false} appear={null} />
             </g>
           )),
@@ -356,7 +356,7 @@ export function GitDrawing({ graph, preview, label, className, focus = false }: 
           <li
             key={r.key}
             className="absolute inset-x-0 top-0 flex flex-col justify-center"
-            style={{ height: ROW, transform: `translate(${textX}px, ${r.row * ROW}px)`, width: `calc(100% - ${textX}px)`, transition: moving ? `transform ${GLIDE_MS}ms cubic-bezier(0.3, 0.7, 0.3, 1)` : undefined }}
+            style={{ height: ROW, transform: `translate(${textX}px, ${r.row * ROW}px)`, width: `calc(100% - ${textX}px)`, transition: moving ? `transform ${GLIDE_MS}ms cubic-bezier(0.23, 1, 0.32, 1)` : undefined }}
             data-graph-row={r.tone}
           >
             <RowText r={r} room={rowRoom(scene.tags, r.row)} names={scene.tags.filter((t) => t.row === r.row).map((t) => t.ref.name)} />
@@ -364,7 +364,7 @@ export function GitDrawing({ graph, preview, label, className, focus = false }: 
         ))}
         {ghosts.flatMap((gh) =>
           gh.rows.map((r) => (
-            <li key={`ghost${gh.n}${r.key}`} aria-hidden="true" className="absolute inset-x-0 top-0 flex flex-col justify-center" style={{ height: ROW, transform: `translate(${textX}px, ${r.row * ROW}px)`, width: `calc(100% - ${textX}px)`, animation: "wat-fade-out 380ms ease-out forwards" }} onAnimationEnd={(e) => e.target === e.currentTarget && setGhosts((all) => all.filter((x) => x.n !== gh.n))}>
+            <li key={`ghost${gh.n}${r.key}`} aria-hidden="true" className="absolute inset-x-0 top-0 flex flex-col justify-center" style={{ height: ROW, transform: `translate(${textX}px, ${r.row * ROW}px)`, width: `calc(100% - ${textX}px)`, animation: "wat-fade-out 380ms cubic-bezier(0.23, 1, 0.32, 1) forwards" }} onAnimationEnd={(e) => e.target === e.currentTarget && setGhosts((all) => all.filter((x) => x.n !== gh.n))}>
               <RowText r={r} room={0} names={[]} />
             </li>
           )),

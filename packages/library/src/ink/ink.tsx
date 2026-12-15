@@ -14,7 +14,7 @@
 // re-renders on every streamed token reuses both, and `Sketch` skips rendering when its shapes are
 // the same. Boxes are measured by one shared ResizeObserver after the browser's own layout,
 // never by reading geometry in the middle of a React commit (which forces an extra layout).
-import { isValidElement, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, isValidElement, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import rough from "roughjs";
 import { cn } from "../cn";
@@ -202,8 +202,117 @@ export function useDrawOn(key: unknown = 0, ms = 1200): boolean {
 export type SketchMotion = { animate?: boolean; delay?: number; stagger?: number; duration?: number };
 
 /**
+ * One curve and four lengths for everything that moves. A press answers in PRESS_MS, a change of
+ * look takes CHANGE_MS, a stroke is drawn in DRAW_MS and the eraser takes ERASE_MS. Ease-out
+ * throughout: it starts at speed, so whatever you pressed answers at once.
+ */
+export const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)";
+export const PRESS_MS = 120;
+export const CHANGE_MS = 200;
+export const DRAW_MS = 320;
+export const ERASE_MS = 480;
+
+/**
+ * How fast things are drawn in a part of the page: `at` is added to every start, `time` stretches
+ * the starts and the gaps between strokes, `length` stretches each stroke. A picture is squeezed in
+ * just after the words above it while its screen arrives, and a kind of screen already seen today
+ * is drawn in a third of the time.
+ *
+ * The context holds a function, asked when a drawing starts, so a pace can end (the arrival is
+ * over) without re-rendering anything. A drawing keeps the pace it started with until it is done,
+ * so a stroke under way never jumps.
+ */
+export type Pace = { at: number; time: number; length: number };
+export const NORMAL_PACE: Pace = { at: 0, time: 1, length: 1 };
+const PaceContext = createContext<() => Pace>(() => NORMAL_PACE);
+export const PaceProvider = PaceContext.Provider;
+export const usePaceSource = () => useContext(PaceContext);
+/** The pace a drawing keeps from when `animate` turns on until it turns off. */
+export function useKeptPace(animate: boolean): Pace {
+  const now = useContext(PaceContext);
+  const kept = useRef<Pace | null>(null);
+  if (!animate) kept.current = null;
+  else kept.current ??= now();
+  return kept.current ?? NORMAL_PACE;
+}
+/** Start and length of a step under a pace. A stroke is never quicker than a flick of the pen. */
+export const paced = (p: Pace) => ({
+  at: (ms: number) => Math.round(p.at + ms * p.time),
+  len: (ms: number) => Math.round(Math.max(90, ms * p.length)),
+});
+
+/**
+ * Kinds of screen and picture already drawn today, kept across restarts. The second port screen
+ * of the day doesn't need its full performance.
+ */
+const SEEN_KEY = "wat-seen-today";
+export function seenToday(kind: string): boolean {
+  try {
+    const v = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "null") as { day: string; kinds: string[] } | null;
+    return !!v && v.day === new Date().toDateString() && v.kinds.includes(kind);
+  } catch {
+    return false;
+  }
+}
+export function markSeen(kind: string) {
+  try {
+    const day = new Date().toDateString();
+    const v = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "null") as { day: string; kinds: string[] } | null;
+    const kinds = v?.day === day ? v.kinds : [];
+    if (!kinds.includes(kind)) localStorage.setItem(SEEN_KEY, JSON.stringify({ day, kinds: [...kinds, kind].slice(-40) }));
+  } catch {
+    /* no storage: every screen gets its full draw */
+  }
+}
+/** A third of the time, for what has been seen today. */
+export const SEEN_PACE: Pace = { at: 0, time: 1 / 3, length: 1 / 3 };
+/** How long a screen or picture counts as arriving, from when it first draws. */
+export const ARRIVAL_MS = 1200;
+
+/**
+ * A picture inside a screen: while it arrives it waits a moment after the words above it, then
+ * its whole performance (the box, the ghost, the duck, the question mark) is played in about
+ * 0.4 s. Later drawings in it (after a fix) keep their own timing, so they stay in step with the
+ * moves around them.
+ */
+export function ScenePace({ kind, children }: { kind: string; children: ReactNode }) {
+  const state = useRef<{ from: number; pace: Pace } | null>(null);
+  const get = useMemo(
+    () => () => {
+      const now = performance.now();
+      if (!state.current) {
+        const seen = seenToday(`scene:${kind}`);
+        markSeen(`scene:${kind}`);
+        const f = seen ? 1 / 3 : 1;
+        state.current = { from: now, pace: { at: 80 * f, time: 0.25 * f, length: 0.6 * f } };
+      }
+      return now - state.current.from < ARRIVAL_MS ? state.current.pace : NORMAL_PACE;
+    },
+    [kind],
+  );
+  return <PaceProvider value={get}>{children}</PaceProvider>;
+}
+
+/** Draw-on animations, as named in styles.css. */
+const DRAW_ON = new Set(["wat-draw", "wat-fade", "wat-land"]);
+/** Finish every stroke still being drawn in `el` at once (a click while a screen draws). */
+export function finishDrawing(el: Element | null) {
+  if (!el || typeof el.getAnimations !== "function") return;
+  for (const a of el.getAnimations({ subtree: true })) {
+    const name = (a as Animation & { animationName?: string }).animationName;
+    if (!name || !DRAW_ON.has(name) || a.playState === "finished") continue;
+    try {
+      a.finish();
+    } catch {
+      /* one that never ends */
+    }
+  }
+}
+
+/**
  * Turn rough.js drawables into <path>s. Colours are CSS variables, so they go in style.
- * With `animate`, strokes are drawn on in order and solid fills fade in behind them.
+ * With `animate`, strokes are drawn on in order and a solid fill comes in once the outline
+ * around it is mostly drawn, the way you'd colour in a shape after inking it.
  */
 type SketchProps = { shapes: Drawable[]; className?: string; style?: CSSProperties } & SketchMotion;
 const sameSketch = (a: SketchProps, b: SketchProps) =>
@@ -214,20 +323,22 @@ const sameSketch = (a: SketchProps, b: SketchProps) =>
  * drawing: the last frame of a draw-on is the plain path, and a render must not depend on whether a
  * box's draw-on timer happened to fire before the screenshot (under load it sometimes hadn't).
  */
-const still = () => typeof document !== "undefined" && document.documentElement.hasAttribute("data-still");
-export const Sketch = memo(function Sketch({ shapes, className, style, animate: wanted, delay = 0, stagger = 50, duration = 260 }: SketchProps) {
-  const animate = wanted && !still();
+export const still = () => typeof document !== "undefined" && document.documentElement.hasAttribute("data-still");
+export const Sketch = memo(function Sketch({ shapes, className, style, animate: wanted, delay = 0, stagger = 50, duration = DRAW_MS }: SketchProps) {
+  const animate = !!wanted && !still();
+  const pace = paced(useKeptPace(animate));
   return (
     <g className={className} style={style}>
-      {shapes.flatMap((s, i) =>
-        pathsOf(s).map((p, j) => {
+      {shapes.flatMap((s, i) => {
+        const at = pace.at(delay + i * stagger);
+        const len = pace.len(duration);
+        return pathsOf(s).map((p, j) => {
           const filled = !!p.fill && p.fill !== "none";
-          const at = delay + i * stagger;
           const motion: CSSProperties = !animate
             ? {}
             : filled
-              ? { opacity: 0, animation: `wat-fade ${duration}ms ease-out ${at}ms forwards` }
-              : { strokeDasharray: 1, strokeDashoffset: 1, animation: `wat-draw ${duration}ms cubic-bezier(0.4, 0.1, 0.3, 1) ${at}ms forwards` };
+              ? { opacity: 0, animation: `wat-fade ${pace.len(CHANGE_MS)}ms ${EASE_OUT} ${at + Math.round(len * 0.6)}ms forwards` }
+              : { strokeDasharray: 1, strokeDashoffset: 1, animation: `wat-draw ${len}ms ${EASE_OUT} ${at}ms forwards` };
           return (
             <path
               key={`${i}-${j}`}
@@ -238,8 +349,8 @@ export const Sketch = memo(function Sketch({ shapes, className, style, animate: 
               strokeLinejoin="round"
             />
           );
-        }),
-      )}
+        });
+      })}
     </g>
   );
 }, sameSketch);
@@ -302,7 +413,7 @@ function drawDelay(el: Element): number {
   const now = performance.now();
   let b = bursts.get(scope);
   if (!b || now - b.at > 300) bursts.set(scope, (b = { at: now, top }));
-  return Math.round(Math.min(320, Math.max(0, top - b.top) * 0.4));
+  return Math.round(Math.min(340, Math.max(0, top - b.top)));
 }
 
 /** Size of an element, plus how long it waits to be drawn (later things in a burst are drawn later). */
@@ -343,10 +454,8 @@ function takeOver(w: number, h: number, radius: number): Drawable[] | null {
   return leftBoxes.splice(i, 1)[0]!.shapes;
 }
 
-/** How long a box's first draw-on can take: the latest delay, three staggered layers, the hatch. */
-const DRAW_ON_MS = 1200;
-/** An old look fading from on top of the new one. */
-const FADE_MS = 240;
+/** How long a box's first draw-on can take: the latest delay, the outline, then the hatch. */
+const DRAW_ON_MS = 1000;
 
 export type InkBoxProps = {
   as?: "div" | "span" | "button" | "li" | "label" | "section";
@@ -466,22 +575,15 @@ export function InkBox({ as = "div", fill = "none", tone = HL, stroke = INK, wei
       {...rest}
     >
       <svg className="pointer-events-none absolute inset-0 -z-10 size-full overflow-visible" aria-hidden="true">
-        <Sketch shapes={base} animate={drawing} delay={delay} stagger={120} duration={260} />
+        <Sketch shapes={base} animate={drawing} delay={delay} stagger={60} />
         {hatch.length > 0 && (
-          <Sketch
-            key={scribble}
-            shapes={hatch}
-            animate={drawing || scribbling}
-            delay={drawing ? delay + base.length * 120 : 0}
-            stagger={120}
-            duration={340}
-          />
+          <Sketch key={scribble} shapes={hatch} animate={drawing || scribbling} delay={drawing ? delay + 120 : 0} stagger={60} />
         )}
         {/* the look it had, on top, fading: what's under it is already the new look */}
         {fading.map((f) => (
           <g
             key={f.n}
-            style={{ animation: `wat-fade-out ${FADE_MS}ms ease-out forwards` }}
+            style={{ animation: `wat-fade-out ${CHANGE_MS}ms ${EASE_OUT} forwards` }}
             onAnimationEnd={(e) => e.target === e.currentTarget && setFading((all) => all.filter((x) => x.n !== f.n))}
           >
             <Sketch shapes={f.shapes} />
@@ -502,7 +604,7 @@ export function Underline({ children, color = HL, className }: { children: React
   return (
     <span ref={ref} className={cn("relative isolate inline-block", className)}>
       <svg className="pointer-events-none absolute inset-0 -z-10 size-full overflow-visible" aria-hidden="true">
-        <Sketch shapes={shapes} animate={drawing} delay={delay + 120} duration={320} />
+        <Sketch shapes={shapes} animate={drawing} delay={delay + 120} />
       </svg>
       {children}
     </span>
@@ -518,7 +620,7 @@ export function Strike({ children, color = RED, delay = 0, className }: { childr
     <span ref={ref} className={cn("relative inline-block max-w-full", className)}>
       {children}
       <svg className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden="true">
-        <Sketch shapes={shapes} animate delay={delay} stagger={140} duration={300} />
+        <Sketch shapes={shapes} animate delay={delay} stagger={140} />
       </svg>
     </span>
   );
@@ -567,7 +669,7 @@ export function PenCircle({ children, color = RED, className }: { children: Reac
     <span ref={ref} className={cn("relative inline-block", className)}>
       {children}
       <svg className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden="true">
-        <Sketch shapes={shapes} animate={drawing} delay={delay + 380} stagger={180} duration={380} />
+        <Sketch shapes={shapes} animate={drawing} delay={delay} />
       </svg>
     </span>
   );
@@ -579,7 +681,7 @@ export function Tick({ size = 18, color = OK, className }: { size?: number; colo
   const shapes = useMemo(() => [draw.linear([[3, 11], [8, 16], [17, 4]], { seed: s, roughness: LOOSE, stroke: color, strokeWidth: MARKER })], [s, color]);
   return (
     <svg viewBox="0 0 20 20" width={size} height={size} className={cn("inline-block shrink-0 overflow-visible", className)} aria-hidden="true">
-      <Sketch shapes={shapes} animate={drawing} duration={240} />
+      <Sketch shapes={shapes} animate={drawing} />
     </svg>
   );
 }
@@ -631,9 +733,9 @@ export function InkCheck({ checked, onChange, label, disabled }: { checked: bool
         </defs>
         <Sketch shapes={box} />
         {/* only a tick the user just made is drawn on; ticks that were already there just show */}
-        <Sketch shapes={mark.page} animate={tickOn} duration={180} />
+        <Sketch shapes={mark.page} animate={tickOn} duration={CHANGE_MS} />
         <g clipPath={`url(#${clip})`}>
-          <Sketch shapes={mark.fill} animate={tickOn} duration={180} />
+          <Sketch shapes={mark.fill} animate={tickOn} duration={CHANGE_MS} />
         </g>
       </svg>
       {/* Its focus is the panel's drawn loop (FocusLoop), around the whole row. */}
@@ -654,7 +756,7 @@ export const FocusLoop = memo(function FocusLoop({ w, h, radius = 10, animate }:
   );
   return (
     <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="size-full overflow-visible [&_path]:[vector-effect:non-scaling-stroke]" aria-hidden="true">
-      <Sketch shapes={shapes} animate={animate} duration={230} />
+      <Sketch shapes={shapes} animate={animate} duration={CHANGE_MS} />
     </svg>
   );
 });
@@ -664,7 +766,7 @@ export const KeyBadge = memo(function KeyBadge({ n }: { n: number }) {
   const shapes = useMemo(() => [draw.circle(11, 11, 18.5, { seed: 70 + n, roughness: LOOSE, stroke: BIRO, strokeWidth: PEN, fill: "var(--paper)", fillStyle: "solid" })], [n]);
   return (
     <svg viewBox="0 0 22 22" width={22} height={22} className="block overflow-visible" aria-hidden="true">
-      <Sketch shapes={shapes} animate duration={200} stagger={0} />
+      <Sketch shapes={shapes} animate duration={CHANGE_MS} stagger={0} />
       <text x="11" y="15.4" textAnchor="middle" style={{ fontFamily: "var(--font-sans)", fontSize: 12.5, fontWeight: 700, fill: BIRO }}>{n}</text>
     </svg>
   );
@@ -699,7 +801,7 @@ export function InkSkeleton({ w = "100%", h = 12, seed, className }: { w?: numbe
   );
   return (
     <span ref={ref} className={cn("block animate-pulse", className)} style={{ width: w, height: h }} aria-hidden="true">
-      <svg className="size-full overflow-visible"><Sketch shapes={shapes} animate duration={420} /></svg>
+      <svg className="size-full overflow-visible"><Sketch shapes={shapes} animate /></svg>
     </span>
   );
 }

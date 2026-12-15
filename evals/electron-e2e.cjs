@@ -324,7 +324,7 @@ const portOpen = (port) =>
     const runs = win.locator(`[data-wat-running="${demoPort}"]`);
     await runs.waitFor({ timeout: 8000 }).catch(() => {});
     const runsText = (await runs.innerText().catch(() => "")).replace(/\s+/g, " ").trim();
-    const openBtn = await runs.getByRole("button", { name: `Open localhost:${demoPort}` }).count().catch(() => 0);
+    const openBtn = await win.locator("main [data-current] [data-wat-open-port]").getByRole("button", { name: `Open localhost:${demoPort}` }).count().catch(() => 0);
     check(`after the rerun the card says "Running on :${demoPort}", new-app, with Open`, runsText.startsWith(`Running on :${demoPort}`) && /new-app has the port now/.test(runsText) && !/old-landing has/.test(runsText) && openBtn === 1, runsText || "(no line)");
     // Reads started while the model thought: the port in the error was read early and the screen
     // took that answer. Nothing read before a change is ever served after it: every read the card

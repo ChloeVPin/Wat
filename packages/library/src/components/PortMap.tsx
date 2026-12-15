@@ -68,7 +68,7 @@ export const PortMap = defineComponent({
             </>
           ) : !ports.length ? (
             // Said as soon as the last server is gone, while its row is still being rubbed out.
-            <Title key="none" className="motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_both]">
+            <Title key="none" className="motion-safe:animate-[wat-title-in_200ms_cubic-bezier(0.23,1,0.32,1)_both]">
               Nothing running
             </Title>
           ) : (
@@ -78,7 +78,7 @@ export const PortMap = defineComponent({
           )}
         </header>
         {!waiting && !rows.length && (
-          <svg viewBox="0 0 120 64" className="w-28 motion-safe:animate-[wat-title-in_300ms_cubic-bezier(0.2,0.7,0.2,1)_both]" aria-hidden="true">
+          <svg viewBox="0 0 120 64" className="w-28 motion-safe:animate-[wat-title-in_300ms_cubic-bezier(0.23,1,0.32,1)_both]" aria-hidden="true">
             <Sketch shapes={[draw.line(4, 60, 116, 60, { seed: 4, roughness: LOOSE, stroke: "var(--ink-soft)", strokeWidth: FINE })]} />
             <Duck x={56} y={60} mood="happy" seed={4} />
           </svg>

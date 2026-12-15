@@ -159,7 +159,7 @@ function Sent({ session, main }: { session: Session; main: React.RefObject<HTMLE
     m.scrollTo({ top: b.offsetTop - Math.min(96, m.clientHeight * 0.2), behavior: reducedMotion() ? "auto" : "smooth" });
   }, [main]);
   return (
-    <section ref={box} className="relative mt-8 animate-[wat-drawer-in_200ms_cubic-bezier(0.2,0.7,0.2,1)_both] pt-4" id="wat-sent" role="region" aria-label="What wat sent to the model">
+    <section ref={box} className="relative mt-8 animate-[wat-drawer-in_200ms_cubic-bezier(0.23,1,0.32,1)_both] pt-4" id="wat-sent" role="region" aria-label="What wat sent to the model">
       {/* a pencil line across the page, not a hairline border */}
       <svg viewBox="0 0 400 6" preserveAspectRatio="none" className="pointer-events-none absolute inset-x-0 -top-[3px] h-1.5 w-full overflow-visible [&_path]:[vector-effect:non-scaling-stroke]" aria-hidden="true">
         <Sketch shapes={rule} />
@@ -737,7 +737,7 @@ function Body({ busy, dim, frame, found, failed, painted, swapping, onHanded, ch
       shown.current = null;
       if (!p) return;
       p.style.removeProperty("visibility");
-      p.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "ease-out" });
+      p.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
     };
     const cross = hand.how === "keep" ? setTimeout(show, hand.ms - 160) : 0;
     const t = setTimeout(() => setPhase("done"), hand.ms + 60);
@@ -766,7 +766,7 @@ function Body({ busy, dim, frame, found, failed, painted, swapping, onHanded, ch
       {phase !== "done" && (
         <div
           ref={held}
-          className={erasing ? "wat-leaving absolute inset-x-0 top-0" : fading ? "pointer-events-none absolute inset-x-0 top-0 animate-[wat-fade-out_200ms_ease-out_forwards]" : keeping ? "pointer-events-none absolute inset-x-0 top-0 z-[1]" : undefined}
+          className={erasing ? "wat-leaving absolute inset-x-0 top-0" : fading ? "pointer-events-none absolute inset-x-0 top-0 animate-[wat-fade-out_200ms_cubic-bezier(0.23,1,0.32,1)_forwards]" : keeping ? "pointer-events-none absolute inset-x-0 top-0 z-[1]" : undefined}
           style={erasing ? timing : undefined}
           aria-hidden={phase === "handing" || undefined}
           data-wat-first-frame=""
@@ -1447,24 +1447,24 @@ export function PanelView(p: PanelProps) {
     <div className="wat-root wat-panel flex h-full flex-col overflow-hidden text-label" data-theme={p.theme ?? system} data-wat-keys={keysLive ? "live" : "wait"} ref={root}>
       <header className="relative flex h-11 shrink-0 items-center gap-1.5 px-3">
         {top ? (
-          <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_ease-out_both]")} onClick={top.onClose} aria-label={guard.state && !guard.state.over ? "Put the panel away" : "Back to the screen"} title="Back  Esc">
+          <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_cubic-bezier(0.23,1,0.32,1)_both]")} onClick={top.onClose} aria-label={guard.state && !guard.state.over ? "Put the panel away" : "Back to the screen"} title="Back  Esc">
             <BackArrow />
           </button>
         ) : sheetOpen ? (
-          <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_ease-out_both]")} onClick={closeSheet} aria-label="Back to the screen" title="Back  Esc">
+          <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_cubic-bezier(0.23,1,0.32,1)_both]")} onClick={closeSheet} aria-label="Back to the screen" title="Back  Esc">
             <BackArrow />
           </button>
         ) : undo.open ? (
-          <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_ease-out_both]")} onClick={closeUndo} aria-label="Back to the screen" title="Back  Esc">
+          <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_cubic-bezier(0.23,1,0.32,1)_both]")} onClick={closeUndo} aria-label="Back to the screen" title="Back  Esc">
             <BackArrow />
           </button>
         ) : settingsOpen ? (
-          <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_ease-out_both]")} onClick={() => closeSettings()} aria-label="Back to the screen" title="Back  Esc">
+          <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_cubic-bezier(0.23,1,0.32,1)_both]")} onClick={() => closeSettings()} aria-label="Back to the screen" title="Back  Esc">
             <BackArrow />
           </button>
         ) : (
           p.depth > 1 && (
-            <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_ease-out_both]")} onClick={p.onBack} aria-label={`Back (${p.depth - 1} earlier)`} title={`Back  ${MOD}[`}>
+            <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_cubic-bezier(0.23,1,0.32,1)_both]")} onClick={p.onBack} aria-label={`Back (${p.depth - 1} earlier)`} title={`Back  ${MOD}[`}>
               <BackArrow />
             </button>
           )
