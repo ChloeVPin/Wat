@@ -554,6 +554,23 @@ export const SHELL_NOTES: ShellNote[] = [
     undo: "nothing of yours changed",
   },
   {
+    id: "shell.git-clone", page: "git", canon: "git clone <url>",
+    head: [["git", "clone"]], says: "download a repo, with all its history, into a new folder",
+    flags: [
+      { f: ["--depth"], v: /^\d+$/, says: "only that many of the latest commits" },
+      { f: ["-b", "--branch"], v: BRANCH, says: "check out this branch, not the default one" },
+      { f: ["--recurse-submodules"], says: "and the repos it points to inside it" },
+    ],
+    args: [
+      { says: "where the repo is", re: /^(?:https?:\/\/|ssh:\/\/|git@|file:\/\/)\S+$/ },
+      { says: "the folder to put it in", re: /^(?!-)[\w./~-]+$/, opt: true, none: "a folder named after the repo, here" },
+    ],
+    reads: "the repo, over the network",
+    changes: "a new folder here; nothing else",
+    undo: "move the new folder to the Trash",
+    also: "git doesn't bring a repo's own git hooks along, so cloning runs none. Opening the folder in an editor, or starting an agent in it, can run things: `wat what runs here` shows what.",
+  },
+  {
     id: "shell.git-pull", page: "git", canon: "git pull",
     head: [["git", "pull"]], says: "fetch the remote's new commits and bring them into your branch",
     flags: [

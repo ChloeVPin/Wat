@@ -49,6 +49,12 @@ export function answer(ctx: WatContext): string {
     if (!/^git\s/.test(cmd) || !ctx.git) p = p.replace(/^graph = .*\n/m, "").replace("facts, graph, [c]", "facts, null, [c]");
     return p;
   }
+  // What a folder runs on its own: the program wat draws itself for "what runs here", at the folder asked about.
+  if (/\b(?:runs?|run by itself|run on its own)\b[^?]*\b(?:here|by itself|on its own|open|clone[ds]?)\b/.test(q) && !/\bport\b/.test(q)) {
+    const clone = /\bgit\s+clone\s+\S*?([\w.-]+?)(?:\.git)?\s*$/.exec(last.cmd ?? "")?.[1];
+    const at = clone ? `${last.cwd.replace(/\/$/, "")}/${clone}` : (ctx.git?.repo ?? last.cwd);
+    return ex("runs").replaceAll("/Users/sam/code/starter-kit", () => at);
+  }
   // Coding agents: who is running where, and what they changed (the program wat draws itself for "show me my agents").
   if (/\bagents?\b/.test(q)) return ex("agents");
   if (/\bmy git\b|draw|graph|where am i|am i behind|history/.test(q)) return ex("graph").replaceAll("/Users/sam/code/api", repo);

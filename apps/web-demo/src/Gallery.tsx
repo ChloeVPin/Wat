@@ -178,6 +178,8 @@ function Screen() {
     const s = createSim(undefined, currentChain, memoryGuide(guideSeed(id)));
     showEntryOpen(id === "guide-entry" ? "git.pull-rebase" : "");
     SCENARIOS.find((x) => x.id === (turn?.base ?? id))?.setup(s);
+    // what runs here: the stranger's starter kit, as git clone leaves it
+    if (example.screen === "RunsHere") s.runs.clone(s.CODE);
     if (turn?.dirty) Object.values(s.state.repos)[0]!.unstaged = ["src/server.ts"];
     // A failure screen can rerun its command, so the demo machine needs it in its history.
     const last = example.context.last;

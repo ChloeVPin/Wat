@@ -11,6 +11,9 @@
  *
  * "show me my agents" is the fourth: the coding agents running here and the keys their settings
  * hold. A fixed program with no value from the question in it; every button asks first.
+ *
+ * "what runs here" is the fifth: what the folder the question was asked in runs on its own. The
+ * folder goes in only as a quoted string; its one button asks first, and Ctrl+Z puts it back.
  */
 import { gitOpOf } from "@wat/tools/gitgraph";
 import { classify } from "@wat/tools/risk";
@@ -85,6 +88,24 @@ export function whatIfProgram(command: string, at: { cwd: string; repo: string |
     'copy = Mutation("clipboard_copy", {text: facts.safe.run})',
     `w = WhatIf(${q(command)}, facts, ${drawn ? "graph" : "null"}, [c])`,
     'c = ActionButton("Copy the safe version", facts.safe.command, Action([@Run(copy)]), "primary", copy, null, "Copied")',
+  ].join("\n");
+}
+
+/** "what runs here", "is this repo safe to open", "check this clone": what the folder runs on its own, drawn with no model. */
+const RUNS_HERE = /^(?:wat\s+)?(?:what\s+(?:runs|will\s+run|would\s+run)\s+(?:here|in\s+(?:here|this\s+(?:folder|repo|project|clone))|on\s+its\s+own(?:\s+here)?|when\s+I\s+open\s+(?:it|this(?:\s+(?:folder|repo|project))?))|what\s+does\s+(?:this|the)\s+(?:folder|repo|project|clone)\s+run(?:\s+on\s+its\s+own)?|is\s+(?:this|the)\s+(?:folder|repo|project|clone)\s+safe(?:\s+to\s+open)?|is\s+it\s+safe\s+to\s+open\s+(?:this|the|it)(?:\s+(?:folder|repo|project|clone))?|check\s+(?:this|the)\s+(?:folder|repo|project|clone)|runs\s+here)\s*[?.!]*$/i;
+export function asksRunsHere(question: string | null | undefined): boolean {
+  return typeof question === "string" && RUNS_HERE.test(question.trim());
+}
+
+/** What a folder runs on its own: one read of `cwd`, and the one button, which asks first. */
+export function runsProgram(cwd: string): string {
+  return [
+    "root = Screen([r])",
+    '$folder = ""',
+    '$id = ""',
+    `runs = Query("folder_autoruns", {path: ${JSON.stringify(cwd)}}, {items: [], checked: []})`,
+    'off = Mutation("autorun_off", {path: $folder, id: $id})',
+    "r = RunsHere(runs, $folder, $id, Action([@Run(off), @Run(runs)]), off)",
   ].join("\n");
 }
 

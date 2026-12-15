@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Duck, InkBox } from "@wat/library";
-import { agentsProgram, asksAgents, asksToRunThis, asksWhatIf, cachedTools, currentChain, localProgram, PanelView, ReadCache, RunThisScreen, ShareCardScreen, useRunThis, useSessions, useShare, whatIfProgram, type AskFn, type DetectedAgent, type GuardBridge, type GuardChoice, type GuardOver, type GuardView, type RunThisBridge, type RunThisEvent, type SettingsBridge, type TopScreen, useWindowKey } from "@wat/library/host";
+import { agentsProgram, asksAgents, asksRunsHere, asksToRunThis, asksWhatIf, cachedTools, currentChain, localProgram, PanelView, ReadCache, runsProgram, RunThisScreen, ShareCardScreen, useRunThis, useSessions, useShare, whatIfProgram, type AskFn, type DetectedAgent, type GuardBridge, type GuardChoice, type GuardOver, type GuardView, type RunThisBridge, type RunThisEvent, type SettingsBridge, type TopScreen, useWindowKey } from "@wat/library/host";
 import { browserShare, guardExample } from "./hostScreens";
 import { PRESETS } from "@wat/library/model";
 import { createSim, type TermLine } from "./sim";
 import { makeAsk } from "./ask";
 import { SCENARIOS, type Scenario } from "./scenarios";
 import { AGENT_AFTER, AGENT_LINES, AGENT_TABS, CLONE_LINES, CODEX_AFTER, CODEX_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DIVERGED_LINES, DIVERGED_OUT, DOCS_LINES, FEATURES, FEATURES_0_1_3, FEATURES_0_1_4, LANDING_LINES, LINK_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, type Feature } from "./features";
-import { SHOW_0_1_3, SHOW_0_1_4 } from "./landing/release";
+import { SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5 } from "./landing/release";
 import { Lines, Services, TabStrip, type Line, type Svc, type SvcAction, type TermLink } from "./term";
 
 type Theme = "light" | "dark";
@@ -375,6 +375,9 @@ export function App() {
       }
       // "show me my agents": wat's own screen, as in the app
       if (asksAgents(question)) return startLocal(question!.trim(), agentsProgram());
+      // "what runs here" (0.1.5): what the tab's folder runs on its own, as in the app
+      const here = SHOW_0_1_5 && asksRunsHere(question) ? store.current.find((t) => t.id === watTab.current) : null;
+      if (here) return startLocal(question!.trim(), runsProgram(here.cwd.replace(/^~(?=\/|$)/, sim.HOME)));
       void start(question);
     },
     [start, startLocal, openRunThis, closeTops, sim],

@@ -312,6 +312,7 @@ const OWN_ACTIONS: Record<string, Record<string, OwnAction>> = {
     ignoreAction: { tools: ["gitignore_add"], bind: { repo: "keyRepo", pattern: "keyRel" } },
     pageAction: { tools: ["key_page_open"], bind: { site: "site" } },
   },
+  RunsHere: { offAction: { tools: ["autorun_off"], bind: { path: "folder", id: "id" } } },
 };
 
 /** A value as a short key: 4127, owner.pid, $pid. Null for anything else. */

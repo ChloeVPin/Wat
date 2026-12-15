@@ -1,6 +1,7 @@
 import { apiOld, DOCKER_OUT, EXAMPLES, PLAN_OUT, PUSH_OUT, SEED_OUT, type Example } from "@wat/library";
 import type { Sim, TermLine } from "./sim";
 import { guideProgram, type Guide } from "@wat/tools/guide";
+import { runsProgram } from "@wat/library/host";
 import { CRASH_EXAMPLE } from "./features";
 
 export type Scenario = {
@@ -40,6 +41,18 @@ const ENV_OUT = "> api@1.4.0 dev\n> tsx watch src/server.ts\n\nError: ENOENT: no
 /* The missing module, permission, push and Docker screens are the library's own recorded examples
  * (they are few-shots too, and their fixes run real tools); this one is the demo's alone. */
 export const SCENE_EXAMPLES: Example[] = [
+  // what runs here, in a folder of Sam's own: a git hook husky sets up, and an AGENTS.md line that runs nothing of the folder's
+  {
+    id: "runs-api", label: "wat what runs here (api)", screen: "RunsHere",
+    context: { ...base, question: "what runs here", last: { historyId: null, cmd: null, exit: null, cwd: "/Users/sam/code/api", output: null, outputSource: "none", secondsAgo: null }, project: api, git: apiGit },
+    lang: runsProgram("/Users/sam/code/api"),
+  },
+  // and in one that runs nothing on its own
+  {
+    id: "runs-empty", label: "wat what runs here (new-app)", screen: "RunsHere",
+    context: { ...base, question: "what runs here", last: { historyId: null, cmd: null, exit: null, cwd: "/Users/sam/code/new-app", output: null, outputSource: "none", secondsAgo: null }, project: null, git: null },
+    lang: runsProgram("/Users/sam/code/new-app"),
+  },
   {
     id: "other", label: "pnpm dev → ENOENT .env.local", screen: "FixCard",
     context: { ...base, question: null, last: failed("h_1765301500000_j0", "pnpm dev", "/Users/sam/code/api", ENV_OUT), project: api, git: apiGit },

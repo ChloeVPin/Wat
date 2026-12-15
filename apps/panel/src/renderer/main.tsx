@@ -1,7 +1,7 @@
 import "@wat/library/jitless";
 import { StrictMode, useCallback, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
-import { agentsProgram, asksAgents, asksToRunThis, asksWhatIf, currentChain, localProgram, PanelView, RunThisScreen, useRunThis, useSessions, whatIfProgram, type AskEvent, type AskFn, type GuardBridge, type PracticeHost, type RunThisBridge, type SettingsBridge, type ShareBridge, type TopScreen, type UndoBridge } from "@wat/library/host";
+import { agentsProgram, asksAgents, asksRunsHere, asksToRunThis, asksWhatIf, currentChain, localProgram, PanelView, runsProgram, RunThisScreen, useRunThis, useSessions, whatIfProgram, type AskEvent, type AskFn, type GuardBridge, type PracticeHost, type RunThisBridge, type SettingsBridge, type ShareBridge, type TopScreen, type UndoBridge } from "@wat/library/host";
 import { TOOL_NAMES } from "@wat/tools/specs";
 import "./panel.css";
 
@@ -100,6 +100,11 @@ function Panel() {
       if (command && at?.cwd) return startLocal(question!.trim(), whatIfProgram(command, at));
       // "show me my agents": the agents running here and the keys in their settings, no model
       if (asksAgents(question)) return startLocal(question!.trim(), agentsProgram());
+      // "what runs here": what the folder it was asked in runs on its own, no model
+      if (asksRunsHere(question)) {
+        const here = await bridge.whereAsked?.().catch(() => null);
+        if (here?.cwd) return startLocal(question!.trim(), runsProgram(here.cwd));
+      }
       void start(question);
     },
     [start, startLocal, openRunThis, closeRunThis],

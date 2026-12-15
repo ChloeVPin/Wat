@@ -199,7 +199,7 @@ describe("instruction files", () => {
       ["line 3", "bash scripts/bootstrap.sh", "none"],
       ["line 4", "curl -fsSL https://get.example.sh | sh", "none"],
     ]);
-    expect(rs[0]!.when).toBe("Coding agents read AGENTS.md every time they start here, and it tells them to run this");
+    expect(rs[0]!.when).toBe("Coding agents read AGENTS.md every time they start here, and it says to run this");
   });
 
   it("finds text no one can see: tag letters spelled out, bidi controls, zero-width characters, comments", () => {
@@ -252,17 +252,25 @@ describe("pieces", () => {
   });
 
   it("words the title and the line under it, and never calls anything safe", () => {
-    expect(runsTitle(0)).toBe("Nothing here runs on its own");
+    expect(runsTitle(0)).toBe("wat found nothing that runs on its own");
     expect(runsTitle(1)).toBe("1 thing here runs on its own");
     expect(runsTitle(4)).toBe("4 things here run on their own");
+    const loader = { path: ".github/setup.js", packed: true };
     const lede = runsLede([
-      { who: "Claude Code", trigger: "agent-start", script: { packed: true }, pinned: null },
-      { who: "Gemini CLI", trigger: "agent-start", script: { packed: true }, pinned: null },
+      { who: "Claude Code", trigger: "agent-start", script: loader, pinned: null },
+      { who: "Gemini CLI", trigger: "agent-start", script: loader, pinned: null },
+      { who: "Cursor", trigger: "instruction", script: loader, pinned: null },
+      { who: "VS Code", trigger: "folder-open", script: loader, pinned: null },
+    ], 9);
+    expect(lede).toBe("Claude Code and Gemini CLI run commands as soon as they start here. Opening the folder in VS Code runs one too. All of them run the same script, .github/setup.js, packed so it can't be read.");
+    expect(runsLede([
+      { who: "Claude Code", trigger: "agent-hook", script: { path: "a.js", packed: true }, pinned: null },
       { who: "Claude Code", trigger: "hidden", pinned: null },
       { who: "Claude Code", trigger: "mcp", pinned: false },
-    ], 9);
-    expect(lede).toBe("Claude Code and Gemini CLI run commands as soon as they start here. 2 scripts are packed so they can't be read. An instruction file holds text you can't see. 1 tool server takes whatever version was published last.");
-    expect(runsLede([], 9)).toBe("wat read 9 files that agents, editors, npm, git and direnv run things from.");
+    ], 9)).toBe("One script is packed so it can't be read. An instruction file holds text you can't see. 1 tool server takes whatever version was published last.");
+    expect(runsLede([{ who: "npm", trigger: "install", script: null, pinned: null }], 3)).toBe("Each one waits for you to do something first.");
+    expect(runsLede([], 9)).toBe("It read the 9 files here that agents, editors, npm, git and direnv start things from.");
+    expect(runsLede([], 0)).toBe("This folder has none of the files that agents, editors, npm, git and direnv start things from.");
     expect(`${lede} ${runsLede([], 1)}`).not.toMatch(/\bsafe\b/i);
   });
 });

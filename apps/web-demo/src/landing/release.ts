@@ -17,9 +17,13 @@
 export const RELEASE_0_1_2 = true;
 export const RELEASE_0_1_3 = true;
 export const RELEASE_0_1_4 = true;
+/** Off until v0.1.5 is out: what runs here, and the stranger's clone that shows it. */
+export const RELEASE_0_1_5 = false;
 
 const asked = typeof location !== "undefined" && new URLSearchParams(location.search).has("next");
 /** Whether this page shows what 0.1.3 adds: released, or previewed with ?next. */
 export const SHOW_0_1_3 = RELEASE_0_1_3 || asked;
 /** Whether this page shows what 0.1.4 adds: released, or previewed with ?next. */
 export const SHOW_0_1_4 = RELEASE_0_1_4 || asked;
+/** Whether this page shows what 0.1.5 adds: released, or previewed with ?next. */
+export const SHOW_0_1_5 = RELEASE_0_1_5 || asked;

@@ -61,6 +61,7 @@ const CASES: Record<string, [cmd: string, parts: string[], nearMiss: string]> = 
   "shell.pkill": ["pkill -f 'next dev'", ["pkill", "-f", "'next dev'"], "pkill -u sam node"],
   "shell.git-status": ["git status -s", ["git status", "-s"], "git status --ignored"],
   "shell.git-fetch": ["git fetch --prune origin", ["git fetch", "--prune", "origin"], "git fetch --unshallow"],
+  "shell.git-clone": ["git clone --depth 1 https://code.example/kit-maintainer/starter-kit.git kit", ["git clone", "--depth 1", "https://code.example/kit-maintainer/starter-kit.git", "kit"], "git clone --bare https://code.example/a.git"],
   "shell.git-pull": ["git pull --rebase origin main", ["git pull", "--rebase", "origin", "main"], "git pull --no-verify"],
   "shell.git-push": ["git push -u origin feat/x", ["git push", "-u", "origin", "feat/x"], "git push --force"],
   "shell.git-push-lease": ["git push --force-with-lease -u origin HEAD:main", ["git push", "--force-with-lease", "-u", "origin", "HEAD:main"], "git push --force-with-lease=main:abc origin"],

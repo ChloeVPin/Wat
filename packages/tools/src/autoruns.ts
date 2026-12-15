@@ -580,7 +580,7 @@ function instructions(text: string, rel: string, who: string): FoundRun[] {
       const raw = m[1]!.trim();
       if (!scriptOf(raw) && !PIPED.test(raw)) continue;
       out.push({
-        who: who === "Coding agents" ? "Coding agents" : who, trigger: "instruction", when: `${reads}, and it tells them to run this`,
+        who: who === "Coding agents" ? "Coding agents" : who, trigger: "instruction", when: `${reads}, and it says to run this`,
         file: rel, at: `line ${i + 1}`, raw, shown: shownOf(raw), off: isRule ? "file" : "none", pinned: null,
       });
     }
@@ -818,22 +818,27 @@ export function asksFirst(r: Pick<FoundRun, "who" | "trigger" | "file">): string
 
 /** The page's title: how many things run here on their own. */
 export function runsTitle(n: number): string {
-  return n === 0 ? "Nothing here runs on its own" : `${plural(n, "thing")} here ${n === 1 ? "runs" : "run"} on ${n === 1 ? "its" : "their"} own`;
+  return n === 0 ? "wat found nothing that runs on its own" : `${plural(n, "thing")} here ${n === 1 ? "runs" : "run"} on ${n === 1 ? "its" : "their"} own`;
 }
 
-/** The sentence under the title: what starts first, and what to look at. */
-export function runsLede(items: Array<Pick<FoundRun, "trigger" | "who"> & { script?: { packed: boolean } | null; pinned: boolean | null }>, files: number): string {
-  if (!items.length) return `wat read ${plural(files, "file")} that agents, editors, npm, git and direnv run things from.`;
+/** The sentence under the title: what starts on its own, the script behind it, and what to look at. */
+export function runsLede(items: Array<{ who: string; trigger: RunTrigger | (string & {}); script?: { path: string; packed: boolean } | null; pinned: boolean | null }>, files: number): string {
+  if (!items.length) return files ? `It read the ${files === 1 ? "one file" : `${files} files`} here that agents, editors, npm, git and direnv start things from.` : "This folder has none of the files that agents, editors, npm, git and direnv start things from.";
   const out: string[] = [];
-  const starts = items.filter((i) => i.trigger === "agent-start" || i.trigger === "folder-open");
-  if (starts.length) {
-    const whos = [...new Set(starts.map((i) => i.who))];
-    out.push(`${list(whos)} ${starts.length === 1 ? "runs a command" : "run commands"} as soon as ${whos.length === 1 && starts.every((s) => s.trigger === "folder-open") ? "you open the folder" : "they start here"}.`);
-  }
-  const packed = items.filter((i) => i.script?.packed).length;
-  if (packed) out.push(packed === 1 ? "One script is packed so it can't be read." : `${packed} scripts are packed so they can't be read.`);
+  const uniq = (xs: string[]) => [...new Set(xs)];
+  const starts = uniq(items.filter((i) => i.trigger === "agent-start").map((i) => i.who));
+  const opens = uniq(items.filter((i) => i.trigger === "folder-open").map((i) => i.who));
+  if (starts.length) out.push(`${list(starts)} ${starts.length === 1 ? "runs a command as soon as it starts" : "run commands as soon as they start"} here.`);
+  if (opens.length) out.push(starts.length ? `Opening the folder in ${list(opens)} runs one too.` : `Opening the folder in ${list(opens)} runs a command.`);
+  // one script behind several entries
+  const counts = new Map<string, { n: number; packed: boolean }>();
+  for (const i of items) if (i.script?.path) counts.set(i.script.path, { n: (counts.get(i.script.path)?.n ?? 0) + 1, packed: i.script.packed });
+  const [shared, c] = [...counts].sort((a, b) => b[1].n - a[1].n)[0] ?? ["", { n: 0, packed: false }];
+  if (c.n >= 2) out.push(`${c.n === items.length ? "All of them run" : `${c.n} of them run`} the same script, ${shared}${c.packed ? ", packed so it can't be read" : ""}.`);
+  const packed = [...counts].filter(([p, x]) => x.packed && !(c.n >= 2 && p === shared)).length;
+  if (packed) out.push(packed === 1 ? `${c.n >= 2 ? "Another" : "One"} script is packed so it can't be read.` : `${packed} ${c.n >= 2 ? "other " : ""}scripts are packed so they can't be read.`);
   const hidden = items.filter((i) => i.trigger === "hidden").length;
-  if (hidden) out.push(`${hidden === 1 ? "An instruction file holds" : `${hidden} instruction files hold`} text you can't see.`);
+  if (hidden) out.push(`${hidden === 1 ? "An instruction file holds" : "Instruction files hold"} text you can't see.`);
   const loose = items.filter((i) => i.pinned === false).length;
   if (loose) out.push(`${plural(loose, "tool server")} ${loose === 1 ? "takes" : "take"} whatever version was published last.`);
   if (!out.length) out.push("Each one waits for you to do something first.");

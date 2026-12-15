@@ -1,5 +1,5 @@
 import type { WatContext } from "./context";
-import { agentsProgram } from "./host/local";
+import { agentsProgram, runsProgram } from "./host/local";
 
 export type Example = { id: string; label: string; screen: string; context: WatContext; lang: string };
 
@@ -245,6 +245,19 @@ fix = ActionButton("Pull, then put your 2 on top", "git pull --rebase", Action([
     },
     // the same program wat draws by itself for the question, with no model
     lang: agentsProgram(),
+  },
+  {
+    id: "runs",
+    label: "wat what runs here",
+    screen: "RunsHere",
+    context: {
+      ...base,
+      question: "what runs here",
+      last: { historyId: null, cmd: null, exit: null, cwd: "/Users/sam/code/starter-kit", output: null, outputSource: "none", secondsAgo: null },
+      project: null, git: null,
+    },
+    // the same program wat draws by itself for the question, with no model
+    lang: runsProgram("/Users/sam/code/starter-kit"),
   },
   {
     id: "whatif-force",

@@ -1321,7 +1321,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     ]),
   );
 
-  return { state, tools, record, context, shapeApi, undo, HOME, CODE, guide: guideStore, shell, practice, agents };
+  return { state, tools, record, context, shapeApi, undo, HOME, CODE, guide: guideStore, shell, practice, agents, runs };
 }
 
 export type Sim = ReturnType<typeof createSim>;

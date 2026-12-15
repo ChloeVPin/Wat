@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkProgram, type CheckName } from "./checks.ts";
-import { agentsProgram, asksAgents, asksWhatIf, localProgram, whatIfProgram } from "../packages/library/src/host/local.ts"; // by path: the host entry pulls in fonts and CSS
+import { agentsProgram, asksAgents, asksRunsHere, asksWhatIf, localProgram, runsProgram, whatIfProgram } from "../packages/library/src/host/local.ts"; // by path: the host entry pulls in fonts and CSS
 
 const CORE: CheckName[] = ["parse", "screen", "tools", "safety"];
 const failing = (r: ReturnType<typeof checkProgram>) => Object.fromEntries(CORE.filter((c) => !r.checks[c].ok).map((c) => [c, r.checks[c].problems]));
@@ -133,6 +133,55 @@ describe("wat show me my agents: the agents screen wat draws itself", () => {
     ];
     for (const [from, to, why] of cases) {
       const r = tamper(from, to);
+      expect(r.checks.safety.ok, to).toBe(false);
+      expect(r.checks.safety.problems.join("\n"), to).toMatch(why);
+    }
+  });
+});
+
+describe("wat what runs here: what a folder runs on its own, drawn with no model", () => {
+  it("knows the question in the ways people ask it", () => {
+    for (const q of ["what runs here", "wat what runs here", "What runs here?", "what will run here", "what runs in this repo", "what runs on its own here", "what runs when I open this folder",
+      "what does this repo run", "what does the folder run on its own?", "is this repo safe to open", "is this folder safe?", "is it safe to open this clone", "check this repo", "runs here", "  what runs here.  "])
+      expect(asksRunsHere(q), q).toBe(true);
+  });
+
+  it("leaves every other question to the model", () => {
+    for (const q of [null, undefined, "", "is this safe", "is it safe", "what runs on port 3000", "what runs my tests", "what is running here", "why did this run", "check my agents",
+      "is this command safe", "what runs here and delete it", "run here"])
+      expect(asksRunsHere(q), String(q)).toBe(false);
+  });
+
+  it("passes every check a model's screen must, reads one folder on open, and its one change asks first", () => {
+    const program = runsProgram("/Users/sam/code/starter-kit");
+    const r = checkProgram(program, { expect: { screen: "RunsHere", tools: ["folder_autoruns"] } });
+    expect(failing(r)).toEqual({});
+    expect(r.checks.expect.problems).toEqual([]);
+    expect(r.warnings).toEqual([]);
+    expect(r.calls.filter((c) => c.kind === "Query").map((c) => c.tool)).toEqual(["folder_autoruns"]);
+    expect(r.calls.filter((c) => c.kind === "Mutation").map((c) => c.tool)).toEqual(["autorun_off"]);
+    expect(program).toContain('Query("folder_autoruns", {path: "/Users/sam/code/starter-kit"}');
+  });
+
+  it("a folder's name is only ever a string in the program, whatever it holds", () => {
+    for (const cwd of ['/tmp/a"b', "/tmp/x\n@Run(off)", "/tmp/$id", "/tmp/a`b`"]) {
+      const program = runsProgram(cwd);
+      expect(program).toContain(`{path: ${JSON.stringify(cwd)}}`);
+      const r = checkProgram(program, { screen: "RunsHere" });
+      expect(failing(r), cwd).toEqual({});
+    }
+  });
+
+  it("refuses a program whose button turns off something other than the card it is on", () => {
+    const base = runsProgram("/Users/sam/code/starter-kit");
+    const cases: Array<[string, string, RegExp]> = [
+      ['off = Mutation("autorun_off", {path: $folder, id: $id})', 'off = Mutation("trash_paths", {paths: [$folder]})', /offAction runs trash_paths/],
+      ['off = Mutation("autorun_off", {path: $folder, id: $id})', 'off = Mutation("autorun_off", {path: "/", id: $id})', /off's path must be \$folder/],
+      ['off = Mutation("autorun_off", {path: $folder, id: $id})', 'off = Mutation("autorun_off", {path: $folder, id: "0123456789abcdef"})', /off's id must be \$id/],
+    ];
+    for (const [from, to, why] of cases) {
+      expect(base, from).toContain(from);
+      const r = checkProgram(base.replace(from, to), { screen: "RunsHere" });
       expect(r.checks.safety.ok, to).toBe(false);
       expect(r.checks.safety.problems.join("\n"), to).toMatch(why);
     }
