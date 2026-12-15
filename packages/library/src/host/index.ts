@@ -13,6 +13,8 @@ export {
 } from "./Settings";
 export { UndoScreen, useUndo, type UndoBridge, type UndoDone, type UndoPlan, type UndoStep, type UndoView } from "./UndoScreen";
 export { currentChain } from "../components/shared";
+// a window key listener that stays put across renders (a key that re-renders the page is not lost)
+export { useWindowKey } from "./keys";
 // reads started while the model thinks (the web demo plans and caches them as the desktop app does)
 export { cachedTools, planReads, plannedLooks, ReadCache } from "./reads";
 export type { Look, ReadNote } from "./firstFacts";

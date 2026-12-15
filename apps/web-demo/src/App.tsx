@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Duck, InkBox } from "@wat/library";
-import { agentsProgram, asksAgents, asksToRunThis, asksWhatIf, cachedTools, currentChain, localProgram, PanelView, ReadCache, RunThisScreen, ShareCardScreen, useRunThis, useSessions, useShare, whatIfProgram, type AskFn, type DetectedAgent, type GuardBridge, type GuardChoice, type GuardOver, type GuardView, type RunThisBridge, type RunThisEvent, type SettingsBridge, type TopScreen } from "@wat/library/host";
+import { agentsProgram, asksAgents, asksToRunThis, asksWhatIf, cachedTools, currentChain, localProgram, PanelView, ReadCache, RunThisScreen, ShareCardScreen, useRunThis, useSessions, useShare, whatIfProgram, type AskFn, type DetectedAgent, type GuardBridge, type GuardChoice, type GuardOver, type GuardView, type RunThisBridge, type RunThisEvent, type SettingsBridge, type TopScreen, useWindowKey } from "@wat/library/host";
 import { browserShare, guardExample } from "./hostScreens";
 import { PRESETS } from "@wat/library/model";
 import { createSim, type TermLine } from "./sim";
@@ -429,19 +429,15 @@ export function App() {
     [current?.id, start, setFront, closeTops, runThis.state, card.state],
   );
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === "Space") {
-        e.preventDefault();
-        toggle(true);
-      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "." && caught.current) {
-        e.preventDefault();
-        openFix(true);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, openFix]);
+  useWindowKey((e) => {
+    if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === "Space") {
+      e.preventDefault();
+      toggle(true);
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "." && caught.current) {
+      e.preventDefault();
+      openFix(true);
+    }
+  });
 
   const runWat = useCallback(
     (question: string | null, from = frontRef.current) => {

@@ -18,6 +18,7 @@ import { redactDeep } from "@wat/tools/redact";
 import { argsKey, ScreenReads, type ReadEntry } from "../components/shared";
 import { draw, HL, INK, InkBox, Sketch } from "../ink/ink";
 import { sourcesOf, squash, writtenIn } from "./sources";
+import { useWindowKey } from "./keys";
 
 /** Who wrote the screen's program: the model live, a recorded answer, wat itself, wat's fallback. */
 export type Origin = "live" | "recorded" | "local" | "fallback";
@@ -278,9 +279,9 @@ export function Receipts({ on, onOff, origin, refresh, machine = "this machine",
   }, [on, screen]);
 
   // Esc: a pinned receipt goes first, then the mode. Enter and Space press nothing on the screen meanwhile.
-  useEffect(() => {
-    if (!on) return;
-    const onKey = (e: KeyboardEvent) => {
+  // (one listener for as long as it is on: see useWindowKey)
+  useWindowKey(
+    (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -293,10 +294,9 @@ export function Receipts({ on, onOff, origin, refresh, machine = "this machine",
         e.preventDefault();
         e.stopPropagation();
       }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [on, pinned, onOff, screen]);
+    },
+    { capture: true, on },
+  );
 
   // A pinned receipt is brought into view.
   useEffect(() => {

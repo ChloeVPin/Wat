@@ -6,7 +6,7 @@
 // nothing about any of this:
 //   data-wat-act   a button that does something: numbered 1-9 in reading order
 //   data-wat-row   a list row: ↑/↓ and j/k move through rows and acts; focus goes to its first control
-import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 
 /* ---- Is the keyboard driving? ------------------------------------------------------------
  * On with a key that moves or presses something, off as soon as the pointer is used. */
@@ -32,6 +32,25 @@ if (typeof window !== "undefined") {
   window.addEventListener("pointerdown", () => void (lastByKey = false), true);
 }
 export const lastInputWasKey = (): boolean => lastByKey;
+
+/* ---- Listening for keys on the window ---------------------------------------------------------
+ * A keydown listener on the window, added once (and again only when `on` or `capture` change),
+ * that calls the handler from the latest render. Adding the listener again on every render loses
+ * keys. A key can re-render the panel on its way: an earlier listener changes state (the key gate
+ * becoming ready, the duck waking up), and React draws that before the next listener runs. A
+ * listener taken off then never runs for that key, and the one put back in its place doesn't
+ * either. Esc with a receipt pinned went past How wat knows and put the whole panel away. */
+export function useWindowKey(handler: (e: KeyboardEvent) => void, o: { capture?: boolean; on?: boolean } = {}): void {
+  const latest = useRef(handler);
+  useLayoutEffect(() => void (latest.current = handler));
+  const { capture = false, on = true } = o;
+  useEffect(() => {
+    if (!on) return;
+    const onKey = (e: KeyboardEvent) => latest.current(e);
+    window.addEventListener("keydown", onKey, capture);
+    return () => window.removeEventListener("keydown", onKey, capture);
+  }, [on, capture]);
+}
 
 /** Keys that mean "I'm using the keyboard to get around" (typing a letter in a field doesn't). */
 export const NAV_KEYS = new Set(["Tab", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Enter", " ", "Escape", "Home", "End", "j", "k", "h", "s", "t", "g", "w", "?", "/", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);

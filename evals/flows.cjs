@@ -1274,6 +1274,10 @@ flow("guide-cover: a page card opens its page; Esc on a page goes back to the co
   t.ok(await g.sees("git pull --rebase"), "with what wat ran there");
   await g.page.keyboard.press("ArrowRight");
   t.ok(await g.screen.locator("[data-wat-guide=ports]").waitFor({ timeout: 4000 }).then(() => true, () => false), "→ turns to the next page");
+  await g.page.waitForTimeout(500);
+  await busyKeys(g.page);
+  await g.page.keyboard.press("ArrowLeft");
+  t.ok(await g.screen.locator("[data-wat-guide=git]").waitFor({ timeout: 4000 }).then(() => true, () => false), "← turns back, on a busy machine too");
   await g.page.keyboard.press("Escape");
   t.ok(await g.screen.locator("[data-wat-guide=cover]").waitFor({ timeout: 4000 }).then(() => true, () => false), "Esc goes back to the cover");
   t.ok(await g.page.locator("main [data-current]").first().isVisible(), "and the panel stays open");
@@ -2649,6 +2653,19 @@ flow("demo: a screen that updates itself: old-landing is stopped in its own tab,
 
 // 0.1.4's chips: RELEASE_0_1_4 is on (apps/web-demo/src/landing/release.ts); ?next, the preview before it was, still shows them
 const tryNext = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.4" }).getByRole("button", { name }).click();
+/** A busy machine, on purpose: the window takes focus (the panel's keys wait 400 ms), then the page
+ *  is busy past that wait, and the next key arrives before the wait's own timer runs. That key finds
+ *  the wait over and redraws the panel on its way through the listeners (useWindowKey, keys.ts). */
+async function busyKeys(page) {
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("focus"));
+    setTimeout(() => {
+      const t = performance.now();
+      while (performance.now() - t < 700);
+    }, 0);
+  });
+  await page.waitForTimeout(100);
+}
 
 flow("demo: 0.1.4 is out: its chips come first, and the landing page lists it first and downloads v0.1.4", [], async (t, g) => {
   await onDemo(g, async (page) => {
@@ -2731,17 +2748,7 @@ flow("demo: How wat knows on the agents screen: each agent's card is the agents 
     await side.locator("[data-wat-knows-toggle]").click();
     t.ok(await side.locator("[data-wat-knows-list]").waitFor({ timeout: 4000 }).then(() => true, () => false), "How wat knows is on");
     const pin = async (part) => {
-      // On a slow machine the first frame may still be handing over to the screen, which replaces the
-      // part under the scroll: find it again and retry, as a person's second try would.
-      for (let i = 0; ; i++) {
-        try {
-          await part.scrollIntoViewIfNeeded();
-          break;
-        } catch (e) {
-          if (i >= 4 || !/not attached/.test(String(e))) throw e;
-          await page.waitForTimeout(400);
-        }
-      }
+      await part.scrollIntoViewIfNeeded();
       await page.waitForTimeout(250);
       const b = await part.boundingBox();
       await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
@@ -2754,11 +2761,48 @@ flow("demo: How wat knows on the agents screen: each agent's card is the agents 
     t.ok(/^“Codex /.test(said) && /agents = agents_list\(nothing\)/.test(said) && !/agent_keys/.test(said), `Codex's card: the agents read, and only it (${said.slice(0, 120)})`);
     t.ok(/It reads again every 5 s by itself/.test(said) && /came back: agents: 3 items, overlaps: 1 item/.test(said), "read again every 5 s; what came back");
     await page.keyboard.press("Escape");
+    t.ok(await side.locator("[data-wat-knows-card]").waitFor({ state: "detached", timeout: 4000 }).then(() => true, () => false) && (await side.locator("[data-wat-knows-list]").count()) === 1, "Esc puts the receipt away, and How wat knows stays on");
     said = await pin(side.locator("main [data-current] [data-key]").first());
     t.ok(/^“A GitHub token, saved by Claude Code/.test(said) && /keys = agent_keys\(nothing\)/.test(said) && !/agents_list/.test(said), `a key's card: the keys read, and only it (${said.slice(0, 120)})`);
     t.ok(!/reads again every/.test(said), "read once: the keys don't change by themselves");
     t.eq(await side.locator("[data-phase=confirm]").count(), 0, "(nothing was pressed)");
     await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+  });
+});
+
+flow("demo: a key that redraws the panel on its way still does its job: Esc puts a receipt away, not the panel; ? after the duck dozed off opens the keys", [], async (t, g) => {
+  await onNext(g, async (page, side) => {
+    await tryNext(page, "Show me my agents");
+    await side.getByRole("heading", { name: "3 agents at work" }).waitFor({ timeout: 6000 });
+    await side.locator("main [data-current] [data-wat-first-frame]").waitFor({ state: "detached", timeout: 6000 }).catch(() => {});
+    await side.locator("main [data-current] [data-key]").nth(1).waitFor({ timeout: 6000 });
+    await page.waitForTimeout(600);
+    await side.locator("[data-wat-knows-toggle]").click();
+    await side.locator("[data-wat-knows-list]").waitFor({ timeout: 4000 });
+    const part = side.locator("main [data-current] [data-agent='58830'] [data-writing]");
+    await part.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(250);
+    const b = await part.boundingBox();
+    await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    t.ok(await side.locator("[data-wat-knows-card]").waitFor({ timeout: 4000 }).then(() => true, () => false), "a receipt is pinned");
+    await page.waitForTimeout(600);
+    await busyKeys(page);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+    t.eq(await side.locator("[data-wat-knows-card]").count(), 0, "Esc on a busy machine puts the receipt away");
+    t.eq(await side.locator("[data-wat-knows-list]").count(), 1, "How wat knows stays on");
+    t.ok((await side.boundingBox())?.width > 300 && (await side.locator("main [data-current]").first().isVisible()), "and the panel stays open");
+    await busyKeys(page);
+    await page.keyboard.press("Escape");
+    t.ok(await side.locator("[data-wat-knows-list]").waitFor({ state: "detached", timeout: 4000 }).then(() => true, () => false), "the next Esc turns How wat knows off");
+    t.ok(await side.locator("main [data-current]").first().isVisible(), "(the panel is still open)");
+    // Nothing pressed or pointed at for 45 s: the duck dozes off. The first key wakes it, and does its job too.
+    await page.clock.fastForward(46_000);
+    await page.waitForTimeout(300);
+    t.eq(await side.locator(".wat-duck[data-state]").first().getAttribute("data-state", { timeout: 4000 }), "asleep", "the duck dozed off");
+    await page.keyboard.press("?");
+    t.ok(await side.locator('main [data-current][data-screen="keys"]').waitFor({ timeout: 2000 }).then(() => true, () => false), "the first key after it, ?, opens the keys sheet");
     await page.keyboard.press("Escape");
   });
 });

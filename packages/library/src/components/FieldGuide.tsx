@@ -21,7 +21,7 @@ import type { Drawn, PageId } from "@wat/tools/notes";
 import { arr, obj, str } from "../util";
 import { BIRO, draw, HL, INK, InkBox, roundRect, Sketch, SOFT, Tick, type Drawable } from "../ink/ink";
 import { Duck } from "../ink/art";
-import { useKeyboardInUse } from "../host/keys";
+import { useKeyboardInUse, useWindowKey } from "../host/keys";
 import { MOD } from "../host/KeyLayer";
 import { NoteFacts, SegmentDrawing } from "./how";
 import { Lede, onToolEvent, Page, ReadFailed, Skeleton, Title, useReadFailure, useSettled } from "./shared";
@@ -437,9 +437,9 @@ export const FieldGuide = defineComponent({
     const root = useRef<HTMLDivElement>(null);
     // Esc on a page goes back to the cover (on the cover it is the panel's, as on any screen); the
     // arrows turn pages. Only for the screen on show.
-    useEffect(() => {
-      if (!page) return;
-      const on = (e: KeyboardEvent) => {
+    // (one listener while a page is open: see useWindowKey)
+    useWindowKey(
+      (e) => {
         if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
         const here = root.current?.closest("[data-current]") ?? (root.current && !document.querySelector("[data-current]") ? root.current : null);
         if (!here) return;
@@ -452,10 +452,9 @@ export const FieldGuide = defineComponent({
           e.preventDefault();
           flip(e.key === "ArrowRight" ? 1 : -1);
         }
-      };
-      window.addEventListener("keydown", on, true);
-      return () => window.removeEventListener("keydown", on, true);
-    });
+      },
+      { capture: true, on: !!page },
+    );
     // A page turned: focus goes to its first control, so the keys carry on from there.
     const turned = useRef(false);
     useLayoutEffect(() => {

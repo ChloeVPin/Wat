@@ -1,5 +1,33 @@
 # Progress
 
+## Dec 15, 2026: a key that redraws the panel on its way does its job
+
+- The panel's key listeners on the window were taken off and put back on every render. A key can
+  redraw the panel while it is still going through those listeners: the key gate's 400 ms wait ends
+  on that key (on a busy machine the wait's own timer runs late), or the duck wakes from dozing, and
+  React draws that before the next listener runs. A listener taken off then doesn't run for that key,
+  and neither does the one put back. What a person saw:
+  - Esc with a receipt pinned in How wat knows put the whole panel away. How wat knows never heard
+    the key, so the panel's own Esc did.
+  - The first key after the duck dozed off (45 s with nothing pressed or pointed at) woke it and did
+    nothing else.
+  - On a busy machine, → and ← on a field guide page sometimes didn't turn it.
+- `useWindowKey` (`packages/library/src/host/keys.ts`) adds one listener and calls the latest
+  render's handler. How wat knows, the field guide, the panel and the demo page's own keys use it.
+  The desktop app has the same panel, so the fix is in both.
+- This was the How wat knows flow's miss on CI: "not attached" and the 30 s wait were the flow
+  pointing at a card in a panel that Esc had put away. The retry added for it is gone, and the flow
+  now checks that the first Esc puts only the receipt away. A new flow makes the machine busy on
+  purpose (the window takes focus, then the page stays busy past the 400 ms wait) and checks Esc
+  there, then the first key after the duck dozes; the guide-cover flow turns a page back the same
+  way. On the code before the fix these checks fail every time, and pass with it. The guide-cover
+  flow's one miss here (→ didn't turn the page) was the same lost key.
+- Measured here: the whole check, with the known root-only misses and nothing else (typecheck 6/6;
+  unit tests all pass but the 4 chmod tests in `files.test.ts`; flows 202/202, 1387 checks; visual
+  424/424; e2e 170/171 in the real app, `trash_list` being the miss), and the four flows this touches 5
+  times in a row. The doze and the busy machine are forced in the browser; nobody has pressed these
+  keys on a slow Mac.
+
 ## Dec 15, 2026: v0.1.4 released
 
 - `release.yml` was run by hand with the tag `v0.1.4` (from a cloud session a tag push is refused). It
@@ -19,9 +47,8 @@
 - CI on that push missed twice, on a slow runner (bash without the app took 1057 µs there, 137 µs here).
   The fish hook's 5 ms budget read 5204 and 6795 µs; here it reads 1683 to 1764 µs, three runs out of
   three, and no hook changed, so the budget stays. And the How wat knows flow on the agents screen threw
-  "not attached" on its first point: on a slow machine the first frame can still be handing over to the
-  screen, which replaces the part under the scroll. The flow now finds the part again and retries. It
-  passes here, also with every CPU busy, though the race itself didn't happen here.
+  "not attached". A retry went in for it on a wrong guess (a part replaced under the scroll); the real
+  cause was an Esc that put the panel away, in the next entry up.
 
 ## Dec 14, 2026: 0.1.4, your coding agents on one screen, behind its release switch
 

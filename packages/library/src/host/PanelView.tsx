@@ -18,7 +18,7 @@ import { AskAgain, LookUp } from "../components/FixCard";
 import { Practice, type PracticeHost } from "../components/YourTurn";
 import { FullDiskAccess, type OpenFullDiskAccess } from "../components/Files";
 import { EarlyReads } from "../components/earlyReads";
-import { acts, focusOn, keyboardInUse, lastInputWasKey, NAV_KEYS, pressByKey, reveal, setKeyboardInUse, step, stops, typing, useFocusKeeper, useKeyboardInUse, useKeyGate } from "./keys";
+import { acts, focusOn, keyboardInUse, lastInputWasKey, NAV_KEYS, pressByKey, reveal, setKeyboardInUse, step, stops, typing, useFocusKeeper, useKeyboardInUse, useKeyGate, useWindowKey } from "./keys";
 import { AskField, bumpLoop, KeyLayer, KeySheet } from "./KeyLayer";
 import { UndoScreen, useUndo, type UndoBridge } from "./UndoScreen";
 import { GuardScreen, useGuard, type GuardBridge } from "./GuardScreen";
@@ -1137,7 +1137,11 @@ export function PanelView(p: PanelProps) {
     return () => clearTimeout(t);
   }, [toast]);
 
-  useEffect(() => {
+  // The panel's keys: one listener for the panel's life, calling this render's handler (see
+  // useWindowKey: the first key after the duck dozed off used to wake it and do nothing else).
+  const panelKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  useWindowKey((e) => panelKey.current(e));
+  useLayoutEffect(() => {
     // The panel's own keys (numbers, j/k, ?, /) only act while focus is the panel's: in the web
     // demo the terminal and the page around the panel keep their keys.
     const ours = (t: EventTarget | null) => t === document.body || t === document.documentElement || (t instanceof Node && !!root.current?.contains(t));
@@ -1303,8 +1307,7 @@ export function PanelView(p: PanelProps) {
         }
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    panelKey.current = onKey;
   });
 
   function screen(s: Session) {
