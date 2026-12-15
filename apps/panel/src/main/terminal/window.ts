@@ -12,6 +12,11 @@
  * The window holds several shells, one per tab (tabs.ts). Each is its own pty with its own command
  * log; the page says which one is in front. Which tabs were open, and in which folders, is saved
  * when they change and read back once, at the first window of the next launch.
+ *
+ * It has no title bar (chrome.ts): the terminal's own background runs to the top edge, and the
+ * tab strip, or a slim band with one tab, moves the window. How the terminal looks (its colours,
+ * font, cursor, a see-through background) is the person's (prefs.ts, themes.ts), and changes
+ * live; the panel keeps its own look.
  */
 import { app, BrowserWindow, clipboard, ipcMain, screen, shell, systemPreferences, WebContentsView, type Rectangle, type WebContents } from "electron";
 import { spawn } from "node:child_process";
@@ -22,7 +27,10 @@ import { writePrivate } from "../private-file";
 import { editorStart, resolveShown } from "./editor";
 import { collapse, expand, onScreen, panelWidth, type Expansion } from "./geometry";
 import type { CommandEntry, LogEvent } from "./log";
+import { barHeight, chromeKind, dockTop, lightsAt, LIGHTS_WIDTH, overlayOf, seeThrough, windowChrome } from "./chrome";
+import { monospaceFonts } from "./fonts";
 import type { TerminalPrefs } from "./prefs";
+import { lookOf, THEMES, themeOf, WAT_THEME, type TermLook } from "./themes";
 import { redactCommand } from "@wat/tools/redact";
 import { serviceKeeper, type ServiceAction } from "./services";
 import { startSession, type TermSession } from "./session";
@@ -31,8 +39,9 @@ import { MAX_TABS, parseTabs, serializeTabs, type SavedWindow } from "./tabs";
 
 const MIN = { width: 420, height: 240 };
 const DEFAULT = { width: 900, height: 580 };
-/** The terminal's ink, also the window's own colour while its page loads. */
-export const TERMINAL_BG = "#141413";
+/** wat's own terminal ink, the window's colour while its page loads unless another theme is chosen. */
+export const TERMINAL_BG = WAT_THEME.background;
+const KIND = chromeKind(process.platform);
 
 type Host = {
   /** out/: the preloads, the renderer, the icon */
@@ -60,6 +69,19 @@ let view: WebContentsView | null = null;
 let viewLoaded = false;
 let open = false;
 let grown: Expansion | null = null;
+/** the window was made transparent (a see-through background asked for when it opened) */
+let transparentWin = false;
+/** how high the bar along the top is, as the page last said (the tab strip, or the slim band) */
+let bar = 0;
+/** Windows: the window's background is acrylic (see-through, blurred) */
+let acrylic = false;
+/**
+ * The window's own colour, as last set. Set again only when it changes: on Linux, setting it on a
+ * transparent window (even to clear) stops the page from showing under the window's buttons.
+ */
+let windowBg: string | null = null;
+/** macOS: the blur behind the window is on (vibrancy) */
+let vibrancy = false;
 /** while the window's own resize is animating (macOS), the panel keeps this x */
 let pinned: { x: number; until: number } | null = null;
 let slide: NodeJS.Timeout | null = null;
@@ -186,10 +208,18 @@ function createWindow(): BrowserWindow {
     restoreRead = true;
     pendingRestore = readTabs();
   }
+  // No title bar (chrome.ts); see-through when the settings say so as it opens.
+  const chrome = windowChrome(process.platform, host!.prefs());
+  transparentWin = chrome.transparent;
+  acrylic = chrome.options.backgroundMaterial === "acrylic";
+  windowBg = chrome.options.backgroundColor ?? null;
+  vibrancy = !!chrome.options.vibrancy;
+  bar = 0;
   win = new BrowserWindow({
     ...(saved ?? DEFAULT),
-    minWidth: MIN.width, minHeight: MIN.height, show: false, title: "wat", backgroundColor: TERMINAL_BG,
+    minWidth: MIN.width, minHeight: MIN.height, show: false, title: "wat",
     autoHideMenuBar: true,
+    ...chrome.options,
     ...(process.platform === "linux" ? { icon: path.join(host!.dir, "assets", "icon.png") } : {}),
     webPreferences: { preload: path.join(host!.dir, "term-preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
@@ -201,6 +231,10 @@ function createWindow(): BrowserWindow {
   // it once it can, before it measures itself for the shell.
   const tellLayout = () => !w.isDestroyed() && w.webContents.send("term:layout", { panel: open && view ? view.getBounds().width : 0 });
   w.webContents.on("did-finish-load", tellLayout);
+  // Full screen: no window buttons to leave room for, and no band with one tab.
+  const screenChanged = () => (tellChrome(w), layout());
+  w.on("enter-full-screen", screenChanged);
+  w.on("leave-full-screen", screenChanged);
   void w.loadFile(path.join(host!.dir, "renderer", "terminal.html"));
   w.once("ready-to-show", () => w.show());
   w.on("resize", () => (layout(), saveState()));
@@ -228,6 +262,7 @@ function createWindow(): BrowserWindow {
     viewLoaded = false;
     open = false;
     grown = null;
+    bar = 0;
     host?.onWindow?.(false);
   });
   // The panel's page, loaded now so the first `wat` finds it ready.
@@ -272,7 +307,8 @@ function createView(w: BrowserWindow) {
     v.webContents.reload();
   });
   w.contentView.addChildView(v);
-  v.setBounds({ x: 0, y: 0, width: panelWidth(w.getContentBounds().width), height: w.getContentBounds().height });
+  const top = viewTop(w);
+  v.setBounds({ x: 0, y: top, width: panelWidth(w.getContentBounds().width), height: Math.max(0, w.getContentBounds().height - top) });
   void v.webContents.loadFile(path.join(host!.dir, "renderer", "index.html"));
 }
 
@@ -295,13 +331,21 @@ export function sendToDock(channel: string, payload?: unknown) {
   else wc.once("did-finish-load", () => wc.send(channel, payload));
 }
 
+/**
+ * Where the panel's view starts from the top. Linux and Windows draw the window's own buttons over
+ * the top-right corner, over every view: there the panel starts under them, so its own buttons
+ * (settings, close) are never covered (chrome.ts).
+ */
+const viewTop = (w: BrowserWindow) => dockTop(KIND, w.isFullScreen());
+
 function layout() {
   const w = terminalWindow();
   if (!w || !view || !open) return;
   const { width, height } = w.getContentBounds();
   const pw = panelWidth(width);
+  const top = viewTop(w);
   if (pinned && Date.now() > pinned.until) pinned = null;
-  view.setBounds({ x: pinned ? pinned.x : width - pw, y: 0, width: pw, height });
+  view.setBounds({ x: pinned ? pinned.x : width - pw, y: top, width: pw, height: Math.max(0, height - top) });
   w.webContents.send("term:layout", { panel: Math.min(pw, width) });
 }
 
@@ -327,7 +371,8 @@ export function openDock({ focus = true }: { focus?: boolean } = {}) {
   const content = w.getContentBounds();
   const finalWidth = content.width + grown.grew;
   const pw = panelWidth(finalWidth);
-  const height = content.height;
+  const top = viewTop(w);
+  const height = Math.max(0, content.height - top);
   const mac = process.platform === "darwin";
   // The terminal's page learns its new right edge first: its text never reflows into room the panel takes.
   w.webContents.send("term:layout", { panel: pw });
@@ -336,7 +381,7 @@ export function openDock({ focus = true }: { focus?: boolean } = {}) {
     if (mac && !still()) {
       // macOS animates the window itself: the panel sits where the new room will be and is uncovered
       pinned = { x: finalWidth - pw, until: Date.now() + 400 };
-      v.setBounds({ x: finalWidth - pw, y: 0, width: pw, height });
+      v.setBounds({ x: finalWidth - pw, y: top, width: pw, height });
       v.setVisible(true);
       w.setBounds(grown.bounds, true);
       setTimeout(layout, 420);
@@ -344,8 +389,8 @@ export function openDock({ focus = true }: { focus?: boolean } = {}) {
   }
   if (!(mac && grown.grew > 0 && !still())) {
     v.setVisible(true);
-    if (still()) v.setBounds({ x: finalWidth - pw, y: 0, width: pw, height });
-    else slideView(v, finalWidth, finalWidth - pw, pw, height, 170);
+    if (still()) v.setBounds({ x: finalWidth - pw, y: top, width: pw, height });
+    else slideView(v, finalWidth, finalWidth - pw, top, pw, height, 170);
   }
   if (focus) v.webContents.focus();
   saveState();
@@ -362,8 +407,8 @@ export function closeDock() {
   const e = grown;
   grown = null;
   pinned = null;
-  const { width, height } = w.getContentBounds();
-  const pw = v.getBounds().width;
+  const { width } = w.getContentBounds();
+  const { width: pw, y: top, height } = v.getBounds();
   const finish = () => {
     if (open || w.isDestroyed()) return;
     v.setVisible(false);
@@ -384,13 +429,13 @@ export function closeDock() {
     saveState();
     return;
   }
-  slideView(v, width - pw, width, pw, height, 120, finish);
+  slideView(v, width - pw, width, top, pw, height, 120, finish);
 }
 
 /** Slide the panel's view between two x positions (the window itself doesn't move). */
-function slideView(v: WebContentsView, from: number, to: number, width: number, height: number, ms: number, then?: () => void) {
+function slideView(v: WebContentsView, from: number, to: number, y: number, width: number, height: number, ms: number, then?: () => void) {
   const t0 = Date.now();
-  v.setBounds({ x: from, y: 0, width, height });
+  v.setBounds({ x: from, y, width, height });
   slide = setInterval(() => {
     const t = Math.min(1, (Date.now() - t0) / ms);
     const eased = 1 - (1 - t) ** 3;
@@ -399,13 +444,93 @@ function slideView(v: WebContentsView, from: number, to: number, width: number, 
       slide = null;
       return;
     }
-    v.setBounds({ x: Math.round(from + (to - from) * eased), y: 0, width, height });
+    v.setBounds({ x: Math.round(from + (to - from) * eased), y, width, height });
     if (t >= 1) {
       clearInterval(slide!);
       slide = null;
       then ? then() : layout();
     }
   }, 1000 / 60);
+}
+
+// ── the frame and the look (chrome.ts, themes.ts) ──
+/** What the page needs to lay out its bar: whose window buttons, and whether it is full screen. */
+function chromeState(w: BrowserWindow | null) {
+  const fullscreen = !!w && !w.isDestroyed() && w.isFullScreen();
+  return { kind: KIND, fullscreen, lights: KIND === "mac" && !fullscreen ? LIGHTS_WIDTH : 0 };
+}
+function tellChrome(w: BrowserWindow) {
+  if (!w.isDestroyed()) w.webContents.send("term:chrome", chromeState(w));
+}
+/** The look for the settings as they are now, as this window can show it. */
+function currentLook(): TermLook {
+  const prefs = host!.prefs();
+  return lookOf(prefs, !!terminalWindow() && seeThrough(process.platform, transparentWin, prefs));
+}
+/**
+ * The settings changed (Settings): the window and every tab take the new look at once. What the
+ * window does itself: its own colour (shown while it resizes), the colours of its buttons
+ * (Linux, Windows), the blur behind it (macOS vibrancy, Windows acrylic).
+ */
+export function applyLook() {
+  const w = terminalWindow();
+  if (!w || !host) return;
+  const prefs = host.prefs();
+  const look = currentLook();
+  const t = look.theme;
+  const clear = look.opacity < 1;
+  const paint = (color: string) => {
+    if (color !== windowBg) w.setBackgroundColor((windowBg = color));
+  };
+  try {
+    if (process.platform === "darwin") {
+      const vibrant = clear && prefs.blur;
+      if (vibrant !== vibrancy) w.setVibrancy((vibrancy = vibrant) ? "under-window" : null);
+      paint(transparentWin || vibrant ? "#00000000" : t.background);
+    } else if (process.platform === "win32") {
+      // (acrylic: Windows 11 blurs what shows through, and changes it live; a solid one is the theme's colour)
+      if (clear !== acrylic) {
+        w.setBackgroundMaterial((acrylic = clear) ? "acrylic" : "none");
+        // (acrylic clears the window's colour itself)
+        windowBg = null;
+      }
+      if (!clear) paint(t.background);
+      w.setTitleBarOverlay(overlayOf(t));
+    } else {
+      // (a transparent window stays clear: the page draws its own background, as solid as it is asked)
+      paint(transparentWin ? "#00000000" : t.background);
+      w.setTitleBarOverlay(overlayOf(t));
+    }
+  } catch {
+    /* a platform without one of these: the page's own colours still change */
+  }
+  w.webContents.send("term:look", look);
+}
+
+/**
+ * For Settings: the presets, and what this window can show at once. A see-through background is
+ * live on Windows, and on macOS with blur; otherwise (and on Linux) the window has to have been
+ * opened see-through, and the change shows the next time it opens.
+ */
+export function terminalLookInfo() {
+  const w = terminalWindow();
+  const live = (blur: boolean) => !w || seeThrough(process.platform, transparentWin, { blur });
+  return {
+    platform: process.platform,
+    presets: THEMES.map((t) => ({ id: t.id, name: t.name, background: t.background, foreground: t.foreground, cursor: t.cursor, palette: t.palette, light: t.light })),
+    custom: (() => {
+      const p = host?.prefs();
+      if (!p?.colors) return null;
+      const t = themeOf({ theme: "custom", colors: p.colors });
+      return { id: "custom", name: "Ghostty", background: t.background, foreground: t.foreground, cursor: t.cursor, palette: t.palette, light: t.light };
+    })(),
+    seeThroughNow: { blur: live(true), solid: live(false) },
+    /** blur behind a see-through background is a setting on macOS only (Windows always blurs) */
+    blur: process.platform === "darwin",
+    /** an X11 desktop needs a compositor for it */
+    compositorNeeded: process.platform === "linux" && process.env.XDG_SESSION_TYPE === "x11",
+    fonts: monospaceFonts(),
+  };
 }
 
 function showOrKeep(): BrowserWindow {
@@ -494,7 +619,7 @@ function init() {
   shown = null;
   restoring = pendingRestore;
   pendingRestore = null;
-  return { platform: process.platform, home: os.homedir(), restore: restoring ? { titles: restoring.tabs.map((t) => t.title), active: restoring.active } : null, maxTabs: MAX_TABS };
+  return { platform: process.platform, home: os.homedir(), restore: restoring ? { titles: restoring.tabs.map((t) => t.title), active: restoring.active } : null, maxTabs: MAX_TABS, chrome: chromeState(terminalWindow()), look: currentLook() };
 }
 
 /**
@@ -574,6 +699,14 @@ export function initTerminal(h: Host) {
   ipcMain.handle("term:init", (e) => {
     if (!fromTerminal(e)) throw new Error("unknown sender");
     return init();
+  });
+  // How high the bar along the top is now (the tab strip, or the band with one tab): the traffic
+  // lights are kept centred on it.
+  ipcMain.on("term:bar", (e, height: unknown) => {
+    const w = terminalWindow();
+    if (!w || !fromTerminal(e) || typeof height !== "number" || !Number.isInteger(height) || height < 0 || height > 64 || height === bar) return;
+    bar = height;
+    if (process.platform === "darwin" && height > 0) w.setWindowButtonPosition(lightsAt(height));
   });
   ipcMain.handle("term:start", (e, size: unknown, opts: unknown) => {
     if (!fromTerminal(e)) throw new Error("unknown sender");
@@ -676,4 +809,9 @@ export function initTerminal(h: Host) {
   tabsFile: () => (host ? tabsFile() : null),
   opened: () => lastOpened,
   dock: () => ({ open, bounds: view && open ? view.getBounds() : null, window: terminalWindow()?.getBounds() ?? null, content: terminalWindow()?.getContentBounds() ?? null }),
+  chrome: () => {
+    const w = terminalWindow();
+    return { ...chromeState(w), transparent: transparentWin, bar, solo: barHeight(KIND, 1, !!w?.isFullScreen()), top: w ? viewTop(w) : null, lightsAt: w && process.platform === "darwin" ? w.getWindowButtonPosition() : null };
+  },
+  look: () => (host && terminalWindow() ? currentLook() : null),
 };

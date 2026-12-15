@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, safeStorage, screen, shell, systemPreferences, Tray } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, safeStorage, screen, shell, systemPreferences, Tray } from "electron";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -35,9 +35,10 @@ import { redactCommand } from "@wat/tools/redact";
 import { alertText, shouldNotify } from "./terminal/alerts";
 import { worthCatching } from "./terminal/catch";
 import { isWatLine, pipedInto, type CommandEntry, type CommandLog, type LogEvent } from "./terminal/log";
-import { terminalPrefs, withTerminalPrefs } from "./terminal/prefs";
+import { ghosttyPatch, readGhostty } from "./terminal/ghostty";
+import { LOOK_KEYS, terminalPrefs, withTerminalPrefs } from "./terminal/prefs";
 import { sameTty, type TermSession } from "./terminal/session";
-import { cliPath, closeDock, dockContents, dockFocused, dockOpen, endTerminals, hideTerminal, initTerminal, openDock, sendToDock, sendToTerminal, serviceKilled, terminalShells, sessionOfCommand, showTerminal, shownSession, terminalFocused, terminalSession, terminalVisible, terminalWindow, terminalsLiving } from "./terminal/window";
+import { applyLook, cliPath, closeDock, dockContents, dockFocused, dockOpen, endTerminals, hideTerminal, initTerminal, openDock, sendToDock, sendToTerminal, serviceKilled, terminalShells, sessionOfCommand, showTerminal, shownSession, terminalFocused, terminalSession, terminalVisible, terminalWindow, terminalsLiving, terminalLookInfo } from "./terminal/window";
 
 const WAT_HOME = process.env.WAT_HOME || path.join(os.homedir(), ".wat");
 const RUNTIME = path.join(WAT_HOME, "runtime.json");
@@ -1056,7 +1057,26 @@ ipcMain.handle("wat:terminal:set-prefs", (e, patch: unknown) => {
   fromPanel(e);
   const next = withTerminalPrefs(readConfig(), patch);
   writePrivate(CONFIG, JSON.stringify(next, null, 2));
+  // (the terminal's look changes at once: its colours, font and cursor in every tab)
+  if (patch && typeof patch === "object" && LOOK_KEYS.some((k) => k in patch)) applyLook();
   return next.terminal;
+});
+// How the terminal looks: the presets, and what this window can show at once.
+ipcMain.handle("wat:terminal:look", (e) => (fromPanel(e), terminalLookInfo()));
+// "Use my Ghostty settings", clicked: Ghostty's config is read (only read), and what wat would
+// take from it is handed back to be shown and saved through set-prefs like any other change.
+const readSmallFile = (file: string): string | null => {
+  try {
+    const st = fs.statSync(file);
+    return st.isFile() && st.size <= 256 * 1024 ? fs.readFileSync(file, "utf8") : null;
+  } catch {
+    return null;
+  }
+};
+ipcMain.handle("wat:terminal:ghostty", (e) => {
+  fromPanel(e);
+  const found = readGhostty({ home: os.homedir(), platform: process.platform, env: process.env, read: readSmallFile }, { dark: nativeTheme.shouldUseDarkColors });
+  return found ? { found, patch: ghosttyPatch(found, terminalPrefs(readConfig())) } : null;
 });
 
 // ── The agent guard: the panel's answer, and the hook in each agent's own config file (Settings shows the file and the JSON first) ──

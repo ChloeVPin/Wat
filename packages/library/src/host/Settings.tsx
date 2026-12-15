@@ -15,6 +15,7 @@ import { draw, InkBox, InkCheck, InkSkeleton, ReturnKey, Scribble, Sketch, Tick,
 import { Duck, Mascot } from "../ink/art";
 import { Lede, Page, Title, setMood } from "../components/shared";
 import { checkBaseUrl, normalizeBaseUrl, type ApiKind, type ModelInfo } from "../model";
+import { TerminalLook, type TerminalLookBridge } from "./TerminalLook";
 
 /* ---- The bridge (mirrors apps/panel/src/main/ai/providers.ts) ---- */
 
@@ -81,7 +82,7 @@ export type GuardSetupPlan = {
   after: string | null;
 };
 export type GuardSetupResult = { ok: true; did: string; plan: GuardSetupPlan } | { ok: false; message: string; plan: GuardSetupPlan };
-export type SettingsBridge = {
+export type SettingsBridge = TerminalLookBridge & {
   /** Only the desktop app has these: the settings of wat's own terminal. */
   terminalPrefs?(): Promise<TerminalPrefs>;
   setTerminalPrefs?(patch: TerminalPrefs): Promise<TerminalPrefs>;
@@ -1197,6 +1198,9 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
 
       {!readOnly && bridge.commandPlan && bridge.installCommand && <TerminalSetup plan={bridge.commandPlan} install={bridge.installCommand} />}
       {!readOnly && bridge.terminalPrefs && bridge.setTerminalPrefs && <TerminalSwitches get={bridge.terminalPrefs} set={bridge.setTerminalPrefs} />}
+      {!readOnly && bridge.terminalPrefs && bridge.setTerminalPrefs && bridge.terminalLook && (
+        <TerminalLook get={bridge.terminalPrefs} set={(p) => bridge.setTerminalPrefs!(p as TerminalPrefs)} info={bridge.terminalLook} ghostty={bridge.ghosttyLook} />
+      )}
       {!readOnly && bridge.guardPlan && bridge.installGuard && bridge.uninstallGuard && (
         <GuardSetup plan={bridge.guardPlan} install={bridge.installGuard} uninstall={bridge.uninstallGuard} prefs={bridge.terminalPrefs} setPrefs={bridge.setTerminalPrefs} />
       )}

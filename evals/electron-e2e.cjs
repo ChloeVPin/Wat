@@ -643,7 +643,8 @@ const portOpen = (port) =>
     await ws.getByText("Key saved").waitFor({ timeout: 5000 }).catch(() => {});
     await ws.getByRole("option", { name: "mock", exact: true }).click({ timeout: 10000 }).catch(() => {});
     await ws.getByRole("button", { name: /^Try it/ }).click().catch(() => {});
-    const useIt = ws.getByRole("button", { name: /^Use / });
+    // (the model's own Use button: the terminal's look has a "Use my Ghostty settings" of its own)
+    const useIt = ws.getByRole("button", { name: /^Use (?!my Ghostty)/ });
     await useIt.waitFor({ timeout: 20000 }).catch(() => {});
     const cfgFile = path.join(S, "config.json");
     const readCfg = () => (fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, "utf8")) : {});
@@ -791,6 +792,21 @@ const portOpen = (port) =>
         for (let i = 0; i < 100 && !said; i++) { said = (await state()).sessions[0]?.entries.find((e) => e.command === hello && e.exitCode !== null); if (!said) await sleep(100); }
         const s0 = (await state()).sessions[0];
         check("--terminal opens wat's terminal: the user's bash, its own rc, in the folder it was last in", s0?.kind === "bash" && said?.output === `rc=yes here=${site}` && s0.cwd === site, `${s0?.kind} in ${s0?.cwd}, said ${JSON.stringify(said?.output ?? (await screen()).trim().split("\n").slice(-3).join(" / "))}`);
+        // No title bar (terminal/chrome.ts): the terminal's own colour up to the window's top edge, a
+        // band along the top that moves the window with the first line under it, and the window's
+        // buttons over that band: the traffic lights on macOS, Electron's own elsewhere.
+        const frame = await app.evaluate(({ BrowserWindow }) => {
+          const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith("terminal.html"));
+          return { bounds: w.getBounds(), content: w.getContentBounds(), lights: process.platform === "darwin" ? w.getWindowButtonPosition() : null, chrome: globalThis.__watTerminal.chrome() };
+        });
+        const top = await term.evaluate(() => {
+          const bar = document.getElementById("bar");
+          const r = bar.getBoundingClientRect();
+          const o = navigator.windowControlsOverlay;
+          return { bar: r.height, across: r.width === innerWidth, region: getComputedStyle(bar).getPropertyValue("-webkit-app-region"), first: document.getElementById("terminal").getBoundingClientRect().top, buttons: o?.visible ? JSON.parse(JSON.stringify(o.getTitlebarAreaRect())) : null, width: innerWidth };
+        });
+        const buttons = process.platform === "darwin" ? frame.chrome.kind === "mac" && !!frame.lights && frame.lights.x < 20 : frame.chrome.kind === "overlay" && !!top.buttons && top.buttons.width < top.width && top.buttons.height === top.bar;
+        check("the terminal window has no title bar: its colour to the top edge, a band that moves the window, the window's buttons on it", frame.bounds.width === frame.content.width && frame.bounds.height === frame.content.height && top.region === "drag" && top.across && top.bar >= 28 && top.first >= top.bar && buttons, JSON.stringify({ ...top, chrome: frame.chrome.kind, lights: frame.lights, frame: frame.bounds.height - frame.content.height }));
         const serve = "node serve.js";
         await key(serve);
         let failed;
@@ -821,6 +837,11 @@ const portOpen = (port) =>
         const whole = !!pb && pb.x + pb.width === st.dock.content.width && pb.x >= 300 && pb.width === Math.max(340, Math.min(440, st.dock.content.width - 300)) && !!w1 && w1.x >= w1.work.x - 2 && w1.x + w1.width <= w1.work.x + w1.work.width + 2;
         check("wat typed in the terminal opens the panel in that window, beside the terminal", /wat → panel/.test(await screen()) && st.dock.open && fits && whole, `window +${grew} px of ${Math.min(440, room)} the screen has room for, panel ${JSON.stringify(pb)} in ${st.dock.content.width}`);
         check("the floating panel stays away", !after.some((w) => w.top && w.visible), JSON.stringify(after));
+        // Linux and Windows draw the window's buttons over its top-right corner, over the panel too:
+        // the panel opens under them, so its own buttons are never beneath the window's.
+        const over = await term.evaluate(() => { const o = navigator.windowControlsOverlay; return o?.visible ? JSON.parse(JSON.stringify(o.getTitlebarAreaRect())) : null; });
+        const under = process.platform === "darwin" ? pb?.y === 0 && pb.height === st.dock.content.height : !!over && !!pb && pb.y === over.height && pb.y + pb.height === st.dock.content.height;
+        check("the panel opens under the window's buttons, never beneath them", under, JSON.stringify({ panel: pb, buttons: over }));
         check("the screen is drawn from the terminal's log: the command, its exit code, who holds the port", drawn.includes("node serve.js") && /exit 1/.test(drawn) && new RegExp(`Port ${tPort}`).test(drawn) && drawn.includes("old-docs"), drawn.replace(/\s+/g, " ").slice(0, 120));
         const reach = { dock: await dock.evaluate(() => ({ pty: "watTerm" in window, panel: "wat" in window })), term: await term.evaluate(() => ({ pty: "watTerm" in window, panel: "wat" in window })) };
         check("the panel's page has no way to the pty, and the terminal's page none to the panel's tools", !reach.dock.pty && reach.dock.panel && reach.term.pty && !reach.term.panel, JSON.stringify(reach));
@@ -1081,6 +1102,71 @@ const portOpen = (port) =>
         check("and quitting after a shell has exited by itself is as clean", how2.ok && last.length === 1, how2.detail);
       } finally {
         holder.kill();
+        await app.close().catch(() => {});
+      }
+    }
+
+    // 6v. How the terminal looks (Settings, beside the terminal): a see-through background is the
+    //     terminal's alone, the panel beside it stays solid; a preset recolours xterm at once.
+    {
+      const vHome = path.join(tmp, "look-home"), vWat = path.join(tmp, "look-wathome");
+      fs.mkdirSync(path.join(vHome, "code"), { recursive: true });
+      fs.mkdirSync(vWat, { recursive: true });
+      lendKeychains(vHome);
+      fs.writeFileSync(path.join(vHome, ".bashrc"), "PS1='\\W $ '\n");
+      fs.writeFileSync(path.join(vHome, ".bash_profile"), "[ -r ~/.bashrc ] && . ~/.bashrc\n");
+      fs.writeFileSync(path.join(vWat, "terminal.json"), JSON.stringify({ bounds: { x: 40, y: 40, width: 760, height: 520 }, cwd: path.join(vHome, "code") }));
+      fs.writeFileSync(path.join(vWat, "config.json"), JSON.stringify({ terminal: { opacity: 70 } }));
+      const vEnv = { ...env, HOME: vHome, XDG_DATA_HOME: path.join(vHome, ".local/share"), XDG_CONFIG_HOME: path.join(vHome, ".config"), WAT_HOME: vWat, WAT_ROOTS: vHome, SHELL: "/bin/bash", WAT_NO_MOTION: "1", WAT_BASE_URL: `http://127.0.0.1:${mockPort}/v1`, WAT_API_KEY: "mock", WAT_MODEL: "mock" };
+      delete vEnv.TMUX; delete vEnv.TMUX_PANE;
+      app = await launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox", "--terminal", `--user-data-dir=${path.join(tmp, "look-userdata")}`], env: vEnv });
+      try {
+        let term;
+        for (let i = 0; i < 150 && !term; i++) { term = app.windows().find((w) => w.url().endsWith("terminal.html")); if (!term) await sleep(100); }
+        if (!term) throw new Error("no terminal window");
+        await term.waitForFunction(() => document.documentElement.dataset.watReady === "1", null, { timeout: 15000 });
+        await term.waitForFunction(() => document.documentElement.dataset.watPrompt === "1", null, { timeout: 15000 }).catch(() => {});
+        await term.evaluate(() => window.__watTerm.term.focus());
+        await term.keyboard.type("wat", { delay: 4 });
+        await term.keyboard.press("Enter");
+        // (every main-process read retries a result the inspector lost: see `evaluate` above)
+        for (let i = 0; i < 100 && !(await evaluate(() => globalThis.__watTerminal.dock().open)); i++) await sleep(100);
+        let dock;
+        for (let i = 0; i < 50 && !dock; i++) {
+          for (const w of app.windows()) if (w.url().endsWith("index.html") && (await w.evaluate(() => !!window.wat?.docked).catch(() => false))) dock = w;
+          if (!dock) await sleep(100);
+        }
+        if (!dock) throw new Error("no docked panel page");
+        await sleep(800);
+        // What each page draws, read back: the terminal's see-through where its background is, the panel's solid.
+        const alpha = () => evaluate(async ({ BrowserWindow }) => {
+          const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith("terminal.html"));
+          const panel = w.contentView.children.find((c) => c.webContents?.getURL().endsWith("index.html"))?.webContents;
+          const at = async (wc) => {
+            if (!wc) return null;
+            const img = await wc.capturePage();
+            const { width, height } = img.getSize();
+            return img.toBitmap()[(Math.floor(height * 0.85) * width + Math.floor(width * 0.6)) * 4 + 3];
+          };
+          return { term: await at(w.webContents), panel: await at(panel), transparent: globalThis.__watTerminal.chrome().transparent };
+        });
+        const seen = await alpha();
+        const look0 = await term.evaluate(() => window.__watTerm.look());
+        check("a see-through background is the terminal's alone: its page lets the desktop through, the panel beside it stays solid", seen.term !== null && seen.term < 230 && seen.panel === 255 && look0.opacity === 0.7 && look0.options.allowTransparency && /^#[0-9a-f]{6}00$/.test(look0.options.theme.background), JSON.stringify({ ...seen, opacity: look0.opacity, background: look0.options.theme.background }));
+        await dock.locator('button[aria-label^="Settings"]').first().click().catch(() => {});
+        const nord = dock.locator('[data-terminal-theme="nord"]');
+        await nord.waitFor({ timeout: 8000 }).catch(() => {});
+        await nord.scrollIntoViewIfNeeded().catch(() => {});
+        await nord.click().catch(() => {});
+        let look1;
+        for (let i = 0; i < 50 && look1?.theme !== "nord"; i++) { look1 = await term.evaluate(() => window.__watTerm.look()); if (look1.theme !== "nord") await sleep(100); }
+        const kept = JSON.parse(fs.readFileSync(path.join(vWat, "config.json"), "utf8")).terminal ?? {};
+        const t1 = look1?.options.theme ?? {};
+        check("a preset in Settings recolours the terminal at once, and is kept", look0.theme === "wat" && look1?.theme === "nord" && t1.foreground === "#d8dee9" && t1.background === "#2e344000" && t1.blue === "#81a1c1" && kept.theme === "nord" && kept.opacity === 70 && (await alpha()).panel === 255, JSON.stringify({ was: look0.theme, now: look1?.theme, fg: t1.foreground, bg: t1.background, kept }));
+        await sleep(400);
+        await term.screenshot({ path: path.join(SHOTS, "electron-t3-look.png") }).catch(() => {});
+        await dock.screenshot({ path: path.join(SHOTS, "electron-t3-look-settings.png") }).catch(() => {});
+      } finally {
         await app.close().catch(() => {});
       }
     }
