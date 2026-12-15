@@ -69,7 +69,7 @@ describe("every command a fixture's person ran is in wat's notes, copied", () =>
 
 describe("every tool that runs a command has its notes", () => {
   /** Changes that show no command of their own: the person's own command, a copy, an open (the shell notes), and those only a screen's own button runs. */
-  const NO_COMMAND = new Set(["command_rerun", "clipboard_copy", "open_url", "git_discard_last", "reveal_path", "trash_put_back"]);
+  const NO_COMMAND = new Set(["command_rerun", "clipboard_copy", "open_url", "key_page_open", "git_discard_last", "reveal_path", "trash_put_back"]);
   it.each((TOOL_NAMES as string[]).filter((t) => isMutation(t) && !NO_COMMAND.has(t)).map((t) => [t]))("%s", (t) => {
     expect(NOTES.some((n) => n.tool === t)).toBe(true);
   });

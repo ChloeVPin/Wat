@@ -2,7 +2,7 @@
 // Electron app with wat's terminal open, real shells, the real `wat` CLI. electron-e2e.cjs runs
 // these after its own; alone (to work on one of them):
 //
-//   pnpm --filter @wat/cli build && pnpm --filter @wat/panel build && xvfb-run -a node evals/e2e-tier2.cjs [--only=guard,services,runthis,share,knows]
+//   pnpm --filter @wat/cli build && pnpm --filter @wat/panel build && xvfb-run -a node evals/e2e-tier2.cjs [--only=guard,services,runthis,share,knows,agents]
 //
 // WAT_SHOTS_DIR=<dir> keeps the screenshots; WAT_E2E_SCALE=2 takes them at 2x (needs a screen
 // twice as big: xvfb-run -s "-screen 0 2560x1600x24").
@@ -252,6 +252,22 @@ module.exports = async function tier2(ctx) {
       const ran6 = await h.entry("wat trash -- uploads; echo trash=$?");
       const trashed = process.platform === "darwin" ? !fs.existsSync(path.join(repo, "uploads")) : fs.existsSync(path.join(home, ".local/share/Trash/files/uploads/receipt-1.pdf"));
       check("guard: `wat trash --`, the safe version of rm -rf, moves the folder to the Trash where it can be put back", /trash=0/.test(ran6?.output ?? "") && !fs.existsSync(path.join(repo, "uploads")) && trashed, ran6?.output);
+
+      // What the agents screen will say the guard asked today: one line per question from an agent wat
+      // can name (the generic `wat guard --` asks for "an agent", and isn't written), redacted, private.
+      const logFile = path.join(h.watHome, "guard-log.jsonl");
+      const logged = fs.existsSync(logFile) ? fs.readFileSync(logFile, "utf8") : "";
+      const lines = logged.trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
+      check(
+        "guard: each Claude Code question is written down for the agents screen: its folder, the command as the panel showed it, how it ended; never the secret",
+        lines.map((l) => `${l.agent} ${l.end}`).join(", ") === "claude denied, claude handed-back, claude safe" &&
+          lines.every((l) => l.cwd === fs.realpathSync(repo)) &&
+          /^GITHUB_TOKEN=\[redacted:[a-z-]+\] git push --force origin main$/.test(lines[0]?.command ?? "") &&
+          lines[2]?.command === "git push -f origin main" &&
+          !logged.includes(SECRET) &&
+          (fs.statSync(logFile).mode & 0o777) === 0o600,
+        lines.map((l) => `${l.end}: ${l.command}`).join(" | "),
+      );
 
       // 6. Settings: the hook goes into Claude Code's settings only after the file and the JSON were shown, and comes out exactly.
       const claude = path.join(home, ".claude", "settings.json");
@@ -743,6 +759,132 @@ module.exports = async function tier2(ctx) {
       holder.kill();
       await h.term.evaluate(() => window.__watTerm.term.focus()).catch(() => {});
       await h.term.keyboard.press("Control+c").catch(() => {});
+      await h.close();
+    }
+  }
+
+  // ── 7f. The coding agents at work ───────────────────────────────────────────────────────────
+  // Two stand-in agents (node running a script named claude, and one named codex) in a repo and in
+  // a worktree of it, both changing the same file; Claude Code's settings keep a key it saved. The
+  // screen is drawn from this machine with no model; each button asks first, and the key comes
+  // back with undo. Other agents on this machine may be on the screen too: the checks look at these.
+  if (wants("agents")) {
+    const home = path.join(tmp, "agents-home");
+    const api = path.join(home, "code", "api");
+    const wt = path.join(home, "code", "api-auth");
+    fs.mkdirSync(path.join(api, "src/auth"), { recursive: true });
+    lendKeychains(home);
+    git(api, "init", "-q", "-b", "main");
+    fs.writeFileSync(path.join(api, "src/auth/session.ts"), "export const ttl = 60;\n");
+    fs.writeFileSync(path.join(api, "src/server.ts"), "import './auth/session';\n");
+    git(api, "add", "-A");
+    git(api, "commit", "-q", "-m", "First");
+    git(api, "worktree", "add", "-q", "-b", "codex/session-refresh", wt);
+    fs.writeFileSync(path.join(api, "src/auth/session.ts"), "export const ttl = 90;\n");
+    fs.writeFileSync(path.join(wt, "src/auth/session.ts"), "export const ttl = 60; // retry on 401\n");
+    fs.writeFileSync(path.join(wt, "src/auth/tokens.ts"), "export const refresh = () => {};\n");
+    // what "Yes, don't ask again" on a curl with the key in it leaves in Claude Code's settings (built here: no literal key in the repo)
+    const KEY = ["sk", "ant", "api03", "e2eQm2LpR9vT4nW8yZ1aB3cD5eF6gH"].join("-");
+    const settings = path.join(api, ".claude/settings.local.json");
+    fs.mkdirSync(path.dirname(settings), { recursive: true });
+    const settingsText = JSON.stringify({ permissions: { allow: ["Bash(npm test)", `Bash(curl -H "x-api-key: ${KEY}" https://api.anthropic.com/v1/models)`] } }, null, 2) + "\n";
+    fs.writeFileSync(settings, settingsText);
+    // each started by a shell that exits at once, so nothing above it is an agent (this run may itself be under one)
+    const bins = path.join(tmp, "agents-bin");
+    const fake = (name, cwd) => {
+      const bin = path.join(bins, name, name);
+      fs.mkdirSync(path.dirname(bin), { recursive: true });
+      fs.writeFileSync(bin, "setInterval(() => {}, 1000);\n");
+      return Number(spawnSync("sh", ["-c", `"$0" "$1" >/dev/null 2>&1 </dev/null & echo $!`, process.execPath, bin], { cwd, encoding: "utf8" }).stdout.trim());
+    };
+    const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    const claude = fake("claude", api);
+    const codex = fake("codex", wt);
+    // the guard asked about one of Claude Code's commands in api today, as the app writes it (guardlog.ts)
+    fs.mkdirSync(path.join(tmp, "agents-wathome"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, "agents-wathome", "guard-log.jsonl"), JSON.stringify({ at: new Date().toISOString(), agent: "claude", cwd: fs.realpathSync(path.join(api, "src")), command: "git push --force origin main", end: "denied" }) + "\n", { mode: 0o600 });
+    const h = await open("agents", { cwd: api, home, width: 1180, height: 820 });
+    try {
+      // The panel opened with nothing asked: its Ready screen has a row for this screen, no model needed.
+      await h.key("wat toggle");
+      let dock = await h.dock();
+      const row = dock?.locator("[data-wat-agents-row]");
+      await row?.waitFor({ timeout: 10000 }).catch(() => {});
+      check("agents: the panel's Ready screen offers `wat show me my agents`", !!row && (await row.isVisible().catch(() => false)) && /wat show me my agents/.test(await row.innerText().catch(() => "")));
+      if (dock) { await sleep(400); await shot(dock, "agents-ready-row"); }
+      await row?.click().catch(() => {});
+      const cardOf = (pid) => dock.locator(`main [data-current] [data-agent='${pid}']`);
+      await cardOf(codex).waitFor({ timeout: 20000 }).catch(() => {});
+      await sleep(1200);
+      const c1 = (await cardOf(claude).innerText().catch(() => "")).replace(/\s+/g, " ");
+      const c2 = (await cardOf(codex).innerText().catch(() => "")).replace(/\s+/g, " ");
+      check("agents: both agents are drawn from this machine: who, which folder and branch, the worktree", /Claude Code/.test(c1) && /api · main/.test(c1) && /Codex/.test(c2) && /api-auth · codex\/session-refresh/.test(c2) && /worktree of api/.test(c2), `${c1.slice(0, 90)} | ${c2.slice(0, 90)}`);
+      check("agents: each card names the file the other is changing too", /Codex changed src\/auth\/session\.ts too\./.test(c1) && /Claude Code changed src\/auth\/session\.ts too\./.test(c2));
+      check("agents: the red line joins them", Number(await dock.locator("main [data-current] svg[data-links]").getAttribute("data-links").catch(() => "0")) >= 1);
+      check("agents: the KEY SAVED stamp is on Claude Code's card", (await cardOf(claude).locator("[data-key-stamp]").count()) === 1 && (await cardOf(codex).locator("[data-key-stamp]").count()) === 0);
+      const guardSaid = (await cardOf(claude).locator("[data-agent-guard]").innerText().catch(() => "")).replace(/\s+/g, " ");
+      check("agents: Claude Code's card says what the guard asked you about today, and how it ended; Codex's card says nothing of it", guardSaid === "Today the guard asked you about one of its commands, and you denied it: git push --force origin main" && (await cardOf(codex).locator("[data-agent-guard]").count()) === 0, guardSaid);
+      const foot = (await dock.locator("footer").innerText().catch(() => "")).replace(/\s+/g, " ");
+      check("agents: no model was asked", /no model/.test(foot) && !/Live|Recorded/.test(foot), foot);
+      const keyCard = dock.locator("main [data-current] [data-key]").filter({ hasText: "settings.local.json" });
+      const keySaid = (await keyCard.innerText().catch(() => "")).replace(/\s+/g, " ");
+      check("agents: the key's card says whose it is and that git doesn't ignore the file; the key itself is never on the page", /An Anthropic API key/.test(keySaid) && /git doesn't ignore this file/.test(keySaid) && !(await dock.evaluate(() => document.documentElement.innerHTML)).includes(KEY), keySaid.slice(0, 160));
+      await shotWindow(h, "agents-screen");
+
+      // Save its work: asks, then a branch with Codex's changes; the worktree is as it was
+      const statusBefore = git(wt, "status", "--porcelain").stdout;
+      await cardOf(codex).getByRole("button", { name: "Save its work" }).click().catch(() => {});
+      const ask1 = cardOf(codex).locator("[data-phase=confirm] button").first();
+      await ask1.waitFor({ timeout: 4000 }).catch(() => {});
+      const asked1 = (await ask1.innerText().catch(() => "")).replace(/\s+/g, " ");
+      check("agents: Save its work asks first, and nothing is copied yet", /Copy 2 uncommitted files to a new branch\?/.test(asked1) && !git(api, "branch", "--list", "wat/saved/*").stdout.trim(), asked1);
+      await sleep(500);
+      await ask1.click().catch(() => {});
+      const branch = await until(() => git(api, "branch", "--list", "wat/saved/codex-*", "--format=%(refname:short)").stdout.trim() || null, 8000);
+      check("agents: the second click copies Codex's work to a branch of its own; its worktree is as it was", !!branch && git(api, "show", `${branch}:src/auth/tokens.ts`).status === 0 && git(wt, "status", "--porcelain").stdout === statusBefore && alive(codex), branch || "(no branch)");
+
+      // Take it out of the file: asks, then the one saved approval goes; undo puts the file back
+      await keyCard.getByRole("button", { name: "Take it out of the file" }).click().catch(() => {});
+      const ask2 = keyCard.locator("[data-phase=confirm] button").first();
+      await ask2.waitFor({ timeout: 4000 }).catch(() => {});
+      check("agents: Take it out of the file asks first; the file is as it was", fs.readFileSync(settings, "utf8") === settingsText, (await ask2.innerText().catch(() => "")).replace(/\s+/g, " "));
+      await sleep(500);
+      await ask2.click().catch(() => {});
+      const out = await until(() => (!fs.readFileSync(settings, "utf8").includes(KEY) ? fs.readFileSync(settings, "utf8") : null), 8000);
+      check("agents: then the key is out of the file, and the agent's other approvals stay", !!out && JSON.parse(out).permissions.allow.join("|") === "Bash(npm test)", out?.slice(0, 120));
+      const backups = path.join(h.watHome, "backups");
+      const kept = fs.existsSync(backups) ? fs.readdirSync(backups) : [];
+      check("agents: a copy of the file as it was is kept, mode 600", kept.length === 1 && (fs.statSync(path.join(backups, kept[0])).mode & 0o777) === 0o600, kept.join(", "));
+      await dock.locator("[data-wat-undo-entry]").click().catch(() => {});
+      const plan = dock.locator("[data-wat-undo=plan]");
+      await plan.waitFor({ timeout: 8000 }).catch(() => {});
+      await sleep(500);
+      const undoAsked = (await plan.innerText().catch(() => "")).replace(/\s+/g, " ");
+      check("agents: Undo names the file it would put back, and changes nothing yet", /Put settings\.local\.json back as it was\?/.test(undoAsked) && !fs.readFileSync(settings, "utf8").includes(KEY), undoAsked.slice(0, 120));
+      await dock.locator("[data-wat-undo-run]").click().catch(() => {});
+      await dock.locator("[data-wat-undo=done]").waitFor({ timeout: 10000 }).catch(() => {});
+      check("agents: and then puts it back byte for byte", fs.readFileSync(settings, "utf8") === settingsText);
+      await shotWindow(h, "agents-undone");
+
+      // Stop: asks, naming the agent and its pid, then stops exactly it
+      await h.key("wat show me my agents");
+      dock = await h.dock();
+      await until(async () => ((await cardOf(claude).count()) ? true : null), 20000);
+      await sleep(1200);
+      check("agents: a wat typed while undo's result is up is drawn in front of it", (await dock.locator("[data-wat-undo]").count()) === 0 && (await cardOf(claude).count()) === 1);
+      await cardOf(claude).getByRole("button", { name: "Stop" }).click().catch(() => {});
+      const ask3 = cardOf(claude).locator("[data-phase=confirm] button").first();
+      await ask3.waitFor({ timeout: 4000 }).catch(() => {});
+      const asked3 = (await ask3.innerText().catch(() => "")).replace(/\s+/g, " ");
+      check("agents: Stop asks first, naming the agent, its folder and pid; nothing is stopped yet", /Stop Claude Code in api\?/.test(asked3) && asked3.includes(`pid ${claude}`) && alive(claude), asked3);
+      await sleep(500);
+      await ask3.click().catch(() => {});
+      const stopped = await until(() => (!alive(claude) ? true : null), 8000);
+      check("agents: then Claude Code's stand-in is stopped, and Codex's runs on", !!stopped && alive(codex));
+      const gone = await until(async () => ((await dock.locator(`main [data-current] [data-agent='${claude}']:not(.wat-row-out)`).count()) === 0 ? true : null), 10000);
+      check("agents: its card goes on the next read", !!gone);
+    } finally {
+      for (const pid of [claude, codex]) try { process.kill(pid, "SIGKILL"); } catch { /* gone */ }
       await h.close();
     }
   }

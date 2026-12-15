@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkProgram, type CheckName } from "./checks.ts";
-import { asksWhatIf, localProgram, whatIfProgram } from "../packages/library/src/host/local.ts"; // by path: the host entry pulls in fonts and CSS
+import { agentsProgram, asksAgents, asksWhatIf, localProgram, whatIfProgram } from "../packages/library/src/host/local.ts"; // by path: the host entry pulls in fonts and CSS
 
 const CORE: CheckName[] = ["parse", "screen", "tools", "safety"];
 const failing = (r: ReturnType<typeof checkProgram>) => Object.fromEntries(CORE.filter((c) => !r.checks[c].ok).map((c) => [c, r.checks[c].problems]));
@@ -80,6 +80,61 @@ describe("wat if <command>: the screen wat draws itself for a command before it 
       expect(failing(r), cmd).toEqual({});
       expect(r.checks.expect.problems, cmd).toEqual([]);
       expect(r.calls.filter((c) => c.kind === "Mutation").map((c) => c.tool)).toEqual(["clipboard_copy"]);
+    }
+  });
+});
+
+describe("wat show me my agents: the agents screen wat draws itself", () => {
+  it("knows the question in the ways people ask it", () => {
+    for (const q of ["show me my agents", "wat show me my agents", "Show me all my agents?", "show my agents", "list the agents", "draw my coding agents", "agents", "my agents", "wat agents",
+      "what are my agents doing", "what\u2019s my agents doing?", "what are my agents up to", "which agents are running", "what agents are running?", "agents running", "  show me my agents.  "])
+      expect(asksAgents(q), q).toBe(true);
+  });
+
+  it("leaves every other question to the model", () => {
+    for (const q of [null, undefined, "", "how do I stop my agents from force pushing", "show me my agents.md", "why did my agent delete src", "agents.md", "show me my branches",
+      "if git push --force", "kill my agents", "what is an agent", "show me the agents' keys in ~/.claude.json and delete them"])
+      expect(asksAgents(q), String(q)).toBe(false);
+  });
+
+  it("passes every check a model's screen must, and opens with reads only", () => {
+    const program = agentsProgram();
+    const r = checkProgram(program, { expect: { screen: "AgentsMap", tools: ["agents_list", "agent_keys"] } });
+    expect(failing(r)).toEqual({});
+    expect(r.checks.expect.problems).toEqual([]);
+    expect(r.warnings).toEqual([]);
+    expect(r.calls.filter((c) => c.kind === "Query").map((c) => c.tool)).toEqual(["agents_list", "agent_keys"]);
+    // every change is a button on a card, run on what that card asks about
+    expect(r.calls.filter((c) => c.kind === "Mutation").map((c) => c.tool).sort()).toEqual(["agent_key_remove", "git_untrack", "gitignore_add", "gitignore_add", "key_page_open", "process_kill", "work_save"]);
+    expect(program).toContain('Query("agents_list", {}, {agents: [], overlaps: []}, 5)');
+  });
+
+  const tamper = (from: string, to: string) => {
+    const program = agentsProgram();
+    expect(program, from).toContain(from);
+    return checkProgram(program.replace(from, to), { screen: "AgentsMap" });
+  };
+
+  it("refuses a program whose buttons run something other than what they ask about", () => {
+    const cases: Array<[string, string, RegExp]> = [
+      // Stop asks about one pid; it may not run another tool, or on another pid
+      ['kill = Mutation("process_kill", {pid: $pid})', 'kill = Mutation("trash_paths", {paths: ["/"]})', /stopAction runs trash_paths/],
+      ['kill = Mutation("process_kill", {pid: $pid})', 'kill = Mutation("process_kill", {pid: 1})', /kill's pid must be \$pid/],
+      // Save its work: the folder the card names
+      ['save = Mutation("work_save", {path: $folder, agent: $who})', 'save = Mutation("work_save", {path: "/", agent: $who})', /save's path must be \$folder/],
+      // Take it out: only the key the card shows
+      ['keyOut = Mutation("agent_key_remove", {file: $keyFile, id: $keyId})', 'keyOut = Mutation("agent_key_remove", {file: $keyFile, id: "0123456789abcdef"})', /keyOut's id must be \$keyId/],
+      ['keyOut = Mutation("agent_key_remove", {file: $keyFile, id: $keyId})', 'keyOut = Mutation("process_kill", {pid: $pid})', /keyOutAction runs process_kill/],
+      // Stop tracking: untrack and ignore that one file, nothing else
+      ['untrack = Mutation("git_untrack", {repo: $keyRepo, path: $keyRel})', 'untrack = Mutation("git_untrack", {repo: $keyRepo, path: "."})', /untrack's path must be \$keyRel/],
+      ['ignore = Mutation("gitignore_add", {repo: $keyRepo, pattern: $keyRel})', 'ignore = Mutation("gitignore_add", {repo: $keyRepo, pattern: "*"})', /ignore's pattern must be \$keyRel/],
+      // The key's page: the one the card names
+      ['page = Mutation("key_page_open", {site: $site})', 'page = Mutation("key_page_open", {site: "GitHub"})', /page's site must be \$site/],
+    ];
+    for (const [from, to, why] of cases) {
+      const r = tamper(from, to);
+      expect(r.checks.safety.ok, to).toBe(false);
+      expect(r.checks.safety.problems.join("\n"), to).toMatch(why);
     }
   });
 });

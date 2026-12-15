@@ -49,6 +49,8 @@ export function answer(ctx: WatContext): string {
     if (!/^git\s/.test(cmd) || !ctx.git) p = p.replace(/^graph = .*\n/m, "").replace("facts, graph, [c]", "facts, null, [c]");
     return p;
   }
+  // Coding agents: who is running where, and what they changed (the program wat draws itself for "show me my agents").
+  if (/\bagents?\b/.test(q)) return ex("agents");
   if (/\bmy git\b|draw|graph|where am i|am i behind|history/.test(q)) return ex("graph").replaceAll("/Users/sam/code/api", repo);
   if (/branch/.test(q)) return ex("branches");
   // The field guide: the cover, or the page of the tool the question names.

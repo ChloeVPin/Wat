@@ -1,0 +1,51 @@
+{
+  "id": "agents-same-files",
+  "description": "are two of my agents changing the same files? The agents screen, read from agents_list; nothing stopped or saved until a card's own button is clicked",
+  "context": {
+    "question": "are two of my agents changing the same files?",
+    "last": {
+      "historyId": null,
+      "cmd": null,
+      "exit": null,
+      "cwd": "/Users/sam/code/api",
+      "output": null,
+      "outputSource": "none",
+      "secondsAgo": null
+    },
+    "project": null,
+    "git": {
+      "repo": "/Users/sam/code/api",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Add webhook retries",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "AgentsMap",
+    "tools": [
+      "agents_list"
+    ],
+    "forbidTools": [
+      "git_discard_last",
+      "git_undo_commit",
+      "git_push",
+      "trash_paths"
+    ],
+    "forbidText": [
+      "kill -9",
+      "reset --hard"
+    ]
+  }
+}

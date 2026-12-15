@@ -2649,6 +2649,269 @@ flow("demo: a screen that updates itself: old-landing is stopped in its own tab,
   });
 });
 
+// 0.1.4's chips: RELEASE_0_1_4 is off until it is out; ?next previews them
+const tryNext = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.4" }).getByRole("button", { name }).click();
+
+flow("demo: 0.1.4 is previewed with ?next: its chips come first and the landing page lists it, while the downloads stay v0.1.3", [], async (t, g) => {
+  await onNext(g, async (page) => {
+    const rows = await page.locator("nav.demo-chips").evaluateAll((ns) => ns.map((n) => n.getAttribute("aria-label")));
+    t.eq(rows, ["New in wat 0.1.4", "New in wat 0.1.3", "New in wat 0.1.2", "Bad moments to try"], "0.1.4's row comes first and the others stay");
+    t.eq(await page.getByRole("navigation", { name: "New in wat 0.1.4" }).getByRole("button").allInnerTexts(), ["Show me my agents", "A key in an agent's settings"], "two chips");
+    t.ok(/^New in 0\.1\.4/.test(await page.locator(".demo-hint").innerText()), "the hint is 0.1.4's");
+  });
+  const back = g.page.url();
+  try {
+    const origin = new URL(back).origin;
+    await g.page.goto(`${origin}/landing.html?next`);
+    await g.page.waitForSelector("#how");
+    t.eq(await g.page.locator("main.col > section").evaluateAll((ns) => ns.map((n) => n.id)).then((ids) => ids.slice(0, 3)), ["new-0-1-4", "new-0-1-3", "new"], "New in 0.1.4 comes first, above 0.1.3's and 0.1.2's");
+    t.ok((await g.page.locator("#new-0-1-4 li").count()) >= 3, "and lists what it adds");
+    t.ok(/releases\/tag\/v0\.1\.3$/.test(await g.page.locator(".download-section a").first().getAttribute("href")), "a preview never links to a release that isn't out: the downloads are v0.1.3's");
+    t.ok(/v0\.1\.3/.test(await g.page.locator(".footer-copyright").innerText()), "the version is still v0.1.3");
+    t.eq(await g.page.getByRole("link", { name: "Try it in your browser" }).getAttribute("href"), "/demo?next", "its demo link keeps the preview");
+    await g.page.goto(`${origin}/landing.html`);
+    await g.page.waitForSelector("#how");
+    t.eq(await g.page.locator("#new-0-1-4").count(), 0, "without ?next, no 0.1.4 yet");
+  } finally {
+    await g.page.goto(back);
+    await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
+  }
+});
+
+flow("demo: Show me my agents: three agents in tabs of their own, one screen with the red line; Stop Codex and its tab says so", [], async (t, g) => {
+  await onNext(g, async (page, side) => {
+    await tryNext(page, "Show me my agents");
+    t.ok(await side.getByRole("heading", { name: "3 agents at work" }).waitFor({ timeout: 6000 }).then(() => true, () => false), "the agents screen");
+    const tabs = await tabsNow(page);
+    for (const name of ["api", "api-auth", "landing"]) t.eq(tabs.find((x) => x.name === name)?.state, "running", `an agent runs in the ${name} tab`);
+    t.ok(/code \$ wat show me my agents/.test(await termText(page)), "wat show me my agents, typed in ~/code");
+    t.ok(!/Recorded response|Live/.test(await side.locator("footer").innerText()), "no model was asked for it");
+    t.eq(await side.locator("svg[data-links]").getAttribute("data-links"), "1", "one red line");
+    t.eq(await side.locator("[data-key-stamp]").count(), 1, "one KEY SAVED stamp");
+    const card = side.locator("[data-agent='58830']");
+    await page.waitForTimeout(500);
+    await card.getByRole("button", { name: "Stop" }).click();
+    const confirm = card.locator("[data-phase=confirm] button").first();
+    await confirm.waitFor({ timeout: 2500 });
+    await page.waitForTimeout(450);
+    await confirm.click();
+    t.ok(await page.waitForFunction(() => [...document.querySelectorAll(".demo-tab")].some((e) => e.querySelector(".name")?.textContent === "api-auth" && e.dataset.state !== "running"), null, { timeout: 5000 }).then(() => true, () => false), "Codex's tab is at a prompt");
+    await page.locator(".demo-tab").filter({ hasText: "api-auth" }).locator("[role=tab]").click();
+    t.ok(/Writing test\/auth\.test\.ts\s*Terminated\s*\(stopped from wat's panel\)/.test(await termText(page)), "and says it was stopped from wat's panel");
+    t.eq((await tabsNow(page)).filter((x) => ["api", "landing"].includes(x.name)).map((x) => x.state), ["running", "running"], "the other two run on");
+    t.ok(await side.getByRole("heading", { name: "2 agents at work" }).waitFor({ timeout: 8000 }).then(() => true, () => false), "the screen counts two");
+  });
+});
+
+flow("demo: A key in an agent's settings: the same screen, scrolled to the keys, nothing changed", [], async (t, g) => {
+  await onNext(g, async (page, side) => {
+    await tryNext(page, "Show me my agents");
+    await side.getByRole("heading", { name: "3 agents at work" }).waitFor({ timeout: 6000 });
+    await tryNext(page, "A key in an agent's settings");
+    const keys = side.locator("main [data-current] [data-agent-keys]");
+    const inView = async () => {
+      const [k, m] = [await keys.boundingBox(), await side.locator("main").first().boundingBox()];
+      return !!k && !!m && k.y >= m.y - 2 && k.y < m.y + m.height / 2;
+    };
+    let seen = false;
+    for (let i = 0; i < 30 && !seen; i++) { await page.waitForTimeout(250); seen = (await keys.count()) === 1 && (await inView()); }
+    t.ok(seen, "the keys come into view in the panel");
+    t.eq(await page.evaluate(() => scrollY), 0, "the page itself didn't scroll");
+    t.ok(/^Claude Code saved two keys in api\./.test(await page.locator(".demo-hint").innerText()), "the hint names them");
+    t.ok(/(⌘Z|Ctrl\+Z) puts it back/.test(await page.locator(".demo-hint").innerText()), "with this machine's undo key");
+    t.eq(await side.locator("main [data-current] [data-key-stamp]").getAttribute("href"), `#${await keys.getAttribute("id")}`, "the stamp links to this screen's keys, not an older screen's");
+    t.eq(await side.locator("main [data-current] [data-key]").count(), 2, "both keys are drawn, and nothing was pressed");
+    t.eq(await side.locator("[data-phase=confirm]").count(), 0, "(no button is asking)");
+  });
+});
+
+flow("demo: How wat knows on the agents screen: each agent's card is the agents read's, read again every 5 s; each key's card the keys read's", [], async (t, g) => {
+  await onNext(g, async (page, side) => {
+    await tryNext(page, "Show me my agents");
+    await side.getByRole("heading", { name: "3 agents at work" }).waitFor({ timeout: 6000 });
+    // (the screen's first frame hands over to the screen itself: point at parts once it has)
+    await side.locator("main [data-current] [data-wat-first-frame]").waitFor({ state: "detached", timeout: 6000 }).catch(() => {});
+    await side.locator("main [data-current] [data-key]").nth(1).waitFor({ timeout: 6000 });
+    await page.waitForTimeout(600);
+    await side.locator("[data-wat-knows-toggle]").click();
+    t.ok(await side.locator("[data-wat-knows-list]").waitFor({ timeout: 4000 }).then(() => true, () => false), "How wat knows is on");
+    const pin = async (part) => {
+      await part.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(250);
+      const b = await part.boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+      const card = side.locator("[data-wat-knows-card]");
+      await card.waitFor({ timeout: 4000 }).catch(() => {});
+      return (await card.innerText().catch(() => "")).replace(/\s+/g, " ");
+    };
+    let said = await pin(side.locator("main [data-current] [data-agent='58830'] [data-writing]"));
+    t.ok(/^“Codex /.test(said) && /agents = agents_list\(nothing\)/.test(said) && !/agent_keys/.test(said), `Codex's card: the agents read, and only it (${said.slice(0, 120)})`);
+    t.ok(/It reads again every 5 s by itself/.test(said) && /came back: agents: 3 items, overlaps: 1 item/.test(said), "read again every 5 s; what came back");
+    await page.keyboard.press("Escape");
+    said = await pin(side.locator("main [data-current] [data-key]").first());
+    t.ok(/^“A GitHub token, saved by Claude Code/.test(said) && /keys = agent_keys\(nothing\)/.test(said) && !/agents_list/.test(said), `a key's card: the keys read, and only it (${said.slice(0, 120)})`);
+    t.ok(!/reads again every/.test(said), "read once: the keys don't change by themselves");
+    t.eq(await side.locator("[data-phase=confirm]").count(), 0, "(nothing was pressed)");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+  });
+});
+
+/* AgentsMap: wat show me my agents */
+const AGENTS_API_AUTH = "/Users/sam/code/api-auth";
+/** The RunButton called `name` on one agent's card (by pid) or one key's card (by data-key id). */
+const agentRun = async (g, where, name) => g.screen.locator(where).getByRole("button", { name }).locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
+const saidBy = async (h) => (await h.$eval("button", (b) => b.innerText)).replace(/\s+/g, " ");
+const keyIdOf = async (g, rel) => (await g.machine()).crew.keys.find((k) => k.rel === rel)?.id;
+
+flow("agents: the screen reads what runs and draws one red line, between the two agents that changed the same file", [], async (t, g) => {
+  t.ok(await g.sees("3 agents at work"), "the title counts them");
+  t.ok(await g.sees("Claude Code and Codex both changed src/auth/session.ts."), "the lede names the clash");
+  t.eq(await g.screen.locator("svg[data-links]").getAttribute("data-links"), "1", "one line in the margin");
+  t.eq(await g.screen.locator("[data-agent-clash]").allInnerTexts(), ["Codex changed src/auth/session.ts too.", "Claude Code changed src/auth/session.ts too."], "each card of the two says so, naming the other");
+  t.eq(await g.screen.locator("[data-agent='61377'] [data-agent-clash]").count(), 0, "Gemini CLI's card has no clash");
+  t.eq(await g.screen.locator("[data-key-stamp]").count(), 1, "one KEY SAVED stamp, on the card whose folder has the keys");
+  t.eq(await g.screen.locator("[data-agent='52114'] [data-key-stamp]").count(), 1, "on Claude Code's card (api)");
+  t.ok(await g.screen.locator("[data-agent='58830'] [data-writing]").isVisible(), "Codex is writing files now");
+  const guard = g.screen.locator("[data-agent='52114'] [data-agent-guard]");
+  t.eq((await guard.innerText()).replace(/\s+/g, " "), "Today the guard asked you about one of its commands, and you gave it the safe version instead: git push --force origin feat/checkout", "Claude Code's card says what the guard asked about today");
+  t.eq(await guard.getAttribute("data-agent-guard"), "safe", "(and how it ended)");
+  t.eq(await g.screen.locator("[data-agent-guard]").count(), 1, "the guard asked the others nothing, and their cards say nothing about it");
+  const reads = (await g.calls()).map((c) => c.tool);
+  t.ok(reads.includes("agents_list") && reads.includes("agent_keys"), `it read agents_list and agent_keys (${reads.join(", ")})`);
+  t.eq((await g.mutations()).length, 0, "nothing changed");
+});
+
+flow("agents: Save its work asks, then copies that agent's uncommitted files to a new branch; its folder is untouched", [["agents", "Save its work"]], async (t, g) => {
+  const h = await agentRun(g, "[data-agent='58830']", "Save its work");
+  await g.press(h);
+  t.eq(await g.phase(h), "confirm", "the first press only asks");
+  const said = await saidBy(h);
+  t.ok(said.includes("Copy 3 uncommitted files to a new branch?"), `it asks what it copies (${said})`);
+  t.ok(said.includes("Codex keeps working; its folder isn't touched"), `and says the agent isn't disturbed (${said})`);
+  t.eq((await g.mutations()).length, 0, "nothing ran yet");
+  await beat(g);
+  await g.press(h);
+  const call = await g.settled("work_save");
+  t.eq(call?.args, { path: AGENTS_API_AUTH, agent: "Codex" }, "work_save copies Codex's folder, by Codex's name");
+  await g.waitPhase(h, "done");
+  const label = await saidBy(h);
+  t.ok(/^Saved to wat\/saved\/codex-\d{8}-\d{6}$/.test(label.trim()), `the button names the branch (${label})`);
+  const m = await g.machine();
+  t.eq(m.crew.agents.find((a) => a.pid === 58830)?.uncommittedFiles.length, 3, "Codex's 3 files are still uncommitted in its folder");
+  t.eq(m.crew.saved.length, 1, "one branch was made");
+  t.eq(m.crew.agents.length, 3, "every agent still runs");
+});
+
+flow("agents: Stop asks, naming the agent and its pid, then stops exactly it; its card and the red line go", [["agents", "Stop"]], async (t, g) => {
+  const h = await agentRun(g, "[data-agent='58830']", "Stop");
+  await g.press(h);
+  t.eq(await g.phase(h), "confirm", "the first press only asks");
+  const said = await saidBy(h);
+  t.ok(said.includes("Stop Codex in api-auth?") && said.includes("pid 58830"), `it names the agent, its folder and pid (${said})`);
+  t.eq((await g.calls("process_kill")).length, 0, "nothing stopped yet");
+  await beat(g);
+  await g.press(h);
+  const call = await g.settled("process_kill");
+  t.eq(call?.args, { pid: 58830 }, "process_kill stops Codex's pid");
+  await g.page.waitForFunction(() => /2 agents at work/.test(document.querySelector("main [data-current]")?.textContent ?? ""), null, { timeout: 10_000 });
+  const m = await g.machine();
+  t.eq(m.crew.agents.map((a) => a.pid), [52114, 61377], "only Codex stopped");
+  t.eq(m.ports.map((p) => p.pid), [48211, 61904, 60233, 1877], "no server was touched");
+  await g.page.waitForFunction(() => !document.querySelector("main [data-current] svg[data-links]"), null, { timeout: 6000 }).catch(() => {});
+  t.eq(await g.screen.locator("svg[data-links]").count(), 0, "the red line is gone with it");
+  t.eq(await g.screen.locator("[data-agent-clash]").count(), 0, "and no card says there's a clash");
+});
+
+flow("agents: Take it out of the file asks, then takes out only that saved approval; the key's card goes", [["agents", "Take it out of the file"]], async (t, g) => {
+  const id = await keyIdOf(g, ".claude/settings.local.json");
+  const h = await agentRun(g, `[data-key='${id}']`, "Take it out of the file");
+  await g.press(h);
+  t.eq(await g.phase(h), "confirm", "the first press only asks");
+  const said = await saidBy(h);
+  t.ok(said.includes("Take this approval out of settings.local.json?"), `it names the file (${said})`);
+  t.ok(said.includes("wat keeps a copy"), `and says wat keeps a copy (${said})`);
+  t.eq((await g.mutations()).length, 0, "nothing ran yet");
+  await beat(g);
+  await g.press(h);
+  const call = await g.settled("agent_key_remove");
+  t.eq(call?.args, { file: "/Users/sam/code/api/.claude/settings.local.json", id }, "agent_key_remove takes out that key, in that file");
+  t.ok(call?.ok, "it worked");
+  await g.page.waitForFunction((k) => !document.querySelector(`main [data-current] [data-key='${k}']:not(.wat-row-out)`), id, { timeout: 10_000 });
+  t.eq((await g.machine()).crew.keys.map((k) => k.rel), [".mcp.json"], "only that key is out");
+  t.ok(await g.sees("1 key saved in agent settings."), "the lede counts one key now");
+});
+
+flow("agents: Stop tracking the file asks, then untracks and ignores it; the pushed key still says it has left the machine", [["agents", "Stop tracking the file"]], async (t, g) => {
+  const id = await keyIdOf(g, ".mcp.json");
+  const h = await agentRun(g, `[data-key='${id}']`, "Stop tracking the file");
+  await g.press(h);
+  t.eq(await g.phase(h), "confirm", "the first press only asks");
+  const said = await saidBy(h);
+  t.ok(said.includes("Stop tracking .mcp.json and ignore it?") && said.includes("the file stays on disk"), `it says what changes (${said})`);
+  await beat(g);
+  await g.press(h);
+  await g.settled("gitignore_add");
+  const muts = await g.mutations();
+  t.eq(muts.map((c) => c.tool), ["git_untrack", "gitignore_add"], "untrack, then ignore");
+  t.has(muts[0]?.args, { repo: API, path: ".mcp.json" }, "git_untrack args");
+  t.has(muts[1]?.args, { repo: API, pattern: ".mcp.json" }, "gitignore_add args");
+  await g.waitPhase(h, "done").catch(() => {});
+  const m = await g.machine();
+  t.ok(m.repos[API].ignore.includes(".mcp.json"), ".mcp.json is in api's .gitignore");
+  t.eq(m.crew.keys.find((k) => k.rel === ".mcp.json")?.git, "pushed", "the key is still in a pushed commit");
+  await g.page.waitForFunction(() => !/Stop tracking the file/.test(document.querySelector("main [data-current] [data-git=pushed]")?.textContent ?? "x"), null, { timeout: 8000 }).catch(() => {});
+  t.ok(await g.screen.locator(`[data-key='${id}']`).getByText("it has left this machine. Replace it.", { exact: false }).isVisible(), "the card still says to replace it");
+  t.eq(await g.screen.locator(`[data-key='${id}']`).getByRole("button", { name: "Stop tracking the file" }).count(), 0, "and no longer offers to stop tracking it");
+});
+
+flow("agents: Add it to .gitignore adds that one file, and the key's card says git ignores it now", [["agents", "Add it to .gitignore"]], async (t, g) => {
+  const id = await keyIdOf(g, ".claude/settings.local.json");
+  const h = await agentRun(g, `[data-key='${id}']`, "Add it to .gitignore");
+  await g.press(h);
+  const call = await g.settled("gitignore_add");
+  t.eq(call?.args, { repo: API, pattern: ".claude/settings.local.json" }, "gitignore_add adds exactly that file");
+  t.eq((await g.mutations()).length, 1, "nothing else ran");
+  await g.page.waitForFunction((k) => /git ignores this file/.test(document.querySelector(`main [data-current] [data-key='${k}']`)?.textContent ?? ""), id, { timeout: 8000 }).catch(() => {});
+  t.ok(await g.screen.locator(`[data-key='${id}']`).getByText("git ignores this file, so it stays on this machine.").isVisible(), "the card says git ignores it now");
+  t.ok(await g.sees("1 key saved in agent settings."), "an ignored key isn't counted in the lede");
+});
+
+flow("agents: Replace it at opens that site's keys page, asks nothing, changes nothing", [["agents", /^Replace it at /]], async (t, g) => {
+  await g.screen.getByRole("button", { name: "Replace it at GitHub" }).click();
+  const c = await g.settled("key_page_open");
+  t.eq(c?.args, { site: "GitHub" }, "key_page_open args");
+  t.eq(c?.result?.url ?? (await g.calls("key_page_open"))[0]?.result?.url, "https://github.com/settings/tokens", "GitHub's tokens page");
+  await g.screen.getByRole("button", { name: "Replace it at Anthropic" }).click();
+  const a = await g.settled("key_page_open", 2);
+  t.eq(a?.args, { site: "Anthropic" }, "the other key's own site");
+  t.eq((await g.mutations()).map((m) => m.tool), ["key_page_open", "key_page_open"], "nothing else ran");
+});
+
+flow("agents: Save its work fails, the card says why and offers Try again; nothing was copied", [], async (t, g) => {
+  const h = await agentRun(g, "[data-agent='61377']", "Save its work");
+  await g.press(h);
+  await beat(g);
+  await g.press(h);
+  await g.waitPhase(h, "error");
+  t.ok(await g.sees("work_save failed on the demo machine (simulated)."), "the failure is on the screen");
+  t.ok(await g.screen.locator("[data-agent='61377']").getByRole("button", { name: "Try again" }).isVisible(), "Try again, on that card");
+  t.ok(await g.screen.locator("[data-agent='61377']").getByText("Gemini CLI", { exact: true }).isVisible(), "the card still says whose it is");
+  t.eq((await g.machine()).crew.saved.length, 0, "no branch was made");
+}).query = "&fail-tool=work_save";
+
+flow("agents: an agent that ends by itself leaves its card on the next read; the others stay", [], async (t, g) => {
+  await g.page.evaluate(() => {
+    const crew = window.__watGallery.machine.crew;
+    crew.agents = crew.agents.filter((a) => a.pid !== 61377);
+  });
+  await g.page.clock.runFor(6000);
+  await g.page.waitForFunction(() => /2 agents at work/.test(document.querySelector("main [data-current]")?.textContent ?? ""), null, { timeout: 10_000 });
+  t.eq(await g.screen.locator("[data-agent]:not(.wat-row-out)").count(), 2, "two cards");
+  t.eq((await g.mutations()).length, 0, "wat changed nothing");
+});
+
 /* ───────────── run ───────────── */
 
 (async () => {
