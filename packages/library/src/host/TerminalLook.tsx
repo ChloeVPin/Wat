@@ -8,8 +8,8 @@
  * way back to what was there before.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { cn } from "cn";
-import { InkBox, InkCheck, INK } from "../ink/ink";
+import { cn } from "../cn";
+import { InkBox, InkCheck, INK, PEN, FINE } from "../ink/ink";
 
 /* ---- The bridge (mirrors apps/panel/src/main/terminal/window.ts terminalLookInfo, ghostty.ts) ---- */
 
@@ -139,8 +139,8 @@ export function TerminalLook({ get, set, info: getInfo, ghostty }: {
   return (
     <section className="flex flex-col gap-4 border-t border-dashed border-current/15 pt-4" aria-label="How the terminal looks" data-terminal-look="">
       <div className="flex flex-col gap-1">
-        <h2 className="text-[17px] font-semibold">How the terminal looks</h2>
-        <p className="text-[13px] leading-snug text-muted-foreground text-pretty">Changes show in the terminal at once. The panel keeps its own look.</p>
+        <h2 className="text-body font-semibold">How the terminal looks</h2>
+        <p className="text-label leading-snug text-muted-foreground text-pretty">Changes show in the terminal at once. The panel keeps its own look.</p>
       </div>
 
       <Row label="Colours" id="wat-look-colours">
@@ -166,16 +166,16 @@ export function TerminalLook({ get, set, info: getInfo, ghostty }: {
             onChange={(e) => changeSoon({ opacity: Number(e.target.value) })}
             className="h-5 w-44 cursor-default accent-[var(--ink)]"
           />
-          <span className="w-12 font-mono text-[12px] tabular-nums">{opacity}%</span>
+          <span className="w-12 font-mono text-note tabular-nums">{opacity}%</span>
         </div>
         {info.blur && (
-          <label className="flex items-center gap-2.5 text-[14px]" data-terminal-blur={blur}>
+          <label className="flex items-center gap-2.5 text-label" data-terminal-blur={blur}>
             <InkCheck checked={blur} onChange={() => void change({ blur: !blur })} label="Blur what shows through" disabled={opacity >= 100} />
             <span className={cn(opacity >= 100 && "opacity-50")}>Blur what shows through</span>
           </label>
         )}
         {note && (
-          <p className="text-[13px] leading-snug text-muted-foreground text-pretty" data-terminal-look-note="">
+          <p className="text-label leading-snug text-muted-foreground text-pretty" data-terminal-look-note="">
             {note}
           </p>
         )}
@@ -196,10 +196,10 @@ export function TerminalLook({ get, set, info: getInfo, ghostty }: {
                 aria-pressed={prefs.cursorStyle === c}
                 data-terminal-cursor={c}
                 fill={prefs.cursorStyle === c ? "hatch" : "none"}
-                weight={prefs.cursorStyle === c ? 1.8 : 1.15}
+                weight={prefs.cursorStyle === c ? PEN : FINE}
                 stroke={prefs.cursorStyle === c ? INK : "color-mix(in srgb, var(--ink-soft) 80%, transparent)"}
                 radius={8}
-                className="flex min-h-8 items-center gap-2 px-2.5 py-0.5 text-[13px]"
+                className="flex min-h-8 items-center gap-2 px-2.5 py-0.5 text-label"
                 onClick={() => void change({ cursorStyle: c })}
               >
                 <CursorMark style={c} />
@@ -207,14 +207,14 @@ export function TerminalLook({ get, set, info: getInfo, ghostty }: {
               </InkBox>
             ))}
           </div>
-          <label className="flex items-center gap-2.5 text-[14px]">
+          <label className="flex items-center gap-2.5 text-label">
             <InkCheck checked={!!prefs.cursorBlink} onChange={() => void change({ cursorBlink: !prefs.cursorBlink })} label="Blink" />
             Blink
           </label>
         </div>
       </Row>
 
-      {problem && <p className="text-[14px] text-pen" role="alert">{problem}</p>}
+      {problem && <p className="text-label text-pen" role="alert">{problem}</p>}
     </section>
   );
 }
@@ -222,7 +222,7 @@ export function TerminalLook({ get, set, info: getInfo, ghostty }: {
 function Row({ label, id, children }: { label: string; id: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-[15px] font-medium" id={id}>{label}</span>
+      <span className="text-body font-normal" id={id}>{label}</span>
       {children}
     </div>
   );
@@ -238,10 +238,10 @@ function Swatch({ preset: t, on, onClick }: { preset: LookPreset; on: boolean; o
       title={t.name}
       data-terminal-theme={t.id}
       fill={on ? "hatch" : "none"}
-      weight={on ? 1.8 : 1.15}
+      weight={on ? PEN : FINE}
       stroke={on ? INK : "color-mix(in srgb, var(--ink-soft) 80%, transparent)"}
       radius={8}
-      className="flex min-h-8 items-center gap-2 py-1 pr-2.5 pl-1.5 text-[13px]"
+      className="flex min-h-8 items-center gap-2 py-1 pr-2.5 pl-1.5 text-label"
       onClick={onClick}
     >
       <span className="flex h-5 items-center gap-[3px] rounded-[4px] px-1.5" style={{ background: t.background, boxShadow: `inset 0 0 0 1px ${t.foreground}33` }} aria-hidden="true">
@@ -281,7 +281,7 @@ function FontFields({ prefs, fonts, change }: { prefs: LookPrefs; fonts: string[
   };
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[14px]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-label">
         <input
           value={name}
           list="wat-look-fonts"
@@ -292,7 +292,7 @@ function FontFields({ prefs, fonts, change }: { prefs: LookPrefs; fonts: string[
           onChange={(e) => (setName(e.target.value.slice(0, 80)), setBad(false))}
           onBlur={commit}
           onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), commit())}
-          className="h-8 w-56 rounded-[7px] border border-dashed border-ink-soft/60 bg-transparent px-2 font-mono text-[13px] text-foreground outline-none focus:border-solid focus:border-ink"
+          className="h-8 w-56 rounded-[7px] border border-dashed border-ink-soft/60 bg-transparent px-2 font-mono text-label text-foreground outline-none focus:border-solid focus:border-ink"
         />
         <datalist id="wat-look-fonts">
           {here.map((f) => (
@@ -309,9 +309,9 @@ function FontFields({ prefs, fonts, change }: { prefs: LookPrefs; fonts: string[
         </label>
       </div>
       {bad ? (
-        <p className="text-[13px] text-pen" role="alert">A font's name: letters, digits and spaces.</p>
+        <p className="text-label text-pen" role="alert">A font's name: letters, digits and spaces.</p>
       ) : missing ? (
-        <p className="text-[13px] leading-snug text-muted-foreground" data-terminal-font-missing="">{saved} isn't installed here. The terminal uses JetBrains Mono.</p>
+        <p className="text-label leading-snug text-muted-foreground" data-terminal-font-missing="">{saved} isn't installed here. The terminal uses JetBrains Mono.</p>
       ) : null}
     </div>
   );
@@ -336,7 +336,7 @@ function Num({ value, min, max, step, label, name, onChange }: { value: number; 
       onChange={(e) => setText(e.target.value.replace(/[^0-9.,]/g, "").slice(0, 5))}
       onBlur={save}
       onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), save())}
-      className="inline-block h-[24px] w-[48px] rounded-[5px] border border-dashed border-ink-soft/60 bg-transparent text-center font-mono text-[12px] text-foreground outline-none focus:border-solid focus:border-ink"
+      className="inline-block h-[24px] w-[48px] rounded-[5px] border border-dashed border-ink-soft/60 bg-transparent text-center font-mono text-note text-foreground outline-none focus:border-solid focus:border-ink"
     />
   );
 }
@@ -366,17 +366,17 @@ function FromGhostty({ read, prefs, apply }: { read: () => Promise<GhosttyResult
   return (
     <div className="flex flex-col gap-1.5" data-terminal-ghostty={state.phase}>
       <div className="flex items-center gap-4">
-        <button type="button" className="text-[14px] underline decoration-current/40 underline-offset-4 text-muted-foreground hover:text-foreground disabled:opacity-45" onClick={() => void go()} disabled={state.phase === "reading"} data-terminal-ghostty-read="">
+        <button type="button" className="text-label underline decoration-current/40 underline-offset-4 text-muted-foreground hover:text-foreground disabled:opacity-45" onClick={() => void go()} disabled={state.phase === "reading"} data-terminal-ghostty-read="">
           {state.phase === "reading" ? "Reading Ghostty's config…" : "Use my Ghostty settings"}
         </button>
         {state.phase === "done" && state.applied && (
-          <button type="button" className="text-[14px] underline decoration-current/40 underline-offset-4 text-muted-foreground hover:text-foreground" onClick={() => void undo()} data-terminal-ghostty-undo="">
+          <button type="button" className="text-label underline decoration-current/40 underline-offset-4 text-muted-foreground hover:text-foreground" onClick={() => void undo()} data-terminal-ghostty-undo="">
             Put back how it was
           </button>
         )}
       </div>
-      {state.phase === "none" && <p className="text-[13px] text-muted-foreground">No Ghostty config on this machine. Nothing changed.</p>}
-      {state.phase === "failed" && <p className="text-[13px] text-pen" role="alert">{state.message}</p>}
+      {state.phase === "none" && <p className="text-label text-muted-foreground">No Ghostty config on this machine. Nothing changed.</p>}
+      {state.phase === "failed" && <p className="text-label text-pen" role="alert">{state.message}</p>}
       {state.phase === "done" && <Found found={state.found} applied={state.applied} />}
     </div>
   );
@@ -393,13 +393,13 @@ function Found({ found: f, applied }: { found: GhosttyFound; applied: boolean })
   if (f.opacity !== undefined) lines.push(["Background", `${f.opacity}%${f.opacity < OPACITY.min ? ` (wat goes down to ${OPACITY.min}%)` : ""}${f.blur ? ", blurred" : ""}`]);
   if (f.cursorStyle || f.cursorBlink !== undefined) lines.push(["Cursor", [f.cursorStyle, f.cursorBlink !== undefined && (f.cursorBlink ? "blinks" : "still")].filter(Boolean).join(", ")]);
   return (
-    <div className="flex flex-col gap-1 rounded-[8px] border border-dashed border-current/20 px-3 py-2 text-[13px] leading-snug" data-terminal-ghostty-found="" role="status">
+    <div className="flex flex-col gap-1 rounded-[8px] border border-dashed border-current/20 px-3 py-2 text-label leading-snug" data-terminal-ghostty-found="" role="status">
       <span className="text-muted-foreground">
-        {applied ? "Applied" : "Nothing to apply"} from <span className="font-mono text-[12px]">{f.files.join(", ")}</span>
+        {applied ? "Applied" : "Nothing to apply"} from <span className="font-mono text-note">{f.files.join(", ")}</span>
       </span>
       {lines.map(([k, v]) => (
         <span key={k}>
-          <span className="font-medium">{k}:</span> {v}
+          <span className="font-normal">{k}:</span> {v}
         </span>
       ))}
       {f.skipped.length > 0 && (
@@ -407,7 +407,7 @@ function Found({ found: f, applied }: { found: GhosttyFound; applied: boolean })
           Not used: {f.skipped.slice(0, 6).map((s, i) => (
             <span key={i}>
               {i > 0 && "; "}
-              <span className="font-mono text-[12px]">{s}</span>
+              <span className="font-mono text-note">{s}</span>
             </span>
           ))}
         </span>
