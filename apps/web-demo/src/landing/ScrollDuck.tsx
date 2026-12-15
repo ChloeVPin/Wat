@@ -821,10 +821,11 @@ function measure(layer: HTMLElement): Plan | null {
       return pick;
     };
     let pick = tryOut([null, ...sides], straight);
-    // Off the screen only where there's no room beside the text, or it crosses far less that way;
-    // and never on the way out of the icon (that hop is the one everyone sees: it stays in view,
-    // behind the words where it has to).
-    if (pick.score > 2 && k > 0) {
+    // Off the screen only on a phone, where there's no room beside the text, or it crosses far less
+    // that way; and never on the way out of the icon (that hop is the one everyone sees: it stays
+    // in view, behind the words where it has to). On a wider screen a duck that leaves with room to
+    // spare looks lost: it stays, and passes behind the words.
+    if (pick.score > 2 && k > 0 && width < 600) {
       const off = tryOut([-reach - 6], sides.length ? Math.ceil(pick.score / 2) : pick.score);
       if (off.swing) pick = off;
     }
