@@ -1,5 +1,83 @@
 # Progress
 
+## Dec 14, 2026: 0.1.4, your coding agents on one screen, behind its release switch
+
+- `wat show me my agents` (also "what are my agents doing", "which agents are running") draws
+  AgentsMap from a fixed program, with no model: `agents_list` every 5 s and `agent_keys` once. A
+  card per agent: who, how long it has run, its memory, its folder and branch (a linked worktree says
+  whose), the files changed since its base branch, how many aren't committed, when it last wrote one,
+  the ports its programs listen on. A red line in the margin joins two agents changing the same file
+  or working in one folder; each card names the other.
+- What counts as an agent is `agentOf` (`packages/tools/src/agents.ts`): Claude Code, Codex, Copilot
+  CLI, Gemini CLI and Antigravity CLI (`agy`), Cursor's agent and Grok Build, as each really starts (native binaries, npm
+  loaders, the VS Code extension's bundled binary, Cursor's `exec -a` launcher), and none of their
+  helpers (`claude mcp`, `codex mcp-server`, `copilot lsp`, a sandbox or shell tool). Checked against
+  this container's own Claude Code: found in 40 ms, with its folder, memory and port.
+- `agent_keys` reads the agents' settings files in each repo and worktree (nested Claude Code
+  settings only where git doesn't ignore them) and in the home folder, following each agent's folder
+  variable. A key comes back as its kind and an id, never its value, with how far it got: git
+  ignores the file, doesn't, tracks it, has it in a commit, or that commit was pushed. A file shared
+  by worktrees is listed once. Keys in the home folder are counted, not listed.
+- Buttons, each asking first: Save its work (`work_save`: a commit from wat's own index on a new
+  `wat/saved/<agent>-<date>-<time>` branch, created only, never moved; the agent's folder, staging
+  and branch untouched), Stop (`process_kill`, the card's pid), Take it out of the file
+  (`agent_key_remove`: one JSON approval entry, a copy in `~/.wat/backups` first; undo puts it back
+  while the file is what wat wrote), Add it to .gitignore, Stop tracking the file, Replace it at
+  <site> (`key_page_open`, a fixed list of key pages). The guard binds each button to its own card's
+  fields.
+- What the guard asked today: when a guard question is over, the app's main process writes one line
+  to `~/.wat/guard-log.jsonl` (`guardlog.ts`: mode 600, atomic, the command redacted again and cut
+  to 200 characters, the folder's real path, two days and 400 lines at most). `agents_list` matches
+  lines to a card by agent kind and repo, the same local day (`guardToday`), and the card says how
+  many and how each ended, then the last command on a line of its own. `wat forget` deletes the file
+  with the field guide. The words never claim what the agent ran: the safe version is "you gave it
+  the safe version instead".
+- How wat knows on the agents screen: each agent's card points at `agents_list` (read again every
+  5 s), each key's card at `agent_keys`, the title at the whole program (`bindSource` per card).
+- The panel's Ready screen has a row for it, `$ wat show me my agents`: it draws with no model, so it
+  works before one is picked.
+- Antigravity CLI, Gemini CLI's successor (its Homebrew formula is disabled on Dec 18): the native
+  `agy` is found and listed with Gemini CLI's, named Antigravity CLI on its card. Its own helpers
+  (`agy mcp`, `plugin`, `models`, `remote-control`, `mic-serve`, …) are not sessions. `antigravity`
+  is left out, as on a Mac it can be the Antigravity IDE's. Checked against third-party guides, not
+  a real install.
+- Fixed after an independent review of the diff, each with a test that fails without the fix:
+  - A value flagged only by its setting's name (a PGP block under `GPG_PRIVATE_KEY`, `X-Api-Key:
+    "abc;def"`) showed what followed its first line or a `;`. Such a value is now `[secret]` whole,
+    and a shown setting is one line at most.
+  - Save its work staged everything in the folder through a fresh index, which forgets
+    skip-worktree and assume-unchanged: a hidden `db.yml` with a password went onto the branch. It
+    now stages exactly the paths `git status` lists, as literal paths.
+  - A key in `permissions.deny`, `permissions.ask`, `tools.exclude` or `tools.core` counted as a
+    removable approval; taking a deny rule out would let the agent do more. Only allow lists now.
+    A Codex rule with `decision="forbidden"` is no approval either.
+  - Taking a key out rewrote the file through JSON.parse/stringify (big numbers rounded, `1.0`,
+    repeated keys, CRLF). Now only the entry and its comma are cut from the text, and the result
+    must parse to the same settings less that entry.
+  - `vim …/cursor-agent/versions/x/index.js` (or tail, less, code) read as Cursor's agent, so its
+    card would have offered Stop on vim. The launcher case now needs the launcher's own name; only
+    Grok's own binaries in `~/.grok/bin` count.
+  - Smaller: an agent in `/` outside git counted every guard question of its kind; key removal threw
+    instead of answering on a failed write, and replaced a file the agent had just written (now it
+    re-reads first and changes nothing); undo's by-hand advice for a changed file was a bare `cp`
+    (now `diff -u` first, and what the copy would undo); a stopped process's command went unredacted
+    into `actions.jsonl` and the undo screen.
+  - Left as it is: Stop doesn't re-check that the pid is still the agent at the moment it signals
+    (the card is at most 5 s old, and process_kill refuses other users' and protected processes).
+- A `wat` typed while undo's result was up drew behind it; the new screen now comes to the front,
+  as it does over settings.
+- Web demo: `RELEASE_0_1_4` (off) in `landing/release.ts`; `?next` previews a "New in 0.1.4" section
+  on the landing page and a first row of two chips: **Show me my agents** (Claude Code, Codex and
+  Gemini CLI each in a tab of its own; stopping one from the panel puts its tab back at a prompt)
+  and **A key in an agent's settings** (the same screen, scrolled to the keys). The version and the
+  downloads follow only the switch.
+- `docs/releases/v0.1.4.md` for the release; README "Your agents"; `docs/safety.md`.
+- Measured here (full `pnpm check`, as root under xvfb): typecheck 5/5, gate 79/79, unit tests (cli
+  261, tools 935, evals 515, panel 255), visual 424/424, flows 201/201 (1381 checks), e2e 170/171.
+  The misses are this machine's: the 4 chmod-000 tool tests and the unreadable-Trash e2e check.
+- Not verified: a real Antigravity CLI or Grok Build install (both from their guides and package
+  layouts), and macOS (CI runs the real app there).
+
 ## Dec 14, 2026: v0.1.3 released
 
 - `release.yml` was run by hand with the tag `v0.1.3` (from a cloud session a tag push is refused, as it

@@ -170,6 +170,8 @@ fix = ActionButton("Stop it and rerun", "kill " + owner.pid + " && npm run dev",
 - The agent guard only ever answers "allow" after a click on Allow, for that one command. It reads
   (git's refs and status, sizes, docker's lists), never fetches, never runs the command itself.
 - wat never empties the Trash or deletes anything permanently.
+- A key in an agent's settings is shown by its kind (`[GitHub token]`), never its value. Taking it out
+  of the file keeps a copy of the file first (`~/.wat/backups`, mode 600).
 - `Ctrl+Z` (or Undo in the footer) names what it would put back, and a second press puts it back:
   from the Trash, from the backup ref, the line wat added. If anything changed since, it changes
   nothing and says how to do it by hand.
@@ -210,6 +212,75 @@ file in the folder you're in.
   [`risk.ts`](packages/tools/src/risk.ts).
 - wat never allows by itself. Not running, no answer in 60 seconds (Settings), the panel closed, any
   error: the agent's own permission settings decide, as if wat weren't there.
+
+## Your agents
+
+`wat show me my agents` (or "what are my agents doing") draws every coding agent running on this
+machine, a card each: who it is, how long it has run and its memory; its folder and branch, and
+"worktree of api" when it works in a linked worktree; the files it changed since its base branch, how
+many of them aren't in a commit yet and when it last wrote one; the ports its programs listen on.
+
+- A red line joins two agents changing the same file, and each card names the other. Two agents in
+  one folder are joined too: their changes mix.
+- When [the guard](#guard-coding-agents) asked you about one of an agent's commands today, its card
+  says so: how many, how each ended (you denied it, gave it the safe version, allowed it once, or
+  didn't answer and the agent's own settings decided) and the last command. The app writes one line
+  per question to `~/.wat/guard-log.jsonl` (mode 600): the agent, its folder, the command as the panel
+  showed it (secrets redacted) and how it ended. Lines go after two days; `wat forget` deletes the
+  file. The guard knows which agent asked and from which folder, not which process, so two Claude
+  Code sessions in one repo share their day.
+- It finds Claude Code, Codex, Copilot CLI, Gemini CLI and its successor Antigravity CLI, Cursor's
+  agent and Grok Build: the agent itself, not its helpers (`claude mcp`, `codex mcp-server`, an
+  agent's shell tool). What counts is one tested function, `agentOf` in
+  [`agents.ts`](packages/tools/src/agents.ts).
+- No model is asked and nothing leaves the machine. The screen reads the process list, each agent's
+  folder and what git says about it, and the ports; it reads the agents again every 5 seconds while
+  it is open, so one that ends leaves by itself.
+
+**Keys your agents saved.** "Yes, don't ask again" on a `curl -H "Authorization: Bearer …"` and some
+agents save the command as typed, key and all, in a settings file that git may commit. wat reads
+these files for keys:
+
+| Agent | In each repo and worktree | In your home folder |
+| --- | --- | --- |
+| Claude Code | `.claude/settings.local.json` and `.claude/settings.json` (in subfolders too, unless git ignores them), `.mcp.json` | `~/.claude/settings.json`, `~/.claude/settings.local.json`, `~/.claude.json` |
+| Codex | `.codex/config.toml`, `.codex/rules/*.rules` | `~/.codex/config.toml`, `~/.codex/rules/default.rules` |
+| Copilot CLI | `.github/copilot/settings.json`, `.github/copilot/settings.local.json`, `.github/mcp.json` | `~/.copilot/` `config.json`, `settings.json`, `mcp-config.json`, `permissions-config.json` |
+| Gemini CLI, Antigravity CLI | `.gemini/settings.json` | `~/.gemini/settings.json`, `~/.gemini/policies/auto-saved.toml`, `~/.gemini/antigravity-cli/settings.json` |
+| Cursor's agent | `.cursor/cli.json`, `.cursor/mcp.json`, `.cursor/permissions.json` | `~/.cursor/cli-config.json`, `~/.cursor/mcp.json`, `~/.cursor/permissions.json` |
+| Grok Build | `.grok/config.toml` | `~/.grok/config.toml`, `~/.grok/sessions/*/permission.toml` |
+
+Each agent's own folder setting is followed (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`,
+`GEMINI_CLI_HOME`, `CURSOR_CONFIG_DIR`, `GROK_HOME`). A key in a repo gets a KEY SAVED stamp on that
+agent's card and a card of its own: which kind of key, which file, and how far it got (git ignores
+the file; `git add .` would commit it; it is in a commit; that commit was pushed). The key is never
+shown, only its kind: `[GitHub token]`. Keys in your home folder are counted, not listed: they never
+were in a repo.
+
+Every button asks first, naming what it touches:
+
+- **Save its work** copies the agent's uncommitted files to a new branch,
+  `wat/saved/codex-20261218-101500`, on top of its HEAD: exactly the files `git status` lists
+  (changed, staged and new), so never an ignored file or one git status hides on purpose
+  (`--skip-worktree`, `--assume-unchanged`). git writes the copy from an index of wat's own, so the
+  agent's files, staging and branch stay exactly as they were, and it keeps working. Undo says how
+  to delete the branch.
+- **Stop** stops that one agent (SIGTERM), naming it, its folder and its pid. What it changed stays in
+  the folder. Stopping can't be undone; Undo says how to start it again.
+- **Take it out of the file** removes the one saved approval with the key in it (an entry in Claude
+  Code's `permissions.allow`, Gemini CLI's `tools.allowed`, a Copilot or Cursor approval): only that
+  entry and its comma are cut out of the text, and every other byte of the file stays as it was,
+  with its mode. A copy of the file goes to `~/.wat/backups` (mode 600) first, and Undo puts it back,
+  as long as nothing has changed the file since. If the agent writes the file while wat is at it, wat
+  changes nothing. Only approvals come out, because taking one out only makes the agent ask again: a
+  key in a deny or ask rule (`permissions.deny`, `permissions.ask`, `tools.exclude`) stays, since
+  taking that rule out would let the agent do more. wat edits JSON settings only: an approval in a
+  TOML or rules file (Codex, Gemini CLI, Grok Build) is left for you. A key in an agent's `env` or an
+  MCP server's settings is part of what the agent needs, so it isn't taken out either: replace it,
+  and stop git from tracking the file.
+- **Add it to .gitignore** and **Stop tracking the file** are the buttons the committed `.env` fix has.
+- **Replace it at GitHub** (or Anthropic, OpenAI, AWS, Google Cloud, Stripe, Slack) opens that site's
+  page for keys. A key that has left the machine works until you replace it there.
 
 ## What's running
 
@@ -332,6 +403,7 @@ Both go through the same guard and harness. Details: [`apps/panel/src/main/ai/RE
 | FolderSizePanel | "how big is ~/Downloads", "what's taking space in this folder" | show the measured folder in the file manager |
 | BranchCleaner | merged local branches across your repos | `git branch -d` (never `-D`); then their copies on origin, if any, asked separately. Branches only on origin aren't listed |
 | PortMap | dev servers left running | stop one (SIGTERM first) |
+| AgentsMap | "show me my agents", "what are my agents doing" | save an agent's uncommitted work to a branch, stop it; for a key it saved: take it out of the file, add the file to `.gitignore`, stop tracking it, open the page where you replace it |
 | Standup | "what did I do yesterday" | copy an editable summary of your commits, oldest first, marking any not merged yet |
 | MediaPanel | a screen recording to share | ffmpeg to a GIF under a size budget |
 | Home / Chooser | nothing failed, the question is ambiguous, or it isn't something wat does | open the right screen |

@@ -82,9 +82,29 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
   line. Where it says the model wrote some words, those exact words are in the program as written;
   otherwise it says only that the program reads nothing for that part.
 - **A screen reads again by itself only for quick reads.** A Query may repeat every 2 seconds or
-  more, and only for `port_owner`, `ports_list`, `process_top`, `process_info` or `git_status`; the
-  guard sends any other back for repair. When the port a fix is about comes free without a click,
+  more, and only for `port_owner`, `ports_list`, `process_top`, `process_info`, `git_status` or
+  `agents_list`; the guard sends any other back for repair. When the port a fix is about comes free without a click,
   the card says it is free and that wat didn't stop it, and offers only the rest of the fix.
+- **Your agents: read on this machine, and each change asks.** `wat show me my agents` is a fixed
+  program drawn with no model. `agents_list` reads the process list, each agent's folder (its cwd),
+  `git` in that folder and the ports its programs listen on; `agent_keys` reads only the agents'
+  settings files listed in the README, in your repos (nested ones only if git doesn't ignore them)
+  and your home folder, and returns each key as its kind (`[GitHub token]`) and an id, never the
+  value. Its buttons are bound to the card they are on: the guard refuses a program whose Stop, Save
+  or key button takes its pid, folder, file or site from anywhere but that card's own fields. Stop is
+  SIGTERM to that pid after a confirm naming the agent, its folder and the pid. Save its work writes
+  a new branch through a temporary index of wat's own (`GIT_INDEX_FILE`), never touching the agent's
+  index, files or branch, and never moves an existing branch; it stages exactly the paths `git
+  status` lists, so a file hidden with skip-worktree or assume-unchanged never goes into the copy.
+  Taking a key out cuts one entry of a JSON settings file out of its text, found again by its id,
+  and checks that what is left parses to the same settings less that entry; every other byte stays.
+  Only an entry of an allow list comes out (never a deny or ask rule, which would let the agent do
+  more, and never an `env` value the agent needs). It writes a copy of the file to `~/.wat/backups`
+  (mode 600) first, writes atomically with the file's own mode, changes nothing if the file changed
+  while it worked, and undo puts the copy back only while the file is byte for byte what wat wrote.
+  A key's setting is shown as one line with the key as its kind; a value whose name says it is
+  secret is shown as `[secret]` whole. Replace it at opens one of a fixed list of key pages, by site name; no URL comes from
+  the screen.
 - **The services strip names chips, not commands.** The strip along the bottom of wat's terminal is
   drawn by the terminal's page, which can send the main process a chip's id and one of five buttons.
   Restart types the command that tab's own log holds, after the click, only at a prompt and only for
@@ -132,6 +152,10 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 | The agent guard: facts are read-only (no fetch, no file contents), "allow" only from a click, everything else is "ask" | `packages/tools/src/node/risk-facts.ts`, `packages/tools/src/risk-view.ts`, `apps/panel/src/main/guard.ts`, `packages/cli/src/guard.ts` |
 | The guard's hook in each agent's own config file: shown first, merged beside what is there, removed exactly; files wat can't read back are never rewritten | `packages/tools/src/agent-hooks.ts`, `packages/tools/src/node/agent-settings.ts` (Claude Code's: `claude-hook.ts`, `node/claude-settings.ts`) |
 | What each agent's hook prints: "allow" only for Allow once, and where wat has no answer, whatever leaves the agent's own permission flow in charge | `packages/tools/src/agent-hooks.ts` (each agent's `output`), `packages/cli/src/guard.ts` |
+| Your agents: what counts as an agent, which settings files are read, keys found and shown by kind only | `packages/tools/src/agents.ts` (`agentOf`, `PROJECT_FILES`, `HOME_FILES`, `keysInFile`) |
+| Your agents: the reads, Save its work through wat's own index, a key taken out of one JSON entry with a copy kept, the key pages | `packages/tools/src/node/agents.ts` (`agentsList`, `agentKeys`, `workSave`, `agentKeyRemove`, `keyPageOpen`), `packages/tools/src/node/undo.ts` (`file-text`) |
+| The agents screen's buttons bound to their own card | `packages/library/src/guard.ts` (`OWN_ACTIONS.AgentsMap`) |
+| What the guard asked today: one redacted line per question, two days at most, matched to a card by agent and repo | `apps/panel/src/main/guard.ts` (`record`), `packages/tools/src/node/guardlog.ts`, `packages/tools/src/agents.ts` (`guardToday`) |
 | The hosted demo: body cap, one context shape, rate limits | `apps/web-demo/server/` |
 
 ## The agent guard
@@ -157,6 +181,12 @@ is empty.
   answers nothing. Only the panel's page can answer; the terminal's page has no such call.
 - What the screen shows has secrets redacted. The safe command the agent is told to run is its own
   command, as it typed it.
+- When a question is over, the app's main process writes one line to `~/.wat/guard-log.jsonl` (mode
+  600, written atomically) for the agents screen's "today the guard asked you about...": the agent,
+  its folder, the command as the panel showed it (redacted again before it is written, at most 200
+  characters) and how it ended. Nothing else. Lines older than two days and all but the last 400 go
+  on the next write; `wat forget` deletes the file. Only a question from an agent wat can name is
+  written, and a line that can't be written changes nothing about the answer.
 - The facts are names, counts and sizes: commit subjects, file and folder names, volume names. No
   file's contents are read, nothing is fetched, and none of it goes to a model.
 
