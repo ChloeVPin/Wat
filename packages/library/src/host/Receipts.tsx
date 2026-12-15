@@ -16,7 +16,7 @@ import { readSourceTarget, useDataSources, useTriggerAction, type DataSources } 
 import { TOOLS } from "@wat/tools/specs";
 import { redactDeep } from "@wat/tools/redact";
 import { argsKey, ScreenReads, type ReadEntry } from "../components/shared";
-import { draw, HL, INK, InkBox, Sketch } from "../ink/ink";
+import { draw, HL, INK, InkBox, Sketch, FINE, PEN, LOOSE } from "../ink/ink";
 import { sourcesOf, squash, writtenIn } from "./sources";
 import { useWindowKey } from "./keys";
 
@@ -132,7 +132,7 @@ const boxIn = (el: Element, screen: Element): Box => {
   return { x: r.left - s.left, y: r.top - s.top, w: r.width, h: r.height };
 };
 
-const SAY = "text-[13.5px] leading-snug text-pretty";
+const SAY = "text-label leading-snug text-pretty";
 
 /** A part nothing was read for: who wrote it, as far as the program shows. */
 function Written({ origin, ours, machine, onSent }: { origin: Origin; ours: boolean; machine: string; onSent?: () => void }) {
@@ -158,9 +158,9 @@ function Lines({ lines }: { lines: string[] }) {
   if (!lines.length) return null;
   return (
     <div className="flex flex-col gap-0.5">
-      <p className="text-[12.5px] text-muted-foreground">In the screen's program</p>
+      <p className="text-note text-muted-foreground">In the screen's program</p>
       {lines.slice(0, 4).map((l) => (
-        <code key={l} className="font-mono text-[12px] leading-snug [overflow-wrap:anywhere]">
+        <code key={l} className="font-mono text-note leading-snug [overflow-wrap:anywhere]">
           {clip(l, 160)}
         </code>
       ))}
@@ -179,21 +179,21 @@ function Receipt({ id, ds, log, now, refresh, machine }: { id: string; ds: DataS
   const when = read && read.ms !== null ? `Read on ${machine} ${ago(now - read.at - read.ms)}, in ${took(read.ms)}.` : out || q.loading ? `Being read on ${machine} now.` : `Not read yet.`;
   return (
     <div className="flex flex-col gap-1" data-wat-receipt={id}>
-      <code className="font-mono text-[12px] leading-snug [overflow-wrap:anywhere]">
+      <code className="font-mono text-note leading-snug [overflow-wrap:anywhere]">
         {id} = {q.toolName ?? "?"}
         <span className="opacity-70">({oneLine(q.args, 120)})</span>
       </code>
-      {q.toolName && <p className="text-[13px] leading-snug text-muted-foreground text-pretty">{toolWords(q.toolName)}</p>}
-      <p className="text-[13px] leading-snug text-pretty" data-wat-receipt-when="">
+      {q.toolName && <p className="text-label leading-snug text-muted-foreground text-pretty">{toolWords(q.toolName)}</p>}
+      <p className="text-label leading-snug text-pretty" data-wat-receipt-when="">
         {when}
         {refresh ? ` It reads again every ${refresh} s by itself, so this part of the screen changes when your machine does.` : ""}
         {read?.error ? <span className="text-destructive"> It failed: {clip(read.error, 140)}</span> : null}
       </p>
-      {!read?.error && <p className="font-mono text-[11.5px] leading-snug text-muted-foreground [overflow-wrap:anywhere]" data-wat-receipt-back="">came back: {oneLine(q.data)}</p>}
+      {!read?.error && <p className="font-mono text-note leading-snug text-muted-foreground [overflow-wrap:anywhere]" data-wat-receipt-back="">came back: {oneLine(q.data)}</p>}
       <div>
         <button
           type="button"
-          className="rounded-md px-0 py-0.5 text-[13px] underline decoration-current/40 underline-offset-4 hover:decoration-current disabled:opacity-50"
+          className="rounded-md px-0 py-0.5 text-label underline decoration-current/40 underline-offset-4 hover:decoration-current disabled:opacity-50"
           disabled={again}
           data-wat-reread={id}
           onClick={() => {
@@ -218,7 +218,7 @@ function Arrow({ from, to }: { from: [number, number]; to: [number, number] }) {
     const mid: [number, number] = [(x1 + x2) / 2 + (x2 > x1 ? -10 : 10), (y1 + y2) / 2];
     const a = Math.atan2(y2 - mid[1], x2 - mid[0]);
     const head = (d: number): [number, number] => [x2 - 9 * Math.cos(a + d), y2 - 9 * Math.sin(a + d)];
-    const o = { seed: 83, roughness: 0.8, strokeWidth: 1.6, stroke: INK };
+    const o = { seed: 83, roughness: LOOSE, strokeWidth: PEN, stroke: INK };
     return [draw.curve([[x1, y1], mid, [x2, y2]], o), draw.line(...head(0.5), x2, y2, o), draw.line(...head(-0.5), x2, y2, o)];
   }, [from, to]);
   return (
@@ -231,7 +231,7 @@ function Arrow({ from, to }: { from: [number, number]; to: [number, number] }) {
 function Outline({ box, pinned }: { box: Box; pinned: boolean }) {
   const pad = 4;
   const shapes = useMemo(
-    () => [draw.rect(1, 1, box.w + pad * 2 - 2, box.h + pad * 2 - 2, { seed: 81, roughness: 0.9, strokeWidth: pinned ? 1.8 : 1.3, stroke: pinned ? INK : HL })],
+    () => [draw.rect(1, 1, box.w + pad * 2 - 2, box.h + pad * 2 - 2, { seed: 81, roughness: LOOSE, strokeWidth: pinned ? PEN : FINE, stroke: pinned ? INK : HL })],
     [box.w, box.h, pinned],
   );
   return (
@@ -343,10 +343,10 @@ export function Receipts({ on, onOff, origin, refresh, machine = "this machine",
         </div>
         {shownPin && src && (
           <div ref={card} className="absolute z-50" style={{ top: cardTop, left: 4, right: 4 } as CSSProperties} data-wat-knows-ui="" data-wat-knows-card={shownPin.id}>
-            <InkBox radius={10} weight={1.4} className="flex flex-col gap-2.5 bg-[var(--paper)] px-3.5 py-3 shadow-[0_10px_30px_-12px_rgba(0,0,0,0.35)]" role="region" aria-label="Where this came from">
+            <InkBox radius={10} weight={PEN} className="flex flex-col gap-2.5 bg-[var(--paper)] px-3.5 py-3 shadow-[0_10px_30px_-12px_rgba(0,0,0,0.35)]" role="region" aria-label="Where this came from">
               <div className="flex items-start gap-2">
-                <p className="min-w-0 flex-1 text-[14px] font-semibold leading-snug [overflow-wrap:anywhere]">{said ? `“${said}”` : "This part"}</p>
-                <button type="button" className="shrink-0 px-1 text-[13px] text-muted-foreground hover:text-foreground" onClick={() => setPinned(null)} aria-label="Put this receipt away">
+                <p className="min-w-0 flex-1 text-label font-semibold leading-snug [overflow-wrap:anywhere]">{said ? `“${said}”` : "This part"}</p>
+                <button type="button" className="shrink-0 px-1 text-label text-muted-foreground hover:text-foreground" onClick={() => setPinned(null)} aria-label="Put this receipt away">
                   ✕
                 </button>
               </div>
@@ -380,12 +380,12 @@ export function Receipts({ on, onOff, origin, refresh, machine = "this machine",
       {on && (
         <section className="relative z-40 mt-8 flex flex-col gap-3 border-t border-dashed border-current/25 pt-4 animate-[wat-drawer-in_200ms_cubic-bezier(0.2,0.7,0.2,1)_both]" data-wat-knows-list="" aria-label="How wat knows">
           <div className="flex items-baseline gap-2">
-            <p className="flex-1 text-[15px] font-semibold">How wat knows</p>
-            <button type="button" className="text-[13px] underline decoration-current/40 underline-offset-4 hover:decoration-current" onClick={onOff}>
+            <p className="flex-1 text-body font-semibold">How wat knows</p>
+            <button type="button" className="text-label underline decoration-current/40 underline-offset-4 hover:decoration-current" onClick={onOff}>
               Done
             </button>
           </div>
-          <p className="text-[13px] leading-snug text-muted-foreground text-pretty">
+          <p className="text-label leading-snug text-muted-foreground text-pretty">
             {reads.length
               ? `Point at any part of the screen to see where it came from. ${origin === "local" || origin === "fallback" ? "wat" : "The model"} wrote the words and chose what to read. ${reads.length === 1 ? "This read" : `These ${reads.length} reads`} on ${machine} found the rest.`
               : origin === "local"

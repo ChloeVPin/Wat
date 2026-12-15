@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { action, defineComponent, reactive, useIsStreaming, useStateField } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { arr, mutation, num, obj, plural, str } from "../util";
-import { draw, InkBox, InkPlaceholder, seedOf, Sketch, Underline } from "../ink/ink";
+import { draw, InkBox, InkPlaceholder, seedOf, Sketch, Underline, PEN, STEADY } from "../ink/ink";
 import { PencilMark } from "../ink/art";
 import { Lede, Page, ProjectDot, ReadFailed, RunButton, Skeleton, Title, useReadFailure, useSettled } from "./shared";
 
@@ -58,8 +58,8 @@ function Tally({ n, seed }: { n: number; seed: number }) {
       const g = Math.floor(i / 5), k = i % 5, x0 = g * GROUP + 3;
       out.push(
         k < 4
-          ? draw.line(x0 + k * PITCH, 2, x0 + k * PITCH - 1, TALLY_H - 2, { seed: seed + i, roughness: 0.6, strokeWidth: 1.6 })
-          : draw.line(x0 - 3, TALLY_H - 5, x0 + 4 * PITCH - 1, 5, { seed: seed + i, roughness: 0.6, strokeWidth: 1.6 }),
+          ? draw.line(x0 + k * PITCH, 2, x0 + k * PITCH - 1, TALLY_H - 2, { seed: seed + i, roughness: STEADY, strokeWidth: PEN })
+          : draw.line(x0 - 3, TALLY_H - 5, x0 + 4 * PITCH - 1, 5, { seed: seed + i, roughness: STEADY, strokeWidth: PEN }),
       );
     }
     return out;
@@ -69,7 +69,7 @@ function Tally({ n, seed }: { n: number; seed: number }) {
       <svg viewBox={`0 0 ${width} ${TALLY_H}`} width={width} height={TALLY_H} className="overflow-visible" aria-hidden="true">
         <Sketch shapes={shapes} />
       </svg>
-      {n > TALLY_MAX && <span className="text-sm text-muted-foreground tabular-nums">+{n - TALLY_MAX}</span>}
+      {n > TALLY_MAX && <span className="text-label text-muted-foreground tabular-nums">+{n - TALLY_MAX}</span>}
     </span>
   );
 }
@@ -160,7 +160,7 @@ export const Standup = defineComponent({
             )}
           </Title>
           {total > 0 ? (
-            <ul className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[15px]" aria-label="Commits by repo">
+            <ul className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-body" aria-label="Commits by repo">
               {repos.map((r) => (
                 <li key={r.repo || r.name} className="flex min-w-0 items-center gap-2" title={r.commits.map((c) => c.subject).join("\n")}>
                   <ProjectDot name={r.name} />
@@ -182,7 +182,7 @@ export const Standup = defineComponent({
             <InkBox fill="wash" tone="var(--hl-wash)" radius={6} className="group px-4 py-[11px]">
               <textarea
                 id={id}
-                className="wat-note block max-h-[440px] min-h-[110px] w-full resize-none border-0 bg-transparent pr-6 text-[15px] leading-[22px] text-foreground outline-none [field-sizing:content]"
+                className="wat-note block max-h-[440px] min-h-[110px] w-full resize-none border-0 bg-transparent pr-6 text-body leading-[22px] text-foreground outline-none [field-sizing:content]"
                 rows={Math.min(20, Math.max(5, lines))}
                 value={text}
                 onChange={(e) => field.setValue(e.target.value)}

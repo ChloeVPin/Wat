@@ -5,10 +5,10 @@
 // What it shows is decided by the host (Electron: the main process, from read-only facts); this side
 // draws the view it is handed and sends back a choice for that view's id, nothing else.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { cn } from "cn";
+import { cn } from "../cn";
 import type { GuardChoice, GuardView } from "@wat/tools/risk-view";
 import { promptsWithoutAnswer, runsOnAllow } from "@wat/tools/agent-hooks";
-import { INK, InkBox, OK, RED, ReturnKey, Tick } from "../ink/ink";
+import { INK, InkBox, OK, RED, ReturnKey, Tick, MARKER, PEN, FINE } from "../ink/ink";
 import { Duck, type DuckMood, type DuckPose } from "../ink/art";
 import { Lede, Page, Title, Words } from "../components/shared";
 import { RiskItem } from "../components/RiskItem";
@@ -69,7 +69,7 @@ function Big({ children, onClick, primary, danger, hint, ...rest }: { children: 
       type="button"
       fill={primary ? "hatch" : "none"}
       stroke={danger ? RED : INK}
-      weight={primary ? 2 : 1.5}
+      weight={primary ? MARKER : PEN}
       radius={12}
       className={cn("flex min-h-12 w-full flex-col justify-center gap-1 px-4 py-2.5 text-left transition-transform duration-100 active:translate-y-px", danger && "text-pen")}
       onClick={onClick}
@@ -78,9 +78,9 @@ function Big({ children, onClick, primary, danger, hint, ...rest }: { children: 
       {...rest}
     >
       <span className="flex items-baseline justify-between gap-3">
-        <span className="min-w-0 text-[17px] font-semibold text-balance">{children}</span>
+        <span className="min-w-0 text-body font-semibold text-balance">{children}</span>
         {hint && (
-          <span className="shrink-0 text-sm font-normal whitespace-nowrap opacity-60" aria-hidden="true">
+          <span className="shrink-0 text-label font-normal whitespace-nowrap opacity-60" aria-hidden="true">
             {hint}
           </span>
         )}
@@ -111,13 +111,13 @@ export function GuardScreen({ state, onAnswer, onDone }: { state: GuardState; on
   const prompts = promptsWithoutAnswer(who);
   const said = useRef("");
   const command = (
-    <InkBox dashed radius={8} weight={1.2} className="flex flex-col gap-1 px-3 py-2" data-wat-guard-command="">
-      <code className="font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+    <InkBox dashed radius={8} weight={FINE} className="flex flex-col gap-1 px-3 py-2" data-wat-guard-command="">
+      <code className="font-mono text-note leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
         <span className="select-none opacity-50" aria-hidden="true">$ </span>
         <Words>{view.command}</Words>
       </code>
-      <span className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
-        in <span className="font-mono text-[12px]">{view.cwd}</span>
+      <span className="text-label text-muted-foreground [overflow-wrap:anywhere]">
+        in <span className="font-mono text-note">{view.cwd}</span>
       </span>
     </InkBox>
   );
@@ -152,12 +152,12 @@ export function GuardScreen({ state, onAnswer, onDone }: { state: GuardState; on
           <Lede>
             wat told {who} not to run the original, and to run this instead. It comes back here if it is still risky.
           </Lede>
-          <InkBox radius={8} weight={1.4} stroke={OK} className="flex items-start gap-2 px-3 py-2" data-wat-guard-safe-told="">
+          <InkBox radius={8} weight={PEN} stroke={OK} className="flex items-start gap-2 px-3 py-2" data-wat-guard-safe-told="">
             <Tick size={15} className="mt-0.5 shrink-0" />
-            <code className="min-w-0 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"><Words>{view.safe.command}</Words></code>
+            <code className="min-w-0 font-mono text-note leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"><Words>{view.safe.command}</Words></code>
           </InkBox>
-          <p className="text-[13.5px] leading-snug text-muted-foreground">
-            Instead of <span className="font-mono text-[12px] [overflow-wrap:anywhere]"><Words>{view.command}</Words></span>
+          <p className="text-label leading-snug text-muted-foreground">
+            Instead of <span className="font-mono text-note [overflow-wrap:anywhere]"><Words>{view.command}</Words></span>
           </p>
           {done()}
         </>
@@ -207,11 +207,11 @@ export function GuardScreen({ state, onAnswer, onDone }: { state: GuardState; on
                 <Big primary onClick={() => onAnswer("safe")} hint={<ReturnKey />} data-wat-guard-safe="">
                   {safe.label}
                 </Big>
-                <code className="px-1 font-mono text-[12px] leading-snug [overflow-wrap:anywhere]" data-wat-guard-safe-command="">
+                <code className="px-1 font-mono text-note leading-snug [overflow-wrap:anywhere]" data-wat-guard-safe-command="">
                   <span className="select-none opacity-50" aria-hidden="true">$ </span>
                   <Words>{safe.command}</Words>
                 </code>
-                <p className="px-1 pb-1 text-[13.5px] leading-snug text-muted-foreground text-pretty">{safe.why}</p>
+                <p className="px-1 pb-1 text-label leading-snug text-muted-foreground text-pretty">{safe.why}</p>
               </div>
             )}
             <div className="flex gap-2.5">
@@ -224,7 +224,7 @@ export function GuardScreen({ state, onAnswer, onDone }: { state: GuardState; on
             </div>
           </div>
         </div>
-        <p className="text-[13.5px] leading-snug text-muted-foreground text-pretty" data-wat-guard-left="">
+        <p className="text-label leading-snug text-muted-foreground text-pretty" data-wat-guard-left="">
           {safe ? `The safe version and Deny both stop this command; ${who} is told which, and why. ` : `Deny stops this command; ${who} is told why. `}
           No answer in <span className="tabular-nums" aria-hidden="true">{left}</span>
           <span className="sr-only">{view.timeoutSec}</span> s and {who}

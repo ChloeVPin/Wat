@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useIsStreaming, useRendererQuery, useTriggerAction } from "@openuidev/react-lang";
-import { cn } from "cn";
-import { InkBox, InkSkeleton, ReturnKey, Scribble, Tick, INK, OK, RED } from "../ink/ink";
+import { cn } from "../cn";
+import { InkBox, InkSkeleton, ReturnKey, Scribble, Tick, INK, OK, RED, FINE, PEN, MARKER } from "../ink/ink";
 import { Duck } from "../ink/art";
 import { projectHue } from "@wat/tools/format";
 import { asksFirst, isMutation } from "@wat/tools/specs";
@@ -266,7 +266,7 @@ export function ReadFailed({ title, failure }: { title: string; failure: ReadFai
       <header className="flex items-end justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1.5">
           <Title>{title}</Title>
-          <Lede className="font-mono text-xs [overflow-wrap:anywhere]">{failure.error}</Lede>
+          <Lede className="font-mono text-note [overflow-wrap:anywhere]">{failure.error}</Lede>
         </div>
         <svg viewBox="-40 -58 90 62" className="h-14 w-20 shrink-0" aria-hidden="true">
           <Duck mood="worried" seed={33} />
@@ -284,8 +284,8 @@ export function RetryButton({ failure, small }: { failure: ReadFailure; small?: 
       as="button"
       type="button"
       radius={small ? 8 : 12}
-      weight={small ? 1.3 : 1.6}
-      className={cn("flex items-center gap-2 self-start font-semibold transition-transform duration-100 active:translate-y-px", small ? "min-h-8 px-3 py-1 text-sm" : "min-h-12 px-5 text-[17px]")}
+      weight={small ? FINE : PEN}
+      className={cn("flex items-center gap-2 self-start font-semibold transition-transform duration-100 active:translate-y-px", small ? "min-h-8 px-3 py-1 text-label" : "min-h-12 px-5 text-body")}
       onClick={() => !failure.retrying && failure.retry()}
       aria-disabled={failure.retrying || undefined}
       data-wat-act=""
@@ -334,7 +334,7 @@ export function ProjectDot({ name }: { name: string }) {
 export function Project({ name }: { name: string }) {
   if (!name) return null;
   return (
-    <span className="inline-flex items-center gap-1.5 font-medium">
+    <span className="inline-flex items-center gap-1.5 font-normal">
       <ProjectDot name={name} />
       {name}
     </span>
@@ -362,7 +362,7 @@ export function Words({ children }: { children: string }) {
 
 export function Cmd({ children, prompt = true, className }: { children: ReactNode; prompt?: boolean; className?: string }) {
   return (
-    <code className={cn("font-mono text-xs [overflow-wrap:anywhere] text-muted-foreground", className)}>
+    <code className={cn("font-mono text-note [overflow-wrap:anywhere] text-muted-foreground", className)}>
       {prompt && <span className="select-none opacity-60" aria-hidden="true">$ </span>}
       {children}
     </code>
@@ -384,10 +384,10 @@ export function Page({ className, ...props }: React.ComponentProps<"article">) {
   return <Tag className={cn("flex flex-col gap-5", className)} {...props} />;
 }
 export function Title({ className, ...props }: React.ComponentProps<"h1">) {
-  return <h1 className={cn("text-[26px] leading-[1.15] font-bold tracking-tight text-balance", className)} {...props} />;
+  return <h1 className={cn("text-title leading-[1.15] font-bold tracking-tight text-balance", className)} {...props} />;
 }
 export function Lede({ className, ...props }: React.ComponentProps<"p">) {
-  return <p className={cn("text-[15px] leading-snug text-muted-foreground text-pretty", className)} {...props} />;
+  return <p className={cn("text-body leading-snug text-muted-foreground text-pretty", className)} {...props} />;
 }
 
 const reducedMotion = () =>
@@ -881,11 +881,11 @@ export function RunButton(p: RunButtonProps) {
           fill={filled ? "hatch" : "none"}
           tone={danger ? "color-mix(in srgb, var(--pen) 45%, transparent)" : undefined}
           stroke={done ? OK : danger ? RED : INK}
-          weight={kind === "primary" || asking ? 2 : 1.5}
+          weight={kind === "primary" || asking ? MARKER : PEN}
           radius={small ? 8 : 12}
           className={cn(
             "flex flex-wrap content-center items-baseline-last justify-between gap-x-3 text-left font-semibold transition-transform duration-100 active:translate-y-px disabled:opacity-45",
-            small ? "min-h-8 px-3 py-1 text-sm" : "min-h-12 flex-1 px-4 py-2.5 text-[17px]",
+            small ? "min-h-8 px-3 py-1 text-label" : "min-h-12 flex-1 px-4 py-2.5 text-body",
             done && "text-ok",
             danger && !filled && !done && "text-pen",
           )}
@@ -902,39 +902,39 @@ export function RunButton(p: RunButtonProps) {
             {asking && !again && p.confirmNote ? (
               <span className="flex flex-col">
                 {text}
-                <span className="font-mono text-xs leading-5 font-medium">{p.confirmNote}</span>
+                <span className="font-mono text-note leading-5 font-normal">{p.confirmNote}</span>
               </span>
             ) : (
               text
             )}
           </span>
           {showKey && (
-            <span className="shrink-0 text-sm font-normal whitespace-nowrap opacity-60" aria-hidden="true">
+            <span className="shrink-0 text-label font-normal whitespace-nowrap opacity-60" aria-hidden="true">
               {again ? "press again" : <ReturnKey />}
             </span>
           )}
         </InkBox>
         {asking && (
-          <button type="button" className="px-1 text-[15px] underline decoration-ink-soft underline-offset-4" onClick={cancel} aria-keyshortcuts="Escape" data-wat-cancel="">
+          <button type="button" className="px-1 text-body underline decoration-ink-soft underline-offset-4" onClick={cancel} aria-keyshortcuts="Escape" data-wat-cancel="">
             Cancel
-            {keys && !small && <span className="ml-1.5 inline-block font-mono text-xs no-underline opacity-55" aria-hidden="true">esc</span>}
+            {keys && !small && <span className="ml-1.5 inline-block font-mono text-note no-underline opacity-55" aria-hidden="true">esc</span>}
           </button>
         )}
         {/* out of the flow (sr-only), so arming or finishing doesn't move anything */}
         <span role="status" aria-live="polite" className="sr-only">{asking ? `${again ? p.label : question}${!again && p.confirmNote ? ` ${p.confirmNote}` : ""}. Press again to confirm, or Escape to cancel.` : done ? p.doneLabel || (info.copyOnly ? "Copied" : `${p.label}: done`) : ""}</span>
       </div>
-      {asking && !again && p.confirmDetail && <div className="px-1 text-sm text-muted-foreground">{p.confirmDetail}</div>}
+      {asking && !again && p.confirmDetail && <div className="px-1 text-label text-muted-foreground">{p.confirmDetail}</div>}
       {p.under?.(command ?? "")}
       <div role="status" aria-live="polite" className="empty:hidden">
-        {failed && <p className="px-1 text-sm text-pen">{error || "That didn't work."}</p>}
+        {failed && <p className="px-1 text-label text-pen">{error || "That didn't work."}</p>}
         {stuck && (
-          <p className="px-1 text-sm text-muted-foreground">
+          <p className="px-1 text-label text-muted-foreground">
             {rest
               ? `${rest.ran === 1 ? "The first step ran" : `The first ${rest.ran} steps ran`}, so this button does only what's left.`
               : "The steps before it did run, so it won't run again from here."}
           </p>
         )}
-        {done && note && <p className="px-1 text-sm text-muted-foreground">{note}</p>}
+        {done && note && <p className="px-1 text-label text-muted-foreground">{note}</p>}
       </div>
       {stuck && rest && (
         // Only what is left, as its own button, under the same rules: a click runs it, a key arms

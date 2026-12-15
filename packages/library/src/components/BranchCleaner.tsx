@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { action, defineComponent, reactive, useIsStreaming, useStateField } from "@openuidev/react-lang";
 import { z } from "zod/v4";
-import { cn } from "cn";
+import { cn } from "../cn";
 import { arr, bool, mutation, num, obj, plural, str, strs } from "../util";
-import { InkBox, InkCheck, Underline } from "../ink/ink";
+import { InkBox, InkCheck, Underline, FINE } from "../ink/ink";
 import { Check, Lede, onToolEvent, Page, ProjectDot, ReadFailed, Row, RunButton, RunOutcome, Skeleton, Title, useExiting, useReadFailure, useRolling, useSettled, type Outcome } from "./shared";
 import { Glide, later, still } from "./CommitUndo";
 
@@ -67,7 +67,7 @@ function Names({ names }: { names: string[] }) {
       {names.map((n, i) => (
         <Fragment key={n}>
           {i > 0 && (i === names.length - 1 ? " and " : ", ")}
-          <span className="font-mono text-[13px] whitespace-nowrap text-foreground/80">{n}</span>
+          <span className="font-mono text-label whitespace-nowrap text-foreground/80">{n}</span>
         </Fragment>
       ))}
     </>
@@ -240,7 +240,7 @@ export const BranchCleaner = defineComponent({
                   <Skeleton w={`${w}%`} h={9} />
                 </div>
               ))}
-              <InkBox dashed stroke="color-mix(in srgb, var(--ink-soft) 50%, transparent)" weight={1.2} radius={12} className="mt-1 h-12 animate-pulse" />
+              <InkBox dashed stroke="color-mix(in srgb, var(--ink-soft) 50%, transparent)" weight={FINE} radius={12} className="mt-1 h-12 animate-pulse" />
             </div>
             <span className="sr-only">{streaming ? "Building the screen" : "Reading your branches"}</span>
           </Page>
@@ -330,7 +330,7 @@ export const BranchCleaner = defineComponent({
             const remote = !!props.remoteAction && remoteNames.length > 0 && (!d?.remoteDone || d.leaving === "remote");
             return (
               <section key={repo} aria-label={name} className="flex flex-col">
-                <h2 className="flex items-center gap-2 text-lg leading-[22px] font-bold">
+                <h2 className="flex items-center gap-2 text-section leading-[22px] font-bold">
                   <ProjectDot name={name} />
                   <span className="min-w-0 truncate">{name}</span>
                 </h2>
@@ -340,10 +340,10 @@ export const BranchCleaner = defineComponent({
                       const state = b.current ? "current" : b.merged ? "merged" : "not merged";
                       return (
                         <Row key={key} gone={gone} fresh={fresh}>
-                          <label className={cn("flex min-h-[33px] cursor-pointer items-center gap-3 text-[15px]", b.current && "cursor-default text-muted-foreground")}>
+                          <label className={cn("flex min-h-[33px] cursor-pointer items-center gap-3 text-body", b.current && "cursor-default text-muted-foreground")}>
                             <InkCheck checked={on} disabled={b.current} onChange={() => toggle(repo, b.name)} label={`${b.name}, ${state}`} />
-                            <span className={cn("min-w-0 flex-1 truncate font-mono text-[13px]", b.current && "text-muted-foreground")}>{b.name}</span>
-                            <span className={cn("shrink-0 text-sm", !b.current && !b.merged ? "font-semibold text-foreground" : "text-muted-foreground")}>{state}</span>
+                            <span className={cn("min-w-0 flex-1 truncate font-mono text-label", b.current && "text-muted-foreground")}>{b.name}</span>
+                            <span className={cn("shrink-0 text-label", !b.current && !b.merged ? "font-semibold text-foreground" : "text-muted-foreground")}>{state}</span>
                           </label>
                         </Row>
                       );
@@ -384,22 +384,22 @@ export const BranchCleaner = defineComponent({
                   )}
                   {d && d.deleted.length > 0 && (
                     <Fold fresh>
-                      <p role="status" className="flex items-center gap-2 px-1 text-[15px] leading-[22px] font-semibold text-ok">
+                      <p role="status" className="flex items-center gap-2 px-1 text-body leading-[22px] font-semibold text-ok">
                         <Check />
                         {d.remoteDone && !remote
                           ? `Local branches tidy; ${d.remoteDeleted.length ? d.remoteDeleted.length : "none"} deleted on origin`
                           : `${d.deleted.length} deleted`}
                       </p>
                       {d.kept.map((k) => (
-                        <p key={k.name} className="mt-1 px-1 text-sm text-muted-foreground">
-                          Kept <span className="font-mono text-[13px] text-foreground/80">{k.name}</span>: {k.reason}.
+                        <p key={k.name} className="mt-1 px-1 text-label text-muted-foreground">
+                          Kept <span className="font-mono text-label text-foreground/80">{k.name}</span>: {k.reason}.
                         </p>
                       ))}
                       {d.remoteDone &&
                         !remote &&
                         d.remoteKept.map((k) => (
-                          <p key={`origin-${k.name}`} className="mt-1 px-1 text-sm text-muted-foreground">
-                            Kept <span className="font-mono text-[13px] text-foreground/80">{k.name}</span> on origin: {k.reason}.
+                          <p key={`origin-${k.name}`} className="mt-1 px-1 text-label text-muted-foreground">
+                            Kept <span className="font-mono text-label text-foreground/80">{k.name}</span> on origin: {k.reason}.
                           </p>
                         ))}
                     </Fold>

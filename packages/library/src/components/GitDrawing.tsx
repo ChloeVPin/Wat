@@ -16,8 +16,8 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isNew, layout, reachable, rowsFor, type Fate, type Graph, type GraphCommit, type GraphRef, type GraphWork, type Preview } from "@wat/tools/gitgraph";
 import { timeAgo } from "@wat/tools/format";
-import { cn } from "cn";
-import { draw, INK, RED, seedOf, Sketch, SOFT, Strike, type Drawable } from "../ink/ink";
+import { cn } from "../cn";
+import { draw, INK, RED, seedOf, Sketch, SOFT, Strike, type Drawable, FINE, PEN, MARKER, STEADY, LOOSE } from "../ink/ink";
 import { arr, bool, num, obj, str } from "../util";
 import { still } from "./CommitUndo";
 import type { GitAsk, GitPreviewSink } from "./gitPreview";
@@ -212,11 +212,11 @@ const Dot = memo(function Dot({ c, tone, head, appear }: { c: GraphCommit; tone:
     const seed = seedOf(`dot|${c.subject}|${c.sha.slice(0, 7)}`);
     const out: Drawable[] = [
       draw.circle(0, 0, DOT, {
-        seed, roughness: 0.6, stroke: STROKE[tone], strokeWidth: tone === "new" ? 1.3 : 1.7,
+        seed, roughness: STEADY, stroke: STROKE[tone], strokeWidth: tone === "new" ? FINE : PEN,
         fill: c.onRemote && tone !== "new" ? STROKE[tone] : "var(--paper)", fillStyle: "solid", strokeLineDash: tone === "new" ? [3, 3] : undefined,
       }),
     ];
-    if (head) out.push(draw.circle(0, 0, DOT + 9, { seed: seed + 1, roughness: 0.8, stroke: tone === "new" ? SOFT : INK, strokeWidth: 1.2, strokeLineDash: tone === "new" ? [3, 3] : undefined }));
+    if (head) out.push(draw.circle(0, 0, DOT + 9, { seed: seed + 1, roughness: LOOSE, stroke: tone === "new" ? SOFT : INK, strokeWidth: FINE, strokeLineDash: tone === "new" ? [3, 3] : undefined }));
     return out;
   }, [c.subject, c.sha, c.onRemote, tone, head]);
   return <Sketch shapes={shapes} animate={appear !== null} delay={appear ?? 0} stagger={90} duration={240} />;
@@ -228,7 +228,7 @@ function Lines({ lines, animate, delay }: { lines: Line[]; animate: boolean; del
       lines.map((l) => {
         const d = l.pts.length === 2 ? `M${l.pts[0]![0]} ${l.pts[0]![1]}L${l.pts[1]![0]} ${l.pts[1]![1]}` : smooth(l.pts);
         return draw.path(d, {
-          seed: seedOf(l.key), roughness: 0.55, bowing: 0.6, stroke: STROKE[l.tone], strokeWidth: l.tone === "head" ? 1.7 : 1.4, disableMultiStroke: true,
+          seed: seedOf(l.key), roughness: STEADY, bowing: 0.6, stroke: STROKE[l.tone], strokeWidth: l.tone === "head" ? MARKER : PEN, disableMultiStroke: true,
           strokeLineDash: l.tone === "new" ? [4, 4] : l.tone === "dropped" ? [6, 4] : l.off ? [2, 5] : undefined,
         });
       }),
@@ -262,7 +262,7 @@ function TagChip({ t, moving }: { t: Tag; moving: boolean }) {
     : "border-ink/70 text-foreground/85";
   return (
     <span
-      className={cn("absolute top-0 right-0 block truncate rounded-[5px] border-[1.3px] px-1.5 font-mono text-[11.5px] leading-[19px] whitespace-nowrap", look, t.moved && "outline-2 outline-offset-1 outline-[var(--hl)]")}
+      className={cn("absolute top-0 right-0 block truncate rounded-[5px] border-[1.3px] px-1.5 font-mono text-note leading-[19px] whitespace-nowrap", look, t.moved && "outline-2 outline-offset-1 outline-[var(--hl)]")}
       style={{ maxWidth: tagW(ref.name), transform: `translate(${-t.slot}px, ${t.row * ROW + (ROW - 21) / 2 - 7}px)`, transition: moving ? `transform ${GLIDE_MS}ms cubic-bezier(0.3, 0.7, 0.3, 1)` : undefined }}
       data-graph-ref={`${ref.kind}:${ref.name}`}
     >
@@ -343,7 +343,7 @@ export function GitDrawing({ graph, preview, label, className, focus = false }: 
         )}
       </svg>
       {scene.work && (
-        <div className="absolute inset-x-0 top-0 flex items-center gap-2 text-[13.5px]" style={{ height: ROW, paddingLeft: PAD - 2 }} data-graph-work="">
+        <div className="absolute inset-x-0 top-0 flex items-center gap-2 text-label" style={{ height: ROW, paddingLeft: PAD - 2 }} data-graph-work="">
           <span className={cn("rounded-md border-[1.3px] border-dashed px-2 leading-6", scene.work.lost ? "border-pen text-pen" : "border-ink-soft text-muted-foreground")}>
             {scene.work.lost ? <Strike>{scene.work.text}</Strike> : scene.work.text}
             {scene.work.from.length > 0 && <span className="text-foreground"> + {scene.work.from.length === 1 ? `the changes in “${cut(scene.work.from[0]!, 26)}”` : `the changes in ${scene.work.from.length} commits`}</span>}
@@ -376,7 +376,7 @@ export function GitDrawing({ graph, preview, label, className, focus = false }: 
         ))}
       </div>
       {scene.more && (
-        <p className="absolute bottom-0 text-xs text-muted-foreground" style={{ left: textX }} aria-hidden="true">
+        <p className="absolute bottom-0 text-note text-muted-foreground" style={{ left: textX }} aria-hidden="true">
           older commits
         </p>
       )}
@@ -395,10 +395,10 @@ function RowText({ r, room, names }: { r: Row; room: number; names: string[] }) 
   const says = tone === "dropped" ? "would be lost" : tone === "replaced" ? "would be replaced" : tone === "new" ? "would be made" : c.onRemote ? "on origin" : "only on this machine";
   return (
     <>
-      <span className={cn("truncate text-[14.5px] leading-5 font-semibold", tone === "other" || tone === "replaced" ? "text-muted-foreground" : tone === "dropped" ? "text-pen" : tone === "new" ? "text-foreground/75 italic" : "text-foreground")} style={{ marginRight: room }}>
+      <span className={cn("truncate text-label leading-5 font-semibold", tone === "other" || tone === "replaced" ? "text-muted-foreground" : tone === "dropped" ? "text-pen" : tone === "new" ? "text-foreground/75 italic" : "text-foreground")} style={{ marginRight: room }}>
         {subject}
       </span>
-      <span className="truncate font-mono text-[11.5px] leading-4 text-muted-foreground" style={{ marginRight: room }}>
+      <span className="truncate font-mono text-note leading-4 text-muted-foreground" style={{ marginRight: room }}>
         {meta}
         <span className="sr-only">, {says}{r.head ? ", where you are" : ""}{names.length ? `, ${names.join(", ")}` : ""}</span>
       </span>

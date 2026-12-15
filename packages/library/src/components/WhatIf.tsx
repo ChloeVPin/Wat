@@ -12,7 +12,7 @@ import { gitOpOf } from "@wat/tools/gitgraph";
 import type { GuardItem } from "@wat/tools/risk-view";
 import { tildify } from "@wat/tools/format";
 import { arr, nodes, obj, str } from "../util";
-import { InkBox, OK, SOFT } from "../ink/ink";
+import { InkBox, OK, SOFT, FINE, PEN } from "../ink/ink";
 import { ActionButton } from "./basics";
 import { Lede, Page, ReadFailed, Skeleton, Title, useReadFailure, Words } from "./shared";
 import { CommandPreview } from "./GitGraph";
@@ -88,13 +88,13 @@ export const WhatIf = defineComponent({
       <Page data-tone={read.stakes === "high" ? "bad" : "info"} data-wat-if={read.stakes}>
         <header className="flex flex-col gap-2">
           <Title>{risky ? "Before you run it" : drawn ? "What it would do" : "Nothing risky that wat knows of"}</Title>
-          <InkBox dashed radius={8} weight={1.2} className="flex flex-col gap-1 px-3 py-2" data-wat-if-command="">
-            <code className="font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+          <InkBox dashed radius={8} weight={FINE} className="flex flex-col gap-1 px-3 py-2" data-wat-if-command="">
+            <code className="font-mono text-note leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
               <span className="select-none opacity-50" aria-hidden="true">$ </span>
               <Words>{read.command || command}</Words>
             </code>
-            <span className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
-              in <span className="font-mono text-[12px]">{tildify(read.cwd)}</span>
+            <span className="text-label text-muted-foreground [overflow-wrap:anywhere]">
+              in <span className="font-mono text-note">{tildify(read.cwd)}</span>
             </span>
           </InkBox>
           {/* (what the drawing below already says, as its own caption, isn't said twice) */}
@@ -114,19 +114,19 @@ export const WhatIf = defineComponent({
         ))}
 
         {read.safe && (
-          <InkBox radius={10} weight={1.4} stroke={OK} className="flex flex-col gap-2 px-4 py-3" data-wat-if-safe="">
-            <p className="text-[15px] font-semibold">Safer: {read.safe.label}</p>
-            <p className="text-[14px] leading-snug text-muted-foreground text-pretty">{read.safe.why}</p>
+          <InkBox radius={10} weight={PEN} stroke={OK} className="flex flex-col gap-2 px-4 py-3" data-wat-if-safe="">
+            <p className="text-body font-semibold">Safer: {read.safe.label}</p>
+            <p className="text-label leading-snug text-muted-foreground text-pretty">{read.safe.why}</p>
             {actions.length > 0 ? (
               <div className="flex flex-col gap-3 pt-1">{renderNode(actions.slice(0, 1))}</div>
             ) : (
-              <code className="font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]" style={{ color: SOFT }}>
+              <code className="font-mono text-note leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]" style={{ color: SOFT }}>
                 <Words>{read.safe.command}</Words>
               </code>
             )}
           </InkBox>
         )}
-        <p className="text-[13px] leading-snug text-muted-foreground">Nothing ran. wat read this from your machine and fetched nothing.</p>
+        <p className="text-label leading-snug text-muted-foreground">Nothing ran. wat read this from your machine and fetched nothing.</p>
       </Page>
     );
   },

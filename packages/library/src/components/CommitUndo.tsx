@@ -2,9 +2,9 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { action, defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { timeAgo } from "@wat/tools/format";
-import { cn } from "cn";
+import { cn } from "../cn";
 import { arr, bool, mutation, nodes, obj, oneOf, str } from "../util";
-import { InkBox, PenCircle, RED, SOFT, Strike } from "../ink/ink";
+import { InkBox, PenCircle, RED, SOFT, Strike, PEN, FINE } from "../ink/ink";
 import { Check, Cmd, Lede, onToolEvent, Page, ReadFailed, RunButton, RunOutcome, Skeleton, Title, useReadFailure, useReading, useSettled, type Outcome } from "./shared";
 import { Notice } from "./basics";
 
@@ -229,7 +229,7 @@ function fileFates(ran: Ran[]): string {
 /** A red rubber stamp in the corner of a note. */
 function Stamp({ children }: { children: ReactNode }) {
   return (
-    <InkBox stroke={RED} weight={1.4} radius={4} className="mt-1 shrink-0 rotate-[5deg] px-1.5 text-[12px] leading-[20px] font-bold tracking-[0.08em] text-pen uppercase">
+    <InkBox stroke={RED} weight={PEN} radius={4} className="mt-1 shrink-0 rotate-[5deg] px-1.5 text-note leading-[20px] font-bold tracking-[0.08em] text-pen uppercase">
       {children}
     </InkBox>
   );
@@ -245,7 +245,7 @@ function Sheets({ commits, className, animate = true }: { commits: CommitRow[]; 
           fill="wash"
           tone="var(--paper)"
           stroke={SOFT}
-          weight={1.1}
+          weight={FINE}
           radius={6}
           animate={animate}
           className={cn("absolute inset-0", className)}
@@ -267,7 +267,7 @@ function Note({
   return (
     <InkBox fill="wash" tone="var(--hl-wash)" radius={6} animate={animate} className={cn("px-5 py-4", className)} style={style}>
       <div className="flex items-start justify-between gap-3">
-        <p className="min-w-0 text-xl leading-snug font-bold [overflow-wrap:anywhere]">
+        <p className="min-w-0 text-section leading-snug font-bold [overflow-wrap:anywhere]">
           {struck ? <Strike>{c.subject}</Strike> : c.subject}
           {reworded && (
             // The new message, written in under the struck one.
@@ -278,19 +278,19 @@ function Note({
         </p>
         {pushed && <Stamp>pushed</Stamp>}
       </div>
-      <p className="mt-1 font-mono text-xs text-muted-foreground">
+      <p className="mt-1 font-mono text-note text-muted-foreground">
         {c.short}
         {when && <span> · {when}</span>}
       </p>
       {files && c.files.length > 0 && (
         <ul className="mt-2.5 flex flex-col gap-1" aria-label="Files in this commit">
           {c.files.slice(0, 5).map((f) => (
-            <li key={f.path} className="flex min-h-[22px] items-center gap-3 font-mono text-[13px]">
+            <li key={f.path} className="flex min-h-[22px] items-center gap-3 font-mono text-label">
               {f.secret && secrets ? (
                 <>
                   {/* margin as wide as the ring is drawn outside the word */}
                   <PenCircle className="ml-[7px] font-bold text-foreground">{f.path}</PenCircle>
-                  <span className="ml-1 font-sans text-[15px] font-semibold text-pen">secrets!</span>
+                  <span className="ml-1 font-sans text-body font-semibold text-pen">secrets!</span>
                 </>
               ) : (
                 <span className="truncate text-foreground/70">{f.path}</span>
@@ -298,7 +298,7 @@ function Note({
               <span className="sr-only">, {statusWord(f.status)}</span>
             </li>
           ))}
-          {c.files.length > 5 && <li className="font-sans text-sm text-foreground/60">and {c.files.length - 5} more</li>}
+          {c.files.length > 5 && <li className="font-sans text-label text-foreground/60">and {c.files.length - 5} more</li>}
         </ul>
       )}
     </InkBox>
@@ -309,7 +309,7 @@ function Note({
 function BranchTag({ name }: { name: string }) {
   return (
     <span className="absolute -top-3 left-3.5 z-[3]" aria-hidden="true">
-      <InkBox fill="wash" tone="var(--paper)" stroke={SOFT} weight={1.1} radius={4} className="px-1.5 font-mono text-[11px] leading-[20px] text-muted-foreground">
+      <InkBox fill="wash" tone="var(--paper)" stroke={SOFT} weight={FINE} radius={4} className="px-1.5 font-mono text-note leading-[20px] text-muted-foreground">
         {name}
       </InkBox>
     </span>
@@ -390,12 +390,12 @@ export const CommitUndo = defineComponent({
             <Skeleton w="70%" h={22} />
             <Skeleton w="50%" />
           </header>
-          <InkBox dashed stroke="color-mix(in srgb, var(--ink-soft) 50%, transparent)" weight={1.2} radius={6} className="mx-3 mt-1 mb-3 flex -rotate-1 animate-pulse flex-col gap-3 px-5 py-5" aria-hidden="true">
+          <InkBox dashed stroke="color-mix(in srgb, var(--ink-soft) 50%, transparent)" weight={FINE} radius={6} className="mx-3 mt-1 mb-3 flex -rotate-1 animate-pulse flex-col gap-3 px-5 py-5" aria-hidden="true">
             <Skeleton w="38%" h={16} />
             <Skeleton w="56%" h={8} />
             <Skeleton w="44%" h={8} />
           </InkBox>
-          <InkBox dashed stroke="color-mix(in srgb, var(--ink-soft) 50%, transparent)" weight={1.2} radius={12} className="h-12 animate-pulse" aria-hidden="true" />
+          <InkBox dashed stroke="color-mix(in srgb, var(--ink-soft) 50%, transparent)" weight={FINE} radius={12} className="h-12 animate-pulse" aria-hidden="true" />
           <span className="sr-only">{streaming ? "Building the screen" : "Reading the last commits"}</span>
         </Page>
       );
@@ -423,7 +423,7 @@ export const CommitUndo = defineComponent({
       if (gone && doneEffect === "discard")
         lede = backup ? (
           <>
-            A copy is kept at <Cmd prompt={false} className="text-[13px] text-foreground/80">{backup}</Cmd> if you want it back.
+            A copy is kept at <Cmd prompt={false} className="text-label text-foreground/80">{backup}</Cmd> if you want it back.
           </>
         ) : (
           "A backup ref keeps a copy if you want it back."
@@ -488,7 +488,7 @@ export const CommitUndo = defineComponent({
             )}
             {/* What the panel's undo does here (wat kept what it needs: a backup ref, the index entry, the line it added). */}
             {finished && (gone || doneEffect === "message-only" || doneEffect === "revert") && (
-              <p className={cn("text-[13.5px] leading-snug text-muted-foreground", enter, "[animation-delay:120ms]")} data-wat-undo-hint="">
+              <p className={cn("text-label leading-snug text-muted-foreground", enter, "[animation-delay:120ms]")} data-wat-undo-hint="">
                 {UNDO_KEY} puts it all back as it was.
               </p>
             )}
@@ -510,7 +510,7 @@ export const CommitUndo = defineComponent({
                     <Note c={rest[0]} animate={false} className="rotate-[-0.6deg]" />
                   </div>
                 ) : (
-                  <InkBox dashed stroke={SOFT} radius={6} animate={false} className="flex h-16 items-center px-5 text-[15px] text-muted-foreground">
+                  <InkBox dashed stroke={SOFT} radius={6} animate={false} className="flex h-16 items-center px-5 text-body text-muted-foreground">
                     No commits left on this branch
                   </InkBox>
                 )}
@@ -557,7 +557,7 @@ export const CommitUndo = defineComponent({
             </ul>
           </div>
         ) : streaming ? (
-          <InkBox dashed stroke="color-mix(in srgb, var(--ink-soft) 50%, transparent)" weight={1.2} radius={12} className="h-12 animate-pulse" aria-hidden="true" />
+          <InkBox dashed stroke="color-mix(in srgb, var(--ink-soft) 50%, transparent)" weight={FINE} radius={12} className="h-12 animate-pulse" aria-hidden="true" />
         ) : null}
       </Page>
       </Halted.Provider>

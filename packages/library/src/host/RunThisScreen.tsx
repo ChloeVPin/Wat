@@ -4,8 +4,8 @@
 // command into the terminal, where it shows, and says how it ended. This side names a plan and a
 // step, never a command.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { cn } from "cn";
-import { InkBox, ReturnKey } from "../ink/ink";
+import { cn } from "../cn";
+import { InkBox, ReturnKey, PEN, MARKER } from "../ink/ink";
 import { Duck } from "../ink/art";
 import { Lede, Page, Title, Words } from "../components/shared";
 import { Mark, Trail, type StepState } from "../components/Plan";
@@ -86,7 +86,7 @@ export function useRunThis(bridge: RunThisBridge | undefined) {
   return { state, open, close: () => setState(null), run, set, fix };
 }
 
-const link = "text-[14px] leading-5 text-muted-foreground underline decoration-ink-soft/60 underline-offset-4 hover:text-foreground";
+const link = "text-label leading-5 text-muted-foreground underline decoration-ink-soft/60 underline-offset-4 hover:text-foreground";
 const isOpen = (s: Live) => s === "todo" || s === "failed" || s === "copied" || s === "typed" || s === "running" || s === "stopped";
 const markOf = (s: Live): StepState => (s === "typed" || s === "running" || s === "stopped" ? "todo" : s);
 const sentence = (names: string[]) => (names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
@@ -114,7 +114,7 @@ export function RunThisScreen({ state, onRun, onSet, onFix }: { state: RunThisSt
         </div>
         <Lede>
           {view.stack.length ? `${view.stack.join(", ")}. ` : ""}
-          Read from {sentence(view.read)} in <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{view.where}</span>.
+          Read from {sentence(view.read)} in <span className="font-mono text-label [overflow-wrap:anywhere]">{view.where}</span>.
         </Lede>
       </header>
       <ol className="flex flex-col" aria-label="Steps" data-wat-runthis-steps="">
@@ -135,7 +135,7 @@ export function RunThisScreen({ state, onRun, onSet, onFix }: { state: RunThisSt
               <div className={cn("flex min-w-0 flex-1 flex-col", last ? "pb-0" : isCurrent ? "pb-6" : "pb-4")}>
                 {isCurrent ? (
                   <div className="flex flex-col gap-2.5">
-                    <p className="text-[15px] leading-snug text-muted-foreground text-pretty">
+                    <p className="text-body leading-snug text-muted-foreground text-pretty">
                       <span className="sr-only">
                         Step {i + 1} of {view.steps.length}.{" "}
                       </span>
@@ -146,7 +146,7 @@ export function RunThisScreen({ state, onRun, onSet, onFix }: { state: RunThisSt
                         as="button"
                         type="button"
                         fill={waiting ? "none" : "hatch"}
-                        weight={waiting ? 1.5 : 2}
+                        weight={waiting ? PEN : MARKER}
                         radius={12}
                         dashed={waiting}
                         disabled={waiting}
@@ -157,29 +157,29 @@ export function RunThisScreen({ state, onRun, onSet, onFix }: { state: RunThisSt
                         data-wat-runthis-go=""
                       >
                         <span className="flex items-baseline justify-between gap-3">
-                          <span className="min-w-0 text-[17px] font-semibold text-balance">{s === "typed" ? "Typed into the terminal" : s === "running" ? (step.long ? "Running in the terminal" : "Running…") : primaryLabel}</span>
+                          <span className="min-w-0 text-body font-semibold text-balance">{s === "typed" ? "Typed into the terminal" : s === "running" ? (step.long ? "Running in the terminal" : "Running…") : primaryLabel}</span>
                           {!waiting && (
-                            <span className="shrink-0 text-sm font-normal whitespace-nowrap opacity-60" aria-hidden="true">
+                            <span className="shrink-0 text-label font-normal whitespace-nowrap opacity-60" aria-hidden="true">
                               <ReturnKey />
                             </span>
                           )}
                         </span>
                       </InkBox>
                       {step.command && (
-                        <code className="px-1 font-mono text-[12px] leading-snug [overflow-wrap:anywhere]" data-wat-runthis-command="">
+                        <code className="px-1 font-mono text-note leading-snug [overflow-wrap:anywhere]" data-wat-runthis-command="">
                           <span className="select-none opacity-50" aria-hidden="true">$ </span>
                           <Words>{step.command}</Words>
                         </code>
                       )}
                       {s === "failed" && (
-                        <p className="px-1 text-[14px] leading-snug text-pen" role="alert" data-wat-runthis-failed="">
+                        <p className="px-1 text-label leading-snug text-pen" role="alert" data-wat-runthis-failed="">
                           It failed{exit != null ? ` (exit ${exit})` : ""}. What it printed is in the terminal.
                         </p>
                       )}
-                      {s === "stopped" && <p className="px-1 text-[14px] leading-snug text-muted-foreground">You stopped it (Ctrl+C).</p>}
-                      {s === "running" && step.long && <p className="px-1 text-[14px] leading-snug text-muted-foreground">It keeps running there until you stop it. Its chip is at the bottom of the terminal.</p>}
-                      {s === "copied" && <p className="px-1 text-[14px] leading-snug text-muted-foreground" role="status">Copied. Paste it in your terminal, then come back.</p>}
-                      {busy && <p className="px-1 text-[14px] leading-snug text-pen" role="alert" data-wat-runthis-busy="">{busy}</p>}
+                      {s === "stopped" && <p className="px-1 text-label leading-snug text-muted-foreground">You stopped it (Ctrl+C).</p>}
+                      {s === "running" && step.long && <p className="px-1 text-label leading-snug text-muted-foreground">It keeps running there until you stop it. Its chip is at the bottom of the terminal.</p>}
+                      {s === "copied" && <p className="px-1 text-label leading-snug text-muted-foreground" role="status">Copied. Paste it in your terminal, then come back.</p>}
+                      {busy && <p className="px-1 text-label leading-snug text-pen" role="alert" data-wat-runthis-busy="">{busy}</p>}
                     </div>
                     <p className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1">
                       {s === "failed" && view.canType && (
@@ -200,7 +200,7 @@ export function RunThisScreen({ state, onRun, onSet, onFix }: { state: RunThisSt
                   </div>
                 ) : (
                   <div className="flex min-h-[26px] flex-col justify-center gap-0.5">
-                    <p className={cn("text-[16px] leading-snug font-semibold", (s === "todo" || s === "skipped") && "font-medium text-muted-foreground")}>
+                    <p className={cn("text-body leading-snug font-semibold", (s === "todo" || s === "skipped") && "font-normal text-muted-foreground")}>
                       {s === "skipped" || s === "fine" ? (
                         <button type="button" className="text-left" onClick={() => onSet(step.id, null)} aria-label={`${step.label}, ${s === "fine" ? "already fine" : "skipped"}. Open it again`} data-wat-runthis-reopen="">
                           {step.label}
@@ -208,16 +208,16 @@ export function RunThisScreen({ state, onRun, onSet, onFix }: { state: RunThisSt
                       ) : (
                         step.label
                       )}
-                      {s === "skipped" && <span className="ml-2.5 text-[14px] font-normal">skipped</span>}
+                      {s === "skipped" && <span className="ml-2.5 text-label font-normal">skipped</span>}
                     </p>
-                    {s === "fine" && <p className="text-[14px] leading-snug text-muted-foreground">{step.fine}</p>}
+                    {s === "fine" && <p className="text-label leading-snug text-muted-foreground">{step.fine}</p>}
                     {(s === "done" || s === "marked") && (
-                      <p className="text-[14px] leading-snug text-muted-foreground" data-wat-said="">
+                      <p className="text-label leading-snug text-muted-foreground" data-wat-said="">
                         {s === "marked" ? "Done by you." : step.long ? "Running in the terminal." : "Ran in the terminal, exit 0."}
-                        {step.command && <code className="block pt-0.5 font-mono text-[12px] leading-5 [overflow-wrap:anywhere]">$ <Words>{step.command}</Words></code>}
+                        {step.command && <code className="block pt-0.5 font-mono text-note leading-5 [overflow-wrap:anywhere]">$ <Words>{step.command}</Words></code>}
                       </p>
                     )}
-                    {s === "todo" && step.command && <code className="font-mono text-[12px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">$ <Words>{step.command}</Words></code>}
+                    {s === "todo" && step.command && <code className="font-mono text-note leading-5 text-muted-foreground [overflow-wrap:anywhere]">$ <Words>{step.command}</Words></code>}
                   </div>
                 )}
               </div>
@@ -226,13 +226,13 @@ export function RunThisScreen({ state, onRun, onSet, onFix }: { state: RunThisSt
         })}
       </ol>
       {view.notes.length > 0 && (
-        <ul className="flex flex-col gap-1 border-t border-dashed border-ink-soft/40 pt-3 text-[14px] leading-snug text-muted-foreground" data-wat-runthis-notes="">
+        <ul className="flex flex-col gap-1 border-t border-dashed border-ink-soft/40 pt-3 text-label leading-snug text-muted-foreground" data-wat-runthis-notes="">
           {view.notes.map((note, i) => (
             <li key={i} className="text-pretty">{note}</li>
           ))}
         </ul>
       )}
-      <p className="text-[13.5px] leading-snug text-muted-foreground text-pretty" data-wat-runthis-foot="">
+      <p className="text-label leading-snug text-muted-foreground text-pretty" data-wat-runthis-foot="">
         {view.canType ? "Nothing runs until you click its step; then wat types that one command into the terminal beside this, where you can see it." : "wat's terminal isn't beside this panel, so a click copies the step for you to paste."}{" "}
         Only the files named above were read, env files for their names only, and none of it left this machine.
       </p>

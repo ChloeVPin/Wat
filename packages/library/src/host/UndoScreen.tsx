@@ -5,8 +5,8 @@
 // What undo can do is decided by the host (Electron: the main process, from wat's own log of what it
 // changed); this side only shows a plan and asks for that same plan, by its id, to run.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { cn } from "cn";
-import { INK, InkBox, OK, ReturnKey, Scribble, Tick } from "../ink/ink";
+import { cn } from "../cn";
+import { INK, InkBox, OK, ReturnKey, Scribble, Tick, FINE, MARKER, PEN } from "../ink/ink";
 import { Duck, type DuckMood, type DuckPose } from "../ink/art";
 import { Lede, Page, setMood, Title } from "../components/shared";
 
@@ -139,9 +139,9 @@ function Copy({ text, copy }: { text: string; copy?: (t: string) => Promise<unkn
       as="button"
       type="button"
       radius={7}
-      weight={1.2}
+      weight={FINE}
       stroke={state === "done" ? OK : undefined}
-      className={cn("flex h-7 shrink-0 items-center gap-1 px-2 text-[13px] font-semibold", state === "done" && "text-ok", state === "error" && "text-pen")}
+      className={cn("flex h-7 shrink-0 items-center gap-1 px-2 text-label font-semibold", state === "done" && "text-ok", state === "error" && "text-pen")}
       onClick={() =>
         void copy(text).then(
           (r) => setState((r as { ok?: unknown } | undefined)?.ok === false ? "error" : "done"),
@@ -170,7 +170,7 @@ function Steps({ steps, copy, label }: { steps: UndoStep[]; copy?: (t: string) =
   if (!steps.length) return null;
   return (
     <section className="flex flex-col gap-2" aria-label={label} data-wat-undo-steps="">
-      <h2 className="text-[15px] font-semibold">{label}</h2>
+      <h2 className="text-body font-semibold">{label}</h2>
       <ol className="flex flex-col gap-3">
         {steps.map((s, i) => (
           <li key={i} className="flex gap-2.5">
@@ -178,10 +178,10 @@ function Steps({ steps, copy, label }: { steps: UndoStep[]; copy?: (t: string) =
               {steps.length > 1 ? `${i + 1}.` : "–"}
             </span>
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <p className="text-[15px] leading-snug text-pretty">{s.text}</p>
+              <p className="text-body leading-snug text-pretty">{s.text}</p>
               {s.cmd && (
                 <div className="flex items-center gap-2">
-                  <code className="min-w-0 flex-1 font-mono text-[12px] leading-snug [overflow-wrap:anywhere]" data-wat-undo-cmd="">
+                  <code className="min-w-0 flex-1 font-mono text-note leading-snug [overflow-wrap:anywhere]" data-wat-undo-cmd="">
                     <span className="select-none opacity-50" aria-hidden="true">$ </span>
                     {s.cmd}
                   </code>
@@ -210,7 +210,7 @@ function Items({ items, done, gone }: { items: string[]; done?: boolean; gone?: 
       data-wat-undo-items=""
     >
       {items.map((it, i) => (
-        <li key={i} className={cn("flex items-start gap-2 font-mono text-[13px] leading-snug [overflow-wrap:anywhere]", gone && "text-muted-foreground")}>
+        <li key={i} className={cn("flex items-start gap-2 font-mono text-label leading-snug [overflow-wrap:anywhere]", gone && "text-muted-foreground")}>
           {done ? <Tick size={15} className="mt-px" /> : <span className="mt-[0.55em] h-[1.5px] w-2.5 shrink-0 rounded bg-current opacity-50" aria-hidden="true" />}
           <span className="min-w-0">{it}</span>
         </li>
@@ -238,9 +238,9 @@ function Big({ children, onClick, primary, busy, done, hint, ...rest }: { childr
       type="button"
       fill={primary && !done ? "hatch" : "none"}
       stroke={done ? OK : INK}
-      weight={primary ? 2 : 1.5}
+      weight={primary ? MARKER : PEN}
       radius={12}
-      className={cn("flex min-h-12 flex-1 flex-wrap content-center items-baseline-last justify-between gap-x-3 px-4 py-2.5 text-left text-[17px] font-semibold transition-transform duration-100 active:translate-y-px", done && "text-ok")}
+      className={cn("flex min-h-12 flex-1 flex-wrap content-center items-baseline-last justify-between gap-x-3 px-4 py-2.5 text-left text-body font-semibold transition-transform duration-100 active:translate-y-px", done && "text-ok")}
       onClick={onClick}
       aria-disabled={busy || undefined}
       data-wat-primary={primary && !busy ? "" : undefined}
@@ -252,7 +252,7 @@ function Big({ children, onClick, primary, busy, done, hint, ...rest }: { childr
         {children}
       </span>
       {hint && (
-        <span className="shrink-0 text-sm font-normal whitespace-nowrap opacity-60" aria-hidden="true">
+        <span className="shrink-0 text-label font-normal whitespace-nowrap opacity-60" aria-hidden="true">
           {hint}
         </span>
       )}
@@ -285,7 +285,7 @@ export function UndoScreen({ view, onRun, onPass, onClose, copy, mod }: { view: 
       <>
         <Head title="Undo couldn't look" mood="worried" pose="stand" seed={42} />
         <Lede className="text-pen">{view.message}</Lede>
-        <p className="text-[15px] leading-snug text-muted-foreground">Nothing was changed.</p>
+        <p className="text-body leading-snug text-muted-foreground">Nothing was changed.</p>
         <div className="flex">{back(true)}</div>
       </>
     );
@@ -297,10 +297,10 @@ export function UndoScreen({ view, onRun, onPass, onClose, copy, mod }: { view: 
         <Head title={d.title} mood={d.ok ? "happy" : "worried"} pose={d.ok ? "stand" : "point"} seed={43} />
         <Items items={d.items} done={d.ok} />
         {!d.ok && <Lede className="text-pen" data-wat-undo-why="">{d.message}</Lede>}
-        {d.note && <p className="text-[15px] leading-snug text-muted-foreground text-pretty">{d.note}</p>}
+        {d.note && <p className="text-body leading-snug text-muted-foreground text-pretty">{d.note}</p>}
         <Steps steps={d.steps ?? []} copy={copy} label={d.ok ? "The rest, by hand" : "To do it by hand"} />
         <div className="flex">{back(true)}</div>
-        <p className="text-[13.5px] leading-snug text-muted-foreground">
+        <p className="text-label leading-snug text-muted-foreground">
           {mod}Z again looks at the change before it.
         </p>
       </>
@@ -332,7 +332,7 @@ export function UndoScreen({ view, onRun, onPass, onClose, copy, mod }: { view: 
             <Big onClick={onPass} data-wat-undo-pass="">
               Leave it, look at the change before
             </Big>
-            <p className="px-1 text-[13.5px] leading-snug text-muted-foreground">This one stays as it is, and undo won't offer it again.</p>
+            <p className="px-1 text-label leading-snug text-muted-foreground">This one stays as it is, and undo won't offer it again.</p>
           </div>
         </>
       );
@@ -345,24 +345,24 @@ export function UndoScreen({ view, onRun, onPass, onClose, copy, mod }: { view: 
           <Items items={plan.items} />
           {plan.blocked?.length ? (
             <section className="flex flex-col gap-1.5" aria-label="Staying as it is" data-wat-undo-blocked="">
-              <h2 className="text-[15px] font-semibold text-pen">Staying as it is</h2>
+              <h2 className="text-body font-semibold text-pen">Staying as it is</h2>
               <ul className="flex flex-col gap-1">
                 {plan.blocked.map((b, i) => (
-                  <li key={i} className="text-[14px] leading-snug text-pretty text-muted-foreground [overflow-wrap:anywhere]">
+                  <li key={i} className="text-label leading-snug text-pretty text-muted-foreground [overflow-wrap:anywhere]">
                     {b}
                   </li>
                 ))}
               </ul>
             </section>
           ) : null}
-          {plan.note && <p className="text-[15px] leading-snug text-muted-foreground text-pretty">{plan.note}</p>}
+          {plan.note && <p className="text-body leading-snug text-muted-foreground text-pretty">{plan.note}</p>}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-3">
               <Big primary busy={running} onClick={onRun} hint={running ? undefined : <>{mod}Z or <ReturnKey /></>} data-wat-undo-run="">
                 {running ? "Putting it back…" : (plan.button ?? "Undo it")}
               </Big>
               {!running && (
-                <button type="button" className="px-1 text-[15px] underline decoration-ink-soft underline-offset-4" onClick={onClose} aria-keyshortcuts="Escape" data-wat-cancel="">
+                <button type="button" className="px-1 text-body underline decoration-ink-soft underline-offset-4" onClick={onClose} aria-keyshortcuts="Escape" data-wat-cancel="">
                   Cancel
                 </button>
               )}

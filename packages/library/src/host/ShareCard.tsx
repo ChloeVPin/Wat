@@ -216,7 +216,7 @@ export function ShareCardScreen({ state, onSave, onDone }: { state: ShareState; 
         <Lede>
           {done ? (
             <>
-              <span className="font-mono text-[13px] [overflow-wrap:anywhere]" data-wat-share-path="">{saved.path}</span>
+              <span className="font-mono text-label [overflow-wrap:anywhere]" data-wat-share-path="">{saved.path}</span>
               {saved.copied ? ". Paste it anywhere." : ". The clipboard wouldn't take it; the file is there."}
             </>
           ) : (
@@ -232,7 +232,7 @@ export function ShareCardScreen({ state, onSave, onDone }: { state: ShareState; 
         )}
       </InkBox>
       {saved && !saved.ok && (
-        <p className="text-[14px] leading-snug text-pen" role="alert" data-wat-share-error="">
+        <p className="text-label leading-snug text-pen" role="alert" data-wat-share-error="">
           {saved.reason || "wat couldn't save the card."}
         </p>
       )}
@@ -252,17 +252,17 @@ export function ShareCardScreen({ state, onSave, onDone }: { state: ShareState; 
           data-wat-share-done={done ? "" : undefined}
         >
           <span className="flex items-baseline justify-between gap-3">
-            <span className="flex min-w-0 items-center gap-2 text-[17px] font-semibold text-balance">
+            <span className="flex min-w-0 items-center gap-2 text-body font-semibold text-balance">
               {done && <Tick size={16} />}
               {done ? "Back to the screen" : saving ? "Saving…" : "Save the PNG and copy it"}
             </span>
-            <span className="shrink-0 text-sm font-normal whitespace-nowrap opacity-60" aria-hidden="true">
+            <span className="shrink-0 text-label font-normal whitespace-nowrap opacity-60" aria-hidden="true">
               <ReturnKey />
             </span>
           </span>
         </InkBox>
         {!done && (
-          <p className="px-1 text-[13.5px] leading-snug text-muted-foreground text-pretty" data-wat-share-where="">
+          <p className="px-1 text-label leading-snug text-muted-foreground text-pretty" data-wat-share-where="">
             {state.where ? `${state.where}. ` : ""}Nothing is uploaded: the file and the clipboard are both on this machine, and where it goes from there is yours to decide.
           </p>
         )}

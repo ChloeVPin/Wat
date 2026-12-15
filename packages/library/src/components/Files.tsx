@@ -2,11 +2,11 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { action, defineComponent, reactive, useIsStreaming, useStateField, useTriggerAction } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { formatBytes, tildify, trashPutBackHowTo } from "@wat/tools/format";
-import { cn } from "cn";
+import { cn } from "../cn";
 import { arr, bool, mutation, num, obj, plural, str } from "../util";
 import { Lede, Page, ReadFailed, Row, RunButton, Skeleton, Title, useReadFailure, useSettled } from "./shared";
 import { TrashCan } from "../ink/art";
-import { InkBox, Tick, Underline } from "../ink/ink";
+import { InkBox, Tick, Underline, MARKER } from "../ink/ink";
 
 type TrashItem = { name: string; kind: string; bytes: number; trashedAt: string; originalPath: string; volume: string; path: string };
 type FolderMatch = { path: string; name: string; modifiedAt: string; bytes: number; inCodeRoot: boolean };
@@ -78,9 +78,9 @@ function FullDiskAccessButton({ open }: { open: OpenFullDiskAccess }) {
         as="button"
         type="button"
         radius={12}
-        weight={2}
+        weight={MARKER}
         fill="hatch"
-        className="flex min-h-12 items-center justify-between gap-2 px-4 py-2.5 text-left text-[17px] font-semibold transition-transform duration-100 active:translate-y-px disabled:opacity-60"
+        className="flex min-h-12 items-center justify-between gap-2 px-4 py-2.5 text-left text-body font-semibold transition-transform duration-100 active:translate-y-px disabled:opacity-60"
         onClick={() => void press()}
         disabled={state.phase === "opening"}
         data-wat-act=""
@@ -88,7 +88,7 @@ function FullDiskAccessButton({ open }: { open: OpenFullDiskAccess }) {
       >
         {state.phase === "open" ? "Open it again" : "Open Full Disk Access settings"}
       </InkBox>
-      <p className="text-sm text-pretty text-muted-foreground" role="status" aria-live="polite">
+      <p className="text-label text-pretty text-muted-foreground" role="status" aria-live="polite">
         {state.phase === "open"
           ? "Turn wat on in the list. A yellow note beside Settings shows where; wat reads the Trash again by itself once macOS lets it."
           : state.phase === "failed"
@@ -160,7 +160,7 @@ export const TrashPanel = defineComponent({
           </div>
           <TrashCan open={false} full={count > 0} className="h-12 w-11 shrink-0" />
         </header>
-        {message && <p className="rounded-lg border border-dashed border-ink-soft/50 px-3 py-2 text-sm text-muted-foreground">{message}</p>}
+        {message && <p className="rounded-lg border border-dashed border-ink-soft/50 px-3 py-2 text-label text-muted-foreground">{message}</p>}
         {unreadable && fullDiskAccess && NEEDS_FULL_DISK_ACCESS.test(message) && <FullDiskAccessButton open={fullDiskAccess} />}
         {!settled && !items.length ? <LoadingLines /> : items.length > 0 && (
           <ul aria-label="Trash items" className="flex flex-col">
@@ -172,15 +172,15 @@ export const TrashPanel = defineComponent({
                     type="button"
                     aria-pressed={on}
                     onClick={() => select(i)}
-                    className={cn("flex min-h-10 w-full flex-col rounded-lg px-2 py-1.5 text-left text-[15px] transition-colors", on ? "bg-[var(--hl-wash)]" : "hover:bg-ink-soft/10")}
+                    className={cn("flex min-h-10 w-full flex-col rounded-lg px-2 py-1.5 text-left text-body transition-colors", on ? "bg-[var(--hl-wash)]" : "hover:bg-ink-soft/10")}
                   >
                     <span className="flex min-w-0 items-center gap-3">
                       <span className={cn("size-2 shrink-0 rounded-full", i.kind === "folder" ? "bg-foreground/70" : "bg-ink-soft")} aria-hidden="true" />
                       <span className="min-w-0 flex-1 truncate font-semibold">{i.name}</span>
-                      <span className="shrink-0 text-sm text-muted-foreground">{dateWords(i.trashedAt)}</span>
+                      <span className="shrink-0 text-label text-muted-foreground">{dateWords(i.trashedAt)}</span>
                       <span className="min-w-16 shrink-0 text-right font-bold tabular-nums">{formatBytes(i.bytes)}</span>
                     </span>
-                    {i.originalPath && <span className="block truncate pl-5 font-mono text-[11px] text-muted-foreground">from {tildify(i.originalPath)}</span>}
+                    {i.originalPath && <span className="block truncate pl-5 font-mono text-note text-muted-foreground">from {tildify(i.originalPath)}</span>}
                   </button>
                 </Row>
               );
@@ -210,14 +210,14 @@ export const TrashPanel = defineComponent({
                 result={putBack}
                 disabled={!canPutBack}
                 confirm={canPutBack ? `Put ${pickedName} back where it was?` : undefined}
-                confirmDetail={canPutBack && picked ? <p className="font-mono text-xs [overflow-wrap:anywhere] text-foreground">{tildify(picked.originalPath)}</p> : undefined}
+                confirmDetail={canPutBack && picked ? <p className="font-mono text-note [overflow-wrap:anywhere] text-foreground">{tildify(picked.originalPath)}</p> : undefined}
                 doneLabel="Put back"
               />
             )}
-            {picked && !picked.originalPath && <span className="text-sm text-muted-foreground">{trashPutBackHowTo(false, fileManagerFor(picked.path) === "Finder")}</span>}
+            {picked && !picked.originalPath && <span className="text-label text-muted-foreground">{trashPutBackHowTo(false, fileManagerFor(picked.path) === "Finder")}</span>}
           </div>
         )}
-        {putBack.status === "success" && <p className="flex items-center gap-2 text-sm text-ok"><Tick size={15} /> {str(putBack.data.message, "Put back where it was.")}</p>}
+        {putBack.status === "success" && <p className="flex items-center gap-2 text-label text-ok"><Tick size={15} /> {str(putBack.data.message, "Put back where it was.")}</p>}
       </Page>
     );
   },
@@ -262,13 +262,13 @@ export const FolderFindPanel = defineComponent({
               const on = pickedPath === m.path;
               return (
                 <Row key={m.path}>
-                  <button type="button" aria-pressed={on} onClick={() => field.setValue(m.path)} className={cn("flex min-h-10 w-full flex-col rounded-lg px-2 py-1.5 text-left text-[15px]", on ? "bg-[var(--hl-wash)]" : "hover:bg-ink-soft/10")}>
+                  <button type="button" aria-pressed={on} onClick={() => field.setValue(m.path)} className={cn("flex min-h-10 w-full flex-col rounded-lg px-2 py-1.5 text-left text-body", on ? "bg-[var(--hl-wash)]" : "hover:bg-ink-soft/10")}>
                     <span className="flex min-w-0 items-center gap-3">
-                      <span className="min-w-0 flex-1 truncate font-semibold">{m.name}{m.inCodeRoot && <span className="ml-2 text-xs font-normal text-muted-foreground">in your code folders</span>}</span>
-                      <span className="shrink-0 text-sm text-muted-foreground">{dateWords(m.modifiedAt)}</span>
+                      <span className="min-w-0 flex-1 truncate font-semibold">{m.name}{m.inCodeRoot && <span className="ml-2 text-note font-normal text-muted-foreground">in your code folders</span>}</span>
+                      <span className="shrink-0 text-label text-muted-foreground">{dateWords(m.modifiedAt)}</span>
                       {m.bytes > 0 && <span className="min-w-16 shrink-0 text-right font-bold tabular-nums">{formatBytes(m.bytes)}</span>}
                     </span>
-                    <span className="block truncate font-mono text-[11px] text-muted-foreground">{tildify(m.path)}</span>
+                    <span className="block truncate font-mono text-note text-muted-foreground">{tildify(m.path)}</span>
                   </button>
                 </Row>
               );
@@ -324,8 +324,8 @@ export const FolderSizePanel = defineComponent({
       <Page data-tone="info">
         <header className="flex flex-col gap-1.5">
           <p className="flex flex-wrap items-baseline gap-x-2.5" aria-hidden="true">
-            <Underline className="text-6xl leading-none font-extrabold tracking-tight tabular-nums">{measured ? shown : "…"}</Underline>
-            <span className="text-2xl font-bold">{measured ? unit : ""}</span>
+            <Underline className="text-6xl leading-none font-bold tracking-tight tabular-nums">{measured ? shown : "…"}</Underline>
+            <span className="text-section font-bold">{measured ? unit : ""}</span>
           </p>
           <h1 className="sr-only">{measured ? `${formatBytes(bytes)} in ${shownPath}` : `Measuring ${shownPath || "that folder"}`}</h1>
           <Lede>
@@ -337,8 +337,8 @@ export const FolderSizePanel = defineComponent({
           <div className="flex flex-col gap-2" role="list" aria-label="Biggest things inside">
             {children.map((c) => (
               <div role="listitem" key={c.name} className="flex flex-col gap-1">
-                <div className="flex items-baseline gap-3 text-[15px]">
-                  <span className="min-w-0 flex-1 truncate font-semibold">{c.name}<span className="ml-2 text-xs font-normal text-muted-foreground">{c.kind}</span></span>
+                <div className="flex items-baseline gap-3 text-body">
+                  <span className="min-w-0 flex-1 truncate font-semibold">{c.name}<span className="ml-2 text-note font-normal text-muted-foreground">{c.kind}</span></span>
                   <span className="shrink-0 font-bold tabular-nums">{formatBytes(c.bytes)}</span>
                 </div>
                 <div className="h-3 overflow-hidden rounded-sm bg-ink-soft/15" aria-hidden="true">
@@ -352,7 +352,7 @@ export const FolderSizePanel = defineComponent({
         {children.some((c) => c.reclaimable) && (
           <button
             type="button"
-            className="self-start text-left text-sm font-semibold text-pen underline decoration-dotted underline-offset-4 transition-colors hover:text-foreground"
+            className="self-start text-left text-label font-semibold text-pen underline decoration-dotted underline-offset-4 transition-colors hover:text-foreground"
             onClick={() => trigger("what's eating my disk")}
             data-wat-act=""
           >

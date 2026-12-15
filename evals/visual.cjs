@@ -231,6 +231,7 @@ const ACTS = {
   "guide-afterfix": async (page) => {
     await pressRun(page, "Pull and replay your 2 commits", true);
     await page.waitForSelector("main [data-current] [data-wat-afterfix]", { timeout: 8000 });
+    await sameBackupName(page);
   },
   // Your turn (scenarios.ts TURN_STATES): the offer under a fix that worked, the pledge, the card
   // waiting, written in, and what it says about a line the gallery types into the demo terminal.

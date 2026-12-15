@@ -16,10 +16,10 @@
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { action, defineComponent, useIsStreaming, useTriggerAction } from "@openuidev/react-lang";
 import { z } from "zod/v4";
-import { cn } from "cn";
+import { cn } from "../cn";
 import { guideAsk, guideNoteFor } from "@wat/tools/guide";
 import { arr, bool, nodes, obj, str } from "../util";
-import { draw, InkPlaceholder, Sketch, Strike, INK, OK, RED, SOFT, roundRect } from "../ink/ink";
+import { draw, InkPlaceholder, Sketch, Strike, INK, OK, RED, SOFT, roundRect, MARKER, PEN, FINE, LOOSE, STEADY } from "../ink/ink";
 import { ActionTools, Check, Cmd, Lede, onToolEvent, Page, RunOutcome, ScreenKey, Skeleton, stepTools, Title, type Outcome } from "./shared";
 import { LookUp } from "./shared";
 import { ActionButtonView, killedPid } from "./basics";
@@ -42,10 +42,10 @@ const kept = new Map<string, Kept>();
 export function Mark({ state, current, n }: { state: StepState; current: boolean; n: number }) {
   const shapes = useMemo(() => {
     const soft = state === "todo" && !current;
-    const out = [draw.path(roundRect(2, 2, 18, 18, 4), { seed: 60 + n, roughness: 0.8, stroke: state === "failed" ? RED : soft || state === "skipped" ? SOFT : INK, strokeWidth: current ? 2 : 1.5, strokeLineDash: state === "skipped" ? [3, 3] : undefined })];
-    if (ticked(state)) out.push(draw.linear([[5, 11], [9.5, 15.5], [19, 2.5]], { seed: 80 + n, roughness: 0.6, stroke: OK, strokeWidth: 2.4 }));
-    if (state === "failed") out.push(draw.line(6, 6, 16, 16, { seed: 90 + n, roughness: 0.6, stroke: RED, strokeWidth: 2.2 }), draw.line(16, 6, 6, 16, { seed: 91 + n, roughness: 0.6, stroke: RED, strokeWidth: 2.2 }));
-    if (state === "skipped") out.push(draw.line(6, 11, 16, 11, { seed: 92 + n, roughness: 0.6, stroke: SOFT, strokeWidth: 1.8 }));
+    const out = [draw.path(roundRect(2, 2, 18, 18, 4), { seed: 60 + n, roughness: LOOSE, stroke: state === "failed" ? RED : soft || state === "skipped" ? SOFT : INK, strokeWidth: current ? MARKER : PEN, strokeLineDash: state === "skipped" ? [3, 3] : undefined })];
+    if (ticked(state)) out.push(draw.linear([[5, 11], [9.5, 15.5], [19, 2.5]], { seed: 80 + n, roughness: STEADY, stroke: OK, strokeWidth: MARKER }));
+    if (state === "failed") out.push(draw.line(6, 6, 16, 16, { seed: 90 + n, roughness: STEADY, stroke: RED, strokeWidth: MARKER }), draw.line(16, 6, 6, 16, { seed: 91 + n, roughness: STEADY, stroke: RED, strokeWidth: MARKER }));
+    if (state === "skipped") out.push(draw.line(6, 11, 16, 11, { seed: 92 + n, roughness: STEADY, stroke: SOFT, strokeWidth: PEN }));
     return out;
   }, [state, current, n]);
   return (
@@ -57,7 +57,7 @@ export function Mark({ state, current, n }: { state: StepState; current: boolean
 
 /** The pencil line from one step's box down to the next: solid above the open step, dashed below. */
 export function Trail({ dashed, n }: { dashed: boolean; n: number }) {
-  const shapes = useMemo(() => [draw.line(3, 2, 3, 98, { seed: 40 + n, roughness: 0.5, bowing: 0.6, stroke: SOFT, strokeWidth: 1.2, strokeLineDash: dashed ? [4, 5] : undefined, disableMultiStroke: true })], [dashed, n]);
+  const shapes = useMemo(() => [draw.line(3, 2, 3, 98, { seed: 40 + n, roughness: STEADY, bowing: 0.6, stroke: SOFT, strokeWidth: FINE, strokeLineDash: dashed ? [4, 5] : undefined, disableMultiStroke: true })], [dashed, n]);
   return (
     <div className="relative mt-1 min-h-3 w-1.5 flex-1" aria-hidden="true">
       <svg viewBox="0 0 6 100" preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible [&_path]:[vector-effect:non-scaling-stroke]">
@@ -67,7 +67,7 @@ export function Trail({ dashed, n }: { dashed: boolean; n: number }) {
   );
 }
 
-const link = "text-[14px] leading-5 text-muted-foreground underline decoration-ink-soft/60 underline-offset-4 hover:text-foreground";
+const link = "text-label leading-5 text-muted-foreground underline decoration-ink-soft/60 underline-offset-4 hover:text-foreground";
 
 export const PlanStep = defineComponent({
   name: "PlanStep",
@@ -230,7 +230,7 @@ export const Plan = defineComponent({
                 <div className={cn("flex min-w-0 flex-1 flex-col", last ? "pb-0" : isCurrent ? "pb-6" : "pb-4")}>
                   {isCurrent ? (
                     <div className="flex flex-col gap-2.5">
-                      <p className="text-[15px] leading-snug text-muted-foreground">
+                      <p className="text-body leading-snug text-muted-foreground">
                         <span className="sr-only">Step {i + 1} of {steps.length}. </span>
                         {str(step.props.why)}
                       </p>
@@ -248,7 +248,7 @@ export const Plan = defineComponent({
                           />
                         </RunOutcome.Provider>
                         {s === "copied" && (
-                          <p className="px-1 text-[14px] leading-snug text-muted-foreground" role="status">
+                          <p className="px-1 text-label leading-snug text-muted-foreground" role="status">
                             Copied. Paste it in your terminal. Press s when it's done.
                           </p>
                         )}
@@ -272,7 +272,7 @@ export const Plan = defineComponent({
                     </div>
                   ) : (
                     <div className="flex min-h-[26px] flex-col justify-center gap-0.5">
-                      <p className={cn("text-[16px] leading-snug font-semibold", (s === "todo" || s === "skipped") && "font-medium text-muted-foreground")}>
+                      <p className={cn("text-body leading-snug font-semibold", (s === "todo" || s === "skipped") && "font-normal text-muted-foreground")}>
                         {s === "skipped" ? (
                           // A skipped step opens again from its label.
                           <button type="button" className="text-left" onClick={() => setStates((st) => ({ ...Object.fromEntries(Object.entries(st).filter(([k]) => Number(k) !== i)) }))} aria-label={`${label}, skipped. Open it again`} data-wat-reopen="">
@@ -281,11 +281,11 @@ export const Plan = defineComponent({
                         ) : (
                           label
                         )}
-                        {s === "skipped" && <span className="ml-2.5 text-[14px] font-normal">skipped</span>}
-                        {s === "fine" && <span className="ml-2.5 text-[14px] font-normal text-muted-foreground">already fine</span>}
+                        {s === "skipped" && <span className="ml-2.5 text-label font-normal">skipped</span>}
+                        {s === "fine" && <span className="ml-2.5 text-label font-normal text-muted-foreground">already fine</span>}
                       </p>
                       {(s === "done" || s === "marked") && (
-                        <p className="text-[14px] leading-snug text-muted-foreground" data-wat-said="">
+                        <p className="text-label leading-snug text-muted-foreground" data-wat-said="">
                           {s === "marked" ? "Done by you, in your terminal." : said[i] || str(step.props.doneLabel)}
                           <Cmd className="block pt-0.5 leading-5">{cmds[i] || command}</Cmd>
                         </p>
@@ -330,7 +330,7 @@ function PlanAfter({ ids }: { ids: string[] }): ReactNode {
   }, [lookUp, want]);
   if (n < 1) return null;
   return (
-    <aside className="wat-unfold border-t border-dashed border-ink-soft/40 pt-4 text-[15px] leading-snug text-muted-foreground" aria-label="Field guide" data-wat-afterfix="">
+    <aside className="wat-unfold border-t border-dashed border-ink-soft/40 pt-4 text-body leading-snug text-muted-foreground" aria-label="Field guide" data-wat-afterfix="">
       <div>
         <button type="button" className="group inline-flex items-center gap-2 text-left hover:text-foreground" onClick={() => trigger(guideAsk())} aria-keyshortcuts="g">
           {n === 1 ? "One command" : `${n} commands`} from this plan {n === 1 ? "is" : "are"} in your field guide <Go />

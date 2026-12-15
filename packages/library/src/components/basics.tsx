@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useId, useRef, useState } from "r
 import { action, defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { formatDuration } from "@wat/tools/format";
-import { cn } from "cn";
+import { cn } from "../cn";
 import { bool, mutation, num, obj, oneOf, str } from "../util";
 import { ActionTools, actionInfo, Cmd, MachineHome, RetryButton, RunButton, stepTools, tidyPath, useReadFailure } from "./shared";
 import { explain, programOf } from "@wat/tools/notes";
@@ -163,7 +163,7 @@ export const Notice = defineComponent({
   component: ({ props }) => {
     const kind = oneOf(props.kind, NOTICE, "tip");
     return (
-      <p role={kind === "warning" ? "alert" : "note"} className={cn("flex gap-2 text-[15px] leading-snug", kind === "warning" ? "text-pen" : kind === "ok" ? "text-ok" : "text-muted-foreground")}>
+      <p role={kind === "warning" ? "alert" : "note"} className={cn("flex gap-2 text-body leading-snug", kind === "warning" ? "text-pen" : kind === "ok" ? "text-ok" : "text-muted-foreground")}>
         {kind === "ok" ? (
           <Tick size={16} className="mt-[3px]" />
         ) : kind === "tip" ? (
@@ -200,9 +200,9 @@ export const Fact = defineComponent({
     const value = str(props.value);
     const shown = tidyPath(value, useContext(MachineHome));
     return (
-      <div className="flex items-baseline justify-between gap-4 border-b border-dashed border-ink-soft/40 py-1.5 text-[15px] last:border-b-0">
+      <div className="flex items-baseline justify-between gap-4 border-b border-dashed border-ink-soft/40 py-1.5 text-body last:border-b-0">
         <span className="shrink-0 text-muted-foreground" {...bindSource?.("label")}>{str(props.label)}</span>
-        <span className={cn("min-w-0 text-right font-medium [overflow-wrap:anywhere]", bool(props.code) && "font-mono text-[13px]", tone === "bad" && "text-destructive", tone === "good" && "text-ok")} title={shown !== value ? value : undefined} {...bindSource?.("value")}>{shown}</span>
+        <span className={cn("min-w-0 text-right font-normal [overflow-wrap:anywhere]", bool(props.code) && "font-mono text-label", tone === "bad" && "text-destructive", tone === "good" && "text-ok")} title={shown !== value ? value : undefined} {...bindSource?.("value")}>{shown}</span>
       </div>
     );
   },
@@ -254,8 +254,8 @@ export const PortOwner = defineComponent({
     if (failure && loading && !streaming)
       return (
         <div className="flex flex-col items-start gap-2" role="alert" data-wat-read-failed="">
-          <p className="text-[17px] font-semibold text-pen">Couldn't see who holds port {port}</p>
-          <p className="font-mono text-xs [overflow-wrap:anywhere] text-muted-foreground">{failure.error}</p>
+          <p className="text-body font-semibold text-pen">Couldn't see who holds port {port}</p>
+          <p className="font-mono text-note [overflow-wrap:anywhere] text-muted-foreground">{failure.error}</p>
           <RetryButton failure={failure} small />
         </div>
       );

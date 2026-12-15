@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { Renderer } from "@openuidev/react-lang";
-import { cn } from "cn";
+import { cn } from "../cn";
 import { watLibrary } from "../library";
-import { draw, InkBox, ReturnKey, Sketch, SOFT, Strike } from "../ink/ink";
+import { draw, InkBox, ReturnKey, Sketch, SOFT, Strike, FINE, PEN, MARKER, LOOSE, STEADY } from "../ink/ink";
 import { Duck, Eraser, Mascot, ReadyScene, type MascotState } from "../ink/art";
 import { WORDS_EVENT, type Session } from "./sessions";
 import { isMutation } from "@wat/tools/specs";
@@ -79,17 +79,17 @@ function Trigger({ session, fixed }: { session: Session | null; fixed: boolean }
   const failed = !session?.question && !!last?.cmd && !!last.exit;
   const text = session?.question ?? (failed ? last!.cmd : "");
   return (
-    <span className="flex min-w-0 flex-1 items-center gap-2 font-mono text-xs" title={(failed ? last!.cmd : text ? `wat ${text}` : undefined) ?? undefined}>
+    <span className="flex min-w-0 flex-1 items-center gap-2 font-mono text-note" title={(failed ? last!.cmd : text ? `wat ${text}` : undefined) ?? undefined}>
       <span className="text-muted-foreground select-none">{failed ? "$" : "wat"}</span>
       <span className="truncate">{text}</span>
       {failed &&
         (fixed ? (
-          <span className="shrink-0 font-sans text-[13px] font-semibold text-muted-foreground" data-wat-exit="fixed">
+          <span className="shrink-0 font-sans text-label font-semibold text-muted-foreground" data-wat-exit="fixed">
             <Strike color={SOFT}>exit {last!.exit}</Strike>
             <span className="sr-only">, fixed since</span>
           </span>
         ) : (
-          <span className="shrink-0 font-sans text-[13px] font-semibold text-pen" data-wat-exit="">exit {last!.exit}</span>
+          <span className="shrink-0 font-sans text-label font-semibold text-pen" data-wat-exit="">exit {last!.exit}</span>
         ))}
     </span>
   );
@@ -149,7 +149,7 @@ function Sent({ session, main }: { session: Session; main: React.RefObject<HTMLE
   const parts = json.split(/(\[redacted:[a-z0-9-]+\])/gi);
   const redactions = parts.filter((_, i) => i % 2 === 1).length;
   // fixed seed: the same pencil line every time it opens
-  const rule = useMemo(() => [draw.line(0, 3, 400, 3.6, { seed: 71, roughness: 0.7, bowing: 0.6, strokeWidth: 1.3, stroke: "color-mix(in srgb, var(--ink) 55%, transparent)" })], []);
+  const rule = useMemo(() => [draw.line(0, 3, 400, 3.6, { seed: 71, roughness: LOOSE, bowing: 0.6, strokeWidth: FINE, stroke: "color-mix(in srgb, var(--ink) 55%, transparent)" })], []);
   const box = useRef<HTMLElement>(null);
   // Opening it brings it into view, with the end of the screen still showing above the line.
   useLayoutEffect(() => {
@@ -165,20 +165,20 @@ function Sent({ session, main }: { session: Session; main: React.RefObject<HTMLE
         <Sketch shapes={rule} />
       </svg>
       <div>
-        <p className="mb-2 text-[13px] leading-snug text-muted-foreground text-pretty">
+        <p className="mb-2 text-label leading-snug text-muted-foreground text-pretty">
           Everything the model saw from your machine. Plus wat's own instructions, the same for everyone.{" "}
           {redactions ? `${redactions} secret-looking ${redactions === 1 ? "value was" : "values were"} taken out first. ` : ""}File contents are never sent.
         </p>
-        <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{parts.map((p, i) => (i % 2 ? <mark key={i} className="rounded-xs bg-warn/25 px-0.5 text-foreground">{p}</mark> : p))}</pre>
+        <pre className="font-mono text-note leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{parts.map((p, i) => (i % 2 ? <mark key={i} className="rounded-xs bg-warn/25 px-0.5 text-foreground">{p}</mark> : p))}</pre>
         {session.source === "live" && session.firstPaintMs != null && (
-          <p className="mt-3 text-[13px] leading-snug text-muted-foreground text-pretty" data-wat-paint="">
-            {session.model ? <>The answer came from <span className="font-mono text-[12px]">{session.model}</span>. </> : null}Its first words were on screen {(session.firstPaintMs / 1000).toFixed(1)} s after you asked.
+          <p className="mt-3 text-label leading-snug text-muted-foreground text-pretty" data-wat-paint="">
+            {session.model ? <>The answer came from <span className="font-mono text-note">{session.model}</span>. </> : null}Its first words were on screen {(session.firstPaintMs / 1000).toFixed(1)} s after you asked.
           </p>
         )}
         {session.resent && (
           <>
-            <p className="mt-3 mb-2 text-[13px] leading-snug text-muted-foreground text-pretty">Its first screen failed wat's checks, so wat sent this back with the same context, and the model redrew it:</p>
-            <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]" data-wat-resent="">{session.resent}</pre>
+            <p className="mt-3 mb-2 text-label leading-snug text-muted-foreground text-pretty">Its first screen failed wat's checks, so wat sent this back with the same context, and the model redrew it:</p>
+            <pre className="font-mono text-note leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]" data-wat-resent="">{session.resent}</pre>
           </>
         )}
       </div>
@@ -289,7 +289,7 @@ function useDuck(session: Session | null, command: string): { state: MascotState
 function Bubble({ text }: { text: string }) {
   return (
     <div className="pointer-events-none absolute top-1/2 left-full z-30 ml-2 flex -translate-y-1/2 origin-left animate-[wat-bubble-in_220ms_cubic-bezier(0.3,0.7,0.3,1.15)_both] items-center" role="status" aria-live="polite">
-      <InkBox fill="none" radius={13} weight={1.5} key={text} className="bg-(--paper) px-3 py-1.5 w-max max-w-[calc(100vw-9rem)] text-[15px] leading-snug text-balance">
+      <InkBox fill="none" radius={13} weight={PEN} key={text} className="bg-(--paper) px-3 py-1.5 w-max max-w-[calc(100vw-9rem)] text-body leading-snug text-balance">
         {text}
       </InkBox>
       <svg viewBox="0 0 12 14" className="absolute top-1/2 -left-[9px] h-3.5 w-3 -translate-y-1/2" aria-hidden="true">
@@ -334,8 +334,8 @@ function earlyFor(reads: readonly ReadNote[] = NO_READS) {
 function CloseCross() {
   const shapes = useMemo(
     () => [
-      draw.path("M5.6 5.4 C9 9 13 13.2 16.6 16.4", { seed: 63, roughness: 0.5, bowing: 0.5, strokeWidth: 1.8, stroke: "currentColor" }),
-      draw.path("M16.4 5.6 C12.8 9.2 9 12.8 5.4 16.6", { seed: 64, roughness: 0.5, bowing: 0.5, strokeWidth: 1.8, stroke: "currentColor" }),
+      draw.path("M5.6 5.4 C9 9 13 13.2 16.6 16.4", { seed: 63, roughness: STEADY, bowing: 0.5, strokeWidth: PEN, stroke: "currentColor" }),
+      draw.path("M16.4 5.6 C12.8 9.2 9 12.8 5.4 16.6", { seed: 64, roughness: STEADY, bowing: 0.5, strokeWidth: PEN, stroke: "currentColor" }),
     ],
     [],
   );
@@ -349,8 +349,8 @@ function CloseCross() {
 function BackArrow() {
   const shapes = useMemo(
     () => [
-      draw.path("M17.5 11.2 C13 11 9 11.1 5 11", { seed: 61, roughness: 0.5, bowing: 0.6, strokeWidth: 1.8, stroke: "currentColor" }),
-      draw.path("M10 5.6 L4.6 11 L10 16.4", { seed: 62, roughness: 0.45, bowing: 0.3, strokeWidth: 1.8, stroke: "currentColor" }),
+      draw.path("M17.5 11.2 C13 11 9 11.1 5 11", { seed: 61, roughness: STEADY, bowing: 0.6, strokeWidth: PEN, stroke: "currentColor" }),
+      draw.path("M10 5.6 L4.6 11 L10 16.4", { seed: 62, roughness: STEADY, bowing: 0.3, strokeWidth: PEN, stroke: "currentColor" }),
     ],
     [],
   );
@@ -366,10 +366,10 @@ function BackArrow() {
  * The panel's own big buttons wrap a long label the way RunButton's do: balanced, in the room the
  * key leaves it, with the key on its last line (a narrow panel, 200% zoom, a long agent name).
  */
-const BIG_KEYED = "flex min-h-12 flex-wrap content-center items-baseline-last justify-between gap-x-3 px-5 py-2.5 text-left text-[17px] font-semibold";
+const BIG_KEYED = "flex min-h-12 flex-wrap content-center items-baseline-last justify-between gap-x-3 px-5 py-2.5 text-left text-body font-semibold";
 const BIG_LABEL = "min-w-0 flex-1 text-balance";
-const BIG_KEY = "shrink-0 text-sm font-normal whitespace-nowrap opacity-60";
-const BIG_SHORT = "min-h-12 max-w-full self-start px-5 py-2.5 text-left text-[17px] font-semibold text-balance";
+const BIG_KEY = "shrink-0 text-label font-normal whitespace-nowrap opacity-60";
+const BIG_SHORT = "min-h-12 max-w-full self-start px-5 py-2.5 text-left text-body font-semibold text-balance";
 /** How long the header's spoken title stays in its live region before it is emptied again. */
 const HEARD_MS = 10_000;
 const HEAD_BTN = "grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:text-foreground";
@@ -398,7 +398,7 @@ export function Ready({ onPickModel, onRunThis, onAgents }: { onPickModel?: () =
         <>
           <Title>One thing first.</Title>
           <Lede className="-mt-2">wat needs a model to draw with: an agent you're signed into, or your own key.</Lede>
-          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className={BIG_KEYED} onClick={onPickModel} data-wat-primary="" data-wat-act="">
+          <InkBox as="button" type="button" fill="hatch" weight={MARKER} radius={12} className={BIG_KEYED} onClick={onPickModel} data-wat-primary="" data-wat-act="">
             <span className={BIG_LABEL}>Pick a model</span>
             <span className={BIG_KEY} aria-hidden="true"><ReturnKey /></span>
           </InkBox>
@@ -409,35 +409,35 @@ export function Ready({ onPickModel, onRunThis, onAgents }: { onPickModel?: () =
       <ul className={cn("flex flex-col gap-3", onPickModel && "pt-3 opacity-60")}>
         {rows.map(([cmd, hint], i) => (
           <li key={cmd} className="flex items-center gap-3">
-            <InkBox radius={8} weight={1.3} className="shrink-0 px-2.5 py-1 font-mono text-[13px]" seed={40 + i}>
+            <InkBox radius={8} weight={FINE} className="shrink-0 px-2.5 py-1 font-mono text-label" seed={40 + i}>
               {i < 2 && <span className="text-muted-foreground select-none">$ </span>}
               {cmd}
             </InkBox>
-            <span className="text-[15px] text-muted-foreground">{hint}</span>
+            <span className="text-body text-muted-foreground">{hint}</span>
           </li>
         ))}
         {onRunThis && (
           <li className="flex items-center gap-3">
-            <InkBox as="button" type="button" radius={8} weight={1.3} className="shrink-0 px-2.5 py-1 font-mono text-[13px]" seed={43} onClick={onRunThis} data-wat-act="" data-wat-runthis-row="">
+            <InkBox as="button" type="button" radius={8} weight={FINE} className="shrink-0 px-2.5 py-1 font-mono text-label" seed={43} onClick={onRunThis} data-wat-act="" data-wat-runthis-row="">
               <span className="text-muted-foreground select-none">$ </span>
               wat run this
             </InkBox>
-            <span className="text-[15px] text-muted-foreground">in a project's folder: what it takes to start it</span>
+            <span className="text-body text-muted-foreground">in a project's folder: what it takes to start it</span>
           </li>
         )}
         {onAgents && (
           <li className="flex items-center gap-3">
-            <InkBox as="button" type="button" radius={8} weight={1.3} className="shrink-0 px-2.5 py-1 font-mono text-[13px]" seed={44} onClick={onAgents} data-wat-act="" data-wat-agents-row="">
+            <InkBox as="button" type="button" radius={8} weight={FINE} className="shrink-0 px-2.5 py-1 font-mono text-label" seed={44} onClick={onAgents} data-wat-act="" data-wat-agents-row="">
               <span className="text-muted-foreground select-none">$ </span>
               wat show me my agents
             </InkBox>
-            <span className="text-[15px] text-muted-foreground">your agents at work</span>
+            <span className="text-body text-muted-foreground">your agents at work</span>
           </li>
         )}
       </ul>
       <ReadyScene className="mt-4" />
-      <p className={cn("flex items-center gap-1.5 text-[13px] text-muted-foreground", keys && "invisible")}>
-        <InkBox as="span" radius={4} weight={1.1} seed={78} stroke="var(--ink-soft)" className="px-1.5 font-mono text-[11px] leading-[18px]"><kbd>?</kbd></InkBox>
+      <p className={cn("flex items-center gap-1.5 text-label text-muted-foreground", keys && "invisible")}>
+        <InkBox as="span" radius={4} weight={FINE} seed={78} stroke="var(--ink-soft)" className="px-1.5 font-mono text-note leading-[18px]"><kbd>?</kbd></InkBox>
         for keys
       </p>
     </Page>
@@ -472,8 +472,8 @@ function Gear({ size = 20 }: { size?: number }) {
         pts.push(`${(11 + r * Math.cos(t)).toFixed(2)} ${(11 + r * Math.sin(t)).toFixed(2)}`);
     }
     return [
-      draw.path(`M${pts.join("L")}Z`, { seed: 51, roughness: 0.45, bowing: 0.4, strokeWidth: 1.6, stroke: "currentColor" }),
-      draw.circle(11, 11, 6, { seed: 52, roughness: 0.3, strokeWidth: 1.5, stroke: "currentColor" }),
+      draw.path(`M${pts.join("L")}Z`, { seed: 51, roughness: STEADY, bowing: 0.4, strokeWidth: PEN, stroke: "currentColor" }),
+      draw.circle(11, 11, 6, { seed: 52, roughness: STEADY, strokeWidth: PEN, stroke: "currentColor" }),
     ];
   }, []);
   return (
@@ -1322,7 +1322,7 @@ export function PanelView(p: PanelProps) {
             </svg>
           </header>
           <Lede className="-mt-2">{who ? "Add one in settings and this screen gets drawn." : "An agent you're signed into, or your own API key."}</Lede>
-          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className={BIG_KEYED} onClick={openSettings} data-wat-primary="" data-wat-act="">
+          <InkBox as="button" type="button" fill="hatch" weight={MARKER} radius={12} className={BIG_KEYED} onClick={openSettings} data-wat-primary="" data-wat-act="">
             <span className={BIG_LABEL}>{who ? "Add a key" : "Pick a model"}</span>
             <span className={BIG_KEY} aria-hidden="true"><ReturnKey /></span>
           </InkBox>
@@ -1334,10 +1334,10 @@ export function PanelView(p: PanelProps) {
         <Page role="alert">
           <Title>wat needs a model key.</Title>
           <Lede>Put one in ~/.wat/config.json, then try again.</Lede>
-          <InkBox dashed radius={10} weight={1.3} className="px-4 py-3 font-mono text-[13px] leading-relaxed whitespace-pre">
+          <InkBox dashed radius={10} weight={FINE} className="px-4 py-3 font-mono text-label leading-relaxed whitespace-pre">
             {`{\n  "apiKey": "your key",\n  "model": "model name"\n}`}
           </InkBox>
-          <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className={BIG_SHORT} onClick={() => p.onAsk(s.question ?? "")} data-wat-primary="" data-wat-act="">
+          <InkBox as="button" type="button" fill="hatch" weight={MARKER} radius={12} className={BIG_SHORT} onClick={() => p.onAsk(s.question ?? "")} data-wat-primary="" data-wat-act="">
             Try again
           </InkBox>
         </Page>
@@ -1348,11 +1348,11 @@ export function PanelView(p: PanelProps) {
           <Title>That screen didn't come out.</Title>
           <Lede>{s.error}</Lede>
           <div className="flex items-center gap-4">
-            <InkBox as="button" type="button" fill="hatch" weight={2} radius={12} className={BIG_SHORT} onClick={() => p.onAsk(s.question ?? "")} data-wat-primary="" data-wat-act="">
+            <InkBox as="button" type="button" fill="hatch" weight={MARKER} radius={12} className={BIG_SHORT} onClick={() => p.onAsk(s.question ?? "")} data-wat-primary="" data-wat-act="">
               Try again
             </InkBox>
             {p.settings && (
-              <button type="button" className="text-[15px] underline decoration-current/40 underline-offset-4" onClick={openSettings} data-wat-act="">
+              <button type="button" className="text-body underline decoration-current/40 underline-offset-4" onClick={openSettings} data-wat-act="">
                 Change the model
               </button>
             )}
@@ -1363,13 +1363,13 @@ export function PanelView(p: PanelProps) {
       <div className="wat-screen relative">
       {/* wat's own check caught a problem: this screen is being redrawn, and the fixed one rubs it out. */}
       {s.fixing && (
-        <p className="mb-3 text-[15px] text-pen" role="status" data-wat-fixing="">
+        <p className="mb-3 text-body text-pen" role="status" data-wat-fixing="">
           Caught a mistake in this one. Redrawing it…
         </p>
       )}
       {/* The model stopped partway: say so instead of leaving a half-drawn screen unexplained. */}
       {s.error && (
-        <p className="mb-3 flex items-baseline gap-2 text-[15px] text-pen" role="alert">
+        <p className="mb-3 flex items-baseline gap-2 text-body text-pen" role="alert">
           This screen got cut off.
           <button type="button" className="underline decoration-current/50 underline-offset-4" onClick={() => p.onAsk(s.question ?? "")} data-wat-act="">
             Try again
@@ -1444,7 +1444,7 @@ export function PanelView(p: PanelProps) {
   }
 
   return (
-    <div className="wat-root wat-panel flex h-full flex-col overflow-hidden text-sm" data-theme={p.theme ?? system} data-wat-keys={keysLive ? "live" : "wait"} ref={root}>
+    <div className="wat-root wat-panel flex h-full flex-col overflow-hidden text-label" data-theme={p.theme ?? system} data-wat-keys={keysLive ? "live" : "wait"} ref={root}>
       <header className="relative flex h-11 shrink-0 items-center gap-1.5 px-3">
         {top ? (
           <button type="button" className={cn(HEAD_BTN, "-mr-1 -ml-2 animate-[wat-head-in_200ms_ease-out_both]")} onClick={top.onClose} aria-label={guard.state && !guard.state.over ? "Put the panel away" : "Back to the screen"} title="Back  Esc">
@@ -1478,7 +1478,7 @@ export function PanelView(p: PanelProps) {
           {duck.tip && <Bubble text={duck.tip} />}
         </span>
         {over ? (
-          <span className="flex min-w-0 flex-1 items-center gap-2 font-mono text-xs">
+          <span className="flex min-w-0 flex-1 items-center gap-2 font-mono text-note">
             <span className="text-muted-foreground select-none">wat</span>
             <span>{top ? top.label : sheetOpen ? "keys" : undo.open ? "undo" : "settings"}</span>
           </span>
@@ -1578,7 +1578,7 @@ export function PanelView(p: PanelProps) {
       </main>
 
       {p.notice && !over && !asking ? (
-        <div className="shrink-0 px-4 pt-1 text-[13.5px] leading-snug animate-[wat-row-open_220ms_both]" data-wat-notice="">
+        <div className="shrink-0 px-4 pt-1 text-label leading-snug animate-[wat-row-open_220ms_both]" data-wat-notice="">
           {p.notice}
         </div>
       ) : null}
@@ -1593,14 +1593,14 @@ export function PanelView(p: PanelProps) {
           />
         </footer>
       ) : (
-      <footer className="relative flex h-9 shrink-0 items-center gap-2 px-2 text-xs text-muted-foreground">
+      <footer className="relative flex h-9 shrink-0 items-center gap-2 px-2 text-note text-muted-foreground">
         {over ? null : (
           <>
         {/* The command a button would run, while it is pointed at, the way a browser shows where a
             link goes: a slip just above the footer, so what the footer says stays in view (and Tab
             still reaches What wat sent from the screen's last button). */}
         {command && (
-          <code className="pointer-events-none absolute inset-x-2 bottom-full mb-1 truncate rounded-md bg-background px-2 py-1 font-mono text-[11px] text-foreground shadow-[0_0_0_1px_var(--border),0_6px_16px_-8px_rgba(0,0,0,0.35)]" data-wat-command="">
+          <code className="pointer-events-none absolute inset-x-2 bottom-full mb-1 truncate rounded-md bg-background px-2 py-1 font-mono text-note text-foreground shadow-[0_0_0_1px_var(--border),0_6px_16px_-8px_rgba(0,0,0,0.35)]" data-wat-command="">
             <span className="opacity-50" aria-hidden="true">$ </span>
             {command}
           </code>
@@ -1625,7 +1625,7 @@ export function PanelView(p: PanelProps) {
         {/* Once the keyboard is in use, where the rest of the keys are. */}
         {keys && !toast && (
           <span className="flex items-center gap-1.5 pr-1" aria-hidden="true">
-            <InkBox as="span" radius={4} weight={1.1} seed={77} stroke="var(--ink-soft)" className="px-1.5 font-mono text-[11px] leading-[18px]"><kbd>?</kbd></InkBox>
+            <InkBox as="span" radius={4} weight={FINE} seed={77} stroke="var(--ink-soft)" className="px-1.5 font-mono text-note leading-[18px]"><kbd>?</kbd></InkBox>
             keys
           </span>
         )}

@@ -13,12 +13,12 @@
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTriggerAction } from "@openuidev/react-lang";
-import { cn } from "cn";
+import { cn } from "../cn";
 import { explain, noteById, type Explained, type Note } from "@wat/tools/notes";
 import { askedSegment, byHandSkips, cardShows, coachLine, hear, machineKnown, type Heard, type Seen } from "@wat/tools/practice";
 import type { Guide } from "@wat/tools/guide";
 import { arr, obj } from "../util";
-import { InkBox } from "../ink/ink";
+import { InkBox, MARKER } from "../ink/ink";
 import { Duck } from "../ink/art";
 import { useKeyboardInUse } from "../host/keys";
 import { SegmentDrawing, Then } from "./how";
@@ -103,7 +103,7 @@ export function useTurn(command: string, tools: string[]): Turn | null {
 }
 
 const link = "underline decoration-ink-soft/60 underline-offset-4 hover:text-foreground";
-const Hint = ({ children }: { children: ReactNode }) => <span className="ml-1.5 inline-block font-mono text-xs no-underline opacity-55" aria-hidden="true">{children}</span>;
+const Hint = ({ children }: { children: ReactNode }) => <span className="ml-1.5 inline-block font-mono text-note no-underline opacity-55" aria-hidden="true">{children}</span>;
 
 /**
  * The card, the fix under it ("or wat does it:"), and what the terminal said meanwhile. `button`:
@@ -169,11 +169,11 @@ export function YourTurn({ turn, label, action, port, away, onAway, children }: 
     <section className="flex flex-col" aria-label="Your turn" data-wat-turn={away ? "away" : heard ? heard.state : shown ? "shown" : "waiting"}>
       <div className={away ? "wat-row-out" : undefined} aria-hidden={away || undefined} inert={away || undefined}>
         <div className="flex flex-col gap-3 pb-3">
-          <InkBox radius={14} weight={2} fill="wash" tone="color-mix(in srgb, var(--hl-wash) 55%, transparent)" className="flex flex-col gap-4 px-4 pt-3.5 pb-4">
+          <InkBox radius={14} weight={MARKER} fill="wash" tone="color-mix(in srgb, var(--hl-wash) 55%, transparent)" className="flex flex-col gap-4 px-4 pt-3.5 pb-4">
             <header className="flex items-start justify-between gap-3">
               <div className="flex flex-col gap-0.5">
-                <h2 className="text-[19px] leading-tight font-bold">Your turn</h2>
-                <p className="text-[14px] leading-snug text-muted-foreground">You said you'd type this one. In your terminal:</p>
+                <h2 className="text-section leading-tight font-bold">Your turn</h2>
+                <p className="text-label leading-snug text-muted-foreground">You said you'd type this one. In your terminal:</p>
               </div>
               <svg viewBox="-40 -58 104 64" className="-mt-2 -mr-1 h-11 w-[72px] shrink-0" aria-hidden="true">
                 <Duck mood={heard && heard.state !== "typed" ? "wat" : "plain"} pose="pencil" seed={11} />
@@ -188,17 +188,17 @@ export function YourTurn({ turn, label, action, port, away, onAway, children }: 
                 </div>
               ))}
             </div>
-            {byHandSkips(note.id) && <p className="text-[13.5px] leading-snug text-muted-foreground" data-wat-turn-skips="">{byHandSkips(note.id)}</p>}
+            {byHandSkips(note.id) && <p className="text-label leading-snug text-muted-foreground" data-wat-turn-skips="">{byHandSkips(note.id)}</p>}
             {heard && heard.state !== "typed" && (
-              <div className="flex flex-col gap-1 border-t border-dashed border-ink-soft/50 pt-3 text-[14.5px] leading-snug" role="status" aria-live="polite" data-wat-turn-heard={heard.state}>
+              <div className="flex flex-col gap-1 border-t border-dashed border-ink-soft/50 pt-3 text-label leading-snug" role="status" aria-live="polite" data-wat-turn-heard={heard.state}>
                 <p>
-                  You ran <code className="font-mono text-[13px] font-semibold">{heard.ran}</code>.
+                  You ran <code className="font-mono text-label font-semibold">{heard.ran}</code>.
                 </p>
-                <p className="font-mono text-xs leading-5 [overflow-wrap:anywhere] text-muted-foreground">{heard.line || `exit ${heard.exit}`}</p>
+                <p className="font-mono text-note leading-5 [overflow-wrap:anywhere] text-muted-foreground">{heard.line || `exit ${heard.exit}`}</p>
                 <p className="text-pen">{coach}</p>
               </div>
             )}
-            <footer className="flex items-center justify-between gap-3 text-[14px] text-muted-foreground">
+            <footer className="flex items-center justify-between gap-3 text-label text-muted-foreground">
               {shown ? (
                 <span>wat reads what you run. It runs nothing.</span>
               ) : (
@@ -211,7 +211,7 @@ export function YourTurn({ turn, label, action, port, away, onAway, children }: 
               </button>
             </footer>
           </InkBox>
-          <p className="px-1 text-[14px] text-muted-foreground">or wat does it:</p>
+          <p className="px-1 text-label text-muted-foreground">or wat does it:</p>
         </div>
       </div>
       {children}

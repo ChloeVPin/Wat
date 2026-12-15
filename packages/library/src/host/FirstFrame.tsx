@@ -8,11 +8,11 @@
  * The screen takes over once its own first words are on show (PanelView's Body).
  */
 import { memo, useEffect, useMemo, useState } from "react";
-import { draw, InkBox, InkPlaceholder, PenCircle, Sketch, Tick, type Drawable } from "../ink/ink";
+import { draw, InkBox, InkPlaceholder, PenCircle, Sketch, Tick, type Drawable, FINE, LOOSE, STEADY } from "../ink/ink";
 import { Duck } from "../ink/art";
 import { Page, Skeleton, Title } from "../components/shared";
 import type { ErrorLine, FirstFrame, FoundRow, Intent } from "./firstFacts";
-import { cn } from "cn";
+import { cn } from "../cn";
 
 /** Pencil for what isn't there yet: the same soft line every placeholder uses. */
 const PENCIL = "color-mix(in srgb, var(--ink-soft) 50%, transparent)";
@@ -60,7 +60,7 @@ function TitleLines({ title = "60%", cause = "90%" }: { title?: string; cause?: 
 /** A treemap's outline: the disk screen's map of folders, before any folder is measured. */
 const Treemap = memo(function Treemap() {
   const shapes = useMemo<Drawable[]>(() => {
-    const o = { roughness: 0.9, bowing: 0.8, stroke: PENCIL, strokeWidth: 1.2, strokeLineDash: [5, 5] };
+    const o = { roughness: LOOSE, bowing: 0.8, stroke: PENCIL, strokeWidth: FINE, strokeLineDash: [5, 5] };
     const cells: [number, number, number, number][] = [[2, 2, 206, 164], [214, 2, 176, 92], [214, 100, 96, 66], [316, 100, 74, 38], [316, 144, 74, 22]];
     return cells.map(([x, y, w, h], i) => draw.rect(x, y, w, h, { ...o, seed: 4701 + i }));
   }, []);
@@ -73,7 +73,7 @@ const Treemap = memo(function Treemap() {
 
 /** A small round mark standing in for a row's icon or dot. */
 const Dot = memo(function Dot({ size = 22, seed }: { size?: number; seed: number }) {
-  const shapes = useMemo(() => [draw.circle(size / 2, size / 2, size - 3, { seed, roughness: 0.8, stroke: PENCIL, strokeWidth: 1.2 })], [size, seed]);
+  const shapes = useMemo(() => [draw.circle(size / 2, size / 2, size - 3, { seed, roughness: LOOSE, stroke: PENCIL, strokeWidth: FINE })], [size, seed]);
   return (
     <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} className="shrink-0 animate-pulse overflow-visible" aria-hidden="true">
       <Sketch shapes={shapes} animate={!still()} duration={260} />
@@ -116,7 +116,7 @@ function Shape({ intent }: { intent: Intent | "home" | null }) {
                   <Skeleton w={`${w}%`} h={12} />
                   <Skeleton w={`${w + 18}%`} h={7} />
                 </span>
-                <InkBox dashed stroke={PENCIL} weight={1.2} radius={8} seed={4731 + i} className="h-8 w-16 shrink-0 animate-pulse" />
+                <InkBox dashed stroke={PENCIL} weight={FINE} radius={8} seed={4731 + i} className="h-8 w-16 shrink-0 animate-pulse" />
               </li>
             ))}
           </ul>
@@ -137,7 +137,7 @@ function Shape({ intent }: { intent: Intent | "home" | null }) {
                 <Skeleton w={`${w}%`} h={9} />
               </div>
             ))}
-            <InkBox dashed stroke={PENCIL} weight={1.2} radius={12} className="mt-1 h-12 animate-pulse" />
+            <InkBox dashed stroke={PENCIL} weight={FINE} radius={12} className="mt-1 h-12 animate-pulse" />
           </div>
         </>
       );
@@ -148,7 +148,7 @@ function Shape({ intent }: { intent: Intent | "home" | null }) {
             <Skeleton w="70%" h={22} />
             <Skeleton w="50%" />
           </header>
-          <InkBox dashed stroke={PENCIL} weight={1.2} radius={6} className="mx-3 mt-1 mb-3 flex -rotate-1 animate-pulse flex-col gap-3 px-5 py-5">
+          <InkBox dashed stroke={PENCIL} weight={FINE} radius={6} className="mx-3 mt-1 mb-3 flex -rotate-1 animate-pulse flex-col gap-3 px-5 py-5">
             <Skeleton w="38%" h={16} />
             <Skeleton w="56%" h={8} />
             <Skeleton w="44%" h={8} />
@@ -163,7 +163,7 @@ function Shape({ intent }: { intent: Intent | "home" | null }) {
             <Skeleton w="64%" h={30} />
             <Skeleton w="50%" h={18} />
           </header>
-          <InkBox dashed stroke={PENCIL} weight={1.2} radius={12} className="flex h-[198px] animate-pulse flex-col gap-[13px] px-5 pt-6">
+          <InkBox dashed stroke={PENCIL} weight={FINE} radius={12} className="flex h-[198px] animate-pulse flex-col gap-[13px] px-5 pt-6">
             {[86, 72, 80, 64, 76].map((w) => (
               <Skeleton key={w} w={`${w}%`} h={9} />
             ))}
@@ -206,7 +206,7 @@ function Shape({ intent }: { intent: Intent | "home" | null }) {
           </header>
           <div className="flex flex-col gap-3">
             {[0, 1, 2, 3].map((i) => (
-              <InkBox key={i} dashed stroke={PENCIL} weight={1.2} radius={12} seed={4741 + i} className="flex h-[54px] animate-pulse items-center gap-4 px-4">
+              <InkBox key={i} dashed stroke={PENCIL} weight={FINE} radius={12} seed={4741 + i} className="flex h-[54px] animate-pulse items-center gap-4 px-4">
                 <Dot size={26} seed={4751 + i} />
                 <Skeleton w={150} h={20} />
               </InkBox>
@@ -239,15 +239,15 @@ function Found({ rows, className }: { rows: FoundRow[]; className?: string }) {
   if (!rows.length) return null;
   return (
     <section className={cn("flex flex-col gap-1.5", className)} aria-label="What wat found on this machine" data-wat-found="">
-      <p className="text-[13px] text-muted-foreground">On this machine</p>
+      <p className="text-label text-muted-foreground">On this machine</p>
       <ul className="flex flex-col gap-1.5">
         {rows.map((r) => (
-          <li key={r.key} className="flex items-start gap-2 text-[15px] leading-snug [overflow-wrap:anywhere]" data-wat-found-row={r.pending ? "pending" : (r.tone ?? "plain")}>
+          <li key={r.key} className="flex items-start gap-2 text-body leading-snug [overflow-wrap:anywhere]" data-wat-found-row={r.pending ? "pending" : (r.tone ?? "plain")}>
             <span className="flex w-4 shrink-0 justify-center pt-[3px]" aria-hidden="true">
               {r.pending ? <Dot size={12} seed={seedFor(r.key)} /> : <Tick size={16} color={r.tone === "ok" ? undefined : "var(--ink-soft)"} />}
             </span>
             <span className={r.pending ? "text-muted-foreground" : r.tone === "bad" ? "text-foreground" : "text-foreground/90"}>
-              {r.parts.map((p, i) => (typeof p === "string" ? p : <code key={i} className="font-mono text-[13px]">{p.code}</code>))}
+              {r.parts.map((p, i) => (typeof p === "string" ? p : <code key={i} className="font-mono text-label">{p.code}</code>))}
               {r.pending && <span aria-hidden="true">…</span>}
             </span>
           </li>
@@ -284,7 +284,7 @@ export function FirstFrameView({ frame, found = [], keep = null }: { frame: Firs
           </div>
           {frame.error && (
             <pre
-              className="pt-4 font-mono text-xs leading-[22px] whitespace-pre-wrap text-balance [overflow-wrap:anywhere] text-muted-foreground"
+              className="pt-4 font-mono text-note leading-[22px] whitespace-pre-wrap text-balance [overflow-wrap:anywhere] text-muted-foreground"
               style={keep !== null ? { transform: `translateY(${keep}px)`, transition: "transform 220ms cubic-bezier(0.3, 0.7, 0.3, 1)", animation: `wat-fade-out 160ms ease-out ${KEEP_LINE_MS - 160}ms forwards` } : undefined}
               aria-label="The line wat is reading"
               data-wat-first-line=""
@@ -312,7 +312,7 @@ export function FirstFrameView({ frame, found = [], keep = null }: { frame: Firs
   return (
     <Page aria-busy="true" aria-label="Reading the question" data-wat-first={frame.intent ?? "question"}>
       {/* what you asked, in your own words, the way you'd jot it at the top of the page */}
-      <p className="-mb-1 text-[19px] leading-snug text-pretty text-muted-foreground [overflow-wrap:anywhere]" data-wat-first-question="">
+      <p className="-mb-1 text-section leading-snug text-pretty text-muted-foreground [overflow-wrap:anywhere]" data-wat-first-question="">
         <span aria-hidden="true">“</span>
         {frame.question}
         <span aria-hidden="true">”</span>
@@ -362,13 +362,13 @@ export function ReadingDuck({ size = 44 }: { size?: number }) {
   const shapes = useMemo(
     () => ({
       eye: [
-        draw.circle(23.4, -38, 5.6, { seed: 2, roughness: 0.15, strokeWidth: 1, stroke: "#22262e", fill: "#22262e", fillStyle: "solid", disableMultiStroke: true }),
+        draw.circle(23.4, -38, 5.6, { seed: 2, roughness: STEADY, strokeWidth: FINE, stroke: "#22262e", fill: "#22262e", fillStyle: "solid", disableMultiStroke: true }),
         draw.circle(24.4, -37, 1.6, { seed: 2, roughness: 0, stroke: "none", fill: "#fffdf5", fillStyle: "solid" }),
       ],
       page: [
-        draw.path("M31 -33L53 -36L56 -10L34 -7Z", { seed: 47, roughness: 0.5, strokeWidth: 1.3, fill: "var(--paper)", fillStyle: "solid" }),
-        draw.path("M35.5 -28.5L50 -30.5M36.2 -23L51 -25M37 -17.5L46 -18.8", { seed: 48, roughness: 0.3, strokeWidth: 1, stroke: "var(--ink-soft)", disableMultiStroke: true }),
-        draw.ellipse(48, -18.4, 8.5, 5, { seed: 49, roughness: 0.6, strokeWidth: 1.2, stroke: "var(--pen)" }),
+        draw.path("M31 -33L53 -36L56 -10L34 -7Z", { seed: 47, roughness: STEADY, strokeWidth: FINE, fill: "var(--paper)", fillStyle: "solid" }),
+        draw.path("M35.5 -28.5L50 -30.5M36.2 -23L51 -25M37 -17.5L46 -18.8", { seed: 48, roughness: STEADY, strokeWidth: FINE, stroke: "var(--ink-soft)", disableMultiStroke: true }),
+        draw.ellipse(48, -18.4, 8.5, 5, { seed: 49, roughness: STEADY, strokeWidth: FINE, stroke: "var(--pen)" }),
       ],
     }),
     [],

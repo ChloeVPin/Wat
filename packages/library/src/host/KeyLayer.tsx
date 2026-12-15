@@ -2,7 +2,7 @@
 // badges on the buttons 1-9 press (both only while the keyboard is in use), the sheet of keys
 // behind "?", and the one-line ask field behind "/". The logic is in keys.ts.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { FocusLoop, InkBox, KeyBadge, ReturnKey } from "../ink/ink";
+import { FocusLoop, InkBox, KeyBadge, ReturnKey, FINE, PEN } from "../ink/ink";
 import { Duck } from "../ink/art";
 import { Page, Title } from "../components/shared";
 import { acts, usable } from "./keys";
@@ -141,14 +141,14 @@ export const ALT = MOD === "⌘" ? "⌥" : "Alt";
 /** One key, drawn: a little inked keycap. */
 export function Keycap({ children, seed }: { children: ReactNode; seed?: number }) {
   return (
-    <InkBox radius={6} weight={1.3} seed={seed} className="inline-flex h-7 min-w-7 shrink-0 items-center justify-center px-1.5 font-mono text-[13px] leading-none">
+    <InkBox radius={6} weight={FINE} seed={seed} className="inline-flex h-7 min-w-7 shrink-0 items-center justify-center px-1.5 font-mono text-label leading-none">
       <kbd className="font-mono">{children}</kbd>
     </InkBox>
   );
 }
 
-const Or = () => <span className="px-0.5 text-[13px] text-muted-foreground">or</span>;
-const To = () => <span className="text-[13px] text-muted-foreground">–</span>;
+const Or = () => <span className="px-0.5 text-label text-muted-foreground">or</span>;
+const To = () => <span className="text-label text-muted-foreground">–</span>;
 
 export function KeySheet({ hasUndo, terminal }: { hasUndo: boolean; terminal?: boolean }) {
   let seed = 300;
@@ -187,7 +187,7 @@ export function KeySheet({ hasUndo, terminal }: { hasUndo: boolean; terminal?: b
   const line = ([keys, what]: Line) => (
     <div key={what} className="contents">
       <dt className="flex items-center gap-1.5">{keys}</dt>
-      <dd className="text-[15px] leading-snug text-muted-foreground">{what}</dd>
+      <dd className="text-body leading-snug text-muted-foreground">{what}</dd>
     </div>
   );
   return (
@@ -204,13 +204,13 @@ export function KeySheet({ hasUndo, terminal }: { hasUndo: boolean; terminal?: b
         {anywhere.map(line)}
         {terminal && (
           <>
-            <div className="col-span-2 pt-3 text-[13px] font-semibold tracking-wide text-muted-foreground" data-wat-terminal-keys="">In wat's terminal</div>
+            <div className="col-span-2 pt-3 text-label font-semibold tracking-wide text-muted-foreground" data-wat-terminal-keys="">In wat's terminal</div>
             {inTerminal.map(line)}
           </>
         )}
       </dl>
       {/* The rule the keys keep (keys.ts, useKeyGate; RunButton), in one line. */}
-      <p className="text-[15px] leading-snug text-muted-foreground text-pretty" data-wat-key-rule="">
+      <p className="text-body leading-snug text-muted-foreground text-pretty" data-wat-key-rule="">
         Keys wait until you've stopped typing. Anything but a copy takes two presses.
       </p>
     </Page>
@@ -238,7 +238,7 @@ export function AskField({ onAsk, onClose }: { onAsk: (q: string) => void; onClo
         if (q) onAsk(q);
       }}
     >
-      <InkBox radius={11} weight={1.7} className="flex h-11 items-center gap-2.5 px-3.5 font-mono text-[13px]" seed={808}>
+      <InkBox radius={11} weight={PEN} className="flex h-11 items-center gap-2.5 px-3.5 font-mono text-label" seed={808}>
         <span className="shrink-0 text-muted-foreground select-none" aria-hidden="true">wat</span>
         <input
           ref={ref}
@@ -260,7 +260,7 @@ export function AskField({ onAsk, onClose }: { onAsk: (q: string) => void; onClo
           enterKeyHint="go"
           maxLength={500}
         />
-        <span className="shrink-0 font-sans text-sm text-muted-foreground" aria-hidden="true"><ReturnKey /></span>
+        <span className="shrink-0 font-sans text-label text-muted-foreground" aria-hidden="true"><ReturnKey /></span>
       </InkBox>
     </form>
   );

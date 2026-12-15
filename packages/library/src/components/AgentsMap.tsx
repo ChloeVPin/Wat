@@ -1,11 +1,11 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { action, defineComponent, reactive, useIsStreaming, useStateField } from "@openuidev/react-lang";
 import { z } from "zod/v4";
-import { cn } from "cn";
+import { cn } from "../cn";
 import { agentsLede, agentsTitle, GUARD_ENDS, guardWords, type AgentGuard } from "@wat/tools/agents";
 import { formatBytes, formatDuration, timeAgo } from "@wat/tools/format";
 import { arr, bool, mutation, num, obj, str, strs } from "../util";
-import { draw, InkBox, RED, seedOf, Sketch, SOFT, Underline, INK } from "../ink/ink";
+import { draw, InkBox, RED, seedOf, Sketch, SOFT, Underline, INK, PEN, MARKER, FINE, LOOSE, STEADY } from "../ink/ink";
 import { Duck } from "../ink/art";
 import { Check, Lede, Page, ReadFailed, Row, RunButton, Skeleton, Title, useExiting, useReadFailure, useSettled } from "./shared";
 
@@ -88,13 +88,13 @@ function Desk({ id, writing }: { id: string; writing: boolean }) {
   const seed = seedOf(`desk-${id}`);
   const shapes = useMemo(
     () => [
-      draw.rect(3, 4, 40, 28, { seed, roughness: 0.9, fill: "var(--paper)", fillStyle: "solid" }),
-      draw.line(9, 13, 14, 17, { seed, roughness: 0.6, strokeWidth: 1.4 }),
-      draw.line(14, 17, 9, 21, { seed: seed + 1, roughness: 0.6, strokeWidth: 1.4 }),
+      draw.rect(3, 4, 40, 28, { seed, roughness: LOOSE, fill: "var(--paper)", fillStyle: "solid" }),
+      draw.line(9, 13, 14, 17, { seed, roughness: STEADY, strokeWidth: PEN }),
+      draw.line(14, 17, 9, 21, { seed: seed + 1, roughness: STEADY, strokeWidth: PEN }),
     ],
     [seed],
   );
-  const lines = useMemo(() => [draw.line(18, 21, 34, 21, { seed: seed + 2, roughness: 0.8, strokeWidth: 1.4, stroke: writing ? INK : SOFT })], [seed, writing]);
+  const lines = useMemo(() => [draw.line(18, 21, 34, 21, { seed: seed + 2, roughness: LOOSE, strokeWidth: PEN, stroke: writing ? INK : SOFT })], [seed, writing]);
   return (
     <svg viewBox="0 0 46 36" width={46} height={36} className="shrink-0 overflow-visible" aria-hidden="true" data-desk={writing ? "writing" : "idle"}>
       <Sketch shapes={shapes} />
@@ -109,8 +109,8 @@ function Desk({ id, writing }: { id: string; writing: boolean }) {
 function KeyStamp({ seed }: { seed: number }) {
   const shapes = useMemo(
     () => [
-      draw.rect(2, 2, 92, 24, { seed, roughness: 1.2, stroke: RED, strokeWidth: 2 }),
-      draw.rect(5, 5, 86, 18, { seed: seed + 1, roughness: 0.9, stroke: RED, strokeWidth: 0.9 }),
+      draw.rect(2, 2, 92, 24, { seed, roughness: LOOSE, stroke: RED, strokeWidth: MARKER }),
+      draw.rect(5, 5, 86, 18, { seed: seed + 1, roughness: LOOSE, stroke: RED, strokeWidth: FINE }),
     ],
     [seed],
   );
@@ -118,7 +118,7 @@ function KeyStamp({ seed }: { seed: number }) {
   return (
     <svg viewBox="0 0 96 28" width={96} height={28} className="-rotate-6 overflow-visible opacity-90" aria-hidden="true">
       <Sketch shapes={shapes} />
-      <text x="48" y="18.5" textAnchor="middle" textLength="74" lengthAdjust="spacingAndGlyphs" style={{ fontFamily: "var(--font-sans)", fontSize: 12, fontWeight: 800, fill: RED }}>
+      <text x="48" y="18.5" textAnchor="middle" textLength="74" lengthAdjust="spacingAndGlyphs" style={{ fontFamily: "var(--font-sans)", fontSize: 12, fontWeight: 700, fill: RED }}>
         KEY SAVED
       </text>
     </svg>
@@ -141,11 +141,11 @@ function Links({ overlaps, at }: { overlaps: Overlap[]; at: Map<string, number> 
           key: `${i}-${j}`,
           dashed: o.kind === "same-folder",
           shape: [
-            draw.path(d, { seed, stroke: RED, strokeWidth: 1.8, roughness: 0.7, strokeLineDash: o.kind === "same-folder" ? [5, 4] : undefined }),
-            draw.line(15, y1 - 4, 20, y1, { seed: seed + 1, stroke: RED, strokeWidth: 1.6, roughness: 0.4 }),
-            draw.line(15, y1 + 4, 20, y1, { seed: seed + 2, stroke: RED, strokeWidth: 1.6, roughness: 0.4 }),
-            draw.line(15, y2 - 4, 20, y2, { seed: seed + 3, stroke: RED, strokeWidth: 1.6, roughness: 0.4 }),
-            draw.line(15, y2 + 4, 20, y2, { seed: seed + 4, stroke: RED, strokeWidth: 1.6, roughness: 0.4 }),
+            draw.path(d, { seed, stroke: RED, strokeWidth: PEN, roughness: LOOSE, strokeLineDash: o.kind === "same-folder" ? [5, 4] : undefined }),
+            draw.line(15, y1 - 4, 20, y1, { seed: seed + 1, stroke: RED, strokeWidth: PEN, roughness: STEADY }),
+            draw.line(15, y1 + 4, 20, y1, { seed: seed + 2, stroke: RED, strokeWidth: PEN, roughness: STEADY }),
+            draw.line(15, y2 - 4, 20, y2, { seed: seed + 3, stroke: RED, strokeWidth: PEN, roughness: STEADY }),
+            draw.line(15, y2 + 4, 20, y2, { seed: seed + 4, stroke: RED, strokeWidth: PEN, roughness: STEADY }),
           ],
         });
       }
@@ -183,7 +183,7 @@ const STAKES: Record<string, { tone: "bad" | "warn" | "calm" }> = {
 function Setting({ text }: { text: string }) {
   const parts = text.split(/(\[[A-Za-z ]+\])/g);
   return (
-    <code className="block font-mono text-[12px] leading-snug break-words text-muted-foreground">
+    <code className="block font-mono text-note leading-snug break-words text-muted-foreground">
       {parts.map((p, i) => (/^\[[A-Za-z ]+\]$/.test(p) ? <span key={i} className="font-semibold text-foreground">{p}</span> : <span key={i}>{p}</span>))}
     </code>
   );
@@ -295,7 +295,7 @@ export const AgentsMap = defineComponent({
 
         {!waiting && !rows.length && (
           <svg viewBox="0 0 120 64" className="w-28 motion-safe:animate-[wat-title-in_300ms_cubic-bezier(0.2,0.7,0.2,1)_both]" aria-hidden="true">
-            <Sketch shapes={[draw.line(4, 60, 116, 60, { seed: 9, roughness: 1.2, stroke: "var(--ink-soft)", strokeWidth: 1.2 })]} />
+            <Sketch shapes={[draw.line(4, 60, 116, 60, { seed: 9, roughness: LOOSE, stroke: "var(--ink-soft)", strokeWidth: FINE })]} />
             <Duck x={56} y={60} mood="asleep" seed={9} />
           </svg>
         )}
@@ -311,17 +311,17 @@ export const AgentsMap = defineComponent({
               const saving = str(fields.folder.value) === a.repo && a.repo !== "";
               return (
                 <Row key={key} gone={gone} fresh={fresh} data-agent={a.id} data-kind={a.kind} {...bindSource?.("agents")}>
-                  <InkBox stroke={INK} weight={clash.length ? 1.9 : 1.6} radius={10} className="relative flex flex-col gap-2 px-3.5 py-3" aria-label={`${a.name} in ${a.folder || "an unknown folder"}`}>
+                  <InkBox stroke={INK} weight={clash.length ? MARKER : PEN} radius={10} className="relative flex flex-col gap-2 px-3.5 py-3" aria-label={`${a.name} in ${a.folder || "an unknown folder"}`}>
                     <div className="flex items-start gap-3">
                       <Desk id={a.id} writing={act.now} />
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                         <div className="flex flex-wrap items-baseline gap-x-2">
-                          <span className="min-w-0 text-[17px] leading-tight font-bold break-words">{a.name}</span>
-                          <span className="ml-auto shrink-0 font-mono text-[12px] text-muted-foreground tabular-nums" title={`pid ${a.pid}, ${a.command}`}>
+                          <span className="min-w-0 text-body leading-tight font-bold break-words">{a.name}</span>
+                          <span className="ml-auto shrink-0 font-mono text-note text-muted-foreground tabular-nums" title={`pid ${a.pid}, ${a.command}`}>
                             {formatDuration(a.uptimeSec)} · {formatBytes(a.rssBytes, 1)}
                           </span>
                         </div>
-                        <span className="flex min-w-0 flex-wrap gap-x-1.5 font-mono text-[12px] leading-snug text-muted-foreground" title={a.folder} data-agent-where="">
+                        <span className="flex min-w-0 flex-wrap gap-x-1.5 font-mono text-note leading-snug text-muted-foreground" title={a.folder} data-agent-where="">
                           {a.repo ? (
                             <>
                               <span className="break-all">{a.repoName}</span>
@@ -335,9 +335,9 @@ export const AgentsMap = defineComponent({
                       </div>
                     </div>
 
-                    <p className="text-[14px] leading-snug" data-agent-work="">{workWords(a)}</p>
+                    <p className="text-label leading-snug" data-agent-work="">{workWords(a)}</p>
                     {(act.words || a.ports.length > 0 || a.startedBy) && (
-                      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-label text-muted-foreground">
                         {act.words && (
                           <span className={cn("inline-flex items-center gap-1.5", act.now && "text-foreground")} data-writing={act.now || undefined}>
                             {act.now && <span className="size-1.5 shrink-0 rounded-full bg-foreground motion-safe:animate-pulse" aria-hidden="true" />}
@@ -345,7 +345,7 @@ export const AgentsMap = defineComponent({
                           </span>
                         )}
                         {a.ports.map((p) => (
-                          <span key={p.port} className="rounded border border-ink-soft/50 px-1 font-mono text-[12px]" title={`${p.program} listens on port ${p.port}`}>
+                          <span key={p.port} className="rounded border border-ink-soft/50 px-1 font-mono text-note" title={`${p.program} listens on port ${p.port}`}>
                             :{p.port}
                           </span>
                         ))}
@@ -353,13 +353,13 @@ export const AgentsMap = defineComponent({
                       </p>
                     )}
                     {clash.map((c) => (
-                      <p key={c} className="text-[14px] leading-snug font-semibold text-pen" data-agent-clash="">
+                      <p key={c} className="text-label leading-snug font-semibold text-pen" data-agent-clash="">
                         {c}
                       </p>
                     ))}
                     {a.guard && <GuardDay guard={a.guard} />}
                     {saved.length > 0 && (
-                      <p className="text-[13px] text-muted-foreground">
+                      <p className="text-label text-muted-foreground">
                         {saved.length === 1 ? `${saved[0]!.what[0]!.toUpperCase()}${saved[0]!.what.slice(1)} is saved in its settings.` : `${plural(saved.length, "key")} saved in its settings.`} See below.
                       </p>
                     )}
@@ -422,10 +422,10 @@ type Field = { value: unknown; setValue: (v: string) => void };
 function GuardDay({ guard }: { guard: AgentGuard }) {
   const { says, command } = guardWords(guard);
   return (
-    <div className="text-[13px] leading-snug text-muted-foreground" data-agent-guard={guard.last.end}>
+    <div className="text-label leading-snug text-muted-foreground" data-agent-guard={guard.last.end}>
       <p>{says}</p>
       {/* on a line of its own, so a command never breaks into what looks like two; a long one is cut, whole on hover */}
-      <code className="mt-0.5 block truncate font-mono text-[12px] text-foreground" title={command}>{command}</code>
+      <code className="mt-0.5 block truncate font-mono text-note text-foreground" title={command}>{command}</code>
     </div>
   );
 }
@@ -450,12 +450,12 @@ function KeysPart({ bind, anchor, keys, elsewhere, settled, streaming, props, fi
   const picked = str(fields.keyId.value);
   const pickedRepo = (k: Key) => str(fields.keyRepo.value) === k.repo && str(fields.keyRel.value) === k.rel;
   let more: ReactNode = null;
-  if (elsewhere > 0) more = <p className="text-[13px] text-muted-foreground">{plural(elsewhere, "more key")} in your own agent settings, outside any repo: only on this machine.</p>;
+  if (elsewhere > 0) more = <p className="text-label text-muted-foreground">{plural(elsewhere, "more key")} in your own agent settings, outside any repo: only on this machine.</p>;
   return (
     <section aria-label="Keys in agent settings" className="flex flex-col gap-3" id={anchor} data-agent-keys="">
-      <h2 className="text-[19px] leading-tight font-bold">{keys.length ? "Keys your agents saved" : "No keys in your agents' settings"}</h2>
+      <h2 className="text-section leading-tight font-bold">{keys.length ? "Keys your agents saved" : "No keys in your agents' settings"}</h2>
       {!keys.length && (
-        <p className="flex items-center gap-2 text-[14px] text-muted-foreground">
+        <p className="flex items-center gap-2 text-label text-muted-foreground">
           <Check className="size-4 shrink-0 text-ok" />
           wat read every agent settings file in your code folders. None holds a key.
         </p>
@@ -467,18 +467,18 @@ function KeysPart({ bind, anchor, keys, elsewhere, settled, streaming, props, fi
             const mine = picked === k.id;
             return (
               <Row key={key} gone={gone} fresh={fresh} data-key={k.id} data-git={k.git} {...bind?.("keys")}>
-                <InkBox stroke={stakes.tone === "calm" ? SOFT : INK} weight={stakes.tone === "bad" ? 1.9 : 1.6} dashed={stakes.tone === "calm"} radius={10} className="flex flex-col gap-2 px-3.5 py-3">
+                <InkBox stroke={stakes.tone === "calm" ? SOFT : INK} weight={stakes.tone === "bad" ? MARKER : PEN} dashed={stakes.tone === "calm"} radius={10} className="flex flex-col gap-2 px-3.5 py-3">
                   <div className="flex flex-col gap-0.5">
-                    <p className="text-[15px] leading-snug">
+                    <p className="text-body leading-snug">
                       <span className="font-semibold">{k.what[0]!.toUpperCase() + k.what.slice(1)}</span>
                       <span className="text-muted-foreground">, saved by {k.name || "an agent"}</span>
                     </p>
-                    <span className="font-mono text-[12px] leading-snug break-words text-muted-foreground" title={k.file}>
+                    <span className="font-mono text-note leading-snug break-words text-muted-foreground" title={k.file}>
                       {k.repo ? `${k.repoName}/${k.rel}` : k.shown}
                     </span>
                   </div>
                   <Setting text={k.setting} />
-                  <p className={cn("text-[14px] leading-snug", stakes.tone === "bad" ? "font-semibold text-pen" : "text-muted-foreground")} data-key-git="">{k.gitWords}</p>
+                  <p className={cn("text-label leading-snug", stakes.tone === "bad" ? "font-semibold text-pen" : "text-muted-foreground")} data-key-git="">{k.gitWords}</p>
                   <div className="flex flex-wrap gap-2 pt-0.5">
                     {k.site && (
                       <RunButton

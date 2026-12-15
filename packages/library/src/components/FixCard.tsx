@@ -2,7 +2,7 @@ import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMem
 import { defineComponent, useIsStreaming, useTriggerAction } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { bool, nodes, num, obj, str, strs, type Node } from "../util";
-import { InkBox, InkPlaceholder } from "../ink/ink";
+import { InkBox, InkPlaceholder, MARKER, PEN } from "../ink/ink";
 import { PenCircle } from "../ink/ink";
 import { DockerScene, MissingModuleScene, NodeVersionScene, OtherScene, PermissionScene, PushRejectedScene, SCENES, type SceneKind } from "../ink/art";
 import { ActionTools, LookUp, restOf, RunButton, RunOutcome, type Outcome, Check, Lede, onToolEvent, Page, setMood, ShareHost, Skeleton, stepTools, Title } from "./shared";
@@ -349,7 +349,7 @@ function RerunLine({ port, ending, looking, gaveUp }: { port: number; ending: En
           ? "Typed into your terminal. Still going, no error so far."
           : "Typed into your terminal. Watching for how it ends…";
   return (
-    <p className="pt-3 text-[15px] leading-snug text-pretty text-muted-foreground motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_200ms_both]" role="status" aria-live="polite" data-wat-rerun={typeof ending === "string" ? ending : "failed"}>
+    <p className="pt-3 text-body leading-snug text-pretty text-muted-foreground motion-safe:animate-[wat-title-in_260ms_cubic-bezier(0.2,0.7,0.2,1)_200ms_both]" role="status" aria-live="polite" data-wat-rerun={typeof ending === "string" ? ending : "failed"}>
       {text}
     </p>
   );
@@ -360,18 +360,18 @@ function StillFailing({ line, exit, primary }: { line: string; exit: number; pri
   const again = useContext(AskAgain);
   return (
     <div className="flex flex-col gap-3 pt-3" data-wat-rerun="failed">
-      <p className="text-[15px] leading-snug text-pretty text-muted-foreground" role="status" aria-live="polite">
+      <p className="text-body leading-snug text-pretty text-muted-foreground" role="status" aria-live="polite">
         It ran again and exited {exit}{line ? ":" : "."}
-        {line && <span className="mt-1.5 block font-mono text-xs leading-[20px] text-foreground [overflow-wrap:anywhere]">{line}</span>}
+        {line && <span className="mt-1.5 block font-mono text-note leading-[20px] text-foreground [overflow-wrap:anywhere]">{line}</span>}
       </p>
       {again && (
         <InkBox
           as="button"
           type="button"
           radius={12}
-          weight={primary ? 2 : 1.5}
+          weight={primary ? MARKER : PEN}
           fill={primary ? "hatch" : "none"}
-          className="flex min-h-12 items-center justify-between gap-2 px-4 py-2.5 text-left text-[17px] font-semibold transition-transform duration-100 active:translate-y-px"
+          className="flex min-h-12 items-center justify-between gap-2 px-4 py-2.5 text-left text-body font-semibold transition-transform duration-100 active:translate-y-px"
           onClick={again}
           title="wat"
           data-wat-act=""
@@ -392,8 +392,8 @@ function OpenPort({ port }: { port: number }) {
       as="button"
       type="button"
       radius={12}
-      weight={1.5}
-      className="flex min-h-12 items-center justify-between gap-2 px-4 py-2.5 text-left text-[17px] font-semibold transition-transform duration-100 active:translate-y-px"
+      weight={PEN}
+      className="flex min-h-12 items-center justify-between gap-2 px-4 py-2.5 text-left text-body font-semibold transition-transform duration-100 active:translate-y-px"
       title={url}
       onClick={() => trigger(`Open localhost:${port}`, undefined, { type: "open_url", params: { url } })}
       data-wat-act=""
@@ -614,7 +614,7 @@ export const FixCard = defineComponent({
                     You typed it in your terminal, and it ended with exit 0.
                     {byHand.rest && (
                       <>
-                        {" "}Next there: <code className="font-mono text-[13px] text-foreground">{byHand.rest}</code>
+                        {" "}Next there: <code className="font-mono text-label text-foreground">{byHand.rest}</code>
                       </>
                     )}
                   </Lede>
@@ -657,7 +657,7 @@ export const FixCard = defineComponent({
           ) : null}
           {evidence.length > 0 && (
             <Fold gone={!!worked || !!halted || !!failedAgain}>
-              <pre className="pt-4 font-mono text-xs leading-[22px] whitespace-pre-wrap text-balance [overflow-wrap:anywhere] text-muted-foreground" aria-label="Relevant output" {...bindSource?.("evidence")}>
+              <pre className="pt-4 font-mono text-note leading-[22px] whitespace-pre-wrap text-balance [overflow-wrap:anywhere] text-muted-foreground" aria-label="Relevant output" {...bindSource?.("evidence")}>
                 {evidence.map((line, i) => (
                   <span key={i}>
                     <Highlighted line={tidy(line)} mark={tidy(str(props.mark))} />
@@ -740,7 +740,7 @@ export const FixCard = defineComponent({
           // A picture of this fix to keep or send: the host builds it (secrets out, home as ~), shows it, and saves only on a click there.
           // The card names the pid this fix stopped: the button's live command follows the port, which
           // reads free after the stop ("kill 0") and then names whoever holds it now (the new server).
-          <p className="-mt-1 text-[14px] leading-5">
+          <p className="-mt-1 text-label leading-5">
             <button
               type="button"
               className="text-muted-foreground underline decoration-ink-soft/60 underline-offset-4 hover:text-foreground"

@@ -47,7 +47,7 @@ function preloadFonts(): Plugin {
       // Only the demo is written in those two fonts; the landing page has its own.
       if (!ctx.filename.endsWith("index.html")) return;
       return Object.keys(ctx.bundle ?? {})
-        .filter((f) => /\/(shantell-sans|geist-mono)-latin-wght-normal-[\w-]+\.woff2$/.test(f))
+        .filter((f) => /\/(shantell-sans-latin-infm|geist-mono-latin-wght)-normal-[\w-]+\.woff2$/.test(f))
         .map((f) => ({ tag: "link", injectTo: "head" as const, attrs: { rel: "preload", as: "font", type: "font/woff2", crossorigin: "", href: base + f } }));
     },
   };

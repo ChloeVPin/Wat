@@ -3,9 +3,9 @@ import { defineComponent, useIsStreaming } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { gitOpOf, simulate, type Graph, type Preview } from "@wat/tools/gitgraph";
 import { timeAgo } from "@wat/tools/format";
-import { cn } from "cn";
+import { cn } from "../cn";
 import { nodes, str } from "../util";
-import { InkBox, SOFT } from "../ink/ink";
+import { InkBox, SOFT, FINE } from "../ink/ink";
 import { ActionButton, Notice } from "./basics";
 import { Check, Lede, Page, ReadFailed, Skeleton, Title, useReadFailure, useReading, useSettled } from "./shared";
 import { GitDrawing, useGitAsks, useGraph } from "./GitDrawing";
@@ -35,17 +35,17 @@ const fetched = (g: Graph) => (g.upstream ? (g.fetchedAt ? `What origin has is a
 export function Said({ label, preview, pressed, typed }: { label: string; preview: Preview; pressed: boolean; typed?: boolean }) {
   const refused = !preview.ok;
   return (
-    <InkBox fill="wash" tone={refused ? "color-mix(in srgb, var(--pen) 10%, transparent)" : "var(--hl-wash)"} stroke={refused ? "var(--pen)" : SOFT} weight={1.2} radius={8} className="px-4 py-3" data-graph-said={refused ? "refused" : "ok"}>
-      <p className="text-[14px] font-semibold text-muted-foreground">
+    <InkBox fill="wash" tone={refused ? "color-mix(in srgb, var(--pen) 10%, transparent)" : "var(--hl-wash)"} stroke={refused ? "var(--pen)" : SOFT} weight={FINE} radius={8} className="px-4 py-3" data-graph-said={refused ? "refused" : "ok"}>
+      <p className="text-label font-semibold text-muted-foreground">
         {pressed ? `${label}…` : refused ? (preview.refused ? "git would stop:" : "wat can't tell from here:") : typed ? (
           <>
-            If you run <code className="font-mono text-[13px] text-foreground">{label}</code>:
+            If you run <code className="font-mono text-label text-foreground">{label}</code>:
           </>
         ) : (
           `If you press “${label}”:`
         )}
       </p>
-      <ul className="mt-1 flex flex-col gap-1 text-[15px] leading-snug">
+      <ul className="mt-1 flex flex-col gap-1 text-body leading-snug">
         {preview.summary.map((s) => (
           <li key={s} className={cn(refused && "text-pen")}>{s}</li>
         ))}
@@ -57,7 +57,7 @@ export function Said({ label, preview, pressed, typed }: { label: string; previe
 /** What the dots and the grey mean, and how fresh what origin has is. */
 export function Legend({ graph }: { graph: Graph }) {
   return (
-    <p className="text-[13px] leading-snug text-muted-foreground">
+    <p className="text-label leading-snug text-muted-foreground">
       <span aria-hidden="true">● on origin · ○ only on this machine · grey: not on {graph.branch || "HEAD"}. </span>
       {fetched(graph)}
     </p>
@@ -176,16 +176,16 @@ export const GitGraph = defineComponent({
             <div aria-live="polite">
               {said ??
                 (done ? (
-                  <p className="flex items-center gap-2 text-[15px] text-ok" data-graph-done="">
+                  <p className="flex items-center gap-2 text-body text-ok" data-graph-done="">
                     <Check className="size-5 shrink-0" />
                     <span>Done. This is your history as git has it now.</span>
                   </p>
                 ) : typed && !asked && !streaming ? (
-                  <p className="text-[14px] text-muted-foreground" data-graph-said="unknown">
-                    wat can't draw what <code className="font-mono text-[13px] text-foreground">{typed}</code> would do. This is the history as it is now.
+                  <p className="text-label text-muted-foreground" data-graph-said="unknown">
+                    wat can't draw what <code className="font-mono text-label text-foreground">{typed}</code> would do. This is the history as it is now.
                   </p>
                 ) : actions.length > 0 && !streaming ? (
-                  <p className="text-[14px] text-muted-foreground">Point at a button to see what it would do first.</p>
+                  <p className="text-label text-muted-foreground">Point at a button to see what it would do first.</p>
                 ) : null)}
             </div>
           </Glide>

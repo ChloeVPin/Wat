@@ -1,4 +1,5 @@
-import "@fontsource-variable/shantell-sans";
+// The weight and Informality axes (wght, INFM): titles get a little of the second.
+import "@fontsource-variable/shantell-sans/infm.css";
 import "@fontsource-variable/geist-mono";
 import "../styles.css";
 

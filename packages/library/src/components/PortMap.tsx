@@ -2,7 +2,7 @@ import { action, defineComponent, reactive, useStateField, useTriggerAction } fr
 import { z } from "zod/v4";
 import { useMemo } from "react";
 import { arr, mutation, num, obj, str } from "../util";
-import { draw, seedOf, Sketch, Underline, INK } from "../ink/ink";
+import { draw, seedOf, Sketch, Underline, INK, FINE, LOOSE } from "../ink/ink";
 import { Duck } from "../ink/art";
 import { Page, ReadFailed, Row, RunButton, Skeleton, Title, useExiting, useReadFailure, useSettled } from "./shared";
 import { shortCommand, stopQuestion } from "./basics";
@@ -13,7 +13,7 @@ const wait = () => new Promise((r) => setTimeout(r, 0));
 function Crate({ port }: { port: number }) {
   const seed = seedOf(String(port));
   const shapes = useMemo(
-    () => [draw.rect(3, 5, 62, 32, { seed, roughness: 0.9, fill: "var(--paper)", fillStyle: "solid" }), draw.line(3, 14, 65, 14, { seed, roughness: 0.7, strokeWidth: 1 })],
+    () => [draw.rect(3, 5, 62, 32, { seed, roughness: LOOSE, fill: "var(--paper)", fillStyle: "solid" }), draw.line(3, 14, 65, 14, { seed, roughness: LOOSE, strokeWidth: FINE })],
     [seed],
   );
   return (
@@ -79,7 +79,7 @@ export const PortMap = defineComponent({
         </header>
         {!waiting && !rows.length && (
           <svg viewBox="0 0 120 64" className="w-28 motion-safe:animate-[wat-title-in_300ms_cubic-bezier(0.2,0.7,0.2,1)_both]" aria-hidden="true">
-            <Sketch shapes={[draw.line(4, 60, 116, 60, { seed: 4, roughness: 1.2, stroke: "var(--ink-soft)", strokeWidth: 1.2 })]} />
+            <Sketch shapes={[draw.line(4, 60, 116, 60, { seed: 4, roughness: LOOSE, stroke: "var(--ink-soft)", strokeWidth: FINE })]} />
             <Duck x={56} y={60} mood="happy" seed={4} />
           </svg>
         )}
@@ -99,12 +99,12 @@ export const PortMap = defineComponent({
                   <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-2 py-2 [&>[data-phase]]:contents [&>[data-phase]>[role=status]]:col-span-3 [&>[data-phase]>[role=status]]:col-start-2 [&>[data-phase]>[role=status]]:pt-1 [&:has(>[data-phase=confirm])]:grid-cols-[auto_minmax(0,1fr)_auto] [&:has(>[data-phase=confirm])>[data-open]]:hidden">
                     <Crate port={port} />
                     <span className="ml-1 flex min-w-0 flex-col">
-                      <span className="truncate text-[17px] leading-tight font-bold">{project}</span>
-                      <span className="truncate font-mono text-xs text-muted-foreground">{shortCommand(str(p.command))}</span>
+                      <span className="truncate text-body leading-tight font-bold">{project}</span>
+                      <span className="truncate font-mono text-note text-muted-foreground">{shortCommand(str(p.command))}</span>
                     </span>
                     <button
                       type="button"
-                      className="inline-flex min-h-8 items-center px-1.5 text-[15px] underline decoration-ink-soft/60 underline-offset-4 hover:decoration-current"
+                      className="inline-flex min-h-8 items-center px-1.5 text-body underline decoration-ink-soft/60 underline-offset-4 hover:decoration-current"
                       aria-label={`Open localhost:${port}`}
                       data-open=""
                       title={`http://localhost:${port}`}
@@ -135,7 +135,7 @@ export const PortMap = defineComponent({
           </ul>
         )}
         {!waiting && hidden > 0 && (
-          <p className="-mt-2 text-sm text-muted-foreground">
+          <p className="-mt-2 text-label text-muted-foreground">
             Not shown: {hidden} other {hidden === 1 ? "listener" : "listeners"}, system services and apps.
           </p>
         )}

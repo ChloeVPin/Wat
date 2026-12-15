@@ -9,9 +9,9 @@
  * whatever was there before, worked or not. Only "Use …" keeps a choice.
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
-import { cn } from "cn";
+import { cn } from "../cn";
 import { AGENT_IDS, type AgentId } from "@wat/tools/agent-hooks";
-import { draw, InkBox, InkCheck, InkSkeleton, ReturnKey, Scribble, Sketch, Tick, Underline, INK, SOFT } from "../ink/ink";
+import { draw, InkBox, InkCheck, InkSkeleton, ReturnKey, Scribble, Sketch, Tick, Underline, INK, SOFT, PEN, FINE, MARKER, STEADY } from "../ink/ink";
 import { Duck, Mascot } from "../ink/art";
 import { Lede, Page, Title, setMood } from "../components/shared";
 import { checkBaseUrl, normalizeBaseUrl, type ApiKind, type ModelInfo } from "../model";
@@ -147,14 +147,14 @@ function Doodle({ kind, className }: { kind: "agent" | "key"; className?: string
     () =>
       kind === "agent"
         ? [
-            draw.path("M3 6Q3 3 6 3H26Q29 3 29 6V21Q29 24 26 24H6Q3 24 3 21Z", { seed: 41, roughness: 0.6, strokeWidth: 1.6 }),
-            draw.path("M8 10L12.5 13.5L8 17", { seed: 42, roughness: 0.4, strokeWidth: 1.8 }),
-            draw.line(15, 18, 22, 18, { seed: 43, roughness: 0.4, strokeWidth: 1.8 }),
+            draw.path("M3 6Q3 3 6 3H26Q29 3 29 6V21Q29 24 26 24H6Q3 24 3 21Z", { seed: 41, roughness: STEADY, strokeWidth: PEN }),
+            draw.path("M8 10L12.5 13.5L8 17", { seed: 42, roughness: STEADY, strokeWidth: PEN }),
+            draw.line(15, 18, 22, 18, { seed: 43, roughness: STEADY, strokeWidth: PEN }),
           ]
         : [
-            draw.circle(9, 14, 11, { seed: 44, roughness: 0.6, strokeWidth: 1.6 }),
-            draw.circle(8, 14, 2.4, { seed: 45, roughness: 0.2, strokeWidth: 1.2 }),
-            draw.path("M14.5 14H29M24 14V19M28 14V18", { seed: 46, roughness: 0.5, strokeWidth: 1.7 }),
+            draw.circle(9, 14, 11, { seed: 44, roughness: STEADY, strokeWidth: PEN }),
+            draw.circle(8, 14, 2.4, { seed: 45, roughness: STEADY, strokeWidth: FINE }),
+            draw.path("M14.5 14H29M24 14V19M28 14V18", { seed: 46, roughness: STEADY, strokeWidth: PEN }),
           ],
     [kind],
   );
@@ -172,10 +172,10 @@ function Btn({ primary, busy, children, className, keyHint = primary, ...rest }:
       as="button"
       type="button"
       fill={primary ? "hatch" : "none"}
-      weight={primary ? 2 : 1.5}
+      weight={primary ? MARKER : PEN}
       radius={12}
       // (a long label wraps, balanced, in the room the key leaves it; the key sits on its last line)
-      className={cn("flex min-h-12 flex-wrap content-center items-baseline-last justify-between gap-x-3 px-5 text-left text-[17px] font-semibold transition-transform duration-100 active:translate-y-px disabled:opacity-45", className)}
+      className={cn("flex min-h-12 flex-wrap content-center items-baseline-last justify-between gap-x-3 px-5 text-left text-body font-semibold transition-transform duration-100 active:translate-y-px disabled:opacity-45", className)}
       data-wat-primary={primary ? "" : undefined}
       aria-busy={busy || undefined}
       {...rest}
@@ -184,14 +184,14 @@ function Btn({ primary, busy, children, className, keyHint = primary, ...rest }:
         {busy && <Scribble />}
         {children}
       </span>
-      {keyHint && !busy && <span className="text-sm font-normal opacity-60" aria-hidden="true"><ReturnKey /></span>}
+      {keyHint && !busy && <span className="text-label font-normal opacity-60" aria-hidden="true"><ReturnKey /></span>}
     </InkBox>
   );
 }
 
 /** Text that acts: small, underlined, pencil-coloured. */
 function Link({ className, danger, ...rest }: React.ComponentProps<"button"> & { danger?: boolean }) {
-  return <button type="button" className={cn("text-[14px] underline decoration-current/40 underline-offset-4 disabled:opacity-45", danger ? "text-pen" : "text-muted-foreground hover:text-foreground", className)} {...rest} />;
+  return <button type="button" className={cn("text-label underline decoration-current/40 underline-offset-4 disabled:opacity-45", danger ? "text-pen" : "text-muted-foreground hover:text-foreground", className)} {...rest} />;
 }
 
 /** Arrow keys move between the buttons of a group; Tab enters and leaves it in one step. */
@@ -221,9 +221,9 @@ function Copy({ text, copy, label = "Copy", className }: { text: string; copy?: 
       as="button"
       type="button"
       radius={7}
-      weight={1.2}
+      weight={FINE}
       stroke={state === "done" ? "var(--tick)" : undefined}
-      className={cn("flex h-7 shrink-0 items-center gap-1 px-2 text-[13px] font-semibold", state === "done" && "text-ok", state === "error" && "text-pen", className)}
+      className={cn("flex h-7 shrink-0 items-center gap-1 px-2 text-label font-semibold", state === "done" && "text-ok", state === "error" && "text-pen", className)}
       onClick={() =>
         void copy(text).then(
           (r) => setState((r as { ok?: unknown } | undefined)?.ok === false ? "error" : "done"),
@@ -242,7 +242,7 @@ function CommandLine({ text, copy }: { text: string; copy?: (t: string) => Promi
   const runnable = !/^see /i.test(text);
   return (
     <div className="flex items-center gap-2">
-      <code className="min-w-0 flex-1 font-mono text-[12px] leading-snug [overflow-wrap:anywhere]">
+      <code className="min-w-0 flex-1 font-mono text-note leading-snug [overflow-wrap:anywhere]">
         {runnable && <span className="select-none opacity-50" aria-hidden="true">$ </span>}
         {text}
       </code>
@@ -295,10 +295,10 @@ function SignInStep({ cmd, copy, retry, trying }: { cmd: string; copy?: (t: stri
         </Link>
       </div>
       {/* What to do is already said, once, above; only a copy that failed needs more words. */}
-      <p className="text-[13px] text-pen empty:hidden" aria-live="polite">
+      <p className="text-label text-pen empty:hidden" aria-live="polite">
         {state === "error" && (
           <>
-            Couldn't copy. Run <code className="font-mono text-[12px]">{cmd}</code> in a terminal yourself.
+            Couldn't copy. Run <code className="font-mono text-note">{cmd}</code> in a terminal yourself.
           </>
         )}
       </p>
@@ -382,11 +382,11 @@ function ModelPicker({ state, value, onPick, defaultRow, loadingText, disabled }
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-3">
-        <label htmlFor={inputId} className="text-[15px] font-semibold">Model</label>
-        {value && <span className="truncate font-mono text-[12px] text-muted-foreground" title={value}>{value}</span>}
+        <label htmlFor={inputId} className="text-body font-semibold">Model</label>
+        {value && <span className="truncate font-mono text-note text-muted-foreground" title={value}>{value}</span>}
       </div>
-      {state?.status === "error" && <p className="text-[14px] leading-snug text-pen" role="alert">{state.message}</p>}
-      <InkBox radius={10} weight={1.4} className="flex flex-col overflow-hidden" animate={false}>
+      {state?.status === "error" && <p className="text-label leading-snug text-pen" role="alert">{state.message}</p>}
+      <InkBox radius={10} weight={PEN} className="flex flex-col overflow-hidden" animate={false}>
         <input
           id={inputId}
           role="combobox"
@@ -401,11 +401,11 @@ function ModelPicker({ state, value, onPick, defaultRow, loadingText, disabled }
           placeholder={state?.status === "error" ? "Type a model name" : models.length > 8 ? `Search ${models.length} models` : "Search, or type a name"}
           autoComplete="off"
           spellCheck={false}
-          className="h-10 w-full border-b border-dashed border-ink-soft/40 bg-transparent px-3 font-mono text-[13px] outline-none placeholder:font-sans placeholder:text-[14px] placeholder:text-muted-foreground/80"
+          className="h-10 w-full border-b border-dashed border-ink-soft/40 bg-transparent px-3 font-mono text-label outline-none placeholder:font-sans placeholder:text-label placeholder:text-muted-foreground/80"
         />
         <ul id={listId} role="listbox" aria-label="Models" ref={listRef} className="max-h-[188px] overflow-y-auto py-1">
           {state?.status === "loading" && (
-            <li className="flex items-center gap-2 px-3 py-2 text-[14px] text-muted-foreground" aria-live="polite">
+            <li className="flex items-center gap-2 px-3 py-2 text-label text-muted-foreground" aria-live="polite">
               <Scribble size={14} color={SOFT} />
               {loadingText}
             </li>
@@ -422,7 +422,7 @@ function ModelPicker({ state, value, onPick, defaultRow, loadingText, disabled }
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pick(r)}
                 className={cn(
-                  "mx-1 flex min-h-8 items-center gap-2 rounded-md px-2 text-[13px]",
+                  "mx-1 flex min-h-8 items-center gap-2 rounded-md px-2 text-label",
                   i === active && "bg-muted",
                   chosen && "bg-(--hl-wash) font-semibold",
                   disabled && "pointer-events-none opacity-60",
@@ -434,21 +434,21 @@ function ModelPicker({ state, value, onPick, defaultRow, loadingText, disabled }
                     Use <span className="font-mono">“{r.id}”</span>
                   </span>
                 ) : r.id === null ? (
-                  <span className="min-w-0 truncate font-sans text-[14px]">
+                  <span className="min-w-0 truncate font-sans text-label">
                     {r.label}
-                    {state?.status === "ok" && state.current && <span className="ml-2 font-mono text-[12px] text-muted-foreground">{state.current}</span>}
+                    {state?.status === "ok" && state.current && <span className="ml-2 font-mono text-note text-muted-foreground">{state.current}</span>}
                   </span>
                 ) : (
                   <>
                     <span className="min-w-0 truncate font-mono">{r.id}</span>
-                    {r.label && <span className="ml-auto shrink-0 truncate pl-2 font-sans text-[12px] text-muted-foreground">{r.label}</span>}
+                    {r.label && <span className="ml-auto shrink-0 truncate pl-2 font-sans text-note text-muted-foreground">{r.label}</span>}
                   </>
                 )}
               </li>
             );
           })}
-          {state?.status === "ok" && !rows.length && <li className="px-3 py-2 text-[14px] text-muted-foreground">It didn't list any.</li>}
-          {more > 0 && <li className="px-3 py-1.5 text-[13px] text-muted-foreground">{more} more. Type to narrow down.</li>}
+          {state?.status === "ok" && !rows.length && <li className="px-3 py-2 text-label text-muted-foreground">It didn't list any.</li>}
+          {more > 0 && <li className="px-3 py-1.5 text-label text-muted-foreground">{more} more. Type to narrow down.</li>}
         </ul>
       </InkBox>
     </div>
@@ -528,19 +528,19 @@ function KeyField({ preset, keySet, keySource, keyVar, storage, readOnly, copy, 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-3">
-        <label htmlFor={inputId} className="text-[15px] font-semibold">
+        <label htmlFor={inputId} className="text-body font-semibold">
           {optional ? "Key, if it needs one" : "API key"}
         </label>
         {preset.keyUrl && editing && (
-          <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-1.5 text-label text-muted-foreground">
             <span className="truncate">get one at {hostOf(preset.keyUrl).replace(/^www\./, "")}</span>
-            <Copy text={preset.keyUrl} copy={copy} label="Copy link" className="h-6 px-1.5 text-[12px]" />
+            <Copy text={preset.keyUrl} copy={copy} label="Copy link" className="h-6 px-1.5 text-note" />
           </span>
         )}
       </div>
       {editing ? (
         <div className="flex items-stretch gap-2">
-          <InkBox radius={10} weight={1.4} className="flex min-w-0 flex-1 items-center" animate={false}>
+          <InkBox radius={10} weight={PEN} className="flex min-w-0 flex-1 items-center" animate={false}>
             <input
               ref={ref}
               id={inputId}
@@ -559,19 +559,19 @@ function KeyField({ preset, keySet, keySource, keyVar, storage, readOnly, copy, 
                 if (e.key === "Enter") (e.preventDefault(), void save());
                 if (e.key === "Escape" && replacing) (e.preventDefault(), e.stopPropagation(), setReplacing(false));
               }}
-              className="h-10 w-full min-w-0 bg-transparent px-3 font-mono text-[14px] tracking-wider outline-none placeholder:font-sans placeholder:tracking-normal placeholder:text-muted-foreground/80"
+              className="h-10 w-full min-w-0 bg-transparent px-3 font-mono text-label tracking-wider outline-none placeholder:font-sans placeholder:tracking-normal placeholder:text-muted-foreground/80"
             />
           </InkBox>
-          <InkBox as="button" type="button" radius={10} weight={1.5} fill={filled ? "wash" : "none"} tone="var(--hl-wash)" className="flex shrink-0 items-center gap-1.5 px-3.5 text-[15px] font-semibold disabled:opacity-45" onClick={() => void save()} disabled={!filled || busy || readOnly}>
+          <InkBox as="button" type="button" radius={10} weight={PEN} fill={filled ? "wash" : "none"} tone="var(--hl-wash)" className="flex shrink-0 items-center gap-1.5 px-3.5 text-body font-semibold disabled:opacity-45" onClick={() => void save()} disabled={!filled || busy || readOnly}>
             {busy && <Scribble size={14} />}
             Save
           </InkBox>
         </div>
       ) : (
         <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="flex items-center gap-1.5 text-[15px] font-semibold text-ok">
+          <span className="flex items-center gap-1.5 text-body font-semibold text-ok">
             <Tick size={16} />
-            {keySource === "env" && env ? <span>From <span className="font-mono text-[13px]">${env}</span></span> : "Key saved"}
+            {keySource === "env" && env ? <span>From <span className="font-mono text-label">${env}</span></span> : "Key saved"}
           </span>
           <span className="flex-1" />
           <Link onClick={() => (setReplacing(true), setTimeout(() => ref.current?.focus(), 0))} disabled={readOnly || busy}>
@@ -584,7 +584,7 @@ function KeyField({ preset, keySet, keySource, keyVar, storage, readOnly, copy, 
           )}
         </div>
       )}
-      <p id={noteId} className={cn("text-[13px] leading-snug", error ? "text-pen" : "text-muted-foreground")} role={error ? "alert" : undefined}>
+      <p id={noteId} className={cn("text-label leading-snug", error ? "text-pen" : "text-muted-foreground")} role={error ? "alert" : undefined}>
         {error || (storage === "unavailable" && env ? `This machine can't store keys. Set ${env} instead.` : keySource === "env" && !editing ? `Set where wat runs. A saved key would win over it.` : STORAGE[storage])}
       </p>
     </div>
@@ -616,15 +616,15 @@ function TrialNote({ trial }: { trial: Trial }) {
         <Mascot state={state} size={56} />
       </div>
       {trial.phase === "failed" ? (
-        <p className="min-w-0 flex-1 text-[14px] leading-snug text-pen [overflow-wrap:anywhere]">
+        <p className="min-w-0 flex-1 text-label leading-snug text-pen [overflow-wrap:anywhere]">
           <Rich text={trial.message} />
         </p>
       ) : (
         <div className="flex min-w-0 flex-col">
-          <span className="text-[28px] leading-none font-extrabold tabular-nums">
+          <span className="text-title leading-none font-bold tabular-nums">
             {trial.phase === "ok" ? <Underline>{secs(trial.ms)}</Underline> : secs(Math.max(0, now - trial.started))}
           </span>
-          <span className="mt-1 text-[14px] text-muted-foreground">
+          <span className="mt-1 text-label text-muted-foreground">
             {trial.phase === "testing" ? "waiting for its first word" : trial.ms > 6000 ? "to its first word. It thinks a while." : "to its first word"}
           </span>
         </div>
@@ -856,13 +856,13 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
             <Duck mood="happy" seed={21} />
           </svg>
         </header>
-        <InkBox radius={12} weight={1.6} className="flex flex-col gap-1 px-4 py-3.5">
-          <span className="text-[14px] text-muted-foreground">wat draws with</span>
-          <span className="text-[22px] leading-tight font-bold">{done.name}</span>
-          {done.model && <span className="font-mono text-[13px] [overflow-wrap:anywhere]">{done.model}</span>}
+        <InkBox radius={12} weight={PEN} className="flex flex-col gap-1 px-4 py-3.5">
+          <span className="text-label text-muted-foreground">wat draws with</span>
+          <span className="text-section leading-tight font-bold">{done.name}</span>
+          {done.model && <span className="font-mono text-label [overflow-wrap:anywhere]">{done.model}</span>}
         </InkBox>
         {done.ms != null && (
-          <p className="flex items-center gap-2 text-[15px]">
+          <p className="flex items-center gap-2 text-body">
             <Tick size={16} />
             First word in <b className="tabular-nums">{secs(done.ms)}</b>
           </p>
@@ -901,11 +901,11 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
       </div>
 
       {readOnly && (
-        <InkBox dashed radius={10} weight={1.3} className="px-3.5 py-2.5 text-[14px] leading-snug" role="note">
+        <InkBox dashed radius={10} weight={FINE} className="px-3.5 py-2.5 text-label leading-snug" role="note">
           {readOnly}
         </InkBox>
       )}
-      {envDecides && !readOnly && <p className="text-[14px] leading-snug text-pen" role="note">{ENV_WINS}</p>}
+      {envDecides && !readOnly && <p className="text-label leading-snug text-pen" role="note">{ENV_WINS}</p>}
 
       {/* The two ways in. */}
       <div role="tablist" aria-label="Where the model comes from" className="grid grid-cols-2 gap-3" ref={tabsRef} onKeyDown={(e) => onRoving(e)?.click()}>
@@ -928,7 +928,7 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
               tabIndex={on || (!tab && t === "acp") ? 0 : -1}
               data-roving=""
               fill={on ? "hatch" : "none"}
-              weight={on ? 2 : 1.3}
+              weight={on ? MARKER : FINE}
               stroke={on ? INK : "color-mix(in srgb, var(--ink-soft) 70%, transparent)"}
               radius={14}
               className={cn("flex min-h-[84px] flex-col items-start justify-between gap-2 px-3.5 py-3 text-left transition-transform duration-100 active:translate-y-px", !on && "text-muted-foreground hover:text-foreground")}
@@ -937,7 +937,7 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
               }}
             >
               <Doodle kind={doodle} />
-              <span className="text-[16px] leading-tight font-semibold">{label}</span>
+              <span className="text-body leading-tight font-semibold">{label}</span>
             </InkBox>
           );
         })}
@@ -969,14 +969,14 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
                     tabIndex={on || (!agent && i === 0) ? 0 : -1}
                     data-roving=""
                     fill={on ? "hatch" : "none"}
-                    weight={on ? 2 : 1.4}
+                    weight={on ? MARKER : PEN}
                     radius={12}
                     className="flex min-h-14 items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-transform duration-100 active:translate-y-px"
                     onClick={() => pickAgent(a.id)}
                   >
                     <span className="flex min-w-0 flex-col">
-                      <span className="truncate text-[16px] leading-tight font-semibold">{a.name}</span>
-                      <span className={cn("text-[13px]", on ? "text-foreground/75" : "text-muted-foreground")}>{ready ? "signed in" : out ? "not signed in" : "installed"}</span>
+                      <span className="truncate text-body leading-tight font-semibold">{a.name}</span>
+                      <span className={cn("text-label", on ? "text-foreground/75" : "text-muted-foreground")}>{ready ? "signed in" : out ? "not signed in" : "installed"}</span>
                     </span>
                     {ready && <Tick size={18} />}
                   </InkBox>
@@ -988,7 +988,7 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
               <svg viewBox="-40 -58 90 62" className="h-12 w-[70px] shrink-0" aria-hidden="true">
                 <Duck mood="wat" seed={31} />
               </svg>
-              <p className="text-[16px] leading-snug">No agents on this machine yet. Install one and sign in, or use a key.</p>
+              <p className="text-body leading-snug">No agents on this machine yet. Install one and sign in, or use a key.</p>
             </div>
           )}
 
@@ -1008,8 +1008,8 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
           {suggested.length > 0 && (
             <ul className="flex flex-col gap-2.5">
               {suggested.map((a) => (
-                <InkBox as="li" key={a.id} dashed radius={12} weight={1.3} className="flex flex-col gap-1.5 px-3.5 py-2.5">
-                  <span className="text-[16px] font-semibold">{a.name}</span>
+                <InkBox as="li" key={a.id} dashed radius={12} weight={FINE} className="flex flex-col gap-1.5 px-3.5 py-2.5">
+                  <span className="text-body font-semibold">{a.name}</span>
                   <CommandLine text={a.install} copy={copy} />
                 </InkBox>
               ))}
@@ -1025,7 +1025,7 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
           )}
           {others.length > 0 && (!installed.length || showOthers) && (
             <div className="flex flex-col gap-2">
-              <span className="text-[13px] text-muted-foreground">{installed.length ? "Others wat can use" : "More agents"}</span>
+              <span className="text-label text-muted-foreground">{installed.length ? "Others wat can use" : "More agents"}</span>
               <div role="group" aria-label="Agents to install" className="flex flex-wrap gap-1.5" onKeyDown={onRoving}>
                 {others.map((a, i) => (
                   <InkBox
@@ -1034,14 +1034,14 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
                     type="button"
                     dashed
                     radius={8}
-                    weight={1.1}
+                    weight={FINE}
                     stroke="color-mix(in srgb, var(--ink-soft) 75%, transparent)"
                     fill={showInstall === a.id ? "wash" : "none"}
                     tone="var(--muted)"
                     aria-expanded={showInstall === a.id}
                     tabIndex={i === 0 ? 0 : -1}
                     data-roving=""
-                    className="px-2.5 py-1 text-[13px] text-muted-foreground hover:text-foreground"
+                    className="px-2.5 py-1 text-label text-muted-foreground hover:text-foreground"
                     onClick={() => setShowInstall((s) => (s === a.id ? null : a.id))}
                   >
                     {a.name}
@@ -1088,10 +1088,10 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
                   tabIndex={on || (!presetId && i === 0) ? 0 : -1}
                   data-roving=""
                   fill={on ? "hatch" : "none"}
-                  weight={on ? 1.8 : 1.15}
+                  weight={on ? PEN : FINE}
                   stroke={on ? INK : "color-mix(in srgb, var(--ink-soft) 80%, transparent)"}
                   radius={8}
-                  className="flex min-h-8 items-center gap-1 px-2.5 py-0.5 text-[14px] transition-transform duration-100 active:translate-y-px"
+                  className="flex min-h-8 items-center gap-1 px-2.5 py-0.5 text-label transition-transform duration-100 active:translate-y-px"
                   onClick={() => {
                     if (on) return;
                     setPresetId(p.id);
@@ -1120,7 +1120,7 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
               )}
               {preset.id === "custom" && (
                 <div className="flex flex-col gap-2">
-                  <span className="text-[15px] font-semibold" id="wat-api-kind">It speaks</span>
+                  <span className="text-body font-semibold" id="wat-api-kind">It speaks</span>
                   <div role="group" aria-labelledby="wat-api-kind" className="flex flex-wrap gap-1.5" onKeyDown={onRoving}>
                     {(
                       [
@@ -1139,10 +1139,10 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
                         tabIndex={api === k ? 0 : -1}
                         data-roving=""
                         fill={api === k ? "hatch" : "none"}
-                        weight={api === k ? 1.8 : 1.15}
+                        weight={api === k ? PEN : FINE}
                         stroke={api === k ? INK : "color-mix(in srgb, var(--ink-soft) 80%, transparent)"}
                         radius={8}
-                        className="min-h-8 px-2.5 py-0.5 font-mono text-[12px]"
+                        className="min-h-8 px-2.5 py-0.5 font-mono text-note"
                         onClick={() => setApi(k)}
                       >
                         {path}
@@ -1190,8 +1190,8 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
               )}
             </div>
           )}
-          {!candidate && hint && !readOnly && !(tab === "acp" && !installed.length) && <p className="text-[14px] text-muted-foreground">{hint}</p>}
-          {saveError && <p className="text-[14px] text-pen" role="alert">{saveError}</p>}
+          {!candidate && hint && !readOnly && !(tab === "acp" && !installed.length) && <p className="text-label text-muted-foreground">{hint}</p>}
+          {saveError && <p className="text-label text-pen" role="alert">{saveError}</p>}
         </div>
       )}
 
@@ -1212,8 +1212,8 @@ function Switch({ name, on, onChange, title, children, disabled }: { name: strin
     <li className={cn("flex items-start gap-2.5", disabled && "opacity-50")} data-terminal-pref={name} data-on={on}>
       <InkCheck checked={on} onChange={() => onChange(!on)} label={title} disabled={disabled} />
       <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-[15px] leading-snug font-medium">{title}</span>
-        <span className="text-[13px] leading-snug text-muted-foreground text-pretty">{children}</span>
+        <span className="text-body leading-snug font-normal">{title}</span>
+        <span className="text-label leading-snug text-muted-foreground text-pretty">{children}</span>
       </div>
     </li>
   );
@@ -1239,7 +1239,7 @@ function Seconds({ value, onChange, disabled, min = 1, max = 3600, label = "Seco
       onChange={(e) => setText(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))}
       onBlur={save}
       onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), save())}
-      className="mx-0.5 inline-block h-[22px] w-[44px] rounded-[5px] border border-dashed border-ink-soft/60 bg-transparent text-center font-mono text-[12px] text-foreground outline-none focus:border-solid focus:border-ink"
+      className="mx-0.5 inline-block h-[22px] w-[44px] rounded-[5px] border border-dashed border-ink-soft/60 bg-transparent text-center font-mono text-note text-foreground outline-none focus:border-solid focus:border-ink"
     />
   );
 }
@@ -1256,21 +1256,21 @@ function TerminalSwitches({ get, set }: { get: NonNullable<SettingsBridge["termi
   };
   return (
     <section className="flex flex-col gap-3 border-t border-dashed border-current/15 pt-4" aria-label="wat's terminal" data-terminal-prefs="">
-      <h2 className="text-[17px] font-semibold">wat's terminal</h2>
+      <h2 className="text-body font-semibold">wat's terminal</h2>
       <ul className="flex flex-col gap-3">
         {prefs.autoCatch !== undefined && (
           <Switch name="autoCatch" on={prefs.autoCatch} onChange={(on) => change({ autoCatch: on })} title="Catch failed commands">
-            A duck stands beside a command that failed. Click it, or press <span className="font-mono text-[12px] whitespace-nowrap">{MOD_KEY}.</span>, for the fix.
+            A duck stands beside a command that failed. Click it, or press <span className="font-mono text-note whitespace-nowrap">{MOD_KEY}.</span>, for the fix.
           </Switch>
         )}
         {prefs.drawAhead !== undefined && (
           <Switch name="drawAhead" on={!!prefs.autoCatch && prefs.drawAhead} onChange={(on) => change({ drawAhead: on })} title="Draw the fix ahead" disabled={!prefs.autoCatch}>
-            The screen is drawn while you read the error, so it opens at once. Each caught failure asks your model once, with exactly what typing <code className="font-mono text-[12px]">wat</code> would send. Off: nothing is asked until you open the duck.
+            The screen is drawn while you read the error, so it opens at once. Each caught failure asks your model once, with exactly what typing <code className="font-mono text-note">wat</code> would send. Off: nothing is asked until you open the duck.
           </Switch>
         )}
         {prefs.checkClones !== undefined && (
           <Switch name="checkClones" on={prefs.checkClones} onChange={(on) => change({ checkClones: on })} title="Look inside what you clone">
-            After <code className="font-mono text-[12px]">git clone</code> finishes here, the duck reads the new folder's files for anything that runs on its own, and stands beside the clone when it finds some. It squeaks when something starts as soon as you open the folder or start an agent in it. The read stays on this machine.
+            After <code className="font-mono text-note">git clone</code> finishes here, the duck reads the new folder's files for anything that runs on its own, and stands beside the clone when it finds some. It squeaks when something starts as soon as you open the folder or start an agent in it. The read stays on this machine.
           </Switch>
         )}
         {prefs.notify !== undefined && (
@@ -1291,7 +1291,7 @@ function TerminalSwitches({ get, set }: { get: NonNullable<SettingsBridge["termi
           </Switch>
         )}
       </ul>
-      {problem && <p className="text-[14px] text-pen" role="alert">{problem}</p>}
+      {problem && <p className="text-label text-pen" role="alert">{problem}</p>}
     </section>
   );
 }
@@ -1378,7 +1378,7 @@ function GuardSetup({ plan: getPlan, install, uninstall, prefs: getPrefs, setPre
   const problems = shown.map((id) => plans[id]!.problem);
   const common = problems.every((p) => p && p === problems[0]) ? problems[0]! : null;
   const scopes = (
-    <span className="flex items-center gap-2 text-[13px] text-muted-foreground" role="group" aria-label="Which config files">
+    <span className="flex items-center gap-2 text-label text-muted-foreground" role="group" aria-label="Which config files">
       {(["user", "project"] as const).map((sc) => (
         <button
           key={sc}
@@ -1395,12 +1395,12 @@ function GuardSetup({ plan: getPlan, install, uninstall, prefs: getPrefs, setPre
   );
   return (
     <section className="flex flex-col gap-3 border-t border-dashed border-current/15 pt-4" aria-label="Guard coding agents" data-guard-scope-now={scope}>
-      <h2 className="text-[17px] font-semibold">Guard coding agents</h2>
-      <p className="text-[14px] leading-snug text-muted-foreground text-pretty">
-        Before a coding agent runs something risky (a force push, <code className="font-mono text-[12px]">rm -rf</code>, a script piped into a shell), wat shows what it would do and waits for your answer. Everything else runs as it always did.
+      <h2 className="text-body font-semibold">Guard coding agents</h2>
+      <p className="text-label leading-snug text-muted-foreground text-pretty">
+        Before a coding agent runs something risky (a force push, <code className="font-mono text-note">rm -rf</code>, a script piped into a shell), wat shows what it would do and waits for your answer. Everything else runs as it always did.
       </p>
       {common ? (
-        <p className="text-[14px] leading-snug text-pen" role="alert" data-guard-problem="">
+        <p className="text-label leading-snug text-pen" role="alert" data-guard-problem="">
           {common}
         </p>
       ) : (
@@ -1422,10 +1422,10 @@ function GuardSetup({ plan: getPlan, install, uninstall, prefs: getPrefs, setPre
       )}
       {scopes}
       {wait !== null && setPrefs && (
-        <p className="text-[14px] leading-snug text-muted-foreground text-pretty">
+        <p className="text-label leading-snug text-muted-foreground text-pretty">
           No answer in{" "}
           <Seconds value={wait} min={5} max={300} name="guard" label="Seconds wat waits for your answer about a risky command" onChange={(n) => (setWait(n), void setPrefs({ guardTimeoutSec: n }).then((p) => setWait(p.guardTimeoutSec ?? n), () => {}))} />{" "}
-          seconds and the agent goes on as it would without wat: its own prompt or rules decide. wat never allows a command by itself. Any other agent: <code className="font-mono text-[12px]">wat guard -- &lt;command&gt;</code> exits 0 to go ahead, 2 for no.
+          seconds and the agent goes on as it would without wat: its own prompt or rules decide. wat never allows a command by itself. Any other agent: <code className="font-mono text-note">wat guard -- &lt;command&gt;</code> exits 0 to go ahead, 2 for no.
         </p>
       )}
     </section>
@@ -1443,23 +1443,23 @@ function GuardRow({ plan, asking, busy, said, onAsk, onGo, onCancel, ref }: {
   onCancel: () => void;
   ref?: Ref<HTMLDivElement>;
 }) {
-  const file = <code className="font-mono text-[13px] [overflow-wrap:anywhere]">{plan.shown || "the project's config file"}</code>;
+  const file = <code className="font-mono text-label [overflow-wrap:anywhere]">{plan.shown || "the project's config file"}</code>;
   const who = <span className="font-semibold">{plan.name}</span>;
   const ready = plan.installed && !plan.stale;
   const [byHand, setByHand] = useState(false);
   return (
     <div ref={ref} className="flex flex-col gap-3" data-guard-agent={plan.agent} data-guard-setup={asking ?? (ready ? "on" : plan.stale ? "stale" : "off")}>
       {asking ? (
-        <p className="text-[15px] leading-snug">{who}</p>
+        <p className="text-body leading-snug">{who}</p>
       ) : plan.problem ? (
         <div className="flex flex-col gap-2">
-          <p className="text-[14px] leading-snug text-pen [overflow-wrap:anywhere]" role="alert" data-guard-problem="">
+          <p className="text-label leading-snug text-pen [overflow-wrap:anywhere]" role="alert" data-guard-problem="">
             {who}: {plan.problem}
           </p>
           {/* (a file wat won't rewrite: what would go in it, to add by hand) */}
           {plan.snippet && !plan.installed && (byHand ? (
-            <InkBox dashed radius={8} weight={1.2} className="px-3 py-2">
-              <pre className="font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]" data-guard-by-hand="">{plan.snippet}</pre>
+            <InkBox dashed radius={8} weight={FINE} className="px-3 py-2">
+              <pre className="font-mono text-note leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]" data-guard-by-hand="">{plan.snippet}</pre>
             </InkBox>
           ) : (
             <Link className="self-start" onClick={() => setByHand(true)}>Show what goes in it</Link>
@@ -1468,34 +1468,34 @@ function GuardRow({ plan, asking, busy, said, onAsk, onGo, onCancel, ref }: {
       ) : ready ? (
         <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between gap-3">
-            <p className="flex min-w-0 items-start gap-2 text-[15px] leading-snug">
+            <p className="flex min-w-0 items-start gap-2 text-body leading-snug">
               <Tick size={16} className="mt-0.5 shrink-0" />
               <span className="min-w-0">{who} asks wat first. The hook is in {file}.</span>
             </p>
             <Link onClick={() => onAsk("remove")} data-guard-remove="">Remove</Link>
           </div>
-          {plan.after && <p className="pl-6 text-[13px] leading-snug text-muted-foreground text-pretty">{plan.after}</p>}
+          {plan.after && <p className="pl-6 text-label leading-snug text-muted-foreground text-pretty">{plan.after}</p>}
         </div>
       ) : (
         <div className="flex items-center justify-between gap-3">
-          <p className="min-w-0 text-[15px] leading-snug">{plan.stale ? <>{who}: the hook in {file} runs a wat that moved.</> : <>{who}: the hook isn't in {file} yet.</>}</p>
-          <Btn onClick={() => onAsk("add")} className="min-h-10 shrink-0 px-4 text-[15px]" data-guard-open="">
+          <p className="min-w-0 text-body leading-snug">{plan.stale ? <>{who}: the hook in {file} runs a wat that moved.</> : <>{who}: the hook isn't in {file} yet.</>}</p>
+          <Btn onClick={() => onAsk("add")} className="min-h-10 shrink-0 px-4 text-body" data-guard-open="">
             {plan.stale ? "Update it" : "Set it up"}
           </Btn>
         </div>
       )}
       {asking === "add" ? (
         <div className="flex flex-col gap-3 outline-none" tabIndex={-1} data-guard-asking="add">
-          <p className="text-[15px] leading-snug">
+          <p className="text-body leading-snug">
             {plan.stale ? "This replaces the command in wat's hook in " : "This adds one hook to "}
             {file}
             {plan.stale ? ":" : plan.own && !plan.exists ? ", a new file with only wat's hook in it:" : plan.exists ? ", beside whatever is there:" : " (a new file):"}
           </p>
-          <InkBox dashed radius={8} weight={1.2} className="px-3 py-2">
-            <pre className="font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]" data-guard-snippet="">{plan.snippet}</pre>
+          <InkBox dashed radius={8} weight={FINE} className="px-3 py-2">
+            <pre className="font-mono text-note leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]" data-guard-snippet="">{plan.snippet}</pre>
           </InkBox>
-          {plan.after && <p className="text-[14px] leading-snug text-muted-foreground text-pretty">{plan.after}</p>}
-          {plan.problem && <p className="text-[14px] text-pen" role="alert">{plan.problem}</p>}
+          {plan.after && <p className="text-label leading-snug text-muted-foreground text-pretty">{plan.after}</p>}
+          {plan.problem && <p className="text-label text-pen" role="alert">{plan.problem}</p>}
           <div className="flex items-center gap-4">
             {/* (yellow, but not the screen's Enter: this one is only ever a click) */}
             {/* (busy, it stays enabled: a button that turns disabled drops focus, and Settings would jump to its top) */}
@@ -1507,7 +1507,7 @@ function GuardRow({ plan, asking, busy, said, onAsk, onGo, onCancel, ref }: {
         </div>
       ) : asking === "remove" ? (
         <div className="flex flex-col gap-3 outline-none" tabIndex={-1} data-guard-asking="remove">
-          <p className="text-[15px] leading-snug">{plan.own ? <>Remove {file}? Only wat's hook is in it.</> : <>Take wat's hook out of {file}? Nothing else in the file changes.</>}</p>
+          <p className="text-body leading-snug">{plan.own ? <>Remove {file}? Only wat's hook is in it.</> : <>Take wat's hook out of {file}? Nothing else in the file changes.</>}</p>
           <div className="flex items-center gap-4">
             <Btn keyHint={false} onClick={onGo} busy={busy} className="flex-1" data-guard-go="">
               {plan.own ? "Remove the file" : "Remove the hook"}
@@ -1517,7 +1517,7 @@ function GuardRow({ plan, asking, busy, said, onAsk, onGo, onCancel, ref }: {
         </div>
       ) : null}
       {said && (
-        <p className={cn("text-[13px]", said.ok ? "text-muted-foreground" : "text-pen")} role={said.ok ? "status" : "alert"} data-guard-said="">
+        <p className={cn("text-label", said.ok ? "text-muted-foreground" : "text-pen")} role={said.ok ? "status" : "alert"} data-guard-said="">
           {said.text}
         </p>
       )}
@@ -1575,19 +1575,19 @@ function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNull
   const missing =
     link.state === "stale" ? (
       <>
-        Your <code className="font-mono text-[13px]">{link.shown}</code> is from an older copy of wat.
+        Your <code className="font-mono text-label">{link.shown}</code> is from an older copy of wat.
       </>
     ) : canLink && canHook ? (
       <>
-        <code className="font-mono text-[13px]">wat</code> isn't in your terminal yet.
+        <code className="font-mono text-label">wat</code> isn't in your terminal yet.
       </>
     ) : canHook ? (
       <>
-        The hook isn't in <code className="font-mono text-[13px]">{hook.shown}</code> yet.
+        The hook isn't in <code className="font-mono text-label">{hook.shown}</code> yet.
       </>
     ) : (
       <>
-        <code className="font-mono text-[13px]">wat</code> isn't on your PATH yet.
+        <code className="font-mono text-label">wat</code> isn't on your PATH yet.
       </>
     );
   const doLink = canLink && want.link;
@@ -1606,17 +1606,17 @@ function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNull
     }
   };
 
-  const heading = <h2 className="text-[17px] font-semibold">wat in your terminal</h2>;
+  const heading = <h2 className="text-body font-semibold">wat in your terminal</h2>;
   const done = result?.ok ? result : null;
   // Where the hook is now, file by file: only files that have it, so none is ever said to lack it unasked.
   const hooksNow = plan.hooks ?? (hook.already ? [{ shell, shown: hook.shown, line: hook.already }] : []);
   const hookList = hooksNow.length > 0 && (
-    <ul className="flex flex-col gap-0.5 text-[13px] text-muted-foreground" aria-label="Where the hook is">
+    <ul className="flex flex-col gap-0.5 text-label text-muted-foreground" aria-label="Where the hook is">
       {hooksNow.map((h) => (
         <li key={h.shown} className="flex items-center gap-1.5">
           <Tick size={13} />
           <span>
-            Hook in <code className="font-mono text-[12px]">{h.shown}</code>
+            Hook in <code className="font-mono text-note">{h.shown}</code>
           </span>
         </li>
       ))}
@@ -1638,24 +1638,24 @@ function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNull
       {heading}
       {plan.done && !open ? (
         <div className="flex flex-col gap-1">
-          <p className="flex items-center gap-2 text-[15px]">
+          <p className="flex items-center gap-2 text-body">
             <Tick size={16} />
             <span>
-              Type <code className="font-mono text-[13px]">wat</code> in a new {shell} terminal.
+              Type <code className="font-mono text-label">wat</code> in a new {shell} terminal.
             </span>
           </p>
           {hookList}
           {done && (
-            <p className="text-[13px] text-muted-foreground">
+            <p className="text-label text-muted-foreground">
               {done.did.length ? `Done: ${done.did.join(", ")}.` : "Nothing needed changing."}
-              {done.backup && <> Backup: <code className="font-mono text-[12px]">{done.backup}</code></>}
+              {done.backup && <> Backup: <code className="font-mono text-note">{done.backup}</code></>}
             </p>
           )}
         </div>
       ) : !open ? (
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-1">
-            <p className="text-[15px] leading-snug">{missing}</p>
+            <p className="text-body leading-snug">{missing}</p>
             {hookList}
           </div>
           <Btn
@@ -1665,7 +1665,7 @@ function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNull
               // What it would change opens below, likely under the fold: keep it, and its button, in view.
               void load(shell).then(() => section.current && bringIntoView(section.current));
             }}
-            className="min-h-10 shrink-0 px-4 text-[15px]"
+            className="min-h-10 shrink-0 px-4 text-body"
           >
             {link.state === "stale" ? "Replace it" : "Set it up"}
           </Btn>
@@ -1679,21 +1679,21 @@ function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNull
               ) : (
                 <span className="flex size-5 shrink-0 items-center justify-center">{link.state === "ours" ? <Tick size={16} /> : null}</span>
               )}
-              <span className="min-w-0 text-[15px] leading-snug">
+              <span className="min-w-0 text-body leading-snug">
                 {link.state === "theirs" ? (
                   <>
-                    <code className="font-mono text-[13px]">{link.shown}</code> is already there, not from this app. wat leaves it alone.
+                    <code className="font-mono text-label">{link.shown}</code> is already there, not from this app. wat leaves it alone.
                   </>
                 ) : link.state === "ours" ? (
                   <>
-                    <code className="font-mono text-[13px]">{link.shown}</code> is this app's.
+                    <code className="font-mono text-label">{link.shown}</code> is this app's.
                   </>
                 ) : (
                   <>
-                    {link.state === "stale" ? "Replace" : link.script ? "Write" : "Link"} <code className="font-mono text-[13px]">{link.shown}</code>
+                    {link.state === "stale" ? "Replace" : link.script ? "Write" : "Link"} <code className="font-mono text-label">{link.shown}</code>
                     {link.script ? " (runs wat from this AppImage)" : " to this app's wat"}
                     {link.state === "stale" && (
-                      <span className="block text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{link.was && link.was !== link.to ? `It points at ${link.was}.` : "An older wat wrote it."}</span>
+                      <span className="block text-label text-muted-foreground [overflow-wrap:anywhere]">{link.was && link.was !== link.to ? `It points at ${link.was}.` : "An older wat wrote it."}</span>
                     )}
                   </>
                 )}
@@ -1707,23 +1707,23 @@ function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNull
                   <Tick size={16} />
                 </span>
               )}
-              <div className="flex min-w-0 flex-1 flex-col gap-2 text-[15px] leading-snug">
+              <div className="flex min-w-0 flex-1 flex-col gap-2 text-body leading-snug">
                 {canHook ? (
                   <span>
-                    Add {hook.lines.length} lines to <code className="font-mono text-[13px]">{hook.shown}</code>
+                    Add {hook.lines.length} lines to <code className="font-mono text-label">{hook.shown}</code>
                     {hook.exists ? ", keeping a backup" : " (a new file)"}
                   </span>
                 ) : (
                   <span>
-                    <code className="font-mono text-[13px]">{hook.shown}</code> already has the hook (line {hook.already}).
+                    <code className="font-mono text-label">{hook.shown}</code> already has the hook (line {hook.already}).
                   </span>
                 )}
                 {canHook && (
-                  <InkBox dashed radius={8} weight={1.2} className={cn("px-3 py-2", !want.hook && "opacity-45")}>
-                    <pre className="font-mono text-[12px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{hook.lines.join("\n")}</pre>
+                  <InkBox dashed radius={8} weight={FINE} className={cn("px-3 py-2", !want.hook && "opacity-45")}>
+                    <pre className="font-mono text-note leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{hook.lines.join("\n")}</pre>
                   </InkBox>
                 )}
-                <span className="flex items-center gap-2 text-[13px] text-muted-foreground" role="group" aria-label="Your shell">
+                <span className="flex items-center gap-2 text-label text-muted-foreground" role="group" aria-label="Your shell">
                   {(plan.shells ?? (["zsh", "bash", "fish"] as const)).map((sh) => (
                     <button
                       key={sh}
@@ -1740,8 +1740,8 @@ function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNull
             </li>
           </ul>
           {plan.shadowed && (
-            <p className="text-[13px] text-muted-foreground">
-              Another <code className="font-mono text-[12px]">wat</code> comes first on your PATH: <code className="font-mono text-[12px] [overflow-wrap:anywhere]">{plan.shadowed}</code>
+            <p className="text-label text-muted-foreground">
+              Another <code className="font-mono text-note">wat</code> comes first on your PATH: <code className="font-mono text-note [overflow-wrap:anywhere]">{plan.shadowed}</code>
             </p>
           )}
           <div className="flex items-center gap-4">
@@ -1755,7 +1755,7 @@ function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNull
         </div>
       )}
       {result && !result.ok && (
-        <p className="text-[14px] leading-snug text-pen" role="alert">
+        <p className="text-label leading-snug text-pen" role="alert">
           {result.message}
           {result.did.length > 0 && ` (Done before that: ${result.did.join(", ")}.)`}
         </p>
@@ -1780,9 +1780,9 @@ function Now({ ps, pending }: { ps: ProviderState | null; pending?: string | nul
   const a = ps.active;
   if (!ps.ready || !a) {
     const nobody = !ps.provider && (!ps.problem || /no api key yet/i.test(ps.problem));
-    if (!nobody) return <p className="text-[15px] leading-snug text-pen">{ps.problem}</p>;
+    if (!nobody) return <p className="text-body leading-snug text-pen">{ps.problem}</p>;
     return (
-      <p className="text-[15px] leading-snug text-muted-foreground" data-now="nobody">
+      <p className="text-body leading-snug text-muted-foreground" data-now="nobody">
         {pending ? (
           <>
             Nobody yet. <span className="text-foreground">{pending}</span> is picked: try it, then use it.
@@ -1795,10 +1795,10 @@ function Now({ ps, pending }: { ps: ProviderState | null; pending?: string | nul
   }
   const name = a.kind === "acp" ? a.name : a.label;
   return (
-    <p className="flex min-w-0 items-center gap-2 text-[15px]">
+    <p className="flex min-w-0 items-center gap-2 text-body">
       <Tick size={16} />
       <span className="shrink-0 font-semibold">{name}</span>
-      {a.model && <span className="min-w-0 truncate font-mono text-[12px] text-muted-foreground">{a.model}</span>}
+      {a.model && <span className="min-w-0 truncate font-mono text-note text-muted-foreground">{a.model}</span>}
     </p>
   );
 }
@@ -1807,8 +1807,8 @@ function UrlField({ value, onChange, onCommit, problem, placeholder, disabled }:
   const id = useId();
   return (
     <div className="flex flex-col gap-2">
-      <label htmlFor={id} className="text-[15px] font-semibold">Server URL</label>
-      <InkBox radius={10} weight={1.4} className="flex items-center" animate={false}>
+      <label htmlFor={id} className="text-body font-semibold">Server URL</label>
+      <InkBox radius={10} weight={PEN} className="flex items-center" animate={false}>
         <input
           id={id}
           type="url"
@@ -1821,10 +1821,10 @@ function UrlField({ value, onChange, onCommit, problem, placeholder, disabled }:
           autoComplete="off"
           disabled={disabled}
           aria-invalid={!!problem || undefined}
-          className="h-10 w-full min-w-0 bg-transparent px-3 font-mono text-[13px] outline-none placeholder:text-muted-foreground/70"
+          className="h-10 w-full min-w-0 bg-transparent px-3 font-mono text-label outline-none placeholder:text-muted-foreground/70"
         />
       </InkBox>
-      {problem && <p className="text-[13px] text-pen" role="alert">{problem}</p>}
+      {problem && <p className="text-label text-pen" role="alert">{problem}</p>}
     </div>
   );
 }
@@ -1837,7 +1837,7 @@ function AgentDetail({ agent, state, value, onPick, copy, retry, fetch, tried }:
     const cmd = state.login === "signed-out" ? quoted(agent.signIn) : null;
     return (
       <div className="flex flex-col gap-2" role="alert">
-        <p className="text-[14px] leading-snug text-pen">
+        <p className="text-label leading-snug text-pen">
           <Rich text={state.message} />
         </p>
         {cmd && <CommandLine text={cmd} copy={copy} />}
@@ -1849,14 +1849,14 @@ function AgentDetail({ agent, state, value, onPick, copy, retry, fetch, tried }:
   }
   if (!state)
     return (
-      <div className="flex items-center justify-between gap-3 text-[15px]">
+      <div className="flex items-center justify-between gap-3 text-body">
         <span className="min-w-0 truncate">
-          Model: <span className={cn(value ? "font-mono text-[13px]" : "text-muted-foreground")}>{value ?? "its default"}</span>
+          Model: <span className={cn(value ? "font-mono text-label" : "text-muted-foreground")}>{value ?? "its default"}</span>
         </span>
         <Link onClick={fetch}>See its models</Link>
       </div>
     );
   if (state.status === "ok" && !state.models.length)
-    return <p className="text-[14px] text-muted-foreground">It picks its own model.</p>;
+    return <p className="text-label text-muted-foreground">It picks its own model.</p>;
   return <ModelPicker state={state} value={value} onPick={onPick} defaultRow="Its default" loadingText={`Starting ${agent.name} to ask…`} />;
 }

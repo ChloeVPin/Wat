@@ -1,11 +1,11 @@
 import { useId, useMemo, useState } from "react";
 import { action, defineComponent, reactive, useStateField } from "@openuidev/react-lang";
 import { z } from "zod/v4";
-import { cn } from "cn";
+import { cn } from "../cn";
 import { runsLede, runsTitle } from "@wat/tools/autoruns";
 import { formatBytes } from "@wat/tools/format";
 import { arr, bool, mutation, num, obj, str, strs } from "../util";
-import { draw, InkBox, INK, RED, seedOf, Sketch, SOFT, Underline } from "../ink/ink";
+import { draw, InkBox, INK, RED, seedOf, Sketch, SOFT, Underline, MARKER, FINE, PEN, LOOSE } from "../ink/ink";
 import { Duck } from "../ink/art";
 import { Lede, Page, ReadFailed, Row, RunButton, Skeleton, Title, useExiting, useReadFailure, useSettled } from "./shared";
 
@@ -78,15 +78,15 @@ export function addedWords(it: Pick<RunItem, "added" | "tracked">, repo: boolean
 function OnOpenStamp({ seed }: { seed: number }) {
   const shapes = useMemo(
     () => [
-      draw.rect(2, 2, 108, 24, { seed, roughness: 1.2, stroke: RED, strokeWidth: 2 }),
-      draw.rect(5, 5, 102, 18, { seed: seed + 1, roughness: 0.9, stroke: RED, strokeWidth: 0.9 }),
+      draw.rect(2, 2, 108, 24, { seed, roughness: LOOSE, stroke: RED, strokeWidth: MARKER }),
+      draw.rect(5, 5, 102, 18, { seed: seed + 1, roughness: LOOSE, stroke: RED, strokeWidth: FINE }),
     ],
     [seed],
   );
   return (
     <svg viewBox="0 0 112 28" width={112} height={28} className="-rotate-3 overflow-visible opacity-90" aria-hidden="true">
       <Sketch shapes={shapes} />
-      <text x="56" y="18.5" textAnchor="middle" textLength="90" lengthAdjust="spacingAndGlyphs" style={{ fontFamily: "var(--font-sans)", fontSize: 12, fontWeight: 800, fill: RED }}>
+      <text x="56" y="18.5" textAnchor="middle" textLength="90" lengthAdjust="spacingAndGlyphs" style={{ fontFamily: "var(--font-sans)", fontSize: 12, fontWeight: 700, fill: RED }}>
         RUNS ON ITS OWN
       </text>
     </svg>
@@ -150,7 +150,7 @@ export const RunsHere = defineComponent({
                   runsTitle(0)
                 )}
               </Title>
-              <span className="font-mono text-[12px] text-muted-foreground" title={where} data-runs-folder="">{name}</span>
+              <span className="font-mono text-note text-muted-foreground" title={where} data-runs-folder="">{name}</span>
               <Lede className="text-balance" data-runs-lede="">{runsLede(read.items, read.checked.length)}</Lede>
             </>
           )}
@@ -159,12 +159,12 @@ export const RunsHere = defineComponent({
         {!waiting && !n && (
           <>
             <svg viewBox="0 0 120 64" className="w-28 motion-safe:animate-[wat-title-in_300ms_cubic-bezier(0.2,0.7,0.2,1)_both]" aria-hidden="true">
-              <Sketch shapes={[draw.line(4, 60, 116, 60, { seed: 11, roughness: 1.2, stroke: "var(--ink-soft)", strokeWidth: 1.2 })]} />
+              <Sketch shapes={[draw.line(4, 60, 116, 60, { seed: 11, roughness: LOOSE, stroke: "var(--ink-soft)", strokeWidth: FINE })]} />
               <Duck x={56} y={60} mood="asleep" seed={11} />
             </svg>
             {read.checked.length > 0 && (
-              <p className="text-[13px] leading-snug text-muted-foreground" data-runs-checked="">
-                Read: <span className="font-mono text-[12px]">{read.checked.join(", ")}</span>
+              <p className="text-label leading-snug text-muted-foreground" data-runs-checked="">
+                Read: <span className="font-mono text-note">{read.checked.join(", ")}</span>
               </p>
             )}
           </>
@@ -175,7 +175,7 @@ export const RunsHere = defineComponent({
           if (!mine.length) return null;
           return (
             <section key={g.id} aria-label={g.title} className="flex flex-col gap-3" data-runs-group={g.id}>
-              <h2 className="text-[19px] leading-tight font-bold">{g.title}</h2>
+              <h2 className="text-section leading-tight font-bold">{g.title}</h2>
               <ul className="flex flex-col gap-3">
                 {mine.map(({ item: it, key, gone, fresh }) => {
                   const start = g.id === "start";
@@ -192,33 +192,33 @@ export const RunsHere = defineComponent({
                   const why = (!again && !!it.script?.does.length) || !!added || !!it.asks || !!it.also || head.length > 0;
                   return (
                     <Row key={key} gone={gone} fresh={fresh} data-run={it.id} data-trigger={it.trigger} {...bindSource?.("runs")}>
-                      <InkBox stroke={stroke} weight={start ? 1.9 : 1.6} dashed={g.id === "later"} radius={10} className="flex flex-col gap-2 px-3.5 py-3" aria-label={`${it.who}: ${it.when}`}>
+                      <InkBox stroke={stroke} weight={start ? MARKER : PEN} dashed={g.id === "later"} radius={10} className="flex flex-col gap-2 px-3.5 py-3" aria-label={`${it.who}: ${it.when}`}>
                         <div className="flex flex-col gap-0.5">
-                          <p className="text-[15px] leading-snug font-semibold" data-run-when="">{cap(it.when)}</p>
-                          <span className="font-mono text-[12px] leading-snug break-words text-muted-foreground" title={`${it.file} · ${it.at}`}>
+                          <p className="text-body leading-snug font-semibold" data-run-when="">{cap(it.when)}</p>
+                          <span className="font-mono text-note leading-snug break-words text-muted-foreground" title={`${it.file} · ${it.at}`}>
                             {it.file}
                             {it.at && it.at !== "the whole file" ? ` · ${it.at}` : ""}
                           </span>
                         </div>
                         {it.trigger === "hidden" ? (
-                          <blockquote className="border-l-2 border-pen pl-2 text-[14px] leading-snug break-words" data-run-hidden="">“{it.command}”</blockquote>
+                          <blockquote className="border-l-2 border-pen pl-2 text-label leading-snug break-words" data-run-hidden="">“{it.command}”</blockquote>
                         ) : (
-                          <code className="block font-mono text-[13px] leading-snug break-words" data-run-command="">
+                          <code className="block font-mono text-label leading-snug break-words" data-run-command="">
                             <span className="text-muted-foreground select-none">$ </span>
                             {it.command}
                           </code>
                         )}
                         {it.script && (it.script.path !== it.file || it.script.packed || it.script.does.length > 0) && (
-                          <p className={cn("text-[14px] leading-snug", it.script.packed && "font-semibold text-pen")} data-run-script={it.script.packed ? "packed" : "plain"} data-run-again={again || undefined}>
+                          <p className={cn("text-label leading-snug", it.script.packed && "font-semibold text-pen")} data-run-script={it.script.packed ? "packed" : "plain"} data-run-again={again || undefined}>
                             {again ? `It runs the same ${it.script.packed ? "packed " : ""}script, ${it.script.path}.` : scriptWords(it.script)}
                           </p>
                         )}
                         {it.pinned === false && it.pkg && (
-                          <p className="text-[14px] leading-snug text-muted-foreground" data-run-pinned="false">Each start takes whatever version of {it.pkg} was published last.</p>
+                          <p className="text-label leading-snug text-muted-foreground" data-run-pinned="false">Each start takes whatever version of {it.pkg} was published last.</p>
                         )}
                         {/* One fact on the card; the reasons behind it are one press away. */}
                         {shown && (
-                          <div id={`${uid}-${it.id}`} className="flex flex-col gap-2 text-[14px] leading-snug" data-run-why="">
+                          <div id={`${uid}-${it.id}`} className="flex flex-col gap-2 text-label leading-snug" data-run-why="">
                             {!again && it.script && it.script.does.length > 0 && (
                               <p className="text-muted-foreground" data-run-does="">
                                 {it.script.packed ? "What can be read of it: " : "Its words show it "}
@@ -233,14 +233,14 @@ export const RunsHere = defineComponent({
                             )}
                             {it.script && head.length > 0 && (
                               <div className="flex flex-col gap-1" data-run-head="">
-                                <pre className="max-h-48 overflow-auto rounded-md border border-ink-soft/50 bg-muted/40 px-2 py-1.5 font-mono text-[12px] leading-snug whitespace-pre-wrap break-all">{head.join("\n")}</pre>
+                                <pre className="max-h-48 overflow-auto rounded-md border border-ink-soft/50 bg-muted/40 px-2 py-1.5 font-mono text-note leading-snug whitespace-pre-wrap break-all">{head.join("\n")}</pre>
                                 {it.script.does.map((d) => (
-                                  <p key={d.does} className="flex flex-col text-[13px] leading-snug text-muted-foreground" data-run-seen="">
+                                  <p key={d.does} className="flex flex-col text-label leading-snug text-muted-foreground" data-run-seen="">
                                     <span>
                                       Where it {d.does}
                                       {it.script!.lines > 1 ? `, on line ${d.line}` : ""}:
                                     </span>
-                                    <span className="font-mono text-[12px] break-all">{d.seen}</span>
+                                    <span className="font-mono text-note break-all">{d.seen}</span>
                                   </p>
                                 ))}
                               </div>
@@ -268,7 +268,7 @@ export const RunsHere = defineComponent({
                           {why && (
                             <button
                               type="button"
-                              className="rounded-md px-2 py-1 text-[14px] font-medium text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground aria-expanded:text-foreground aria-expanded:decoration-solid"
+                              className="rounded-md px-2 py-1 text-label font-normal text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground aria-expanded:text-foreground aria-expanded:decoration-solid"
                               aria-expanded={shown}
                               aria-controls={`${uid}-${it.id}`}
                               onClick={() => setOpen(shown ? null : it.id)}
@@ -278,7 +278,7 @@ export const RunsHere = defineComponent({
                             </button>
                           )}
                           {it.off === "none" && (
-                            <span className="text-[13px] text-muted-foreground" data-run-by-hand="">
+                            <span className="text-label text-muted-foreground" data-run-by-hand="">
                               To turn it off, open {it.file} and take {it.at.startsWith("line") ? it.at : "it"} out.
                             </span>
                           )}

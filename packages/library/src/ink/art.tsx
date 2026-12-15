@@ -3,18 +3,15 @@
 // front of you, with a "before" and a "fixed" state that is drawn in when the fix works.
 //
 // Rules for everything in here:
-// - Three pens: PEN for outlines, FINE for details and strings, MARKER for red pen and ticks.
+// - Three pens (ink.tsx): PEN for outlines, FINE for details and strings, MARKER for red pen and ticks.
 // - rough.js output is memoized on the inputs that change it, and seeds are fixed, so a
 //   re-render (streaming, polling) never re-rolls or jitters a drawing.
 // - Motion is CSS keyframes (styles.css), so reduced motion shows the end state at once.
 //   Loops only run when the user has not asked for less motion.
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { cn } from "cn";
-import { draw, roundRect, seedOf, Sketch, useDrawOn, HL, INK, OK, RED, SOFT, type Drawable, type SketchMotion } from "./ink";
+import { cn } from "../cn";
+import { draw, roundRect, seedOf, Sketch, useDrawOn, HL, INK, OK, RED, SOFT, type Drawable, type SketchMotion, FINE, MARKER, PEN, STEADY, LOOSE } from "./ink";
 
-const PEN = 1.7;
-const FINE = 1.2;
-const MARKER = 2.2;
 
 /** A duck's painted eye stays dark on yellow, night or day. */
 const EYE = "#22262e";
@@ -71,16 +68,16 @@ function pencilShapes(x1: number, y1: number, x2: number, y2: number, seed: numb
   const bx = x2 - ux * 8, by = y2 - uy * 8; // where the wood starts
   const p = (x: number, y: number) => `${x.toFixed(1)} ${y.toFixed(1)}`;
   return [
-    draw.path(`M${p(x1 + nx, y1 + ny)}L${p(bx + nx, by + ny)}L${p(bx - nx, by - ny)}L${p(x1 - nx, y1 - ny)}Z`, { seed, roughness: 0.4, strokeWidth: FINE, fill: HL, fillStyle: "solid" }),
-    draw.path(`M${p(bx + nx, by + ny)}L${p(x2, y2)}L${p(bx - nx, by - ny)}`, { seed: seed + 1, roughness: 0.3, strokeWidth: FINE, fill: "color-mix(in srgb, var(--beak) 35%, var(--paper))", fillStyle: "solid" }),
+    draw.path(`M${p(x1 + nx, y1 + ny)}L${p(bx + nx, by + ny)}L${p(bx - nx, by - ny)}L${p(x1 - nx, y1 - ny)}Z`, { seed, roughness: STEADY, strokeWidth: FINE, fill: HL, fillStyle: "solid" }),
+    draw.path(`M${p(bx + nx, by + ny)}L${p(x2, y2)}L${p(bx - nx, by - ny)}`, { seed: seed + 1, roughness: STEADY, strokeWidth: FINE, fill: "color-mix(in srgb, var(--beak) 35%, var(--paper))", fillStyle: "solid" }),
     draw.path(`M${p(x2 - ux * 3 + nx * 0.4, y2 - uy * 3 + ny * 0.4)}L${p(x2, y2)}L${p(x2 - ux * 3 - nx * 0.4, y2 - uy * 3 - ny * 0.4)}Z`, { seed: seed + 2, roughness: 0, stroke: "none", fill: INK, fillStyle: "solid" }),
-    draw.path(`M${p(x1 + nx, y1 + ny)}L${p(x1 - nx, y1 - ny)}L${p(x1 - nx - ux * 3, y1 - ny - uy * 3)}L${p(x1 + nx - ux * 3, y1 + ny - uy * 3)}Z`, { seed: seed + 3, roughness: 0.3, strokeWidth: FINE, fill: "var(--eraser)", fillStyle: "solid" }),
+    draw.path(`M${p(x1 + nx, y1 + ny)}L${p(x1 - nx, y1 - ny)}L${p(x1 - nx - ux * 3, y1 - ny - uy * 3)}L${p(x1 + nx - ux * 3, y1 + ny - uy * 3)}Z`, { seed: seed + 3, roughness: STEADY, strokeWidth: FINE, fill: "var(--eraser)", fillStyle: "solid" }),
   ];
 }
 
 function duckFace(mood: DuckMood, seed: number): Drawable[] {
   const dot = (d: number) => [
-    draw.circle(22, -39, d, { seed, roughness: 0.25, strokeWidth: 1, stroke: EYE, fill: EYE, fillStyle: "solid", disableMultiStroke: true }),
+    draw.circle(22, -39, d, { seed, roughness: STEADY, strokeWidth: FINE, stroke: EYE, fill: EYE, fillStyle: "solid", disableMultiStroke: true }),
     draw.circle(22.9, -40.1, d * 0.3, { seed, roughness: 0, stroke: "none", fill: "#fffdf5", fillStyle: "solid" }),
   ];
   switch (mood) {
@@ -88,16 +85,16 @@ function duckFace(mood: DuckMood, seed: number): Drawable[] {
       return [];
     case "happy":
       return [
-        draw.path("M18.6 -38.2Q22 -43.4 25.4 -38.2", { seed, roughness: 0.3, stroke: EYE, strokeWidth: 2, disableMultiStroke: true }),
-        draw.ellipse(24.5, -30.6, 7, 3.4, { seed, roughness: 0.3, stroke: "none", fill: BLUSH, fillStyle: "solid" }),
+        draw.path("M18.6 -38.2Q22 -43.4 25.4 -38.2", { seed, roughness: STEADY, stroke: EYE, strokeWidth: MARKER, disableMultiStroke: true }),
+        draw.ellipse(24.5, -30.6, 7, 3.4, { seed, roughness: STEADY, stroke: "none", fill: BLUSH, fillStyle: "solid" }),
       ];
     case "asleep":
-      return [draw.path("M18.6 -39.4Q22 -35.6 25.4 -39.4", { seed, roughness: 0.3, stroke: EYE, strokeWidth: 1.8, disableMultiStroke: true })];
+      return [draw.path("M18.6 -39.4Q22 -35.6 25.4 -39.4", { seed, roughness: STEADY, stroke: EYE, strokeWidth: PEN, disableMultiStroke: true })];
     case "worried":
       return [
         ...dot(4.4),
-        draw.path("M17.5 -44.6Q21.5 -45.4 25.5 -48.2", { seed, roughness: 0.3, stroke: EYE, strokeWidth: 1.6, disableMultiStroke: true }),
-        draw.path("M-4 -50C-6.6 -46.4 -6.8 -43.6 -4 -43.2C-1.2 -43.6 -1.4 -46.4 -4 -50Z", { seed, roughness: 0.3, stroke: SOFT, strokeWidth: 1, fill: "color-mix(in srgb, var(--biro) 30%, var(--paper))", fillStyle: "solid" }),
+        draw.path("M17.5 -44.6Q21.5 -45.4 25.5 -48.2", { seed, roughness: STEADY, stroke: EYE, strokeWidth: PEN, disableMultiStroke: true }),
+        draw.path("M-4 -50C-6.6 -46.4 -6.8 -43.6 -4 -43.2C-1.2 -43.6 -1.4 -46.4 -4 -50Z", { seed, roughness: STEADY, stroke: SOFT, strokeWidth: FINE, fill: "color-mix(in srgb, var(--biro) 30%, var(--paper))", fillStyle: "solid" }),
       ];
     case "wat":
       return dot(5);
@@ -126,17 +123,17 @@ export function Duck({
     const out: Drawable[] = [];
     if (pose === "sweep") {
       // The broom stands in front of the duck; the wing reaches round to hold it.
-      out.push(draw.line(55, -47, 41, -7, { seed: seed + 9, roughness: 0.4, strokeWidth: MARKER, stroke: "color-mix(in srgb, var(--beak) 55%, var(--ink))" }));
-      out.push(draw.path("M33 -9L49 -7L54 1L27 1Z", { seed: seed + 10, roughness: 0.6, strokeWidth: FINE, fill: HL, fillStyle: "solid" }));
-      out.push(draw.path("M33 -3L31 1M38 -4L37 1M43 -4L44 1M48 -3L50 1", { seed: seed + 11, roughness: 0.4, strokeWidth: 1, stroke: "color-mix(in srgb, var(--beak) 70%, var(--ink))", disableMultiStroke: true }));
+      out.push(draw.line(55, -47, 41, -7, { seed: seed + 9, roughness: STEADY, strokeWidth: MARKER, stroke: "color-mix(in srgb, var(--beak) 55%, var(--ink))" }));
+      out.push(draw.path("M33 -9L49 -7L54 1L27 1Z", { seed: seed + 10, roughness: STEADY, strokeWidth: FINE, fill: HL, fillStyle: "solid" }));
+      out.push(draw.path("M33 -3L31 1M38 -4L37 1M43 -4L44 1M48 -3L50 1", { seed: seed + 11, roughness: STEADY, strokeWidth: FINE, stroke: "color-mix(in srgb, var(--beak) 70%, var(--ink))", disableMultiStroke: true }));
     }
-    out.push(draw.path(DUCK_BODY, { seed, roughness: 0.55, bowing: 0.6, strokeWidth: PEN, fill: HL, fillStyle: "solid" }));
-    out.push(draw.path(DUCK_BEAK, { seed: seed + 1, roughness: 0.4, strokeWidth: FINE + 0.2, fill: "var(--beak)", fillStyle: "solid" }));
-    out.push(draw.path(DUCK_MOUTH, { seed: seed + 2, roughness: 0.3, strokeWidth: 1, disableMultiStroke: true }));
+    out.push(draw.path(DUCK_BODY, { seed, roughness: STEADY, bowing: 0.6, strokeWidth: PEN, fill: HL, fillStyle: "solid" }));
+    out.push(draw.path(DUCK_BEAK, { seed: seed + 1, roughness: STEADY, strokeWidth: PEN, fill: "var(--beak)", fillStyle: "solid" }));
+    out.push(draw.path(DUCK_MOUTH, { seed: seed + 2, roughness: STEADY, strokeWidth: FINE, disableMultiStroke: true }));
     if (pose === "pencil") out.push(...pencilShapes(37.5, -29.5, 49, -3, seed + 20));
-    out.push(draw.path(WINGS[pose], { seed: seed + 3, roughness: 0.5, strokeWidth: FINE + 0.2, fill: WING, fillStyle: "solid" }));
-    if (pose === "stand") out.push(draw.path("M-9 -11.5Q-3 -9.5 3 -12", { seed: seed + 4, roughness: 0.4, strokeWidth: 1, disableMultiStroke: true }));
-    if (pose === "point") out.push(draw.path("M38.5 -26.2L45.5 -28.6M39 -24L45.5 -23.4", { seed: seed + 4, roughness: 0.3, strokeWidth: 1.1, disableMultiStroke: true }));
+    out.push(draw.path(WINGS[pose], { seed: seed + 3, roughness: STEADY, strokeWidth: PEN, fill: WING, fillStyle: "solid" }));
+    if (pose === "stand") out.push(draw.path("M-9 -11.5Q-3 -9.5 3 -12", { seed: seed + 4, roughness: STEADY, strokeWidth: FINE, disableMultiStroke: true }));
+    if (pose === "point") out.push(draw.path("M38.5 -26.2L45.5 -28.6M39 -24L45.5 -23.4", { seed: seed + 4, roughness: STEADY, strokeWidth: FINE, disableMultiStroke: true }));
     out.push(...duckFace(mood, seed + 5));
     return out;
   }, [seed, mood, pose]);
@@ -151,11 +148,11 @@ export function Duck({
 export function Ghost({ x = 0, y = 0, seed = 5, asleep = true, className, ...motion }: { x?: number; y?: number; seed?: number; asleep?: boolean; className?: string } & SketchMotion) {
   const shapes = useMemo(
     () => [
-      draw.path("M-22 27V-4C-22 -35 22 -35 22 -4V27l-7.3 -7l-7.3 7l-7.4 -7l-7.3 7l-7.3 -7Z", { seed, roughness: 0.8, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" }),
+      draw.path("M-22 27V-4C-22 -35 22 -35 22 -4V27l-7.3 -7l-7.3 7l-7.4 -7l-7.3 7l-7.3 -7Z", { seed, roughness: LOOSE, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" }),
       ...(asleep
-        ? [draw.path("M-12 -6q4 3 8 0", { seed, roughness: 0.3 }), draw.path("M4 -6q4 3 8 0", { seed, roughness: 0.3 })]
-        : [draw.circle(-8, -7, 4, { seed, fill: INK, fillStyle: "solid", roughness: 0.3 }), draw.circle(8, -7, 4, { seed, fill: INK, fillStyle: "solid", roughness: 0.3 })]),
-      draw.ellipse(0, 5, 6, 4, { seed, roughness: 0.4 }),
+        ? [draw.path("M-12 -6q4 3 8 0", { seed, roughness: STEADY }), draw.path("M4 -6q4 3 8 0", { seed, roughness: STEADY })]
+        : [draw.circle(-8, -7, 4, { seed, fill: INK, fillStyle: "solid", roughness: STEADY }), draw.circle(8, -7, 4, { seed, fill: INK, fillStyle: "solid", roughness: STEADY })]),
+      draw.ellipse(0, 5, 6, 4, { seed, roughness: STEADY }),
     ],
     [seed, asleep],
   );
@@ -250,15 +247,15 @@ function Scene({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-const ground = (seed: number, from = 24, to = 376, y = 132) => draw.line(from, y, to, y, { seed, roughness: 1.2, stroke: SOFT, strokeWidth: FINE });
+const ground = (seed: number, from = 24, to = 376, y = 132) => draw.line(from, y, to, y, { seed, roughness: LOOSE, stroke: SOFT, strokeWidth: FINE });
 /** Pencil shading under a thing standing on the ground: the paper texture of the drawings. */
 const shadow = (seed: number, cx: number, w: number, y = 132) =>
-  draw.ellipse(cx, y, w, 7, { seed, roughness: 0.7, stroke: "none", fill: SOFT, fillStyle: "hachure", hachureGap: 3.4, fillWeight: 0.8, hachureAngle: -24 });
-const sparkle = (seed: number, x: number, y: number, r = 7) => draw.path(`M${x} ${y - r}v${2 * r}M${x - r} ${y}h${2 * r}`, { seed, roughness: 0.5, stroke: OK, strokeWidth: MARKER - 0.4 });
-const tick = (seed: number, x: number, y: number, s = 1) => draw.linear([[x, y], [x + 6 * s, y + 6 * s], [x + 17 * s, y - 8 * s]], { seed, roughness: 0.7, stroke: OK, strokeWidth: MARKER + 0.4 });
+  draw.ellipse(cx, y, w, 7, { seed, roughness: LOOSE, stroke: "none", fill: SOFT, fillStyle: "hachure", hachureGap: 3.4, fillWeight: 0.8, hachureAngle: -24 });
+const sparkle = (seed: number, x: number, y: number, r = 7) => draw.path(`M${x} ${y - r}v${2 * r}M${x - r} ${y}h${2 * r}`, { seed, roughness: STEADY, stroke: OK, strokeWidth: PEN });
+const tick = (seed: number, x: number, y: number, s = 1) => draw.linear([[x, y], [x + 6 * s, y + 6 * s], [x + 17 * s, y - 8 * s]], { seed, roughness: LOOSE, stroke: OK, strokeWidth: MARKER });
 const query = (seed: number, x: number, y: number) => [
-  draw.path(`M${x} ${y}q0 -9 8 -9q8 0 8 7q0 6 -7 8v5`, { seed, roughness: 0.5, stroke: RED, strokeWidth: MARKER - 0.2 }),
-  draw.circle(x + 9, y + 19, 2.5, { seed, stroke: RED, fill: RED, fillStyle: "solid", roughness: 0.2 }),
+  draw.path(`M${x} ${y}q0 -9 8 -9q8 0 8 7q0 6 -7 8v5`, { seed, roughness: STEADY, stroke: RED, strokeWidth: MARKER }),
+  draw.circle(x + 9, y + 19, 2.5, { seed, stroke: RED, fill: RED, fillStyle: "solid", roughness: STEADY }),
 ];
 
 /**
@@ -293,17 +290,17 @@ export function PortScene({ port, holder, since, state, you }: { port: number; h
     () => [
       ground(seed),
       shadow(seed, 200, 118),
-      draw.rect(150, 82, 100, 50, { seed, roughness: 1, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" }),
-      draw.line(150, 96, 250, 96, { seed, roughness: 0.8, strokeWidth: FINE }),
-      draw.path("M158 104l6 -5M232 126l7 -6M162 126l5 -4", { seed, roughness: 0.6, stroke: SOFT, strokeWidth: 1 }),
+      draw.rect(150, 82, 100, 50, { seed, roughness: LOOSE, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" }),
+      draw.line(150, 96, 250, 96, { seed, roughness: LOOSE, strokeWidth: FINE }),
+      draw.path("M158 104l6 -5M232 126l7 -6M162 126l5 -4", { seed, roughness: STEADY, stroke: SOFT, strokeWidth: FINE }),
     ],
     [seed],
   );
   const extras = useMemo(
     () => ({
-      zzz: [draw.path("M232 26h9l-9 10h9", { seed, roughness: 0.4, stroke: SOFT, strokeWidth: 1.3 }), draw.path("M246 12h7l-7 8h7", { seed, roughness: 0.4, stroke: SOFT, strokeWidth: 1.2 })],
+      zzz: [draw.path("M232 26h9l-9 10h9", { seed, roughness: STEADY, stroke: SOFT, strokeWidth: FINE }), draw.path("M246 12h7l-7 8h7", { seed, roughness: STEADY, stroke: SOFT, strokeWidth: FINE })],
       wat: query(seed, 322, 60),
-      arrow: [draw.path("M130 41q10 -1 32 11", { seed, roughness: 0.6, stroke: SOFT, strokeWidth: FINE }), draw.path("M153 45l9 7l-11 2", { seed, roughness: 0.4, stroke: SOFT, strokeWidth: FINE })],
+      arrow: [draw.path("M130 41q10 -1 32 11", { seed, roughness: STEADY, stroke: SOFT, strokeWidth: FINE }), draw.path("M153 45l9 7l-11 2", { seed, roughness: STEADY, stroke: SOFT, strokeWidth: FINE })],
       sparkle: [sparkle(seed, 262, 37), sparkle(seed + 1, 140, 49, 5)],
     }),
     [seed],
@@ -367,9 +364,9 @@ export type SceneKind = (typeof SCENES)[number];
 /** A luggage tag hanging from a nail, hole at the top, centred on cx. */
 function tagShapes(cx: number, seed: number, top = 38, bottom = 94): Drawable[] {
   return [
-    draw.path(`M${cx} 9C${cx - 7} 20 ${cx - 5} ${top + 4} ${cx} ${top + 8}C${cx + 5} ${top + 4} ${cx + 7} 20 ${cx} 9`, { seed, roughness: 0.5, stroke: SOFT, strokeWidth: FINE }),
-    draw.path(`M${cx - 42} ${top}H${cx + 42}L${cx + 54} ${top + 12}V${bottom}H${cx - 54}V${top + 12}Z`, { seed: seed + 1, roughness: 0.6, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" }),
-    draw.circle(cx, top + 8, 7, { seed: seed + 2, roughness: 0.3, strokeWidth: FINE, disableMultiStroke: true }),
+    draw.path(`M${cx} 9C${cx - 7} 20 ${cx - 5} ${top + 4} ${cx} ${top + 8}C${cx + 5} ${top + 4} ${cx + 7} 20 ${cx} 9`, { seed, roughness: STEADY, stroke: SOFT, strokeWidth: FINE }),
+    draw.path(`M${cx - 42} ${top}H${cx + 42}L${cx + 54} ${top + 12}V${bottom}H${cx - 54}V${top + 12}Z`, { seed: seed + 1, roughness: STEADY, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" }),
+    draw.circle(cx, top + 8, 7, { seed: seed + 2, roughness: STEADY, strokeWidth: FINE, disableMultiStroke: true }),
   ];
 }
 
@@ -382,14 +379,14 @@ export const NodeVersionScene = memo(function NodeVersionScene({ have, need, nex
   const L = 104, R = 256;
   const shapes = useMemo(
     () => ({
-      nails: [draw.circle(L, 8, 5, { seed, roughness: 0.3, fill: INK, fillStyle: "solid", strokeWidth: 1 }), draw.circle(R, 8, 5, { seed: seed + 1, roughness: 0.3, fill: INK, fillStyle: "solid", strokeWidth: 1 })],
+      nails: [draw.circle(L, 8, 5, { seed, roughness: STEADY, fill: INK, fillStyle: "solid", strokeWidth: FINE }), draw.circle(R, 8, 5, { seed: seed + 1, roughness: STEADY, fill: INK, fillStyle: "solid", strokeWidth: FINE })],
       old: tagShapes(L, seed + 2),
       need: tagShapes(R, seed + 6),
       fresh: tagShapes(L, seed + 10),
-      strike: [draw.line(L - 42, 81, L + 42, 77, { seed: seed + 14, roughness: 0.9, bowing: 1.5, stroke: "color-mix(in srgb, var(--pen) 78%, transparent)", strokeWidth: MARKER - 0.2 })],
-      neq: [draw.line(170, 60, 190, 60, { seed, roughness: 0.6, stroke: RED, strokeWidth: MARKER }), draw.line(170, 71, 190, 71, { seed: seed + 1, roughness: 0.6, stroke: RED, strokeWidth: MARKER })],
-      slash: [draw.line(186, 50, 174, 81, { seed: seed + 2, roughness: 0.6, stroke: RED, strokeWidth: MARKER })],
-      eq: [draw.line(170, 60, 190, 60, { seed: seed + 3, roughness: 0.6, stroke: OK, strokeWidth: MARKER }), draw.line(170, 71, 190, 71, { seed: seed + 4, roughness: 0.6, stroke: OK, strokeWidth: MARKER })],
+      strike: [draw.line(L - 42, 81, L + 42, 77, { seed: seed + 14, roughness: LOOSE, bowing: 1.5, stroke: "color-mix(in srgb, var(--pen) 78%, transparent)", strokeWidth: MARKER })],
+      neq: [draw.line(170, 60, 190, 60, { seed, roughness: STEADY, stroke: RED, strokeWidth: MARKER }), draw.line(170, 71, 190, 71, { seed: seed + 1, roughness: STEADY, stroke: RED, strokeWidth: MARKER })],
+      slash: [draw.line(186, 50, 174, 81, { seed: seed + 2, roughness: STEADY, stroke: RED, strokeWidth: MARKER })],
+      eq: [draw.line(170, 60, 190, 60, { seed: seed + 3, roughness: STEADY, stroke: OK, strokeWidth: MARKER }), draw.line(170, 71, 190, 71, { seed: seed + 4, roughness: STEADY, stroke: OK, strokeWidth: MARKER })],
       ground: [ground(seed, 318, 394), shadow(seed, 358, 70)],
       ok: [tick(seed + 5, L + 34, 46, 0.8), sparkle(seed + 6, 150, 26, 5), sparkle(seed + 7, 52, 112, 5)],
     }),
@@ -461,37 +458,37 @@ export const MissingModuleScene = memo(function MissingModuleScene({ name, fixed
       floor: [ground(seed), shadow(seed, 186, 132)],
       back: [
         // back flap standing up, the dark inside, then the left and right flaps folded out
-        draw.path("M142 74L242 74L238 50L146 52Z", { seed, roughness: 0.7, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" }),
-        draw.path("M128 86L142 74L242 74L228 86Z", { seed: seed + 1, roughness: 0.5, strokeWidth: PEN, fill: "color-mix(in srgb, var(--ink-soft) 38%, var(--paper))", fillStyle: "solid" }),
+        draw.path("M142 74L242 74L238 50L146 52Z", { seed, roughness: LOOSE, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" }),
+        draw.path("M128 86L142 74L242 74L228 86Z", { seed: seed + 1, roughness: STEADY, strokeWidth: PEN, fill: "color-mix(in srgb, var(--ink-soft) 38%, var(--paper))", fillStyle: "solid" }),
       ],
-      inside: [draw.path("M134 84L144 76L238 76L226 84Z", { seed: seed + 2, roughness: 0.6, stroke: "none", fill: SOFT, fillStyle: "hachure", hachureGap: 3.2, fillWeight: 0.9, hachureAngle: 60 })],
+      inside: [draw.path("M134 84L144 76L238 76L226 84Z", { seed: seed + 2, roughness: STEADY, stroke: "none", fill: SOFT, fillStyle: "hachure", hachureGap: 3.2, fillWeight: 0.9, hachureAngle: 60 })],
       front: [
-        draw.path("M128 86L228 86L228 132L128 132Z", { seed: seed + 3, roughness: 0.7, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" }),
-        draw.path("M228 86L242 74L242 120L228 132Z", { seed: seed + 4, roughness: 0.6, strokeWidth: PEN, fill: "color-mix(in srgb, var(--ink-soft) 14%, var(--paper))", fillStyle: "solid" }),
-        draw.path("M128 86L142 74L118 56L104 68Z", { seed: seed + 5, roughness: 0.6, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" }),
-        draw.path("M228 86L242 74L262 92L248 104Z", { seed: seed + 6, roughness: 0.6, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" }),
-        draw.path("M137 124l6 -5M212 98l8 -6M140 96l4 -3", { seed: seed + 7, roughness: 0.5, stroke: SOFT, strokeWidth: 1 }),
+        draw.path("M128 86L228 86L228 132L128 132Z", { seed: seed + 3, roughness: LOOSE, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" }),
+        draw.path("M228 86L242 74L242 120L228 132Z", { seed: seed + 4, roughness: STEADY, strokeWidth: PEN, fill: "color-mix(in srgb, var(--ink-soft) 14%, var(--paper))", fillStyle: "solid" }),
+        draw.path("M128 86L142 74L118 56L104 68Z", { seed: seed + 5, roughness: STEADY, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" }),
+        draw.path("M228 86L242 74L262 92L248 104Z", { seed: seed + 6, roughness: STEADY, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" }),
+        draw.path("M137 124l6 -5M212 98l8 -6M140 96l4 -3", { seed: seed + 7, roughness: STEADY, stroke: SOFT, strokeWidth: FINE }),
       ],
-      tape: [draw.path(`M${178 - tape / 2} 99L${178 + tape / 2} 97L${178 + tape / 2 + 1} 117L${178 - tape / 2 + 1} 119Z`, { seed: seed + 8, roughness: 0.5, strokeWidth: 1, stroke: SOFT, fill: "color-mix(in srgb, var(--hl) 50%, var(--paper))", fillStyle: "solid" })],
+      tape: [draw.path(`M${178 - tape / 2} 99L${178 + tape / 2} 97L${178 + tape / 2 + 1} 117L${178 - tape / 2 + 1} 119Z`, { seed: seed + 8, roughness: STEADY, strokeWidth: FINE, stroke: SOFT, fill: "color-mix(in srgb, var(--hl) 50%, var(--paper))", fillStyle: "solid" })],
       parcel: [
-        draw.rect(152, 46, 54, 58, { seed: seed + 9, roughness: 0.6, strokeWidth: PEN, fill: HL, fillStyle: "solid" }),
-        draw.path("M179 46V104M152 66H206", { seed: seed + 10, roughness: 0.5, strokeWidth: FINE, stroke: "var(--beak)" }),
-        draw.path("M179 46c-8 -8 -14 -2 -6 1M179 46c8 -8 14 -2 6 1", { seed: seed + 11, roughness: 0.4, strokeWidth: FINE, stroke: "var(--beak)" }),
+        draw.rect(152, 46, 54, 58, { seed: seed + 9, roughness: STEADY, strokeWidth: PEN, fill: HL, fillStyle: "solid" }),
+        draw.path("M179 46V104M152 66H206", { seed: seed + 10, roughness: STEADY, strokeWidth: FINE, stroke: "var(--beak)" }),
+        draw.path("M179 46c-8 -8 -14 -2 -6 1M179 46c8 -8 14 -2 6 1", { seed: seed + 11, roughness: STEADY, strokeWidth: FINE, stroke: "var(--beak)" }),
       ],
       // a moth seen from above: big forewings, small hindwings, a spot on each
       moth: [
-        draw.path("M-1 -2C-6 -12 -17 -15 -19 -7C-20 -1 -10 1 -1 0Z", { seed: seed + 12, roughness: 0.4, strokeWidth: FINE, fill: MOTH, fillStyle: "solid" }),
-        draw.path("M1 -2C6 -12 17 -15 19 -7C20 -1 10 1 1 0Z", { seed: seed + 13, roughness: 0.4, strokeWidth: FINE, fill: MOTH, fillStyle: "solid" }),
-        draw.path("M-1 1C-6 3 -12 8 -9 11C-6 13 -2 8 -1 3Z", { seed: seed + 14, roughness: 0.4, strokeWidth: FINE, fill: MOTH, fillStyle: "solid" }),
-        draw.path("M1 1C6 3 12 8 9 11C6 13 2 8 1 3Z", { seed: seed + 15, roughness: 0.4, strokeWidth: FINE, fill: MOTH, fillStyle: "solid" }),
-        draw.circle(-11, -7, 3, { seed: seed + 16, roughness: 0.2, stroke: "none", fill: SOFT, fillStyle: "solid" }),
-        draw.circle(11, -7, 3, { seed: seed + 17, roughness: 0.2, stroke: "none", fill: SOFT, fillStyle: "solid" }),
+        draw.path("M-1 -2C-6 -12 -17 -15 -19 -7C-20 -1 -10 1 -1 0Z", { seed: seed + 12, roughness: STEADY, strokeWidth: FINE, fill: MOTH, fillStyle: "solid" }),
+        draw.path("M1 -2C6 -12 17 -15 19 -7C20 -1 10 1 1 0Z", { seed: seed + 13, roughness: STEADY, strokeWidth: FINE, fill: MOTH, fillStyle: "solid" }),
+        draw.path("M-1 1C-6 3 -12 8 -9 11C-6 13 -2 8 -1 3Z", { seed: seed + 14, roughness: STEADY, strokeWidth: FINE, fill: MOTH, fillStyle: "solid" }),
+        draw.path("M1 1C6 3 12 8 9 11C6 13 2 8 1 3Z", { seed: seed + 15, roughness: STEADY, strokeWidth: FINE, fill: MOTH, fillStyle: "solid" }),
+        draw.circle(-11, -7, 3, { seed: seed + 16, roughness: STEADY, stroke: "none", fill: SOFT, fillStyle: "solid" }),
+        draw.circle(11, -7, 3, { seed: seed + 17, roughness: STEADY, stroke: "none", fill: SOFT, fillStyle: "solid" }),
       ],
       mothBody: [
-        draw.ellipse(0, 1, 4, 14, { seed: seed + 18, roughness: 0.3, strokeWidth: 1, fill: INK, fillStyle: "solid" }),
-        draw.path("M-1 -5Q-3 -11 -7 -13M1 -5Q3 -11 7 -13", { seed: seed + 19, roughness: 0.3, strokeWidth: 1, disableMultiStroke: true }),
+        draw.ellipse(0, 1, 4, 14, { seed: seed + 18, roughness: STEADY, strokeWidth: FINE, fill: INK, fillStyle: "solid" }),
+        draw.path("M-1 -5Q-3 -11 -7 -13M1 -5Q3 -11 7 -13", { seed: seed + 19, roughness: STEADY, strokeWidth: FINE, disableMultiStroke: true }),
       ],
-      trail: [[180, 80], [174, 71], [178, 62], [186, 55]].map(([x, y], i) => draw.circle(x!, y!, 2.6, { seed: seed + 20 + i, roughness: 0.2, stroke: "none", fill: SOFT, fillStyle: "solid" })),
+      trail: [[180, 80], [174, 71], [178, 62], [186, 55]].map(([x, y], i) => draw.circle(x!, y!, 2.6, { seed: seed + 20 + i, roughness: STEADY, stroke: "none", fill: SOFT, fillStyle: "solid" })),
       ok: [sparkle(seed + 30, 226, 34), sparkle(seed + 31, 128, 42, 5)],
     }),
     [seed, tape],
@@ -546,25 +543,25 @@ export const PermissionScene = memo(function PermissionScene({ target, fixed }: 
   const shapes = useMemo(
     () => ({
       floor: [ground(seed), shadow(seed, 222, 120)],
-      frame: [draw.path("M172 132V22H272V132", { seed, roughness: 0.6, strokeWidth: PEN + 0.3 })],
+      frame: [draw.path("M172 132V22H272V132", { seed, roughness: STEADY, strokeWidth: MARKER })],
       light: [
         draw.rect(174, 24, 96, 108, { seed: seed + 1, roughness: 0, stroke: "none", fill: "var(--hl-wash)", fillStyle: "solid" }),
-        draw.rect(178, 28, 88, 102, { seed: seed + 2, roughness: 0.5, stroke: "none", fill: "var(--hl-hatch)", fillStyle: "hachure", hachureGap: 5, fillWeight: 2, hachureAngle: -52 }),
+        draw.rect(178, 28, 88, 102, { seed: seed + 2, roughness: STEADY, stroke: "none", fill: "var(--hl-hatch)", fillStyle: "hachure", hachureGap: 5, fillWeight: 2, hachureAngle: -52 }),
       ],
       door: [
-        draw.rect(176, 26, 92, 106, { seed: seed + 3, roughness: 0.6, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" }),
-        draw.rect(188, 62, 68, 26, { seed: seed + 4, roughness: 0.5, strokeWidth: FINE, stroke: SOFT }),
-        draw.rect(188, 96, 68, 26, { seed: seed + 5, roughness: 0.5, strokeWidth: FINE, stroke: SOFT }),
-        draw.rect(182, 34, 80, 20, { seed: seed + 6, roughness: 0.4, strokeWidth: FINE, fill: "var(--hl-wash)", fillStyle: "solid" }),
+        draw.rect(176, 26, 92, 106, { seed: seed + 3, roughness: STEADY, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" }),
+        draw.rect(188, 62, 68, 26, { seed: seed + 4, roughness: STEADY, strokeWidth: FINE, stroke: SOFT }),
+        draw.rect(188, 96, 68, 26, { seed: seed + 5, roughness: STEADY, strokeWidth: FINE, stroke: SOFT }),
+        draw.rect(182, 34, 80, 20, { seed: seed + 6, roughness: STEADY, strokeWidth: FINE, fill: "var(--hl-wash)", fillStyle: "solid" }),
       ],
-      hasp: [draw.rect(246, 68, 14, 22, { seed: seed + 7, roughness: 0.4, strokeWidth: FINE, fill: PAPER, fillStyle: "solid" })],
-      shackle: [draw.path("M245 92V82C245 70 261 70 261 82V92", { seed: seed + 8, roughness: 0.4, strokeWidth: MARKER + 0.6 })],
+      hasp: [draw.rect(246, 68, 14, 22, { seed: seed + 7, roughness: STEADY, strokeWidth: FINE, fill: PAPER, fillStyle: "solid" })],
+      shackle: [draw.path("M245 92V82C245 70 261 70 261 82V92", { seed: seed + 8, roughness: STEADY, strokeWidth: MARKER })],
       body: [
-        draw.path("M239 90H267Q270 90 270 93V111Q270 114 267 114H239Q236 114 236 111V93Q236 90 239 90Z", { seed: seed + 9, roughness: 0.5, strokeWidth: PEN, fill: HL, fillStyle: "solid" }),
-        draw.path("M240 96h3M240 101h3", { seed: seed + 10, roughness: 0.3, stroke: "color-mix(in srgb, var(--beak) 70%, var(--ink))", strokeWidth: 1 }),
+        draw.path("M239 90H267Q270 90 270 93V111Q270 114 267 114H239Q236 114 236 111V93Q236 90 239 90Z", { seed: seed + 9, roughness: STEADY, strokeWidth: PEN, fill: HL, fillStyle: "solid" }),
+        draw.path("M240 96h3M240 101h3", { seed: seed + 10, roughness: STEADY, stroke: "color-mix(in srgb, var(--beak) 70%, var(--ink))", strokeWidth: FINE }),
       ],
-      keyhole: [draw.circle(253, 99, 5, { seed: seed + 11, roughness: 0.2, stroke: "none", fill: EYE, fillStyle: "solid" }), draw.path("M253 100L250.6 107H255.4Z", { seed: seed + 12, roughness: 0.1, stroke: "none", fill: EYE, fillStyle: "solid" })],
-      click: [draw.path("M270 74l6 -5M274 84l8 -1M266 66l2 -7", { seed: seed + 13, roughness: 0.4, stroke: OK, strokeWidth: FINE + 0.3 })],
+      keyhole: [draw.circle(253, 99, 5, { seed: seed + 11, roughness: STEADY, stroke: "none", fill: EYE, fillStyle: "solid" }), draw.path("M253 100L250.6 107H255.4Z", { seed: seed + 12, roughness: STEADY, stroke: "none", fill: EYE, fillStyle: "solid" })],
+      click: [draw.path("M270 74l6 -5M274 84l8 -1M266 66l2 -7", { seed: seed + 13, roughness: STEADY, stroke: OK, strokeWidth: PEN })],
       ok: [sparkle(seed + 14, 292, 40), sparkle(seed + 15, 150, 30, 5)],
     }),
     [seed],
@@ -619,16 +616,16 @@ export const PushRejectedScene = memo(function PushRejectedScene({ ahead, behind
   // close enough to point at the bounce, clear of where your commits land
   const duckX = Math.min(350, Math.max(remoteEnd + 38, tip) + 62);
   const shapes = useMemo(() => {
-    const dot = (x: number, y: number, fill: string, s: number) => draw.circle(x, y, 16, { seed: s, roughness: 0.5, strokeWidth: PEN, fill, fillStyle: "solid" });
+    const dot = (x: number, y: number, fill: string, s: number) => draw.circle(x, y, 16, { seed: s, roughness: STEADY, strokeWidth: PEN, fill, fillStyle: "solid" });
     return {
-      base: [draw.line(30, 79, 66, 79, { seed, roughness: 0.5, strokeWidth: PEN }), dot(52, 79, PAPER, seed + 1)],
-      remoteLine: [draw.path(`M60 79C84 79 88 ${TOP} ${X0} ${TOP}H${remoteEnd}`, { seed: seed + 2, roughness: 0.5, strokeWidth: PEN })],
+      base: [draw.line(30, 79, 66, 79, { seed, roughness: STEADY, strokeWidth: PEN }), dot(52, 79, PAPER, seed + 1)],
+      remoteLine: [draw.path(`M60 79C84 79 88 ${TOP} ${X0} ${TOP}H${remoteEnd}`, { seed: seed + 2, roughness: STEADY, strokeWidth: PEN })],
       remote: Array.from({ length: b }, (_, i) => dot(X0 + i * step, TOP, "color-mix(in srgb, var(--ink-soft) 45%, var(--paper))", seed + 10 + i)),
-      yourLine: [draw.path(`M60 79C84 79 88 ${LOW} ${X0} ${LOW}H${yourEnd}`, { seed: seed + 3, roughness: 0.5, strokeWidth: PEN })],
+      yourLine: [draw.path(`M60 79C84 79 88 ${LOW} ${X0} ${LOW}H${yourEnd}`, { seed: seed + 3, roughness: STEADY, strokeWidth: PEN })],
       yours: Array.from({ length: a }, (_, i) => dot(0, 0, HL, seed + 20 + i)),
-      no: [draw.path(`M${remoteEnd + 27} ${TOP + 13}l11 11M${remoteEnd + 38} ${TOP + 13}l-11 11`, { seed: seed + 5, roughness: 0.4, stroke: RED, strokeWidth: MARKER + 0.2 })],
-      link: [draw.line(remoteEnd + 9, TOP, tip, TOP, { seed: seed + 6, roughness: 0.5, strokeWidth: PEN })],
-      up: [draw.path(`M${tip} ${TOP - 13}V${TOP - 38}M${tip - 7} ${TOP - 30}L${tip} ${TOP - 39}L${tip + 7} ${TOP - 30}`, { seed: seed + 7, roughness: 0.5, stroke: OK, strokeWidth: MARKER })],
+      no: [draw.path(`M${remoteEnd + 27} ${TOP + 13}l11 11M${remoteEnd + 38} ${TOP + 13}l-11 11`, { seed: seed + 5, roughness: STEADY, stroke: RED, strokeWidth: MARKER })],
+      link: [draw.line(remoteEnd + 9, TOP, tip, TOP, { seed: seed + 6, roughness: STEADY, strokeWidth: PEN })],
+      up: [draw.path(`M${tip} ${TOP - 13}V${TOP - 38}M${tip - 7} ${TOP - 30}L${tip} ${TOP - 39}L${tip + 7} ${TOP - 30}`, { seed: seed + 7, roughness: STEADY, stroke: OK, strokeWidth: MARKER })],
       ok: [sparkle(seed + 8, tip + 20, 22, 5), sparkle(seed + 9, X0 - 30, 30, 4)],
       // a bit of ground under the duck, so it stands somewhere instead of floating by the graph
       floor: [ground(seed + 4, duckX - 40, duckX + 38), shadow(seed + 4, duckX, 62)],
@@ -684,33 +681,33 @@ export const DockerScene = memo(function DockerScene({ fixed }: { fixed: boolean
     // Lit containers get a wash under the hatching so they cover the dark ones they light up.
     const box = (x: number, y: number, s: number, lit: boolean) => [
       ...(lit ? [draw.rect(x, y, 19, 14, { seed: s, roughness: 0, stroke: "none", fill: "var(--hl-wash)", fillStyle: "solid" })] : []),
-      draw.rect(x, y, 19, 14, { seed: s, roughness: 0.5, strokeWidth: FINE, fill: lit ? "var(--hl-hatch)" : SOFT, fillStyle: "hachure", hachureGap: lit ? 2.6 : 3.2, fillWeight: lit ? 1.6 : 0.8, hachureAngle: -50 }),
+      draw.rect(x, y, 19, 14, { seed: s, roughness: STEADY, strokeWidth: FINE, fill: lit ? "var(--hl-hatch)" : SOFT, fillStyle: "hachure", hachureGap: lit ? 2.6 : 3.2, fillWeight: lit ? 1.6 : 0.8, hachureAngle: -50 }),
     ];
     const stack = (lit: boolean) => [box(146, 44, seed + 1, lit), box(166, 44, seed + 2, lit), box(186, 44, seed + 3, lit), box(156, 30, seed + 4, lit), box(176, 30, seed + 5, lit)].flat();
     return {
-      sea: [draw.rect(16, 114, 368, 18, { seed, roughness: 1, stroke: "none", fill: WATER, fillStyle: "hachure", hachureGap: 5, fillWeight: 0.8, hachureAngle: 84 })],
+      sea: [draw.rect(16, 114, 368, 18, { seed, roughness: LOOSE, stroke: "none", fill: WATER, fillStyle: "hachure", hachureGap: 5, fillWeight: 0.8, hachureAngle: 84 })],
       whale: [
-        draw.path("M84 112C76 86 94 60 136 58C178 56 214 68 236 84C244 89 252 86 260 76C262 66 270 56 280 52C278 60 276 64 270 70C278 70 284 70 290 74C282 80 274 82 268 84C264 96 258 108 244 112Z", { seed: seed + 6, roughness: 0.6, bowing: 0.6, strokeWidth: PEN, fill: "color-mix(in srgb, var(--biro) 20%, var(--paper))", fillStyle: "solid" }),
-        draw.path("M88 98C98 104 114 104 126 99", { seed: seed + 7, roughness: 0.4, strokeWidth: FINE }),
-        draw.path("M172 86q8 4 14 -2M188 92q6 3 10 -1", { seed: seed + 8, roughness: 0.4, stroke: SOFT, strokeWidth: 1 }),
-        draw.path("M142 59h66", { seed: seed + 9, roughness: 0.4, strokeWidth: FINE }),
+        draw.path("M84 112C76 86 94 60 136 58C178 56 214 68 236 84C244 89 252 86 260 76C262 66 270 56 280 52C278 60 276 64 270 70C278 70 284 70 290 74C282 80 274 82 268 84C264 96 258 108 244 112Z", { seed: seed + 6, roughness: STEADY, bowing: 0.6, strokeWidth: PEN, fill: "color-mix(in srgb, var(--biro) 20%, var(--paper))", fillStyle: "solid" }),
+        draw.path("M88 98C98 104 114 104 126 99", { seed: seed + 7, roughness: STEADY, strokeWidth: FINE }),
+        draw.path("M172 86q8 4 14 -2M188 92q6 3 10 -1", { seed: seed + 8, roughness: STEADY, stroke: SOFT, strokeWidth: FINE }),
+        draw.path("M142 59h66", { seed: seed + 9, roughness: STEADY, strokeWidth: FINE }),
       ],
       dark: stack(false),
       lit: stack(true),
-      shut: [draw.path("M107 81q5 4 10 0", { seed: seed + 10, roughness: 0.3, strokeWidth: 1.8 })],
+      shut: [draw.path("M107 81q5 4 10 0", { seed: seed + 10, roughness: STEADY, strokeWidth: PEN })],
       // the whale is drawn in ink, not painted like the duck, so its eye is ink too
-      open: [draw.circle(112, 80, 6, { seed: seed + 11, roughness: 0.2, fill: INK, fillStyle: "solid", strokeWidth: 1 }), draw.circle(113.3, 78.6, 1.8, { seed: seed + 12, roughness: 0, stroke: "none", fill: PAPER, fillStyle: "solid" })],
-      zzz: [draw.path("M120 42h8l-8 9h8", { seed: seed + 13, roughness: 0.4, stroke: SOFT, strokeWidth: FINE + 0.1 }), draw.path("M133 26h6l-6 7h6", { seed: seed + 14, roughness: 0.4, stroke: SOFT, strokeWidth: FINE })],
+      open: [draw.circle(112, 80, 6, { seed: seed + 11, roughness: STEADY, fill: INK, fillStyle: "solid", strokeWidth: FINE }), draw.circle(113.3, 78.6, 1.8, { seed: seed + 12, roughness: 0, stroke: "none", fill: PAPER, fillStyle: "solid" })],
+      zzz: [draw.path("M120 42h8l-8 9h8", { seed: seed + 13, roughness: STEADY, stroke: SOFT, strokeWidth: FINE }), draw.path("M133 26h6l-6 7h6", { seed: seed + 14, roughness: STEADY, stroke: SOFT, strokeWidth: FINE })],
       spout: [
-        draw.path("M104 60C102 48 96 40 86 36", { seed: seed + 15, roughness: 0.4, stroke: WATER, strokeWidth: MARKER - 0.2 }),
-        draw.path("M106 60C106 46 107 36 108 24", { seed: seed + 16, roughness: 0.4, stroke: WATER, strokeWidth: MARKER - 0.2 }),
-        draw.path("M108 60C112 48 118 40 128 36", { seed: seed + 17, roughness: 0.4, stroke: WATER, strokeWidth: MARKER - 0.2 }),
-        draw.circle(80, 42, 3, { seed: seed + 18, roughness: 0.2, stroke: WATER, strokeWidth: 1.2 }),
-        draw.circle(134, 42, 3, { seed: seed + 19, roughness: 0.2, stroke: WATER, strokeWidth: 1.2 }),
+        draw.path("M104 60C102 48 96 40 86 36", { seed: seed + 15, roughness: STEADY, stroke: WATER, strokeWidth: MARKER }),
+        draw.path("M106 60C106 46 107 36 108 24", { seed: seed + 16, roughness: STEADY, stroke: WATER, strokeWidth: MARKER }),
+        draw.path("M108 60C112 48 118 40 128 36", { seed: seed + 17, roughness: STEADY, stroke: WATER, strokeWidth: MARKER }),
+        draw.circle(80, 42, 3, { seed: seed + 18, roughness: STEADY, stroke: WATER, strokeWidth: FINE }),
+        draw.circle(134, 42, 3, { seed: seed + 19, roughness: STEADY, stroke: WATER, strokeWidth: FINE }),
       ],
       waves: [
-        draw.path("M16 112q12 -6 24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0", { seed: seed + 20, roughness: 0.6, stroke: WATER, strokeWidth: FINE + 0.2 }),
-        draw.path("M36 124q10 -4 20 0t20 0M212 126q10 -4 20 0t20 0", { seed: seed + 21, roughness: 0.5, stroke: WATER, strokeWidth: 1 }),
+        draw.path("M16 112q12 -6 24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0", { seed: seed + 20, roughness: STEADY, stroke: WATER, strokeWidth: PEN }),
+        draw.path("M36 124q10 -4 20 0t20 0M212 126q10 -4 20 0t20 0", { seed: seed + 21, roughness: STEADY, stroke: WATER, strokeWidth: FINE }),
       ],
       ok: [sparkle(seed + 22, 228, 26), sparkle(seed + 23, 62, 70, 5)],
     };
@@ -774,14 +771,14 @@ export const OtherScene = memo(function OtherScene({ word, fixed }: { word: stri
       floor: [ground(seed, 24, 120)],
       shadowL: [draw.path(NOTE, { seed, roughness: 0, stroke: "none", fill: SOFT, fillStyle: "hachure", hachureGap: 3.2, fillWeight: 0.7, hachureAngle: -30 })],
       shadowR: [draw.path(CORNER, { seed: seed + 1, roughness: 0, stroke: "none", fill: SOFT, fillStyle: "hachure", hachureGap: 3.2, fillWeight: 0.7, hachureAngle: -30 })],
-      sheetL: [draw.path(NOTE, { seed: seed + 2, roughness: 0.5, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" })],
-      sheetR: [draw.path(CORNER, { seed: seed + 3, roughness: 0.5, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" })],
+      sheetL: [draw.path(NOTE, { seed: seed + 2, roughness: STEADY, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" })],
+      sheetR: [draw.path(CORNER, { seed: seed + 3, roughness: STEADY, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" })],
       rules: [
-        ...[48, 64, 80, 96, 112].map((y, i) => draw.line(130, y, 270, y, { seed: seed + 4 + i, roughness: 0.4, stroke: "color-mix(in srgb, var(--biro) 35%, transparent)", strokeWidth: 1 })),
-        draw.line(146, 28, 146, 120, { seed: seed + 10, roughness: 0.4, stroke: "color-mix(in srgb, var(--pen) 45%, transparent)", strokeWidth: 1 }),
-        draw.path("M154 92q6 -5 12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0M154 108q6 -5 12 0t12 0t12 0t12 0t12 0t12 0", { seed: seed + 11, roughness: 0.5, stroke: SOFT, strokeWidth: 1.1 }),
+        ...[48, 64, 80, 96, 112].map((y, i) => draw.line(130, y, 270, y, { seed: seed + 4 + i, roughness: STEADY, stroke: "color-mix(in srgb, var(--biro) 35%, transparent)", strokeWidth: FINE })),
+        draw.line(146, 28, 146, 120, { seed: seed + 10, roughness: STEADY, stroke: "color-mix(in srgb, var(--pen) 45%, transparent)", strokeWidth: FINE }),
+        draw.path("M154 92q6 -5 12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0M154 108q6 -5 12 0t12 0t12 0t12 0t12 0t12 0", { seed: seed + 11, roughness: STEADY, stroke: SOFT, strokeWidth: FINE }),
       ],
-      tape: [tapeAt(4), tapeAt(14)].map((d, i) => draw.path(d, { seed: seed + 12 + i, roughness: 0.4, strokeWidth: 1, stroke: SOFT, fill: "color-mix(in srgb, var(--hl) 50%, transparent)", fillStyle: "solid" })),
+      tape: [tapeAt(4), tapeAt(14)].map((d, i) => draw.path(d, { seed: seed + 12 + i, roughness: STEADY, strokeWidth: FINE, stroke: SOFT, fill: "color-mix(in srgb, var(--hl) 50%, transparent)", fillStyle: "solid" })),
       ok: [tick(seed + 14, 278, 14), sparkle(seed + 15, 304, 50, 5)],
     }),
     [seed],
@@ -814,7 +811,7 @@ export const OtherScene = memo(function OtherScene({ word, fixed }: { word: stri
       </g>
       {fixed && (
         <>
-          <path d={tearPath} style={{ fill: "none", stroke: "color-mix(in srgb, var(--ink-soft) 60%, transparent)", strokeWidth: 1, strokeDasharray: "2 3" }} />
+          <path d={tearPath} style={{ fill: "none", stroke: "color-mix(in srgb, var(--ink-soft) 60%, transparent)", strokeWidth: FINE, strokeDasharray: "2 3" }} />
           <g key="tape" style={moving("wat-tape 260ms cubic-bezier(0.3, 0.7, 0.3, 1) 640ms both", "0% 50%")}><Sketch shapes={shapes.tape.slice(0, 1)} /></g>
           <g key="tape2" style={moving("wat-tape 260ms cubic-bezier(0.3, 0.7, 0.3, 1) 800ms both", "0% 50%")}><Sketch shapes={shapes.tape.slice(1)} /></g>
           <Sketch shapes={shapes.ok} animate={drawing} delay={1000} stagger={120} duration={260} />
@@ -841,15 +838,15 @@ export function Mascot({ state, beat = 0, size = 40 }: { state: MascotState; bea
     () => ({
       // drawn a little bigger than a scene duck's eye: this one is 44px across
       eye: [
-        draw.circle(22, -39, 5.6, { seed: 2, roughness: 0.15, strokeWidth: 1, stroke: EYE, fill: EYE, fillStyle: "solid", disableMultiStroke: true }),
+        draw.circle(22, -39, 5.6, { seed: 2, roughness: STEADY, strokeWidth: FINE, stroke: EYE, fill: EYE, fillStyle: "solid", disableMultiStroke: true }),
         draw.circle(23.2, -40.4, 1.8, { seed: 2, roughness: 0, stroke: "none", fill: "#fffdf5", fillStyle: "solid" }),
       ],
-      shut: [draw.path("M18 -38.6q4 3.6 8 0", { seed: 2, roughness: 0.3, strokeWidth: 2.6, stroke: EYE, disableMultiStroke: true })],
-      smile: [draw.path("M18 -38.2q4 -5.4 8 0", { seed: 2, roughness: 0.3, strokeWidth: 2.6, stroke: EYE, disableMultiStroke: true })],
+      shut: [draw.path("M18 -38.6q4 3.6 8 0", { seed: 2, roughness: STEADY, strokeWidth: MARKER, stroke: EYE, disableMultiStroke: true })],
+      smile: [draw.path("M18 -38.2q4 -5.4 8 0", { seed: 2, roughness: STEADY, strokeWidth: MARKER, stroke: EYE, disableMultiStroke: true })],
       pencil: pencilShapes(52, -30, 33, -10, 4, 5.4),
-      sparkle: [draw.path("M-28 -46v9M-32.5 -41.5h9", { seed: 6, roughness: 0.4, stroke: OK, strokeWidth: 2 }), draw.path("M46 -52v8M42 -48h8", { seed: 7, roughness: 0.4, stroke: OK, strokeWidth: 1.8 })],
-      worry: [draw.path("M38 -57q0 -6 5.5 -6q5.5 0 5.5 4.5q0 4 -5 5.5v3", { seed: 8, roughness: 0.4, stroke: RED, strokeWidth: 2.2 }), draw.circle(44, -43.5, 2.6, { seed: 8, stroke: RED, fill: RED, fillStyle: "solid", roughness: 0.2 })],
-      zzz: [draw.path("M36 -58h7l-7 8h7", { seed: 9, roughness: 0.3, stroke: SOFT, strokeWidth: 1.5 })],
+      sparkle: [draw.path("M-28 -46v9M-32.5 -41.5h9", { seed: 6, roughness: STEADY, stroke: OK, strokeWidth: MARKER }), draw.path("M46 -52v8M42 -48h8", { seed: 7, roughness: STEADY, stroke: OK, strokeWidth: PEN })],
+      worry: [draw.path("M38 -57q0 -6 5.5 -6q5.5 0 5.5 4.5q0 4 -5 5.5v3", { seed: 8, roughness: STEADY, stroke: RED, strokeWidth: MARKER }), draw.circle(44, -43.5, 2.6, { seed: 8, stroke: RED, fill: RED, fillStyle: "solid", roughness: STEADY })],
+      zzz: [draw.path("M36 -58h7l-7 8h7", { seed: 9, roughness: STEADY, stroke: SOFT, strokeWidth: PEN })],
     }),
     [],
   );
@@ -876,8 +873,8 @@ export function Mascot({ state, beat = 0, size = 40 }: { state: MascotState; bea
 export function Eraser() {
   const shapes = useMemo(
     () => [
-      draw.path("M4 6h44q6 0 6 6v12q0 6 -6 6h-44q-4 0 -4 -4v-16q0 -4 4 -4z", { seed: 12, roughness: 0.6, strokeWidth: 1.6, fill: "var(--eraser)", fillStyle: "solid" }),
-      draw.path("M30 6v24M40 6v24", { seed: 13, roughness: 0.5, strokeWidth: 1.3 }),
+      draw.path("M4 6h44q6 0 6 6v12q0 6 -6 6h-44q-4 0 -4 -4v-16q0 -4 4 -4z", { seed: 12, roughness: STEADY, strokeWidth: PEN, fill: "var(--eraser)", fillStyle: "solid" }),
+      draw.path("M30 6v24M40 6v24", { seed: 13, roughness: STEADY, strokeWidth: FINE }),
       draw.path("M30 6h10v24h-10z", { seed: 14, roughness: 0, stroke: "none", fill: "var(--biro)", fillStyle: "solid" }),
     ],
     [],
@@ -893,12 +890,12 @@ export function Eraser() {
 export function TrashCan({ open, full, className }: { open: boolean; full: boolean; className?: string }) {
   const body = useMemo(
     () => [
-      draw.path("M9 15 L33 15 L30 44 L12 44 Z", { seed: 31, roughness: 0.7, strokeWidth: 1.7, ...(full ? { fill: HL, fillStyle: "hachure", hachureGap: 3.5, fillWeight: 1.6, hachureAngle: -40 } : {}) }),
-      draw.path("M16 20 L17 39 M21 20 L21 39 M26 20 L25 39", { seed: 32, roughness: 0.6, strokeWidth: 1.2 }),
+      draw.path("M9 15 L33 15 L30 44 L12 44 Z", { seed: 31, roughness: LOOSE, strokeWidth: PEN, ...(full ? { fill: HL, fillStyle: "hachure", hachureGap: 3.5, fillWeight: 1.6, hachureAngle: -40 } : {}) }),
+      draw.path("M16 20 L17 39 M21 20 L21 39 M26 20 L25 39", { seed: 32, roughness: STEADY, strokeWidth: FINE }),
     ],
     [full],
   );
-  const lid = useMemo(() => [draw.path("M5 12 L37 12", { seed: 33, roughness: 0.6, strokeWidth: 2 }), draw.path("M17 12 Q21 5 25 12", { seed: 34, roughness: 0.4, strokeWidth: 1.6 })], []);
+  const lid = useMemo(() => [draw.path("M5 12 L37 12", { seed: 33, roughness: STEADY, strokeWidth: MARKER }), draw.path("M17 12 Q21 5 25 12", { seed: 34, roughness: STEADY, strokeWidth: PEN })], []);
   return (
     <svg viewBox="0 0 42 48" className={cn("overflow-visible", className)} aria-hidden="true">
       <g className="wat-bin" data-full={full || undefined}>
@@ -929,17 +926,17 @@ export const ReadyScene = memo(function ReadyScene({ className }: { className?: 
     // the near edge dips a little: paper lying open, not a board
     const page = (p: Pt[], s: number) => {
       const dip = mix(p[0], p[1], 0.5);
-      return draw.path(`M${f(p[0])}Q${f([dip[0], dip[1] + 2.5])} ${f(p[1])}L${f(p[2])}L${f(p[3])}Z`, { seed: s, roughness: 0.5, bowing: 0.4, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" });
+      return draw.path(`M${f(p[0])}Q${f([dip[0], dip[1] + 2.5])} ${f(p[1])}L${f(p[2])}L${f(p[3])}Z`, { seed: s, roughness: STEADY, bowing: 0.4, strokeWidth: PEN, fill: PAPER, fillStyle: "solid" });
     };
     const rules = (p: Pt[], s: number) =>
-      draw.path([0.36, 0.58, 0.8].map((v) => `M${f(at(p, 0.07, v))}L${f(at(p, 0.93, v))}`).join(""), { seed: s, roughness: 0.3, stroke: WATER, strokeWidth: 1, disableMultiStroke: true });
+      draw.path([0.36, 0.58, 0.8].map((v) => `M${f(at(p, 0.07, v))}L${f(at(p, 0.93, v))}`).join(""), { seed: s, roughness: STEADY, stroke: WATER, strokeWidth: FINE, disableMultiStroke: true });
     return {
       shade: [shadow(seed, 46, 62, 73), shadow(seed + 1, 146, 124, 82)],
       book: [page(left, seed + 2), page(right, seed + 3)],
       rules: [rules(left, seed + 4), rules(right, seed + 5)],
       rings: [0.18, 0.42, 0.66, 0.88].map((v, i) => {
         const [x, y] = mix([146, 80], [150, 50], v);
-        return draw.ellipse(x, y, 6.4, 3.6, { seed: seed + 10 + i, roughness: 0.3, strokeWidth: 1 });
+        return draw.ellipse(x, y, 6.4, 3.6, { seed: seed + 10 + i, roughness: STEADY, strokeWidth: FINE });
       }),
     };
   }, []);
@@ -964,7 +961,7 @@ export const SweptScene = memo(function SweptScene({ className }: { className?: 
     () => ({
       floor: [ground(seed, 24, 196, 72), shadow(seed + 1, 96, 88, 72)],
       // where the broom has been: a couple of strokes behind the duck
-      swish: [draw.path("M36 63q9 -4 19 -2M30 68q10 -3 21 -1", { seed: seed + 2, roughness: 0.4, stroke: SOFT, strokeWidth: FINE, disableMultiStroke: true })],
+      swish: [draw.path("M36 63q9 -4 19 -2M30 68q10 -3 21 -1", { seed: seed + 2, roughness: STEADY, stroke: SOFT, strokeWidth: FINE, disableMultiStroke: true })],
       ok: [sparkle(seed + 3, 44, 40, 5), sparkle(seed + 4, 178, 42, 6)],
     }),
     [],
@@ -993,10 +990,10 @@ export type RowIconKind = "servers" | "disk" | "branches" | "commits";
 const spot = (quiet?: boolean) => (quiet ? "color-mix(in srgb, currentColor 20%, var(--paper))" : HL);
 
 function rowIconShapes(kind: RowIconKind, quiet?: boolean): Drawable[] {
-  const pen = { stroke: "currentColor", strokeWidth: 1.5, roughness: 0.55, bowing: 0.6 };
-  const fine = { stroke: "currentColor", strokeWidth: 1.15, roughness: 0.4, disableMultiStroke: true };
+  const pen = { stroke: "currentColor", strokeWidth: PEN, roughness: STEADY, bowing: 0.6 };
+  const fine = { stroke: "currentColor", strokeWidth: FINE, roughness: STEADY, disableMultiStroke: true };
   // (a circle this small drawn twice, rough, comes out as a blob: one steady stroke)
-  const dot = { stroke: "currentColor", strokeWidth: 1.2, roughness: 0.25, disableMultiStroke: true };
+  const dot = { stroke: "currentColor", strokeWidth: FINE, roughness: STEADY, disableMultiStroke: true };
   const paper = { fill: PAPER, fillStyle: "solid" };
   const yellow = { fill: spot(quiet), fillStyle: "solid" };
   switch (kind) {
@@ -1015,22 +1012,22 @@ function rowIconShapes(kind: RowIconKind, quiet?: boolean): Drawable[] {
         draw.path("M3.6 13L7.8 5.4H20.2L24.4 13Z", { seed: 621, ...pen, ...yellow }),
         draw.path(roundRect(3.5, 13, 21, 9.5, 2.4), { seed: 622, ...pen, ...paper }),
         draw.path("M7.4 17.8h7", { seed: 623, ...fine }),
-        draw.circle(20, 17.8, 2.3, { seed: 624, stroke: "none", roughness: 0.2, fill: "currentColor", fillStyle: "solid" }),
+        draw.circle(20, 17.8, 2.3, { seed: 624, stroke: "none", roughness: STEADY, fill: "currentColor", fillStyle: "solid" }),
       ];
     case "branches":
       // the trunk, and a merged branch curling off it with its tip in yellow
       return [
-        draw.line(8, 3.6, 8, 18.4, { seed: 631, ...pen, strokeWidth: 1.6 }),
-        draw.curve([[8.5, 17.2], [14.6, 15.6], [19.4, 12.8], [20, 9.8]], { seed: 632, ...pen, strokeWidth: 1.6 }),
-        draw.circle(8, 21.4, 6, { seed: 633, ...dot, strokeWidth: 1.5, ...paper }),
-        draw.circle(20, 7, 6, { seed: 634, ...dot, strokeWidth: 1.5, ...yellow }),
+        draw.line(8, 3.6, 8, 18.4, { seed: 631, ...pen, strokeWidth: PEN }),
+        draw.curve([[8.5, 17.2], [14.6, 15.6], [19.4, 12.8], [20, 9.8]], { seed: 632, ...pen, strokeWidth: PEN }),
+        draw.circle(8, 21.4, 6, { seed: 633, ...dot, strokeWidth: PEN, ...paper }),
+        draw.circle(20, 7, 6, { seed: 634, ...dot, strokeWidth: PEN, ...yellow }),
       ];
     case "commits":
       // the day's commits counted the way the Standup screen counts them, over a highlighter swipe
       return [
-        draw.line(3, 18.2, 25, 16.8, { seed: 641, stroke: quiet ? spot(true) : "var(--hl-hatch)", strokeWidth: 6, roughness: 1, disableMultiStroke: true }),
-        ...[7, 11, 15, 19].map((x, i) => draw.line(x, 5.2, x - 0.6, 22.4, { seed: 642 + i, ...pen, strokeWidth: 1.6, disableMultiStroke: true })),
-        draw.line(3.8, 19.4, 23.4, 8.2, { seed: 646, ...pen, strokeWidth: 1.6, disableMultiStroke: true }),
+        draw.line(3, 18.2, 25, 16.8, { seed: 641, stroke: quiet ? spot(true) : "var(--hl-hatch)", strokeWidth: 6, roughness: LOOSE, disableMultiStroke: true }),
+        ...[7, 11, 15, 19].map((x, i) => draw.line(x, 5.2, x - 0.6, 22.4, { seed: 642 + i, ...pen, strokeWidth: PEN, disableMultiStroke: true })),
+        draw.line(3.8, 19.4, 23.4, 8.2, { seed: 646, ...pen, strokeWidth: PEN, disableMultiStroke: true }),
       ];
   }
 }

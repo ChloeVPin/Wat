@@ -2,9 +2,9 @@ import { useMemo } from "react";
 import { defineComponent, useIsStreaming, useTriggerAction } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { formatBytes } from "@wat/tools/format";
-import { cn } from "cn";
+import { cn } from "../cn";
 import { arr, num, obj, str } from "../util";
-import { draw, InkBox, Sketch, SOFT } from "../ink/ink";
+import { draw, InkBox, Sketch, SOFT, PEN, FINE, LOOSE, STEADY } from "../ink/ink";
 import { Duck, RowIcon, type RowIconKind } from "../ink/art";
 import { Page, RetryButton, Skeleton, Title, useReadFailure, useSettled } from "./shared";
 import { sincePhrase } from "./Standup";
@@ -12,7 +12,7 @@ import { GuideRow } from "./FieldGuide";
 
 /** A small pencil arrow at the end of anything that opens another screen. It leans in on hover. */
 function Go() {
-  const shapes = useMemo(() => [draw.line(1, 7, 15, 7, { seed: 41, roughness: 0.7, stroke: SOFT, strokeWidth: 1.6 }), draw.linear([[10, 2.5], [15.5, 7], [10, 11.5]], { seed: 42, roughness: 0.6, stroke: SOFT, strokeWidth: 1.6 })], []);
+  const shapes = useMemo(() => [draw.line(1, 7, 15, 7, { seed: 41, roughness: LOOSE, stroke: SOFT, strokeWidth: PEN }), draw.linear([[10, 2.5], [15.5, 7], [10, 11.5]], { seed: 42, roughness: STEADY, stroke: SOFT, strokeWidth: PEN })], []);
   return (
     <svg viewBox="0 0 17 14" width={17} height={14} className="wat-go shrink-0 overflow-visible" aria-hidden="true">
       <Sketch shapes={shapes} />
@@ -31,7 +31,7 @@ function Row({ icon, big, label, ask, loading, quiet, failed }: RowProps) {
       as="button"
       type="button"
       radius={12}
-      weight={quiet ? 1.1 : 1.6}
+      weight={quiet ? FINE : PEN}
       stroke={quiet ? "var(--ink-soft)" : undefined}
       className={cn("group flex h-[54px] w-full items-center gap-4 pr-4 pl-4 text-left transition-transform duration-100 active:translate-y-px", quiet && "text-muted-foreground")}
       onClick={() => trigger(ask)}
@@ -50,8 +50,8 @@ function Row({ icon, big, label, ask, loading, quiet, failed }: RowProps) {
         // Keyed on what it says, so a value that arrives settles in (arrow and all) instead of popping over the pencil line.
         <span key={big + label} className="wat-settle flex min-w-0 flex-1 items-center gap-4">
           <span className="flex min-w-0 flex-1 items-baseline gap-2">
-            {big && <span className="text-[28px] leading-none font-extrabold tabular-nums">{big}</span>}
-            <span className={cn("truncate text-[17px] font-semibold", failed && "text-pen")}>{label}</span>
+            {big && <span className="text-title leading-none font-bold tabular-nums">{big}</span>}
+            <span className={cn("truncate text-body font-semibold", failed && "text-pen")}>{label}</span>
           </span>
           <Go />
         </span>
@@ -64,9 +64,9 @@ function Row({ icon, big, label, ask, loading, quiet, failed }: RowProps) {
 function Afloat() {
   const water = useMemo(
     () => [
-      draw.curve([[-50, -3], [-44, -5], [-37, -2.6], [-29, -4.2]], { seed: 51, roughness: 0.5, stroke: SOFT, strokeWidth: 1.4 }),
-      draw.curve([[27, -4.2], [34, -2.6], [41, -5], [48, -3], [54, -4.4]], { seed: 53, roughness: 0.5, stroke: SOFT, strokeWidth: 1.4 }),
-      draw.curve([[-13, 6.2], [-4, 4.8], [5, 6.2], [13, 5]], { seed: 54, roughness: 0.4, stroke: SOFT, strokeWidth: 1.1 }),
+      draw.curve([[-50, -3], [-44, -5], [-37, -2.6], [-29, -4.2]], { seed: 51, roughness: STEADY, stroke: SOFT, strokeWidth: PEN }),
+      draw.curve([[27, -4.2], [34, -2.6], [41, -5], [48, -3], [54, -4.4]], { seed: 53, roughness: STEADY, stroke: SOFT, strokeWidth: PEN }),
+      draw.curve([[-13, 6.2], [-4, 4.8], [5, 6.2], [13, 5]], { seed: 54, roughness: STEADY, stroke: SOFT, strokeWidth: FINE }),
     ],
     [],
   );
@@ -170,10 +170,10 @@ export const Choice = defineComponent({
           data-wat-act=""
         >
           <span className="flex items-center justify-between gap-4">
-            <span className="min-w-0 text-[17px] leading-snug font-bold">{str(props.label, "…")}</span>
+            <span className="min-w-0 text-body leading-snug font-bold">{str(props.label, "…")}</span>
             <Go />
           </span>
-          {detail && <span className="text-sm leading-snug text-pretty text-muted-foreground">{detail}</span>}
+          {detail && <span className="text-label leading-snug text-pretty text-muted-foreground">{detail}</span>}
         </InkBox>
       </li>
     );

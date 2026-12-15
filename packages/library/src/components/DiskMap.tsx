@@ -2,10 +2,10 @@ import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState
 import { action, defineComponent, reactive, useIsStreaming, useStateField } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { formatBytes, tildify } from "@wat/tools/format";
-import { cn } from "cn";
+import { cn } from "../cn";
 import { arr, mutation, num, obj, plural, str, strs } from "../util";
 import { squarify } from "../treemap";
-import { draw, InkCheck, InkPlaceholder, seedOf, Sketch, Underline, INK, SOFT } from "../ink/ink";
+import { draw, InkCheck, InkPlaceholder, seedOf, Sketch, Underline, INK, SOFT, FINE, PEN, MARKER, STEADY, LOOSE } from "../ink/ink";
 import { SweptScene, TrashCan } from "../ink/art";
 import { Check, Lede, MachineOS, Page, ReadFailed, Row, RunButton, Skeleton, Title, trashDir, useExiting, useReadFailure, useSettled } from "./shared";
 
@@ -84,8 +84,8 @@ function Big({ bytes, unitOf }: { bytes: number; unitOf: number }) {
   const [n, unit] = bigBytes(useRoll(bytes), bytes, unitOf);
   return (
     <>
-      <Underline className="text-6xl leading-none font-extrabold tracking-tight tabular-nums">{n}</Underline>
-      <span className="text-2xl font-bold">{unit}</span>
+      <Underline className="text-6xl leading-none font-bold tracking-tight tabular-nums">{n}</Underline>
+      <span className="text-section font-bold">{unit}</span>
     </>
   );
 }
@@ -148,18 +148,20 @@ const HALO = { paintOrder: "stroke", stroke: "var(--paper)", strokeWidth: 3, str
 function tileShapes({ item, x, y, w, h }: Rect, on: boolean, hot = false) {
   const seed = seedOf(item.path);
   const big = w * h > 900;
+  // the outline's pen: one up when it is the one you're on; the hatch inside follows it
+  const pen = hot ? (big ? MARKER : PEN) : big ? PEN : FINE;
   const iw = Math.max(1, w - 4);
   const ih = Math.max(1, h - 4);
   const edge = draw.rect(x + 2, y + 2, iw, ih, {
-    seed, roughness: big ? 0.9 : 0.5, bowing: big ? 1 : 0.6,
-    strokeWidth: (big ? 1.4 : 1) + (hot ? 0.7 : 0), stroke: on || hot ? INK : SOFT,
+    seed, roughness: big ? LOOSE : STEADY, bowing: big ? 1 : 0.6,
+    strokeWidth: pen, stroke: on || hot ? INK : SOFT,
   });
   const wash = draw.rect(x + 2.5, y + 2.5, Math.max(1, w - 5), Math.max(1, h - 5), { seed, roughness: 0, stroke: "none", fill: "var(--hl-wash)", fillStyle: "solid" });
   const roomy = w > 12 && h > 12;
   const hatch = roomy
     ? draw.rect(x + 4.5, y + 4.5, w - 9, h - 9, {
-        seed, roughness: 0.35, stroke: "none", fill: "var(--hl-hatch)", fillStyle: "hachure",
-        hachureGap: big ? 5 : 3.6, fillWeight: big ? 2.4 : 1.7, hachureAngle: -52 + (seed % 5) * 4,
+        seed, roughness: STEADY, stroke: "none", fill: "var(--hl-hatch)", fillStyle: "hachure",
+        hachureGap: Math.max(PEN, pen) * 2.5, fillWeight: Math.max(PEN, pen) * 1.2, hachureAngle: -52 + (seed % 5) * 4,
       })
     : draw.rect(x + 3.5, y + 3.5, Math.max(1, w - 7), Math.max(1, h - 7), { seed, roughness: 0, stroke: "none", fill: "var(--hl-hatch)", fillStyle: "solid" });
   return { edge, wash, hatch };
@@ -416,7 +418,7 @@ export const DiskMap = defineComponent({
           </header>
           <div className="relative w-full" style={{ aspectRatio: `${MAP_W} / ${MAP_H}` }}>
             <InkPlaceholder className="absolute inset-0" />
-            {!streaming && <span className="absolute inset-0 grid place-items-center text-[15px] text-muted-foreground" role="status">Measuring your folders…</span>}
+            {!streaming && <span className="absolute inset-0 grid place-items-center text-body text-muted-foreground" role="status">Measuring your folders…</span>}
           </div>
           <div className="flex flex-col gap-4 py-1" aria-hidden="true">
             <Skeleton w="72%" />
@@ -457,7 +459,7 @@ export const DiskMap = defineComponent({
           <div className="flex items-start gap-3">
             <p className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5" aria-hidden="true">
               <Big bytes={target} unitOf={totalBytes} />
-              <span className="flex items-baseline gap-1.5 text-lg text-muted-foreground">
+              <span className="flex items-baseline gap-1.5 text-section text-muted-foreground">
                 {word}
                 {freed > 0 && <Check className="size-6 self-center" />}
               </span>
@@ -483,7 +485,7 @@ export const DiskMap = defineComponent({
             )}
           </Lede>
           {refused.length > 0 && (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-label text-muted-foreground">
               Left {plural(refused.length, "folder")} where {refused.length === 1 ? "it was" : "they were"}: {str(refused[0]?.reason, "not allowed")}.
             </p>
           )}
@@ -544,20 +546,20 @@ export const DiskMap = defineComponent({
                       onFocus={() => setHot(i.path)}
                       onBlur={() => setHot((h) => (h === i.path ? null : h))}
                     >
-                      <label className="flex min-h-9 items-center gap-3 py-1 text-[15px]">
+                      <label className="flex min-h-9 items-center gap-3 py-1 text-body">
                         <InkCheck checked={on} onChange={() => toggle(i.path)} label={`${name}${kind ? ` ${kind}` : ""}, ${formatBytes(i.bytes)}`} />
                         <span className="min-w-0 flex-1 truncate font-semibold">
                           {name}
                           {kind && <span className="font-normal text-muted-foreground"> {kind}</span>}
                         </span>
-                        <span className={cn("shrink-0 text-sm tabular-nums", i.staleDays >= OLD ? "text-foreground" : "text-muted-foreground")}>{age(i.staleDays)}</span>
+                        <span className={cn("shrink-0 text-label tabular-nums", i.staleDays >= OLD ? "text-foreground" : "text-muted-foreground")}>{age(i.staleDays)}</span>
                         <span className="min-w-16 shrink-0 text-right font-bold whitespace-nowrap tabular-nums">{formatBytes(i.bytes)}</span>
                       </label>
                     </Row>
                   );
                 })}
               </ul>
-              <p className="mt-2 flex flex-wrap items-baseline gap-x-4 text-sm text-muted-foreground">
+              <p className="mt-2 flex flex-wrap items-baseline gap-x-4 text-label text-muted-foreground">
                 {items.length > VISIBLE && (
                   <button
                     type="button"
@@ -597,10 +599,10 @@ export const DiskMap = defineComponent({
                 confirmDetail={
                   <div className="flex flex-col gap-0.5">
                     {allPicked.length === 1 ? (
-                      <p className="font-mono text-xs [overflow-wrap:anywhere] text-foreground">{tildify(allPicked[0]!.path)}</p>
+                      <p className="font-mono text-note [overflow-wrap:anywhere] text-foreground">{tildify(allPicked[0]!.path)}</p>
                     ) : allPicked.length <= NAME_ALL ? (
                       // few enough to name every one, exactly
-                      <ul className="flex flex-col gap-0.5 pb-1 font-mono text-xs [overflow-wrap:anywhere] text-foreground" data-wat-moving="">
+                      <ul className="flex flex-col gap-0.5 pb-1 font-mono text-note [overflow-wrap:anywhere] text-foreground" data-wat-moving="">
                         {allPicked.map((i) => (
                           <li key={i.path}>{tildify(i.path)}</li>
                         ))}

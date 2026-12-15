@@ -3,9 +3,9 @@ import { action, defineComponent, reactive, useIsStreaming, useStateField } from
 import { Slider as S } from "radix-ui";
 import { z } from "zod/v4";
 import { formatBytes, tildify } from "@wat/tools/format";
-import { cn } from "cn";
+import { cn } from "../cn";
 import { bool, mutation, num, obj, str } from "../util";
-import { draw, InkBox, InkPlaceholder, roundRect, Sketch, RED, SOFT } from "../ink/ink";
+import { draw, InkBox, InkPlaceholder, roundRect, Sketch, RED, SOFT, PEN, FINE, STEADY, LOOSE } from "../ink/ink";
 import { Lede, Page, ReadFailed, RunButton, Skeleton, Title, useReadFailure } from "./shared";
 
 /** Rough GIF size: palette-quantised frames of screen content land around 0.11 bytes per pixel-frame. */
@@ -13,7 +13,7 @@ export function estimateGifBytes(w: number, h: number, fps: number, seconds: num
   return Math.round(w * h * fps * Math.max(0, seconds) * 0.11);
 }
 
-const TRACK = [draw.line(2, 5, 198, 5, { seed: 11, roughness: 0.6, strokeWidth: 1.5 })];
+const TRACK = [draw.line(2, 5, 198, 5, { seed: 11, roughness: STEADY, strokeWidth: PEN })];
 const secs = (v: number) => String(Math.round(v * 10) / 10);
 
 /**
@@ -66,9 +66,9 @@ function FilmFrame({ running, children }: { running: boolean; children: React.Re
   const clip = useId();
   const frame = useMemo(
     () => [
-      draw.rect(2, 2, FILM_W - 4, FILM_H - 4, { seed: 21, roughness: 0.9, fill: "var(--paper)", fillStyle: "solid" }),
-      draw.line(2, 20, FILM_W - 2, 20, { seed: 22, roughness: 0.7, strokeWidth: 1.1 }),
-      draw.line(2, FILM_H - 20, FILM_W - 2, FILM_H - 20, { seed: 23, roughness: 0.7, strokeWidth: 1.1 }),
+      draw.rect(2, 2, FILM_W - 4, FILM_H - 4, { seed: 21, roughness: LOOSE, fill: "var(--paper)", fillStyle: "solid" }),
+      draw.line(2, 20, FILM_W - 2, 20, { seed: 22, roughness: LOOSE, strokeWidth: FINE }),
+      draw.line(2, FILM_H - 20, FILM_W - 2, FILM_H - 20, { seed: 23, roughness: LOOSE, strokeWidth: FINE }),
     ],
     [],
   );
@@ -76,8 +76,8 @@ function FilmFrame({ running, children }: { running: boolean; children: React.Re
   const holes = useMemo(() => {
     const out = [];
     for (let x = 14; x < FILM_W + HOLE_PITCH; x += HOLE_PITCH) {
-      out.push(draw.path(roundRect(x, 7, 11, 8, 2.2), { seed: 30 + x, roughness: 0.45, bowing: 0.5, strokeWidth: 1.1, stroke: SOFT, disableMultiStroke: true }));
-      out.push(draw.path(roundRect(x, FILM_H - 15, 11, 8, 2.2), { seed: 60 + x, roughness: 0.45, bowing: 0.5, strokeWidth: 1.1, stroke: SOFT, disableMultiStroke: true }));
+      out.push(draw.path(roundRect(x, 7, 11, 8, 2.2), { seed: 30 + x, roughness: STEADY, bowing: 0.5, strokeWidth: FINE, stroke: SOFT, disableMultiStroke: true }));
+      out.push(draw.path(roundRect(x, FILM_H - 15, 11, 8, 2.2), { seed: 60 + x, roughness: STEADY, bowing: 0.5, strokeWidth: FINE, stroke: SOFT, disableMultiStroke: true }));
     }
     return out;
   }, []);
@@ -201,7 +201,7 @@ export const MediaPanel = defineComponent({
         <Page>
           <header className="flex flex-col gap-1.5">
             <Title>Can't find that file</Title>
-            {path && <Lede className="font-mono text-xs break-all">{tildify(path)}</Lede>}
+            {path && <Lede className="font-mono text-note break-all">{tildify(path)}</Lede>}
           </header>
         </Page>
       );
@@ -226,23 +226,23 @@ export const MediaPanel = defineComponent({
         <div className="flex flex-col gap-3" aria-live="polite">
           <FilmFrame running={running}>
             <p key={made ? "made" : "guess"} className={cn("flex items-baseline gap-2", made && "wat-settle")}>
-              {!made && <span className="text-3xl leading-none font-semibold text-muted-foreground" aria-hidden="true">≈</span>}
-              <span className={cn("text-5xl leading-none font-extrabold tracking-tight tabular-nums", over && "text-pen")}>{sizeNum}</span>
-              <span className="text-xl font-bold">{sizeUnit}</span>
+              {!made && <span className="text-title leading-none font-semibold text-muted-foreground" aria-hidden="true">≈</span>}
+              <span className={cn("text-6xl leading-none font-bold tracking-tight tabular-nums", over && "text-pen")}>{sizeNum}</span>
+              <span className="text-section font-bold">{sizeUnit}</span>
               <span className="sr-only">{made ? "saved" : "estimated"}</span>
             </p>
           </FilmFrame>
           {budget > 0 && (
             <div className="flex items-center gap-3">
-              <InkBox radius={7} weight={1.4} stroke={over ? RED : undefined} className="h-4 flex-1" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label={over ? "Over the size limit" : "Within the size limit"}>
+              <InkBox radius={7} weight={PEN} stroke={over ? RED : undefined} className="h-4 flex-1" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label={over ? "Over the size limit" : "Within the size limit"}>
                 <span className="absolute inset-y-[3px] left-[3px] -z-20 rounded-[5px] transition-[width] duration-200 ease-out" style={{ width: `calc(${pct}% - 6px)`, background: over ? "color-mix(in srgb, var(--pen) 55%, transparent)" : "var(--hl)" }} />
               </InkBox>
-              <span className={cn("shrink-0 text-[15px] tabular-nums", over ? "font-semibold text-pen" : "text-muted-foreground")}>{over ? "too big for" : "of"} {formatBytes(budget, 0)}</span>
+              <span className={cn("shrink-0 text-body tabular-nums", over ? "font-semibold text-pen" : "text-muted-foreground")}>{over ? "too big for" : "of"} {formatBytes(budget, 0)}</span>
             </div>
           )}
         </div>
         {/* One grid for every slider, so the tracks start and end together. Held still while a clip is being made. */}
-        <div className="grid grid-cols-[3.75rem_minmax(0,1fr)_5.25rem] items-center gap-x-3 gap-y-2 text-[15px]">
+        <div className="grid grid-cols-[3.75rem_minmax(0,1fr)_5.25rem] items-center gap-x-3 gap-y-2 text-body">
           <InkSlider label="Width" values={[w]} min={160} max={Math.max(160, srcW)} step={16} shown={`${w}px`} disabled={running} onChange={([v]) => width.setValue(v)} />
           <InkSlider label="Frames" values={[f]} min={4} max={30} step={1} shown={`${f} fps`} disabled={running} onChange={([v]) => fps.setValue(v)} />
           <InkSlider
@@ -273,7 +273,7 @@ export const MediaPanel = defineComponent({
             before={() => setRanWith(settings)}
           />
           {made && out && (
-            <p role="status" className="wat-settle min-w-0 truncate px-1 font-mono text-xs text-muted-foreground" title={out}>
+            <p role="status" className="wat-settle min-w-0 truncate px-1 font-mono text-note text-muted-foreground" title={out}>
               {tildify(out)}
             </p>
           )}
