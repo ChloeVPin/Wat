@@ -2731,7 +2731,17 @@ flow("demo: How wat knows on the agents screen: each agent's card is the agents 
     await side.locator("[data-wat-knows-toggle]").click();
     t.ok(await side.locator("[data-wat-knows-list]").waitFor({ timeout: 4000 }).then(() => true, () => false), "How wat knows is on");
     const pin = async (part) => {
-      await part.scrollIntoViewIfNeeded();
+      // On a slow machine the first frame may still be handing over to the screen, which replaces the
+      // part under the scroll: find it again and retry, as a person's second try would.
+      for (let i = 0; ; i++) {
+        try {
+          await part.scrollIntoViewIfNeeded();
+          break;
+        } catch (e) {
+          if (i >= 4 || !/not attached/.test(String(e))) throw e;
+          await page.waitForTimeout(400);
+        }
+      }
       await page.waitForTimeout(250);
       const b = await part.boundingBox();
       await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);

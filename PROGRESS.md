@@ -16,6 +16,12 @@
   view first, as a person would. Measured here with the switch on: typecheck 6/6, flows 201/201 (1376
   checks), visual 424/424. The gate and e2e weren't run here (the flip touches only the web demo and
   its checks); CI runs them on the push.
+- CI on that push missed twice, on a slow runner (bash without the app took 1057 µs there, 137 µs here).
+  The fish hook's 5 ms budget read 5204 and 6795 µs; here it reads 1683 to 1764 µs, three runs out of
+  three, and no hook changed, so the budget stays. And the How wat knows flow on the agents screen threw
+  "not attached" on its first point: on a slow machine the first frame can still be handing over to the
+  screen, which replaces the part under the scroll. The flow now finds the part again and retries. It
+  passes here, also with every CPU busy, though the race itself didn't happen here.
 
 ## Dec 14, 2026: 0.1.4, your coding agents on one screen, behind its release switch
 
