@@ -14,6 +14,7 @@
     "./risk": "./src/risk.ts",
     "./risk-view": "./src/risk-view.ts",
     "./gitgraph": "./src/gitgraph.ts",
+    "./agents": "./src/agents.ts",
     "./agent-hooks": "./src/agent-hooks.ts",
     "./claude-hook": "./src/claude-hook.ts",
     "./services": "./src/services.ts",

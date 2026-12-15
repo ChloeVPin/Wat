@@ -22,6 +22,11 @@ export function guideFile(env: Env = process.env): string {
   return join(watHome(env), "field-guide.json");
 }
 
+/** What the agent guard asked today, for the agents screen (the panel writes it; `wat forget` deletes it). */
+export function guardLogFile(env: Env = process.env): string {
+  return join(watHome(env), "guard-log.jsonl");
+}
+
 export function captureDir(env: Env = process.env): string {
   return join(watHome(env), "capture");
 }

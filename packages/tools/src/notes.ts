@@ -277,6 +277,26 @@ export const NOTES: Note[] = [
     changes: "they move to the Trash; nothing is deleted",
     undo: "Ctrl+Z puts them back",
   },
+  {
+    // No shell command: git writes the copy from an index of its own, so the agent's files, index and branch stay as they are.
+    id: "git.save-work", page: "git", tool: "work_save", canon: "copy the work to a new branch",
+    shape: /^$/,
+    parts: [],
+    reads: "the files the agent changed and hasn't committed",
+    changes: "one new branch, wat/saved/…, with a copy of them; the agent's folder isn't touched",
+    undo: "delete the branch: git branch -D and its name",
+    also: "The agent keeps working. Its branch, its index and its files are exactly as they were.",
+  },
+  {
+    // No shell command: wat edits the one entry in the agent's settings file, after keeping a copy.
+    id: "files.key-out", page: "files", tool: "agent_key_remove", canon: "take the key out of the file",
+    shape: /^$/,
+    parts: [],
+    reads: "the agent's settings file",
+    changes: "the one saved approval with the key in it comes out; a copy of the file goes to ~/.wat/backups",
+    undo: "Ctrl+Z puts the file back, if nothing has changed it since",
+    also: "The key still works until you replace it. Taking it out stops it from spreading.",
+  },
   /* ── ffmpeg ── */
   {
     id: "ffmpeg.gif", page: "ffmpeg", tool: "media_convert", canon: "ffmpeg -i <clip> … <clip>.gif",

@@ -7,6 +7,7 @@ import { getRoots } from "./allowlist.ts";
 import { mapLimit, run, sleep } from "./exec.ts";
 import { withInverse } from "./inverse.ts";
 import { formatBytes, formatDuration } from "../format.ts";
+import { redactCommand } from "../redact.ts";
 
 export type LsofListener = { pid: number; command: string; uid: number; user: string; port: number; address: string };
 
@@ -334,5 +335,6 @@ export async function processKill(args: { pid: number; signal?: "SIGTERM" | "SIG
         ? `${name} (pid ${pid}) ignored the polite stop and is still running. You can force it.`
         : `${name} (pid ${pid}) is still running after SIGKILL.`,
   };
-  return gone ? withInverse(result, { kind: "process", pid, name, cwd, command: command.slice(0, 400), at: Date.now() }) : result;
+  // (the command goes into ~/.wat/actions.jsonl and onto the undo screen: secrets redacted, as everywhere)
+  return gone ? withInverse(result, { kind: "process", pid, name, cwd, command: redactCommand(command).text.slice(0, 400), at: Date.now() }) : result;
 }

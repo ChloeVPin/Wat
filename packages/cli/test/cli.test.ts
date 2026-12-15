@@ -253,6 +253,21 @@ describe("other commands", () => {
     expect(existsSync(join(wh, "field-guide.json"))).toBe(false);
     const again = await runCli(["forget"], { env: cleanEnv({ WAT_HOME: wh }) });
     expect(again.stdout).toMatch(/already empty/);
+    expect(again.stdout).not.toMatch(/guard/);
+  });
+
+  it("forget also deletes the guard's record of what it asked about", async () => {
+    const wh = tmpDir();
+    writeFileSync(join(wh, "field-guide.json"), '{"v":1,"since":"","entries":[],"pledges":[],"passed":{}}');
+    writeFileSync(join(wh, "guard-log.jsonl"), '{"at":"2026-12-18T10:42:07.000Z","agent":"claude","cwd":"/a","command":"git push --force","end":"safe"}\n');
+    const r = await runCli(["forget"], { env: cleanEnv({ WAT_HOME: wh }) });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe("Field guide emptied. The next fix wat runs starts a new one.\nDeleted the guard's record of the commands it asked you about.\n");
+    expect(existsSync(join(wh, "field-guide.json"))).toBe(false);
+    expect(existsSync(join(wh, "guard-log.jsonl"))).toBe(false);
+    writeFileSync(join(wh, "guard-log.jsonl"), "\n");
+    const log = await runCli(["forget"], { env: cleanEnv({ WAT_HOME: wh }) });
+    expect(log.stdout).toBe("The field guide is already empty.\nDeleted the guard's record of the commands it asked you about.\n");
   });
 
   it("doctor lists every check and fails when something is broken", async () => {

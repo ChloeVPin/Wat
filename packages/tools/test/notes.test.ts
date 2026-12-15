@@ -9,14 +9,14 @@ import { addCommand } from "../src/node/fixes.ts";
 
 /**
  * Which notes' changes wat itself takes back with Ctrl+Z: the tool attaches an inverse that
- * undo.ts runs (trash, git-ref, git-branches, git-index, gitignore-line, package-remove, file-mode,
+ * undo.ts runs (trash, git-ref, git-branches, git-index, gitignore-line, package-remove, file-mode, file-text,
  * or another tool). The others attach "guidance" or "process", which undo only explains (a push, a
  * branch deleted on origin, a stopped process, a removed image) or passes over (Docker started, a
  * converted file beside the clip). Each is proven in undo.test.ts.
  */
 const WAT_UNDOES = new Set([
   "git.pull-rebase", "git.reset-soft", "git.reset-mixed", "git.amend", "git.revert", "git.rm-cached", "git.ignore",
-  "git.branch-d", "node.add", "files.chmod", "files.trash",
+  "git.branch-d", "node.add", "files.chmod", "files.trash", "files.key-out",
 ]);
 /** And of those undo only explains, the ones nothing can take back from here. */
 const FOR_GOOD = new Set(["ports.kill", "git.push", "git.push-delete", "docker.image-rm"]);
@@ -121,6 +121,8 @@ const TOOL_CASES: Record<string, [tool: string, cmd: string, parts: string[]]> =
   "docker.image-rm": ["docker_remove", "docker image rm 3f1c2a", ["docker image", "rm", "3f1c2a"]],
   "files.chmod": ["chmod_exec", "chmod u+x scripts/deploy.sh", ["chmod", "u+x", "scripts/deploy.sh"]],
   "files.trash": ["trash_paths", "", []],
+  "git.save-work": ["work_save", "", []],
+  "files.key-out": ["agent_key_remove", "", []],
   "ffmpeg.gif": ["media_convert", "ffmpeg -n -i demo.mov -filter_complex [0:v]fps=12,scale='min(480,iw)':-1:flags=lanczos,split[a][b] -loop 0 demo.gif", ["ffmpeg", "-i demo.mov", "fps=12,scale='min(480", "demo.gif"]],
 };
 

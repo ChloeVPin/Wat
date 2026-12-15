@@ -458,3 +458,47 @@ describe("pull and push", GIT, () => {
     });
   });
 });
+
+describe("an agent's saved key and its saved work", GIT, () => {
+  it("a key taken out goes back with Ctrl+Z, and only while the file is as wat left it", async () => {
+    await clearLog();
+    const { keyId } = await import("../src/node/agents.ts");
+    const repo = makeRepo(sb.root, "u-key");
+    const file = path.join(repo, ".claude/settings.local.json");
+    const key = ["sk", "ant", "api03", "u7Qm2LpR9vT4nW8yZ1aB3cD5eF6gH"].join("-");
+    const rule = `Bash(curl -H "x-api-key: ${key}" https://api.anthropic.com)`;
+    const before = JSON.stringify({ permissions: { allow: ["Bash(ls)", rule] } }, null, 2) + "\n";
+    write(file, before);
+    expect(await tools.agent_key_remove({ file, id: keyId(file, "permissions.allow[1]", rule) })).toMatchObject({ ok: true });
+    const out = readFileSync(file, "utf8");
+    expect(out).not.toContain(key);
+
+    const { plan, done } = await undoOnce();
+    expect(plan).toMatchObject({ can: "run", title: "Put settings.local.json back as it was?", items: ["~/code/u-key/.claude/settings.local.json"], button: "Put it back" });
+    expect(done).toMatchObject({ ok: true, title: "settings.local.json is as it was" });
+    expect(readFileSync(file, "utf8")).toBe(before);
+
+    // taken out again, then the agent writes to the file: undo leaves it and says how
+    expect(await tools.agent_key_remove({ file, id: keyId(file, "permissions.allow[1]", rule) })).toMatchObject({ ok: true });
+    writeFileSync(file, out.replace("Bash(ls)", "Bash(pwd)"));
+    // a plain copy back would undo what changed since too: compare first, and say so
+    expect(await planUndo()).toMatchObject({ can: "how", title: "How to undo it by hand", steps: [
+      { text: expect.stringContaining("changed since") },
+      { text: "Compare wat's copy of the file as it was with the file now:", cmd: expect.stringMatching(/^diff -u ~\/\.wat\/backups\/\S+ ~\/code\/u-key\/\.claude\/settings\.local\.json$/) },
+      { text: "Copying it back puts the approval back, and undoes everything that changed since:", cmd: expect.stringMatching(/^cp ~\/\.wat\/backups\/\S+ ~\/code\/u-key\/\.claude\/settings\.local\.json$/) },
+    ] });
+  });
+
+  it("saved work: nothing in the folder to put back; how to delete the branch", async () => {
+    await clearLog();
+    const repo = makeRepo(sb.root, "u-save");
+    commit(repo, "a.txt", "a\n", "a");
+    write(path.join(repo, "a.txt"), "a, changed\n");
+    const r = await tools.work_save({ path: repo, agent: "Codex" }) as { ok: boolean; branch: string };
+    expect(r.ok).toBe(true);
+    expect(await planUndo()).toMatchObject({
+      can: "how",
+      steps: [{ text: `Nothing in the folder changed; the copy is on the branch ${r.branch}. To delete it, run this in u-save:`, cmd: `git branch -D ${r.branch}` }],
+    });
+  });
+});

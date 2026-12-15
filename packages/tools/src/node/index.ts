@@ -15,6 +15,7 @@ import {
   commitsSince, gitBranches, gitDeleteBranches, gitDiscardLast, gitignoreAdd, gitLog, gitPullRebase, gitPush, gitRevert, gitStatus, gitUndoCommit, gitUntrack, reposScan,
 } from "./git.ts";
 import { gitGraph } from "./gitgraph.ts";
+import { agentKeyRemove, agentKeys, agentsList, keyPageOpen, workSave } from "./agents.ts";
 import { whatIf } from "./whatif.ts";
 import { lastContext } from "./history.ts";
 import type { Copy, SendResult } from "./terminal.ts";
@@ -84,6 +85,8 @@ export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
     folder_find: (a) => folderFind(a, home()),
     folder_size: (a) => folderSize(a, home()),
     field_guide: () => readGuide(home()),
+    agents_list: () => agentsList(home(), opts.own, opts.guests?.() ?? []),
+    agent_keys: () => agentKeys(home()),
 
     process_kill: (a) => processKill(a, opts.own, opts.guests?.() ?? []),
     command_rerun: (a) => commandRerun(a, home(), opts.clipboard, opts.terminal),
@@ -103,6 +106,9 @@ export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
     media_convert: (a, onProgress) => mediaConvert(a, onProgress, home()),
     reveal_path: (a) => revealPath(a, home()),
     trash_put_back: (a) => trashPutBack(a, home()),
+    work_save: (a) => workSave(a, home()),
+    agent_key_remove: (a) => agentKeyRemove(a, home()),
+    key_page_open: (a) => keyPageOpen(a),
     clipboard_copy: (a) => clipboardCopy(a, opts.clipboard),
     open_url: (a) => openUrl(a),
   };
@@ -113,6 +119,7 @@ const DEFAULT_INVERSE: Partial<Record<ToolName, Inverse>> = {
   process_kill: { kind: "guidance", message: "A stopped process can't be brought back. Start it again from your terminal." },
   clipboard_copy: { kind: "guidance", message: "Copying to the clipboard changed nothing on disk.", skip: true },
   open_url: { kind: "guidance", message: "Opening a URL changed nothing on disk.", skip: true },
+  key_page_open: { kind: "guidance", message: "Opening a page changed nothing on disk.", skip: true },
   reveal_path: { kind: "guidance", message: "Showing a file in the file manager changed nothing on disk.", skip: true },
   trash_put_back: { kind: "guidance", message: "Move the item back to the Trash by hand if you want it there again." },
 };
@@ -141,6 +148,7 @@ export function createGuardedNodeTools(opts: NodeToolsOptions = {}) {
 
 export { assertRepo, assertTrashable, getRoots, knownCacheDirs, knownCaches, loadConfig, watHome } from "./allowlist.ts";
 export { invalidateDiskCache } from "./disk.ts";
+export { guardLogFile, readGuardLog, recordGuard } from "./guardlog.ts";
 export { forgetGuide, guideFile, passInGuide, platformNow, pledgeInGuide, readGuide, recordToolRun, typedInGuide, updateGuide } from "./guide.ts";
 export { inTerminal, seenSince, type Terminal } from "./history.ts";
 export { addCommand, detectManager, findBinary, findProject } from "./fixes.ts";

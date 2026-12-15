@@ -37,7 +37,8 @@ describe("which calls meet a command", () => {
     expect(all).toHaveLength(NOTES.length - 1); // (the mac-only Docker start is not a Linux command)
     expect(pageNotes("docker", "mac")).toContain("docker.start-mac");
     expect(pageNotes("docker", "mac")).not.toContain("docker.start-linux");
-    expect(pageNotes("git", "mac")).toHaveLength(10);
+    expect(pageNotes("git", "mac")).toHaveLength(11);
+    expect(pageNotes("files", "linux")).toEqual(["files.chmod", "files.trash", "files.key-out"]);
   });
 
   it("a failed call meets nothing", () => {

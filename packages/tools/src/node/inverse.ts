@@ -35,6 +35,11 @@ export type Inverse =
   | { kind: "trash"; items: Array<{ from: string; at: string; info?: string }> }
   /** remove packages package_add put in (only names that weren't in package.json before), with the same manager */
   | { kind: "package-remove"; dir: string; manager: string; names: string[]; dev?: boolean }
+  /**
+   * a settings file wat rewrote (agent_key_remove), put back from the copy wat kept (`backup`),
+   * only while the file is still exactly what wat wrote (`after`, sha256)
+   */
+  | { kind: "file-text"; path: string; backup: string; after: string }
   /** put a file's mode back (chmod_exec), only while it is still the mode wat set */
   | { kind: "file-mode"; path: string; from: number; to: number }
   /**

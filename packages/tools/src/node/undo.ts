@@ -36,6 +36,7 @@ import os from "node:os";
 import path from "node:path";
 import { redactDeep } from "../redact.ts";
 import { assertRepo, watHome } from "./allowlist.ts";
+import { restoreText } from "./agents.ts";
 import { putBack, putBackProblem, trashHowTo, type TrashItem } from "./disk.ts";
 import { octal, packageRemove, restoreMode, tilde } from "./fixes.ts";
 import { currentBranch, git, headSha, indexTree, isClean, retrack, unignoreLine, upstreamOf, type Back } from "./git.ts";
@@ -193,6 +194,8 @@ function did(a: Action): string {
     case "docker_remove": return "Removed Docker images or volumes";
     case "media_convert": return "Converted a clip";
     case "trash_put_back": { const n = path.basename(s("originalPath")); return n ? `Put ${n} back` : "Put a Trash item back"; }
+    case "work_save": return "Saved an agent's work to a branch";
+    case "agent_key_remove": return `Took a saved key out of ${path.basename(s("file"))}`;
     default: return a.tool;
   }
 }
@@ -490,6 +493,36 @@ async function checkMode(inv: Extract<Inverse, { kind: "file-mode" }>, home: str
   };
 }
 
+async function checkFileText(inv: Extract<Inverse, { kind: "file-text" }>, home: string, line: string): Promise<Check> {
+  const dry = await restoreText(inv, home, true);
+  const name = typeof inv.path === "string" ? tilde(inv.path, home) : "the file";
+  if (!dry.ok) {
+    // the file changed since: a plain copy back would undo that too, so compare first
+    const copy = typeof inv.backup === "string" ? sh(tilde(inv.backup, home)) : null;
+    return how(line, "How to undo it by hand", [
+      { text: dry.message },
+      ...(copy
+        ? [
+            { text: "Compare wat's copy of the file as it was with the file now:", cmd: `diff -u ${copy} ${sh(name)}` },
+            { text: "Copying it back puts the approval back, and undoes everything that changed since:", cmd: `cp ${copy} ${sh(name)}` },
+          ]
+        : []),
+    ]);
+  }
+  return {
+    ok: true,
+    line: `Put ${path.basename(inv.path)} back`,
+    title: `Put ${path.basename(inv.path)} back as it was?`,
+    items: [name],
+    note: "The saved approval, key and all, goes back into the file.",
+    button: "Put it back",
+    apply: async () => {
+      const r = await restoreText(inv, home);
+      return r.ok ? { ok: true, title: `${path.basename(inv.path)} is as it was`, items: [name], message: r.message } : { ok: false, title: "Nothing changed", items: [], message: r.message };
+    },
+  };
+}
+
 /** The command that started a stopped process, from the shell history: run in its folder, ended when it was stopped. */
 async function startedBy(inv: Extract<Inverse, { kind: "process" }>, home: string): Promise<HistoryEntry | null> {
   if (!inv.cwd || !Number.isFinite(inv.at)) return null;
@@ -585,6 +618,7 @@ async function check(a: Action, home: string, newer: Action[] = []): Promise<Che
       case "git-index": return await checkRetrack(inv, home, line);
       case "package-remove": return await checkPackages(inv, home, line);
       case "file-mode": return await checkMode(inv, home, line);
+      case "file-text": return await checkFileText(inv, home, line);
       case "process": return await checkProcess(inv, home, line);
       case "guidance": {
         const cmds = Array.isArray(inv.commands) ? inv.commands.filter((c) => typeof c === "string") : [];

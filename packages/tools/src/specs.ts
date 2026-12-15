@@ -113,6 +113,74 @@ export const WhatIfOut = z.object({
   stakes: z.enum(["none", "low", "medium", "high"]),
 });
 
+export const AgentKind = z.enum(["claude", "codex", "copilot", "gemini", "cursor"]);
+export const AgentRow = z.object({
+  id: z.string().describe("the agent's pid as a string: the same while it runs"),
+  kind: AgentKind,
+  name: z.string().describe("Claude Code, Codex, Copilot, Gemini CLI or Cursor"),
+  pid: z.number(),
+  command: z.string().describe("its command line, redacted"),
+  cwd: z.string().describe("the folder it works in; empty when it can't be read"),
+  folder: z.string().describe("cwd with ~ for the home folder"),
+  startedAt: iso, uptimeSec: z.number(),
+  rssBytes: bytes.describe("memory of the agent and everything it started"),
+  processes: z.number().describe("it and the processes it started that still run"),
+  ports: z.array(z.object({ port: z.number(), pid: z.number(), program: z.string() })).describe("ports something it started listens on"),
+  startedBy: z.object({ name: z.string(), pid: z.number() }).nullable().describe("the agent that started this one"),
+  repo: z.string().describe("the git folder it works in (where its work tree starts); empty outside git"),
+  repoName: z.string().describe("that folder's name (a worktree's own name)"),
+  project: z.string().describe("the project: origin's repo name, or the main folder's"),
+  linked: z.boolean().describe("its folder is a linked worktree of the project, not the main one"),
+  branch: z.string().describe("empty on a detached HEAD"),
+  base: z.string().describe("the branch its changes are counted from (main, or origin/main on main); empty when only uncommitted work is counted"),
+  ahead: z.number().describe("commits on its branch that base doesn't have"),
+  unpushed: z.number().describe("commits its upstream doesn't have"),
+  uncommitted: z.number().describe("files changed or new and in no commit: what a crash or a reset would lose"),
+  uncommittedFiles: z.array(z.string()),
+  changed: z.array(z.string()).describe("files it changed since its branch left base, committed or not (the first 40)"),
+  changedCount: z.number(),
+  lastWriteAt: z.string().describe("ISO time a file it hasn't committed last changed; empty when none"),
+  guard: z
+    .object({
+      asked: z.number(),
+      stopped: z.number().describe("denied, or the safe version run instead"),
+      allowed: z.number().describe("allowed once"),
+      handedBack: z.number().describe("no answer: the agent's own permission settings decided"),
+      last: z.object({ command: z.string().describe("as the guard's panel showed it, secrets redacted"), end: z.enum(["allowed", "denied", "safe", "handed-back"]), at: iso }),
+    })
+    .nullable()
+    .optional()
+    .describe("what the agent guard asked you about today for an agent of this kind in this folder; null when nothing"),
+});
+export const AgentOverlap = z.object({
+  kind: z.enum(["same-folder", "same-files"]).describe("same-folder: two agents in one folder, their changes mix; same-files: different folders of one project changed the same files"),
+  agents: z.array(z.string()).describe("the ids of the agents"),
+  files: z.array(z.string()).describe("the files (the first 20)"),
+  count: z.number(),
+  where: z.string().describe("the folder (same-folder) or the project (same-files)"),
+});
+export const SavedKey = z.object({
+  id: z.string().describe("which key: agent_key_remove takes it"),
+  agent: AgentKind, name: z.string(),
+  file: z.string().describe("the settings file, absolute"),
+  shown: z.string().describe("the file with ~ for home"),
+  repo: z.string().describe("the git repo that has the file"),
+  repoName: z.string(),
+  rel: z.string().describe("the file's path in that repo"),
+  at: z.string().describe("where in the file: permissions.allow[3], mcpServers.github.env.GITHUB_TOKEN, line 12"),
+  where: z.enum(["approval", "env", "setting"]).describe("approval: a command saved with \"don't ask again\""),
+  kind: z.string().describe("anthropic-key, github-token, bearer…"),
+  what: z.string().describe("the kind in words: an Anthropic API key"),
+  setting: z.string().describe("the setting with the key replaced by its kind; never the key"),
+  git: z.enum(["pushed", "committed", "tracked", "unignored", "ignored", "none"]),
+  gitWords: z.string().describe("what that means, in a sentence"),
+  commit: z.string().describe("the newest commit that has it"),
+  remote: z.string().describe("a remote branch that has it (origin/main)"),
+  site: z.string().describe("where this kind of key is replaced (Anthropic, GitHub…); empty when wat doesn't know"),
+  removable: z.boolean().describe("a saved approval wat can take out of the file"),
+  tracked: z.boolean().describe("git tracks the file"),
+});
+
 export const JunkKind = z.enum([
   "node_modules", "next", "dist", "build", "target", "venv", "derived-data",
   "docker", "brew-cache", "pnpm-store", "other",
@@ -369,6 +437,17 @@ export const TOOLS = {
     }),
   }),
 
+  agents_list: def({
+    description: "The coding agents running on this machine (Claude Code, Codex, Copilot CLI, Gemini CLI, Antigravity CLI, Cursor's agent, Grok Build): for each, the folder and branch it works in, what it changed since its branch left the base and how much isn't committed, when it last wrote a file, its memory, the ports what it started listens on, and what the agent guard asked you about today. `overlaps`: agents in one folder, and agents in different folders of one project that changed the same files. Read-only.",
+    input: z.object({}),
+    output: z.object({ agents: z.array(AgentRow), overlaps: z.array(AgentOverlap), scannedAt: iso }),
+  }),
+  agent_keys: def({
+    description: "Keys saved in coding agents' settings files (a command approved with \"don't ask again\" is saved as typed, a key in it included), in every repo under the code roots and in the home folder: which kind of key, which file, and whether git has it (pushed, in a commit, tracked, would be added, ignored). Never the key itself. `elsewhere`: keys in your own settings that no repo tracks.",
+    input: z.object({}),
+    output: z.object({ keys: z.array(SavedKey), elsewhere: z.number(), scannedAt: iso }),
+  }),
+
   field_guide: def({
     description: "The person's field guide: which of wat's commands they have met (a wat button ran it), how often, when, in which folder, and what it did the last time. Counts, dates and one line each; nothing else. Feeds FieldGuide and Home's guide row.",
     input: z.object({}),
@@ -491,6 +570,24 @@ export const TOOLS = {
     description: "Put one item back from the OS Trash to a known original location. Refuses when the original place is occupied, when the Trash metadata does not prove where it came from, or when the destination is outside the places wat may change.",
     input: z.object({ path: scopedPath.describe("current absolute path inside the Trash"), originalPath: scopedPath }),
     output: z.object({ ok: z.boolean(), path: z.string(), originalPath: z.string(), message: z.string() }),
+  }),
+  work_save: def({
+    mutation: true, asks: true,
+    description: "Save the uncommitted work in a folder (an agent's) to a new branch, wat/saved/<agent>-<time>: changed and new files, copied through a staging area of wat's own. The folder, its staging area, its branch and HEAD are left exactly as they are, so a running agent doesn't notice.",
+    input: z.object({ path: z.string().describe("the agent's git folder (agents_list repo)"), agent: z.string().max(40).optional().describe("whose work, for the branch name: Claude Code") }),
+    output: z.object({ ok: z.boolean(), branch: z.string(), sha: z.string(), files: z.number(), message: z.string() }),
+  }),
+  agent_key_remove: def({
+    mutation: true, asks: true,
+    description: "Take one saved approval that holds a key out of an agent's settings file (an agent_keys id). wat keeps a copy of the file first; the agent asks again before that command.",
+    input: z.object({ file: scopedPath, id: z.string().regex(/^[0-9a-f]{16}$/) }),
+    output: z.object({ ok: z.boolean(), message: z.string() }),
+  }),
+  key_page_open: def({
+    mutation: true,
+    description: "Open the page where a kind of key is replaced, in the browser: Anthropic, OpenAI, GitHub, AWS, Google Cloud, Stripe or Slack (agent_keys site). Changes nothing.",
+    input: z.object({ site: z.enum(["Anthropic", "OpenAI", "GitHub", "AWS", "Google Cloud", "Stripe", "Slack"]) }),
+    output: z.object({ ok: z.boolean(), url: z.string(), message: z.string() }),
   }),
   clipboard_copy: def({
     mutation: true,

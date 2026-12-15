@@ -1,7 +1,7 @@
 import { ask, askInTerminal, ensureApp, toggle, unavailableMessage, type AskBody } from "./client.ts";
 import { captureOutput, detectReader, MAX_OUTPUT_BYTES, shortCmd, terminalName, type CaptureResult, type OutputSource } from "./capture.ts";
 import { doctor, status } from "./diagnose.ts";
-import { guideFile } from "./paths.ts";
+import { guardLogFile, guideFile } from "./paths.ts";
 import { rmSync, existsSync } from "node:fs";
 import { currentTty, pickEntry, readHistory, type HistoryEntry } from "./history.ts";
 import { bashHook } from "./hooks/bash.ts";
@@ -92,7 +92,7 @@ usage
   wat toggle               show / hide the panel
   wat status               app, hook and last recorded command
   wat doctor               check the whole setup, including output capture
-  wat forget               empty the field guide (the commands you've met)
+  wat forget               empty the field guide and what the guard asked about
   wat guard -- <cmd…>      ask in wat before running a risky cmd: exit 0 go, 2 no, 3 couldn't ask
   wat guard install <agent>    let a coding agent ask wat before risky shell commands (shows what it adds)
   wat guard uninstall <agent>  take that back out     agent: claude, codex, copilot, gemini or cursor
@@ -113,15 +113,20 @@ notes
   Files live in $WAT_HOME (default ~/.wat).
 `;
 
-/** `wat forget`: the field guide is emptied (its file deleted); nothing else depends on it. */
+/**
+ * `wat forget`: the field guide is emptied (its file deleted), and so is the guard's record of the
+ * questions it asked (the agents screen's "today the guard asked you about..."). Nothing else
+ * depends on either.
+ */
 function forget(env: Env): number {
-  const file = guideFile(env);
-  if (!existsSync(file)) {
-    process.stdout.write("The field guide is already empty.\n");
-    return 0;
-  }
-  rmSync(file, { force: true });
-  process.stdout.write("Field guide emptied. The next fix wat runs starts a new one.\n");
+  const gone = (file: string) => existsSync(file) && (rmSync(file, { force: true }), true);
+  const guide = gone(guideFile(env));
+  const asked = gone(guardLogFile(env));
+  const said = [
+    guide ? "Field guide emptied. The next fix wat runs starts a new one." : "The field guide is already empty.",
+    ...(asked ? ["Deleted the guard's record of the commands it asked you about."] : []),
+  ];
+  process.stdout.write(said.join("\n") + "\n");
   return 0;
 }
 
