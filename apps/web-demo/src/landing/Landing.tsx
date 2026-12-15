@@ -1,7 +1,8 @@
 import { HeroFilm } from "./HeroFilm";
 import { LiveLogo } from "./LiveLogo";
 import { Pill } from "./Pill";
-import { useEntrance } from "./useEntrance";
+import { ScrollDuck } from "./ScrollDuck";
+import { useEntrance, useReducedMotion } from "./useEntrance";
 import { RELEASE_0_1_2, RELEASE_0_1_3, RELEASE_0_1_4, SHOW_0_1_3, SHOW_0_1_4 } from "./release";
 
 const REPO = "https://github.com/ChloeVPin/Wat";
@@ -106,12 +107,13 @@ function BrowserIcon() {
 
 export function Landing() {
   useEntrance();
+  const reduced = useReducedMotion();
 
   return (
     <>
       <header className="hero" id="top">
         <div className="icon-band">
-          <LiveLogo />
+          <LiveLogo withDuck={reduced} />
         </div>
 
         <div className="hero-headline-wrap">
@@ -135,7 +137,7 @@ export function Landing() {
       </section>
 
       <section className="download-section" id="download">
-        <div className="pill-row">
+        <div className="pill-row" data-duck-stop="" data-duck-kind="pills" data-duck-id="download">
           <Pill href={MAC_ARM} icon={<DownloadIcon />} label="Download for Mac" />
           <a className="intel-link" href={MAC_INTEL}>
             {RELEASE_0_1_2 ? "Intel Mac and Linux" : "Intel Mac"}
@@ -155,7 +157,9 @@ export function Landing() {
       <main className="col">
         {SHOW_0_1_4 && (
           <section className="how-section" id="new-0-1-4">
-            <h2 className="statement-heading">New in 0.1.4</h2>
+            <h2 className="statement-heading" data-duck-stop="magnifier" data-duck-word="New">
+              New in 0.1.4
+            </h2>
             <ol className="how-steps">
               {NEW_0_1_4.map((line, i) => (
                 <li className="how-step" key={i}>
@@ -170,7 +174,9 @@ export function Landing() {
         )}
         {SHOW_0_1_3 && (
           <section className="how-section" id="new-0-1-3">
-            <h2 className="statement-heading">New in 0.1.3</h2>
+            <h2 className="statement-heading" data-duck-stop="pencil" data-duck-word="0.1.3">
+              New in 0.1.3
+            </h2>
             <ol className="how-steps">
               {NEW_0_1_3.map((line, i) => (
                 <li className="how-step" key={i}>
@@ -185,7 +191,9 @@ export function Landing() {
         )}
         {RELEASE_0_1_2 && (
           <section className="how-section" id="new">
-            <h2 className="statement-heading">New in 0.1.2</h2>
+            <h2 className="statement-heading" data-duck-stop="" data-duck-word="New">
+              New in 0.1.2
+            </h2>
             <ol className="how-steps">
               {NEW.map((line, i) => (
                 <li className="how-step" key={i}>
@@ -199,7 +207,9 @@ export function Landing() {
           </section>
         )}
         <section className="how-section" id="how">
-          <h2 className="statement-heading">How it works</h2>
+          <h2 className="statement-heading" data-duck-stop="glasses" data-duck-word="works">
+            How it works
+          </h2>
           <ol className="how-steps">
             {STEPS.map((step, i) => (
               <li className="how-step" key={i}>
@@ -213,7 +223,9 @@ export function Landing() {
         </section>
 
         <section className="safety-section" id="safety">
-          <h2 className="statement-heading">Safety by default</h2>
+          <h2 className="statement-heading" data-duck-stop="hardhat" data-duck-word="Safety">
+            Safety by default
+          </h2>
           <div className="safety-list">
             {SAFETY.map((line) => (
               <article className="safety-row" key={line}>
@@ -226,7 +238,7 @@ export function Landing() {
       </main>
 
       <section className="closing-section">
-        <h2 className="statement-heading">
+        <h2 className="statement-heading" data-duck-stop="partyhat" data-duck-mood="happy" data-duck-word="wat" data-duck-id="closing">
           When something breaks,
           <br />
           type wat.
@@ -237,7 +249,7 @@ export function Landing() {
       </section>
 
       <footer className="col site-footer" id="footer-links">
-        <div className="footer-links-col">
+        <div className="footer-links-col" data-duck-stop="nightcap" data-duck-mood="asleep" data-duck-id="footer" data-duck-at="0.86 0.6" data-duck-inset="0">
           <p className="footer-label">Explore</p>
           <nav className="footer-nav" aria-label="Footer links">
             <a href="#download">Download</a>
@@ -264,6 +276,8 @@ export function Landing() {
           <p className="footer-disclaimer">Built for OpenUI's Burn The Chat.</p>
         </div>
       </footer>
+
+      {!reduced && <ScrollDuck />}
     </>
   );
 }

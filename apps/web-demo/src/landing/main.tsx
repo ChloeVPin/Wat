@@ -1,3 +1,4 @@
+import "@fontsource-variable/shantell-sans/wght.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Landing } from "./Landing";

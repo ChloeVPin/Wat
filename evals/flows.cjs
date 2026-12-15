@@ -2684,6 +2684,11 @@ flow("demo: 0.1.4 is out: its chips come first, and the landing page lists it fi
     t.ok(/releases\/tag\/v0\.1\.4$/.test(await g.page.locator(".download-section a").first().getAttribute("href")), "its downloads point at the v0.1.4 release");
     t.ok(/v0\.1\.4/.test(await g.page.locator(".footer-copyright").innerText()), "the version is v0.1.4");
     t.eq(await g.page.getByRole("link", { name: "Try it in your browser" }).getAttribute("href"), "/demo", "its demo link needs no ?next");
+    // The scroll duck: one layer that never takes a click, sitting in the icon at the top, with a stop at each part of the page.
+    await g.page.waitForFunction(() => !!document.querySelector(".duck-layer")?.dataset.stops, null, { timeout: 5000 });
+    const duck = await g.page.locator(".duck-layer").evaluate((n) => ({ stops: n.dataset.stops.split(" "), at: n.dataset.at, events: getComputedStyle(n).pointerEvents }));
+    t.ok(["home", "film", "download", "new-0-1-4", "new-0-1-3", "how", "safety", "closing", "footer"].every((s) => duck.stops.includes(s)), `the duck has a stop at each part of the page (${duck.stops.join(" ")})`);
+    t.eq([duck.at, duck.events], ["home", "none"], "it sits in the icon at the top and never takes a click");
   } finally {
     await g.page.goto(back);
     await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
