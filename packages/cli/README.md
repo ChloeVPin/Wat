@@ -80,7 +80,8 @@ Measured here (Linux, 1000 prompts in a real interactive shell, hook minus no ho
 zsh 0.13 ms, bash 0.9 ms (most of it the one `history 1` subshell bash needs to see the
 whole command line). A failed command adds the nudge: about 0.15 ms in zsh and bash, about
 1.5 ms in fish (the background `curl` start). `pnpm --filter @wat/cli test` measures all of
-this again and fails if any of it reaches 5 ms.
+this again and fails if any of it reaches 5 ms. On a CI runner fish's nudge is allowed 10 ms,
+because shared runners there have read 5 to 7 ms for it on a busy day.
 
 ## Environment
 

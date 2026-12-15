@@ -27,10 +27,15 @@ type Shell = "bash" | "zsh";
  * the app): its worst readings so far were bash 2747, zsh 1583, fish 2278 recorded, and 1118 /
  * 5507 / 8519 for a failed command with the app listening (fish's nudge read 4262, 7317 and
  * 8519 µs in three runs). Its limits are about three times those.
+ *
+ * On a CI runner (CI is set) fish's nudge gets 10 ms: on Dec 15 the ubuntu runners read 5071, 5179
+ * and 6912 µs for it with no hook changed, while fish alone took 1021 to 1914 µs there (521 µs on
+ * the machine where the 5 ms was set). Run anywhere else, every limit stays as above.
  */
 const MAC = process.platform === "darwin";
 const RECORD_LIMIT_US = MAC ? ({ bash: 8000, zsh: 5000, fish: 7000 } as const) : ({ bash: 4000, zsh: 2000, fish: 5000 } as const);
-const NUDGE_LIMIT_US = MAC ? 25_000 : 5000;
+const CI = !!process.env.CI;
+const nudgeLimit = (shell: "bash" | "zsh" | "fish"): number => (MAC ? 25_000 : CI && shell === "fish" ? 10_000 : 5000);
 function shellArgs(shell: "bash" | "zsh" | "fish", prog: string): string[] {
   return shell === "fish" ? ["--no-config", "-c", prog] : ["-c", prog];
 }
@@ -657,7 +662,7 @@ describe("failure nudge cost", () => {
     return { micros, nudges: app.seen.filter((x) => x.url === "/nudge").length };
   }
 
-  it.each(shells)(`%s: under ${NUDGE_LIMIT_US / 1000} ms per failed command, every nudge delivered`, async (shell) => {
+  for (const shell of shells) it(`${shell}: under ${nudgeLimit(shell) / 1000} ms per failed command, every nudge delivered`, async () => {
     // Twice each, the better of the two: one run can be slowed by whatever else the machine is doing.
     const lives = [await measure(shell, true), await measure(shell, true)];
     const nones = [await measure(shell, false), await measure(shell, false)];
@@ -668,8 +673,8 @@ describe("failure nudge cost", () => {
     expect(lives.map((m) => m.nudges)).toEqual([100, 100]);
     expect(nones.map((m) => m.nudges)).toEqual([0, 0]);
     expect(live).toBeGreaterThan(0);
-    expect(live).toBeLessThan(NUDGE_LIMIT_US);
-    expect(none).toBeLessThan(NUDGE_LIMIT_US);
+    expect(live).toBeLessThan(nudgeLimit(shell));
+    expect(none).toBeLessThan(nudgeLimit(shell));
   });
 });
 
