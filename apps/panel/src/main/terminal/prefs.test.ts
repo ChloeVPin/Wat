@@ -10,6 +10,8 @@ test("fields of the wrong type fall back one by one", () => {
   assert.deepEqual(terminalPrefs({ terminal: { freshStart: "yes", autoCatch: 0, drawAhead: null } }), DEFAULT_PREFS);
   assert.deepEqual(terminalPrefs({ terminal: { autoCatch: false, drawAhead: "no" } }), { ...DEFAULT_PREFS, autoCatch: false });
   assert.equal(DEFAULT_PREFS.autoCatch, true);
+  assert.equal(DEFAULT_PREFS.checkClones, true);
+  assert.deepEqual(terminalPrefs({ terminal: { checkClones: false } }), { ...DEFAULT_PREFS, checkClones: false });
   assert.equal(DEFAULT_PREFS.drawAhead, true);
   assert.equal(terminalPrefs({ terminal: { freshStart: true } }).freshStart, true);
 });

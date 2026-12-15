@@ -64,7 +64,7 @@ export type CommandPlan = {
 };
 export type CommandResult = { ok: true; plan: CommandPlan; backup: string | null; did: string[] } | { ok: false; message: string; plan: CommandPlan; did: string[] };
 /** The switches of wat's own terminal (the desktop app only); a host shows a row for each one it has. */
-export type TerminalPrefs = { autoCatch?: boolean; drawAhead?: boolean; freshStart?: boolean; notify?: boolean; notifyAfterSec?: number; guardTimeoutSec?: number; shareAsk?: boolean };
+export type TerminalPrefs = { autoCatch?: boolean; drawAhead?: boolean; checkClones?: boolean; freshStart?: boolean; notify?: boolean; notifyAfterSec?: number; guardTimeoutSec?: number; shareAsk?: boolean };
 /** Where the agent guard's hook goes: the agent's own config file for you, or the project's. */
 export type GuardScope = "user" | "project";
 /** The coding agents whose hook Settings can add, in the order it shows them. */
@@ -1266,6 +1266,11 @@ function TerminalSwitches({ get, set }: { get: NonNullable<SettingsBridge["termi
         {prefs.drawAhead !== undefined && (
           <Switch name="drawAhead" on={!!prefs.autoCatch && prefs.drawAhead} onChange={(on) => change({ drawAhead: on })} title="Draw the fix ahead" disabled={!prefs.autoCatch}>
             The screen is drawn while you read the error, so it opens at once. Each caught failure asks your model once, with exactly what typing <code className="font-mono text-[12px]">wat</code> would send. Off: nothing is asked until you open the duck.
+          </Switch>
+        )}
+        {prefs.checkClones !== undefined && (
+          <Switch name="checkClones" on={prefs.checkClones} onChange={(on) => change({ checkClones: on })} title="Look inside what you clone">
+            After <code className="font-mono text-[12px]">git clone</code> finishes here, the duck reads the new folder's files for anything that runs on its own, and stands beside the clone when it finds some. It squeaks when something starts as soon as you open the folder or start an agent in it. The read stays on this machine.
           </Switch>
         )}
         {prefs.notify !== undefined && (

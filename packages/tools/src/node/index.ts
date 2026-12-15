@@ -150,6 +150,7 @@ export function createGuardedNodeTools(opts: NodeToolsOptions = {}) {
 }
 
 export { assertRepo, assertTrashable, getRoots, knownCacheDirs, knownCaches, loadConfig, watHome } from "./allowlist.ts";
+export { folderAutoruns } from "./autoruns.ts";
 export { invalidateDiskCache } from "./disk.ts";
 export { guardLogFile, readGuardLog, recordGuard } from "./guardlog.ts";
 export { forgetGuide, guideFile, passInGuide, platformNow, pledgeInGuide, readGuide, recordToolRun, typedInGuide, updateGuide } from "./guide.ts";

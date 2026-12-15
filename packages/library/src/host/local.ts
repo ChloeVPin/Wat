@@ -18,13 +18,17 @@
 import { gitOpOf } from "@wat/tools/gitgraph";
 import { classify } from "@wat/tools/risk";
 
-export type LocalScreen = { kind: "port"; port: number } | { kind: "process"; pid: number };
+export type LocalScreen = { kind: "port"; port: number } | { kind: "process"; pid: number } | { kind: "runs"; path: string };
 
 const whole = (n: unknown, min: number, max: number): n is number => typeof n === "number" && Number.isInteger(n) && n >= min && n <= max;
 
-/** The question shown above the screen and its program; null for anything that isn't one of the two. */
+/** The question shown above the screen and its program; null for anything that isn't one of these. */
 export function localProgram(show: unknown): { question: string; program: string } | null {
-  const s = (show && typeof show === "object" ? show : {}) as { kind?: unknown; port?: unknown; pid?: unknown };
+  const s = (show && typeof show === "object" ? show : {}) as { kind?: unknown; port?: unknown; pid?: unknown; path?: unknown };
+  // a folder the terminal just cloned (its duck was clicked): what it runs on its own
+  if (s.kind === "runs" && typeof s.path === "string" && /^(?:\/|[A-Za-z]:[\\/])/.test(s.path) && s.path.length <= 4096 && !/[\0\n\r]/.test(s.path)) {
+    return { question: "what runs here", program: runsProgram(s.path) };
+  }
   if (s.kind === "port" && whole(s.port, 1, 65535)) {
     const port = s.port;
     return {

@@ -821,6 +821,21 @@ export function runsTitle(n: number): string {
   return n === 0 ? "wat found nothing that runs on its own" : `${plural(n, "thing")} here ${n === 1 ? "runs" : "run"} on ${n === 1 ? "its" : "their"} own`;
 }
 
+/** What makes the duck squeak after a clone: something that runs with nothing from you but opening the folder or starting an agent in it, text no one can see, or a script no one can read. */
+export function runsLoud(r: { trigger: RunTrigger | (string & {}); script?: { packed: boolean } | null }): boolean {
+  return r.trigger === "agent-start" || r.trigger === "folder-open" || r.trigger === "plugin" || r.trigger === "hidden" || !!r.script?.packed;
+}
+
+/** What the duck beside a finished clone says: how many things the new folder runs on its own, and how many of them start as soon as it opens. */
+export function cloneSays(name: string, items: Array<{ trigger: RunTrigger | (string & {}) }>): string {
+  const n = items.length;
+  if (!n) return "";
+  const start = items.filter((i) => i.trigger === "agent-start" || i.trigger === "folder-open" || i.trigger === "plugin").length;
+  const head = `${plural(n, "thing")} in ${name} ${n === 1 ? "runs" : "run"} on ${n === 1 ? "its" : "their"} own`;
+  if (!start) return `${head}.`;
+  return `${head}, ${start === n ? (n === 1 ? "as soon as you open it or start an agent in it" : "all of them as soon as you open it or start an agent in it") : `${start} of them as soon as you open it or start an agent in it`}.`;
+}
+
 /** The sentence under the title: what starts on its own, the script behind it, and what to look at. */
 export function runsLede(items: Array<{ who: string; trigger: RunTrigger | (string & {}); script?: { path: string; packed: boolean } | null; pinned: boolean | null }>, files: number): string {
   if (!items.length) return files ? `It read the ${files === 1 ? "one file" : `${files} files`} here that agents, editors, npm, git and direnv start things from.` : "This folder has none of the files that agents, editors, npm, git and direnv start things from.";

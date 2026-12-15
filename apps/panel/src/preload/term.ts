@@ -30,6 +30,10 @@ contextBridge.exposeInMainWorld("watTerm", {
   openCaught: (commandId: string) => ipcRenderer.send("term:catch:open", commandId),
   /** how far wat is with a caught command's screen */
   onCatch: (cb: (id: string, ev: { id: string; state: "drawing" | "ready" | "idle" }) => void) => on("term:catch", cb),
+  /** open wat's panel on what a clone of this terminal runs on its own (its duck, or the duck's key) */
+  openClone: (commandId: string) => ipcRenderer.send("term:clone:open", commandId),
+  /** a clone that ended well was read: how many things the new folder runs on its own, and whether the duck squeaks */
+  onClone: (cb: (id: string, ev: { id: string; says: string; loud: boolean; n: number }) => void) => on("term:clone", cb),
   /** a notification was sent for a command of this terminal that finished while you were elsewhere */
   onAlert: (cb: (id: string, alert: { title: string }) => void) => on("term:alert", cb),
   /** bring this tab to the front (its finished command's notification was clicked) */

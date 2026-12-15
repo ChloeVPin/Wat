@@ -21,6 +21,8 @@ type Started = { id: string; nonce: string; shell: string; integrated: boolean; 
 type Init = { platform: string; home: string; restore: { titles: string[]; active: number } | null; maxTabs: number };
 type CommandEvent = { type: "start" | "end"; id: string; exit: number | null; command: string; caught?: boolean; errorLine?: string };
 type DuckState = "drawing" | "ready" | "idle";
+/** A clone that ended well, read: what the duck beside it says, and whether it squeaked. */
+type CloneRead = { id: string; says: string; loud: boolean; n: number };
 type Bridge = {
   platform: string;
   init: () => Promise<Init>;
@@ -40,6 +42,8 @@ type Bridge = {
   link: (id: string, link: { kind: "port"; port: number } | { kind: "pid"; pid: number } | { kind: "path"; cwd: string; path: string; line: number; col: number | null }) => void;
   openCaught: (commandId: string) => void;
   onCatch: (cb: (id: string, ev: { id: string; state: DuckState }) => void) => () => void;
+  openClone: (commandId: string) => void;
+  onClone: (cb: (id: string, ev: CloneRead) => void) => () => void;
   onAlert: (cb: (id: string, alert: { title: string }) => void) => () => void;
   onFront: (cb: (id: string) => void) => () => void;
   onKey: (cb: (key: string) => void) => () => void;
@@ -136,6 +140,16 @@ type Tab = {
   /** caught failures by their command's id; the last one is what the duck's key opens */
   ducks: Map<string, Failure>;
   lastCaught: string | null;
+  /** commands that ended well, in order: their prompt's place (from the shell's mark) and their id (from the log), paired by count */
+  okMarks: { k: number; marker: IMarker }[];
+  okIds: { k: number; id: string }[];
+  okSeen: number;
+  okHeard: number;
+  /** clones read, by their command's id: the duck beside each */
+  clones: Map<string, { read: CloneRead; deco: IDecoration; duck?: HTMLButtonElement }>;
+  lastClone: string | null;
+  /** which duck the fix key opens: the last one to appear */
+  lastDuck: "caught" | "clone" | null;
   button: HTMLDivElement;
   label: HTMLSpanElement;
 };
@@ -250,7 +264,7 @@ function makeTab(remembered = ""): Tab {
   x.title = `Close tab (${keys.closeTab})`;
   button.append(tabInk(nextKey * 13), dot, label, x);
 
-  const t: Tab = { key: nextKey++, pane, term, fit, session: null, cwd: "", said: "", remembered, running: null, failed: false, commands: 0, lastCommand: "", lastExit: null, marked: [], heard: [], failures: [], regions: [], dir: "", files: new Map(), ducks: new Map(), lastCaught: null, button, label };
+  const t: Tab = { key: nextKey++, pane, term, fit, session: null, cwd: "", said: "", remembered, running: null, failed: false, commands: 0, lastCommand: "", lastExit: null, marked: [], heard: [], failures: [], regions: [], dir: "", files: new Map(), ducks: new Map(), lastCaught: null, okMarks: [], okIds: [], okSeen: 0, okHeard: 0, clones: new Map(), lastClone: null, lastDuck: null, button, label };
   button.dataset.key = String(t.key);
   button.addEventListener("click", (e) => (e.target === x ? closeTab(t) : activate(t)));
   button.addEventListener("auxclick", (e) => e.button === 1 && closeTab(t));
@@ -313,6 +327,9 @@ function makeTab(remembered = ""): Tab {
       if (t.regions.length > 300) t.regions.shift()?.marker.dispose();
     } else if (kind === "D") {
       const code = Number(rest[0]);
+      if (code === 0 && t.prompt && !t.prompt.isDisposed && rest[0] !== "") {
+        if (t.okMarks.push({ k: ++t.okSeen, marker: t.prompt }) > 12) t.okMarks.shift();
+      }
       if (Number.isInteger(code) && code !== 0 && code !== 130) {
         const f: Failure = { code, spots: [], state: "idle", from: t.prompt, to: term.registerMarker(0) };
         if (t.failures.push(f) > 30) t.failures.shift();
@@ -511,12 +528,94 @@ function claim(t: Tab, f: Failure, h: Heard) {
   if (told) (f.state = told), early.delete(h.id);
   t.ducks.set(h.id, f);
   t.lastCaught = h.id;
+  t.lastDuck = "caught";
   if (t.ducks.size > 60) t.ducks.delete(t.ducks.keys().next().value!);
   dress(f);
   if (t === active) root.dataset.watCaught = h.id;
 }
 /** how far wat is with a screen, heard before the duck it belongs to was there */
 const early = new Map<string, DuckState>();
+
+// ── the duck beside a clone whose new folder runs things on its own ──
+/**
+ * A clone ended well and wat read the new folder (index.ts): the duck stands beside the clone's
+ * prompt, wide-eyed and squeaking when something there starts as soon as the folder is opened or
+ * an agent starts in it, calm otherwise. Clicking it, or the fix key, opens what it found.
+ */
+function standByClone(t: Tab, read: CloneRead) {
+  if (t.clones.has(read.id)) return;
+  // (the shell's mark and the log's news of the same command, paired by how many ended well before it)
+  const k = t.okIds.find((o) => o.id === read.id)?.k;
+  const marker = t.okMarks.find((o) => o.k === k)?.marker;
+  if (!marker || marker.isDisposed) return;
+  const deco = t.term.registerDecoration({ marker, x: 0, width: 1 });
+  if (!deco) return;
+  const says = `${read.says} Click, or ${keys.fix}, to see ${read.n === 1 ? "it" : "them"}.`;
+  const c: { read: CloneRead; deco: IDecoration; duck?: HTMLButtonElement } = { read, deco };
+  t.clones.set(read.id, c);
+  if (t.clones.size > 20) {
+    const [old] = t.clones.keys();
+    t.clones.get(old!)?.deco.dispose();
+    t.clones.delete(old!);
+  }
+  t.lastClone = read.id;
+  t.lastDuck = "clone";
+  deco.onRender((el) => {
+    el.classList.add("wat-cloned");
+    el.dataset.watEntry = read.id;
+    if (!c.duck) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "wat-duck";
+      b.tabIndex = -1;
+      b.innerHTML = DUCK;
+      b.dataset.state = read.loud ? "alert" : "calm";
+      b.title = says;
+      b.setAttribute("aria-label", says);
+      b.addEventListener("mousedown", (e) => (e.preventDefault(), e.stopPropagation()));
+      b.addEventListener("click", (e) => (e.stopPropagation(), api.openClone(read.id)));
+      c.duck = b;
+    }
+    if (c.duck.parentElement !== el) el.append(c.duck);
+  });
+  deco.onDispose(() => {
+    if (t.clones.get(read.id) === c) t.clones.delete(read.id);
+    if (t.lastClone === read.id) t.lastClone = null;
+  });
+  if (read.loud) squeak();
+  if (t === active) root.dataset.watCloned = read.id;
+}
+
+/** A rubber duck's squeak, made here (no sound file): two short chirps that rise and fall. */
+let squeaks = 0;
+let audio: AudioContext | null = null;
+function squeak() {
+  squeaks++;
+  try {
+    audio ??= new AudioContext();
+    void audio.resume();
+    const now = audio.currentTime + 0.02;
+    for (const [at, low, high] of [[0, 820, 1480], [0.17, 900, 1620]] as const) {
+      const o = audio.createOscillator();
+      const tone = audio.createBiquadFilter();
+      const g = audio.createGain();
+      o.type = "square";
+      tone.type = "lowpass";
+      tone.frequency.value = 3200;
+      o.frequency.setValueAtTime(low, now + at);
+      o.frequency.exponentialRampToValueAtTime(high, now + at + 0.06);
+      o.frequency.exponentialRampToValueAtTime(low * 0.92, now + at + 0.13);
+      g.gain.setValueAtTime(0.0001, now + at);
+      g.gain.exponentialRampToValueAtTime(0.07, now + at + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.14);
+      o.connect(tone).connect(g).connect(audio.destination);
+      o.start(now + at);
+      o.stop(now + at + 0.15);
+    }
+  } catch {
+    // no sound on this machine: the duck still stands there
+  }
+}
 
 /** Open one more tab and its shell. The pane is in front while it is measured. */
 async function addTab(opts: { restore?: number; like?: string; remembered?: string } = {}): Promise<Tab | null> {
@@ -629,7 +728,10 @@ function windowKey(e: KeyboardEvent) {
   if (!k) return;
   e.preventDefault();
   e.stopPropagation();
-  if (k.do === "fix") active?.lastCaught && api.openCaught(active.lastCaught);
+  if (k.do === "fix") {
+    if (active?.lastDuck === "clone" && active.lastClone) api.openClone(active.lastClone);
+    else if (active?.lastCaught) api.openCaught(active.lastCaught);
+  }
   else if (k.do === "new-tab") newTab();
   else if (k.do === "close-tab") active && closeTab(active);
   else if (k.do === "tab") {
@@ -743,7 +845,8 @@ const text = (t: Tab | null = active) => {
 (window as unknown as { __watTerm: unknown }).__watTerm = {
   text: () => text(),
   textOf: (i: number) => text(tabs[i] ?? null),
-  tabs: () => tabs.map((t) => ({ id: t.session?.id ?? null, title: titleOf(t), cwd: t.cwd, state: t.button.dataset.state, active: t === active, caught: t.lastCaught, ducks: [...t.ducks].map(([id, f]) => ({ id, state: f.state, shown: f.spots.some((x) => !!x.duck?.isConnected) })) })),
+  tabs: () => tabs.map((t) => ({ id: t.session?.id ?? null, title: titleOf(t), cwd: t.cwd, state: t.button.dataset.state, active: t === active, caught: t.lastCaught, ducks: [...t.ducks].map(([id, f]) => ({ id, state: f.state, shown: f.spots.some((x) => !!x.duck?.isConnected) })), clones: [...t.clones].map(([id, c]) => ({ id, says: c.read.says, loud: c.read.loud, shown: !!c.duck?.isConnected })) })),
+  squeaks: () => squeaks,
   services: () => services.list(),
   get term() { return active?.term; },
   get session() { return active?.session ?? null; },
@@ -782,6 +885,7 @@ async function main() {
       t.lastCommand = ev.command;
       t.lastExit = ev.exit;
       t.failed = ev.exit !== null && ev.exit !== 0 && ev.exit !== 130;
+      if (ev.exit === 0 && t.okIds.push({ k: ++t.okHeard, id: ev.id }) > 12) t.okIds.shift();
       if (asking === t) askClose(null);
       if (t.failed) {
         const h: Heard = { id: ev.id, exit: ev.exit!, caught: !!ev.caught, line: ev.errorLine };
@@ -799,6 +903,10 @@ async function main() {
     if (!f) return void early.set(ev.id, ev.state), void (early.size > 20 && early.delete(early.keys().next().value!));
     f.state = ev.state;
     dress(f);
+  });
+  api.onClone((id, read) => {
+    const t = bySession.get(id);
+    if (t) standByClone(t, read);
   });
   api.onExit((id, code) => {
     const t = bySession.get(id);

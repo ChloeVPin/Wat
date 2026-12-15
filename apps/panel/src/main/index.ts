@@ -22,8 +22,10 @@ import { giveBackRoom, makeRoom } from "./room";
 import { clearNotice, nudgeRoute, watchTray } from "./nudge";
 import { commandPlan, installCommand } from "./command";
 import { GuardDesk, readGuardAsk } from "./guard";
-import { allRiskFacts, guardPlan, hookFile, installGuard, noPlan, recordGuard, repoRoot, runThisPlan, shellQuote, uninstallGuard, type GuardScope } from "@wat/tools/node";
+import { allRiskFacts, folderAutoruns, guardPlan, hookFile, installGuard, noPlan, recordGuard, repoRoot, runThisPlan, shellQuote, uninstallGuard, type GuardScope } from "@wat/tools/node";
 import { isAgentId, type AgentId } from "@wat/tools/agent-hooks";
+import { cloneSays, runsLoud } from "@wat/tools/autoruns";
+import { clonedFolder } from "./terminal/clone";
 import { RunThisDesk } from "./runthis";
 import { saveShareCard, shareWhere, type ShareHost } from "./share";
 import { trustSystemCAs } from "./trust";
@@ -532,6 +534,7 @@ function onTerminalCommand(s: TermSession, ev: Exclude<LogEvent, { type: "cwd" }
   }
   const prefs = terminalPrefs(readConfig());
   tellFinished(s, entry, prefs);
+  void checkClone(s, entry, prefs);
   if (!worthCatching(entry)) return {};
   // (its error line is a link in the terminal, whether or not wat catches failures by itself)
   const errorLine = firstErrorLine(entry.output);
@@ -598,11 +601,36 @@ function tellFinished(s: TermSession, entry: CommandEntry, prefs: ReturnType<typ
   click: (i: number) => alerts[i]?.click(),
 };
 /**
+ * A `git clone` (or `gh repo clone`) ended well in wat's terminal: the new folder is read for what
+ * it runs on its own (the same read as `wat what runs here`, on this machine, with no model), and
+ * when it runs anything the duck stands beside the clone, squeaking when something there starts
+ * as soon as the folder is opened or an agent starts in it. Clicking the duck opens that page.
+ * Nothing is turned off from here: each card's own button does that, after asking.
+ */
+const clonesRead = new Map<string, { session: string; folder: string }>();
+async function checkClone(s: TermSession, entry: CommandEntry, prefs: ReturnType<typeof terminalPrefs>) {
+  if (!prefs.checkClones || entry.exitCode !== 0) return;
+  const folder = clonedFolder(entry.command, entry.cwd, os.homedir());
+  if (!folder) return;
+  const read = await folderAutoruns({ path: folder }, os.homedir()).catch(() => null);
+  if (!read?.items.length || !terminalSession(s.id)) return;
+  const top = read.top || folder;
+  clonesRead.set(entry.id, { session: s.id, folder: top });
+  if (clonesRead.size > 20) clonesRead.delete(clonesRead.keys().next().value!);
+  sendToTerminal("term:clone", s.id, { id: entry.id, says: cloneSays(path.basename(top), read.items), loud: read.items.some(runsLoud), n: read.items.length });
+}
+function openClone(entryId: string): boolean {
+  const c = clonesRead.get(entryId);
+  if (!c || !terminalSession(c.session)) return false;
+  showLocal({ kind: "runs", path: c.folder });
+  return true;
+}
+/**
  * A port or a pid clicked in the terminal's output: the panel opens on a screen wat draws itself
  * (library/host/local.ts), from that one number. It reads who holds the port, or what the process
  * is; no model is asked and nothing changes. Stopping the process is a button there, which asks first.
  */
-function showLocal(show: { kind: "port"; port: number } | { kind: "process"; pid: number }) {
+function showLocal(show: { kind: "port"; port: number } | { kind: "process"; pid: number } | { kind: "runs"; path: string }) {
   clearNotice();
   if (catching) clearTimeout(catching);
   catching = null;
@@ -1097,6 +1125,7 @@ else {
       prefs: () => terminalPrefs(readConfig()),
       onCommand: onTerminalCommand,
       openCaught,
+      openClone,
       showLocal,
       onDockClosed: () => void guardDesk.closed("dock"),
       onWindow: (open) => {

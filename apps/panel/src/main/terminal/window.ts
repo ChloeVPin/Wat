@@ -47,6 +47,8 @@ type Host = {
   showLocal?: (show: { kind: "port"; port: number } | { kind: "process"; pid: number }) => void;
   /** the duck beside a failed command was clicked, or its key pressed */
   openCaught?: (entryId: string) => boolean;
+  /** the duck beside a finished clone was clicked, or its key pressed: the panel shows what the new folder runs on its own */
+  openClone?: (entryId: string) => boolean;
   /** the terminal window opened or closed (macOS shows the app in the Dock while it is open) */
   onWindow?: (open: boolean) => void;
   /** the panel in the window was closed (Esc, its close button) */
@@ -617,6 +619,11 @@ export function initTerminal(h: Host) {
   // for a command in one of this window's own logs, and it asks what `wat` typed there would.
   ipcMain.on("term:catch:open", (e, id: unknown) => {
     if (fromTerminal(e) && typeof id === "string" && sessionOfCommand(id)) host?.openCaught?.(id);
+  });
+  // The duck beside a clone that ended well, or its key: the panel shows what the new folder runs
+  // on its own. Only for a clone this window's own logs ran and wat read (index.ts keeps which).
+  ipcMain.on("term:clone:open", (e, id: unknown) => {
+    if (fromTerminal(e) && typeof id === "string" && sessionOfCommand(id)) host?.openClone?.(id);
   });
   // The tabs, left to right, and their titles (remembered for the next launch; see tabs.ts).
   ipcMain.on("term:tabs", (e, list: unknown) => {

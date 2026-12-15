@@ -118,6 +118,16 @@ html, body { height: 100%; margin: 0; background: var(--term-bg); overflow: hidd
 .wat-duck:hover { opacity: 1; transform: scale(1.25); }
 @keyframes wat-duck-bob { 50% { transform: translateY(-1.5px) rotate(-6deg); } }
 @media (prefers-reduced-motion: reduce) { .wat-duck[data-state="drawing"] { animation: none; } }
+/* A clone whose new folder runs things on its own: the duck stands beside the clone. Calm (faint)
+   when they wait for you to install, commit or build; wide-eyed, with one hop, when something
+   starts as soon as the folder is opened or an agent starts in it. */
+.wat-cloned { pointer-events: auto; }
+.wat-cloned .wat-duck[data-state="calm"] { opacity: 0.75; }
+.wat-cloned .wat-duck[data-state="alert"] { opacity: 1; animation: wat-duck-hop 520ms cubic-bezier(0.3, 0.7, 0.3, 1) 1 both; }
+.wat-cloned .wat-duck[data-state="alert"] .eye { r: 4.4px; stroke: #fdfcf8; stroke-width: 1.6px; paint-order: stroke; }
+.wat-cloned .wat-duck[data-state="alert"]:hover { transform: scale(1.25); }
+@keyframes wat-duck-hop { 0% { transform: translateY(0); } 35% { transform: translateY(-4px) rotate(-8deg); } 70% { transform: translateY(0) rotate(3deg); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .wat-cloned .wat-duck[data-state="alert"] { animation: none; } }
 #gone { position: absolute; left: 16px; bottom: calc(12px + var(--services, 0px)); margin: 0; font: 13px/1.4 "JetBrains Mono Variable", ui-monospace, monospace; color: #8f8d85; }
 /* The services strip: what the tabs have running (dev servers, watchers, containers), one chip
    each, along the bottom. The terminal ends above it while it is there (--services). */

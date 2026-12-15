@@ -9,7 +9,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { withoutJsonAt } from "../src/agents.ts";
 import {
-  asksFirst, commandLine, hiddenText, hookWhen, parseJsonc, pinnedSpec, runsInFile, runsLede, runsTitle, scriptHead, scriptOf, scriptSigns, serverPackage,
+  asksFirst, cloneSays, commandLine, hiddenText, hookWhen, parseJsonc, pinnedSpec, runsInFile, runsLede, runsLoud, runsTitle, scriptHead, scriptOf, scriptSigns, serverPackage,
 } from "../src/autoruns.ts";
 import { autorunId, autorunOff, folderAutoruns, putAsideBack } from "../src/node/autoruns.ts";
 import { createGuardedNodeTools, createNodeTools, planUndo, runUndo } from "../src/node/index.ts";
@@ -404,5 +404,22 @@ describe("autorunOff", () => {
     const tools = createGuardedNodeTools();
     await expect(tools.autorun_off!({ path: repo, id: "nothex" })).rejects.toThrow(/invalid arguments/);
     await expect(tools.autorun_off!({ path: "relative", id: "0".repeat(16) })).rejects.toThrow(/invalid arguments/);
+  });
+});
+
+describe("after a clone: what the duck says, and when it squeaks", () => {
+  it("names the folder, the count and what starts on its own", () => {
+    expect(cloneSays("starter-kit", [{ trigger: "agent-start" }, { trigger: "agent-start" }, { trigger: "folder-open" }, { trigger: "instruction" }]))
+      .toBe("4 things in starter-kit run on their own, 3 of them as soon as you open it or start an agent in it.");
+    expect(cloneSays("kit", [{ trigger: "folder-open" }])).toBe("1 thing in kit runs on its own, as soon as you open it or start an agent in it.");
+    expect(cloneSays("kit", [{ trigger: "folder-open" }, { trigger: "agent-start" }])).toBe("2 things in kit run on their own, all of them as soon as you open it or start an agent in it.");
+    expect(cloneSays("api", [{ trigger: "install" }, { trigger: "git-hook" }])).toBe("2 things in api run on their own.");
+    expect(cloneSays("new-app", [])).toBe("");
+  });
+
+  it("squeaks for what needs nothing from you, hidden text and packed scripts; not for install or commit hooks", () => {
+    for (const trigger of ["agent-start", "folder-open", "plugin", "hidden"]) expect(runsLoud({ trigger }), trigger).toBe(true);
+    for (const trigger of ["install", "git-hook", "direnv", "mcp", "instruction", "agent-hook", "approval"]) expect(runsLoud({ trigger }), trigger).toBe(false);
+    expect(runsLoud({ trigger: "instruction", script: { packed: true } })).toBe(true);
   });
 });
