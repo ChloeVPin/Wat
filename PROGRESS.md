@@ -1,5 +1,22 @@
 # Progress
 
+## Dec 15, 2026: v0.1.4 released
+
+- `release.yml` was run by hand with the tag `v0.1.4` (from a cloud session a tag push is refused). It
+  built 0cc0ced, checked both packages and published the release with the tag on that commit: Mac dmg
+  and zip for arm64 and x64, Linux AppImage, deb and tar.gz, plus `SHA256SUMS.txt`, whose sums match
+  GitHub's digest of each file. CI on the same commit: pnpm check, macOS (typecheck, unit tests, real
+  app) and hosted demo all green.
+- `RELEASE_0_1_4` is on: the landing page says v0.1.4, its downloads go to the v0.1.4 release and "New
+  in 0.1.4" comes first; the demo's first row of chips is 0.1.4's. The hero still plays the 0.1.3 film.
+  The 22 demo page baselines are taken with it on (the window is one chip row shorter), and the
+  release-switch flows check the released page.
+- The How wat knows flow clicked the title by its box after the panel had scrolled (the shorter window
+  scrolls it), so the click landed above the panel and pinned nothing. It now scrolls each part into
+  view first, as a person would. Measured here with the switch on: typecheck 6/6, flows 201/201 (1376
+  checks), visual 424/424. The gate and e2e weren't run here (the flip touches only the web demo and
+  its checks); CI runs them on the push.
+
 ## Dec 14, 2026: 0.1.4, your coding agents on one screen, behind its release switch
 
 - `wat show me my agents` (also "what are my agents doing", "which agents are running") draws

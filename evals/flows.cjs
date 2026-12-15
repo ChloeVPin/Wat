@@ -1412,6 +1412,8 @@ flow("knows: w, a read pinned, Read again, the model's words, nothing pressed, E
     t.eq(await g.page.locator("#demo-side [data-wat-knows-toggle]").getAttribute("aria-pressed"), "true", "the footer button says it is on");
     t.ok(/owner = port_owner\(port: 3000\)/.test(await list.innerText()), "the list names the screen's read, as the program calls it");
     const pin = async (part) => {
+      // the panel scrolls when the window is short: bring the part into view first, as a person would
+      await part.scrollIntoViewIfNeeded();
       const b = await part.boundingBox();
       await g.page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
       await g.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
@@ -2517,12 +2519,11 @@ flow("demo: on a phone the terminal is on top and the panel is a sheet under it;
   }, { width: 390, height: 844 });
 });
 
-flow("demo: 0.1.3 is out: its chips come first, and the landing page lists it, plays its film and downloads v0.1.3", [], async (t, g) => {
+flow("demo: 0.1.3 stays: its chips are the second row, and the landing page lists it and plays its film", [], async (t, g) => {
   await onDemo(g, async (page) => {
     const rows = await page.locator("nav.demo-chips").evaluateAll((ns) => ns.map((n) => n.getAttribute("aria-label")));
-    t.eq(rows, ["New in wat 0.1.3", "New in wat 0.1.2", "Bad moments to try"], "0.1.3's row comes first and the others stay");
+    t.eq(rows, ["New in wat 0.1.4", "New in wat 0.1.3", "New in wat 0.1.2", "Bad moments to try"], "0.1.3's row comes after 0.1.4's and the others stay");
     t.eq(await page.getByRole("navigation", { name: "New in wat 0.1.3" }).getByRole("button").allInnerTexts(), ["Draw my git", "wat if git push --force", "Codex resets your work", "How wat knows", "A screen that updates itself"], "five chips");
-    t.ok(/^New in 0\.1\.3/.test(await page.locator(".demo-hint").innerText()), "the hint is 0.1.3's");
   });
   const back = g.page.url();
   try {
@@ -2530,9 +2531,6 @@ flow("demo: 0.1.3 is out: its chips come first, and the landing page lists it, p
     await g.page.goto(`${origin}/landing.html`);
     await g.page.waitForSelector("#how");
     t.eq(await g.page.locator("#new-0-1-3 li").count(), 5, "the landing page lists 0.1.3's five");
-    t.ok(/releases\/tag\/v0\.1\.3$/.test(await g.page.locator(".download-section a").first().getAttribute("href")), "its downloads point at the v0.1.3 release");
-    t.ok(/v0\.1\.3/.test(await g.page.locator(".footer-copyright").innerText()), "the version is v0.1.3");
-    t.eq(await g.page.getByRole("link", { name: "Try it in your browser" }).getAttribute("href"), "/demo", "its demo link needs no ?next");
     t.eq(await g.page.locator("video.hero-video").evaluate((v) => [v.getAttribute("src"), v.getAttribute("poster")]), ["/launch/wat-0.1.3.mp4", "/launch/poster-0.1.3.jpg"], "it plays the 0.1.3 film");
     // The page server answers a missing file with the demo's page, so look at what came back.
     const film = await (await g.page.request.get(`${origin}/launch/wat-0.1.3.mp4`)).body();
@@ -2649,11 +2647,11 @@ flow("demo: a screen that updates itself: old-landing is stopped in its own tab,
   });
 });
 
-// 0.1.4's chips: RELEASE_0_1_4 is off until it is out; ?next previews them
+// 0.1.4's chips: RELEASE_0_1_4 is on (apps/web-demo/src/landing/release.ts); ?next, the preview before it was, still shows them
 const tryNext = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.4" }).getByRole("button", { name }).click();
 
-flow("demo: 0.1.4 is previewed with ?next: its chips come first and the landing page lists it, while the downloads stay v0.1.3", [], async (t, g) => {
-  await onNext(g, async (page) => {
+flow("demo: 0.1.4 is out: its chips come first, and the landing page lists it first and downloads v0.1.4", [], async (t, g) => {
+  await onDemo(g, async (page) => {
     const rows = await page.locator("nav.demo-chips").evaluateAll((ns) => ns.map((n) => n.getAttribute("aria-label")));
     t.eq(rows, ["New in wat 0.1.4", "New in wat 0.1.3", "New in wat 0.1.2", "Bad moments to try"], "0.1.4's row comes first and the others stay");
     t.eq(await page.getByRole("navigation", { name: "New in wat 0.1.4" }).getByRole("button").allInnerTexts(), ["Show me my agents", "A key in an agent's settings"], "two chips");
@@ -2662,16 +2660,13 @@ flow("demo: 0.1.4 is previewed with ?next: its chips come first and the landing 
   const back = g.page.url();
   try {
     const origin = new URL(back).origin;
-    await g.page.goto(`${origin}/landing.html?next`);
+    await g.page.goto(`${origin}/landing.html`);
     await g.page.waitForSelector("#how");
     t.eq(await g.page.locator("main.col > section").evaluateAll((ns) => ns.map((n) => n.id)).then((ids) => ids.slice(0, 3)), ["new-0-1-4", "new-0-1-3", "new"], "New in 0.1.4 comes first, above 0.1.3's and 0.1.2's");
     t.ok((await g.page.locator("#new-0-1-4 li").count()) >= 3, "and lists what it adds");
-    t.ok(/releases\/tag\/v0\.1\.3$/.test(await g.page.locator(".download-section a").first().getAttribute("href")), "a preview never links to a release that isn't out: the downloads are v0.1.3's");
-    t.ok(/v0\.1\.3/.test(await g.page.locator(".footer-copyright").innerText()), "the version is still v0.1.3");
-    t.eq(await g.page.getByRole("link", { name: "Try it in your browser" }).getAttribute("href"), "/demo?next", "its demo link keeps the preview");
-    await g.page.goto(`${origin}/landing.html`);
-    await g.page.waitForSelector("#how");
-    t.eq(await g.page.locator("#new-0-1-4").count(), 0, "without ?next, no 0.1.4 yet");
+    t.ok(/releases\/tag\/v0\.1\.4$/.test(await g.page.locator(".download-section a").first().getAttribute("href")), "its downloads point at the v0.1.4 release");
+    t.ok(/v0\.1\.4/.test(await g.page.locator(".footer-copyright").innerText()), "the version is v0.1.4");
+    t.eq(await g.page.getByRole("link", { name: "Try it in your browser" }).getAttribute("href"), "/demo", "its demo link needs no ?next");
   } finally {
     await g.page.goto(back);
     await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
