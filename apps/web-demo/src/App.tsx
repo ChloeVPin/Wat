@@ -6,9 +6,11 @@ import { PRESETS } from "@wat/library/model";
 import { createSim, type TermLine } from "./sim";
 import { makeAsk } from "./ask";
 import { SCENARIOS, type Scenario } from "./scenarios";
-import { AGENT_AFTER, AGENT_LINES, AGENT_TABS, CLONE_LINES, CODEX_AFTER, CODEX_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DIVERGED_LINES, DIVERGED_OUT, DOCS_LINES, FEATURES, FEATURES_0_1_3, FEATURES_0_1_4, LANDING_LINES, LINK_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, type Feature } from "./features";
+import { AGENT_AFTER, AGENT_LINES, AGENT_TABS, CLONE_LINES, CODEX_AFTER, CODEX_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DIVERGED_LINES, DIVERGED_OUT, DOCS_LINES, FEATURES, FEATURES_0_1_3, FEATURES_0_1_4, FEATURES_0_1_5, LANDING_LINES, LINK_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, type Feature } from "./features";
 import { SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5 } from "./landing/release";
-import { Lines, Services, TabStrip, type Line, type Svc, type SvcAction, type TermLink } from "./term";
+import { Lines, Services, squeak, TabStrip, type Line, type Svc, type SvcAction, type TermLink } from "./term";
+import { STRANGER } from "./runs-sim";
+import { cloneSays, runsLoud } from "@wat/tools/autoruns";
 
 type Theme = "light" | "dark";
 const systemTheme = (): Theme => (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
@@ -78,11 +80,13 @@ type Tab = { id: string; cwd: string; lines: Line[]; busy: string | null; failed
 const MAIN = "t1";
 const MAX_TABS = 6;
 const tabName = (cwd: string) => cwd.split("/").filter(Boolean).pop() ?? "~";
-const DEFAULT_HINT = SHOW_0_1_4
+const DEFAULT_HINT = SHOW_0_1_5
+  ? "New in 0.1.5: wat looks inside what you clone, before anything in it runs. Pick something below, or type in it."
+  : SHOW_0_1_4
   ? "New in 0.1.4: every coding agent at work on this machine, on one screen. Pick something below, or type in it."
   : SHOW_0_1_3 ? "New in 0.1.3: your git, drawn, and screens that show where each part came from. Pick something below, or type in it." : "New in 0.1.2: wat is a terminal now. Pick something below, or type in it.";
 /** The chips' features: the newest release's first once it is out (or with ?next). */
-const ALL_FEATURES = [...(SHOW_0_1_4 ? FEATURES_0_1_4 : []), ...(SHOW_0_1_3 ? FEATURES_0_1_3 : []), ...FEATURES];
+const ALL_FEATURES = [...(SHOW_0_1_5 ? FEATURES_0_1_5 : []), ...(SHOW_0_1_4 ? FEATURES_0_1_4 : []), ...(SHOW_0_1_3 ? FEATURES_0_1_3 : []), ...FEATURES];
 /** The agents' own tabs (0.1.4's chips): never a shell to play a scenario in. */
 const AGENT_TAB_IDS = AGENT_TABS.map((a) => a.id);
 /** Servers the demo page starts itself (a fresh clone's, a restarted api) get pids from here. */
@@ -126,7 +130,7 @@ export function App() {
   // for the recorded screen instead (below): from then on, every ask replays.
   const recorded = useRef(params.has("recorded"));
   /** The failure wat caught last: its duck stands beside that line until another command runs there. */
-  const caught = useRef<{ tab: string; key: string; ask: string | null } | null>(null);
+  const caught = useRef<{ tab: string; key: string; ask: string | null; local?: { question: string; program: string } } | null>(null);
 
   const print = useCallback(
     (more: TermLine[], to?: string, ask: string | null = null, once = false) => {
@@ -422,6 +426,12 @@ export function App() {
       setFront(c.tab);
       setOpen(true);
       if (byKey) setSummoned((n) => n + 1);
+      // (the duck beside a clone: what the new folder runs on its own, read here with no model)
+      if (c.local) {
+        closeTops();
+        fixShown.current = { key: c.key, session: null };
+        return startLocal(c.local.question, c.local.program);
+      }
       const shown = fixShown.current;
       if (shown?.key === c.key && shown.session && sameScreen(current?.id, shown.session) && !runThis.state && !card.state) return;
       closeTops();
@@ -429,7 +439,50 @@ export function App() {
       ahead.current = true;
       void start(c.ask);
     },
-    [current?.id, start, setFront, closeTops, runThis.state, card.state],
+    [current?.id, start, startLocal, setFront, closeTops, runThis.state, card.state],
+  );
+
+  /**
+   * `git clone` of the made-up starter kit (0.1.5), typed or from its chip: the folder arrives as a
+   * clone leaves it, wat reads it as the app does after a clone ends well, and the duck stands
+   * beside the clone, wide-eyed and squeaking when something there runs as soon as the folder is
+   * opened or an agent starts in it. The duck, or its key, opens what it found.
+   */
+  const cloneHere = useCallback(
+    (text: string, to: string, hint?: string) => {
+      if (!/\bkit-maintainer\/starter-kit(?:\.git)?\/?$/.test(text.trim())) {
+        return print([{ kind: "cmd", text }, { kind: "dim", text: `(the demo machine can clone one repo, a made-up one built like the AI Hulud ones: git clone ${STRANGER.url})` }], to);
+      }
+      // (into the tab's folder; cloned there before, the demo machine starts it over, so the scene can be seen again)
+      const parent = (store.current.find((t) => t.id === to)?.cwd ?? "~/code").replace(/^~(?=\/|$)/, sim.HOME);
+      sim.runs.clone(parent, true);
+      print([
+        { kind: "cmd", text },
+        { kind: "out", text: `Cloning into '${STRANGER.name}'...` },
+        { kind: "out", text: "remote: Enumerating objects: 214, done." },
+        { kind: "out", text: "Receiving objects: 100% (214/214), 7.31 MiB | 9.80 MiB/s, done." },
+        { kind: "out", text: "Resolving deltas: 100% (61/61), done." },
+      ], to);
+      sim.record(`h_${Date.now()}_k1`, text.trim(), parent, 0, "");
+      const folder = `${parent}/${STRANGER.name}`;
+      const read = sim.runs.read(folder);
+      const key = [...(store.current.find((t) => t.id === to)?.lines ?? [])].reverse().find((l) => l.kind === "cmd" && l.text === text)?.key;
+      if (!read.items.length || !key) return;
+      const loud = read.items.some(runsLoud);
+      const says = cloneSays(STRANGER.name, read.items);
+      // (a moment, as the app's read takes one: the clone's last line is on screen first)
+      setTimeout(() => {
+        // (not if the clone has scrolled away, or another command ran after it)
+        const lines = store.current.find((t) => t.id === to)?.lines ?? [];
+        const at = lines.findIndex((l) => l.key === key);
+        if (at < 0 || lines.slice(at + 1).some((l) => l.kind === "cmd")) return;
+        patchTab(to, (t) => ({ lines: t.lines.map((l) => (l.key === key ? { ...l, duck: loud ? "alert" : "calm", says } : l)) }));
+        caught.current = { tab: to, key, ask: null, local: { question: "what runs here", program: runsProgram(folder) } };
+        if (loud) squeak();
+        setHint(hint ?? `The duck looked inside ${STRANGER.name} before anything in it ran. Click it, or press ${FIX_KEY}.`);
+      }, reducedMotion() ? 0 : 450);
+    },
+    [print, patchTab, sim],
   );
 
   useWindowKey((e) => {
@@ -600,6 +653,11 @@ export function App() {
           };
           later.current = setTimeout(drawn, 900);
         }
+      } else if (f.id === "clone") {
+        // Sam clones a stranger's starter kit in ~/code: the clone, then the duck (cloneHere)
+        const id = shellTab();
+        cd(id, sim.CODE);
+        pending.current = setTimeout(() => cloneHere(`git clone ${STRANGER.url}`, id, f.hint.replace("{fix}", FIX_KEY)), 650);
       } else if (f.id === "knows" || f.id === "live") {
         const holder = oldLanding();
         const port = SCENARIOS.find((x) => x.id === "port")!;
@@ -637,7 +695,7 @@ export function App() {
         setOpen(true);
       }
     },
-    [sim, shellTab, cd, print, endGuard, featureTab, closeTops, patchTab, runWat, runThis, card, oldLanding, apiServer, play, setTabs, setFront],
+    [sim, shellTab, cd, print, endGuard, featureTab, closeTops, patchTab, runWat, runThis, card, oldLanding, apiServer, play, setTabs, setFront, cloneHere],
   );
 
   // Deep links: ?play=port opens straight into a scenario (used for screenshots and sharing).
@@ -773,6 +831,8 @@ export function App() {
       clearTimeout(later.current);
       setActive(null);
       runWat(m[1]?.trim() || null);
+    } else if (SHOW_0_1_5 && /^(?:git\s+clone|gh\s+repo\s+clone)(?:\s|$)/.test(text)) {
+      cloneHere(text, front);
     } else {
       // A few of the commands wat's fixes run can be typed here too (Your turn); anything else isn't on this machine.
       const ran = sim.shell(text);
@@ -919,6 +979,7 @@ export function App() {
       </p>
       {(
         [
+          ...(SHOW_0_1_5 ? ([["New in wat 0.1.5", "new in 0.1.5", FEATURES_0_1_5.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))]] as const) : []),
           ...(SHOW_0_1_4 ? ([["New in wat 0.1.4", "new in 0.1.4", FEATURES_0_1_4.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))]] as const) : []),
           ...(SHOW_0_1_3 ? ([["New in wat 0.1.3", "new in 0.1.3", FEATURES_0_1_3.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))]] as const) : []),
           ["New in wat 0.1.2", "new in 0.1.2", FEATURES.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))],

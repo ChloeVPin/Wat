@@ -2961,6 +2961,128 @@ flow("agents: an agent that ends by itself leaves its card on the next read; the
   t.eq((await g.mutations()).length, 0, "wat changed nothing");
 });
 
+
+/* ── what runs here (0.1.5): the page, its one button, and the clone that shows it ── */
+const KIT = "/Users/sam/code/starter-kit";
+const runRun = async (g, who) => g.screen.locator("[data-run]").filter({ has: g.page.locator(`[data-run-when]`, { hasText: who }) }).getByRole("button", { name: "Turn this off" }).locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
+const kitFiles = async (g) => (await g.machine()).runs.folders.find((f) => f.top === KIT)?.files ?? {};
+
+flow("runs: the page reads the starter kit: what starts on its own, the one packed script behind it, the commit that put it in; it never says safe", [], async (t, g) => {
+  t.ok(await g.sees("4 things here run on their own"), "the title counts them");
+  t.eq(await g.screen.locator("[data-runs-lede]").innerText(), "Claude Code and Gemini CLI run commands as soon as they start here. Opening the folder in VS Code runs one too. All of them run the same script, .github/setup.js, packed so it can't be read.", "the lede says what starts and the script they share");
+  t.eq(await g.screen.locator("[data-runs-group]").evaluateAll((els) => els.map((e) => e.dataset.runsGroup)), ["start", "told"], "what starts on its own comes first, then what it tells agents");
+  t.eq(await g.screen.locator("[data-run-stamp]").count(), 3, "RUNS ON ITS OWN on the three that need nothing from you");
+  t.eq(await g.screen.locator("[data-run-script=packed]").count(), 4, "each card says its script is packed");
+  t.eq(await g.screen.locator("[data-run-does]").count(), 1, "what can be read of it is said once, on the first card");
+  t.ok(/^Put in by 3f9e2b1 “chore: editor config”, by kit-maintainer, dated Mar 4, 2019\. A commit's date can be set to anything\.$/.test(await g.screen.locator("[data-run-added]").first().innerText()), "the commit that put it in, and that its date proves nothing");
+  t.ok(!/\bsafe\b/i.test(await g.text()), "nothing on it says safe");
+  t.eq((await g.mutations()).length, 0, "drawing it changed nothing");
+  const first = g.screen.locator("[data-run]").first();
+  await first.locator("[data-run-show]").click();
+  t.ok(await first.locator("[data-run-head] pre").isVisible(), "Show the script shows its first lines");
+  t.eq(await first.locator("[data-run-seen]").count(), 4, "and where each thing it does was seen");
+});
+
+flow("runs: Turn this off asks, then takes only Claude Code's hook out of .claude/settings.json; Ctrl+Z puts it back", [["runs", "Turn this off"]], async (t, g) => {
+  const before = await kitFiles(g);
+  const h = await runRun(g, "When Claude Code starts");
+  await g.press(h);
+  t.eq(await g.phase(h), "confirm", "the first press only asks");
+  const said = await saidBy(h);
+  t.ok(said.includes("Take this out of settings.json?") && said.includes("only this entry") && /(⌘Z|Ctrl\+Z) puts it back/.test(said), `it says what it touches (${said})`);
+  t.eq((await g.calls("autorun_off")).length, 0, "nothing changed yet");
+  await beat(g);
+  await g.press(h);
+  const call = await g.settled("autorun_off");
+  t.eq(call?.args?.path, KIT, "autorun_off on the starter kit");
+  t.ok(/^[0-9a-f]{16}$/.test(call?.args?.id ?? ""), "and the one entry the card showed");
+  await g.page.waitForFunction(() => /3 things here run on their own/.test(document.querySelector("main [data-current]")?.textContent ?? ""), null, { timeout: 8000 }).catch(() => {});
+  t.ok(await g.sees("3 things here run on their own"), "the page reads again: three left");
+  const after = await kitFiles(g);
+  t.ok(!after[".claude/settings.json"].text.includes("setup.js"), "the hook is out of .claude/settings.json");
+  t.eq(Object.keys(after).sort(), Object.keys(before).sort(), "no file was added or taken away");
+  for (const rel of Object.keys(before).filter((r) => r !== ".claude/settings.json")) t.eq(after[rel].text, before[rel].text, `${rel} is untouched`);
+  await g.key("Control+z");
+  t.ok(await undoShows(g, "plan"), "the first Ctrl+Z shows the undo screen");
+  t.eq(await undoAt(g, "plan").getAttribute("data-can"), "run", "wat can put it back itself");
+  const asks = await undoAt(g, "plan").innerText();
+  t.ok(/settings\.json/.test(asks) && !/\bsafe\b/i.test(asks), `it names the file it puts back (${asks.replace(/\s+/g, " ").slice(0, 160)})`);
+  t.ok(!(await kitFiles(g))[".claude/settings.json"].text.includes("setup.js"), "nothing is back yet");
+  await g.key("Control+z");
+  t.ok(await undoShows(g, "done"), "Ctrl+Z again does it");
+  t.eq(await undoAt(g, "done").getAttribute("data-ok"), "true", "and it worked");
+  t.eq((await kitFiles(g))[".claude/settings.json"].text, before[".claude/settings.json"].text, "settings.json is back as it was, byte for byte");
+  await g.page.keyboard.press("Escape");
+  await g.page.waitForFunction(() => /4 things here run on their own/.test(document.querySelector("main [data-current]")?.textContent ?? ""), null, { timeout: 8000 }).catch(() => {});
+  t.ok(await g.sees("4 things here run on their own"), "the page is read again: four, as before");
+});
+
+flow("runs: the Cursor rule is moved into wat's backups whole, after asking; nothing else moves", [["runs", "Turn this off"]], async (t, g) => {
+  const h = await runRun(g, "Cursor's agent reads this rule");
+  await g.press(h);
+  const said = await saidBy(h);
+  t.ok(said.includes("Move setup.mdc into wat's backups?") && said.includes("the whole file"), `it says the whole file moves (${said})`);
+  await beat(g);
+  await g.press(h);
+  await g.settled("autorun_off");
+  const m = await g.machine();
+  t.ok(!(".cursor/rules/setup.mdc" in (m.runs.folders.find((f) => f.top === KIT)?.files ?? {})), "the rule is out of the folder");
+  t.eq(m.runs.aside.map((a) => a.rel), [".cursor/rules/setup.mdc"], "and kept aside");
+});
+
+flow("runs-api: an install script and a commit hook wait for you: no stamp, no red, and the lede says so", [["runs-api", "Turn this off"]], async (t, g) => {
+  t.ok(await g.sees("2 things here run on their own"), "two");
+  t.eq(await g.screen.locator("[data-runs-lede]").innerText(), "Each one waits for you to do something first.", "the lede");
+  t.eq(await g.screen.locator("[data-run-stamp]").count(), 0, "no RUNS ON ITS OWN stamp");
+  t.eq(await g.screen.locator("[data-tone]").first().getAttribute("data-tone"), "info", "the page isn't red");
+  const h = await runRun(g, "When you run npm install");
+  await g.press(h);
+  t.ok((await saidBy(h)).includes("Take this out of package.json?"), "turning off prepare asks about package.json");
+  await g.page.keyboard.press("Escape");
+});
+
+flow("runs-empty: a folder that runs nothing says what was read, and never that it is safe", [], async (t, g) => {
+  t.ok(await g.sees("wat found nothing that runs on its own"), "the title");
+  t.eq(await g.screen.locator("[data-runs-checked]").innerText(), "Read: package.json", "the files it read");
+  t.ok(!/\bsafe\b/i.test(await g.text()), "nothing says safe");
+});
+
+const tryFive = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.5" }).getByRole("button", { name }).click();
+flow("demo: Clone a stranger's repo: the clone ends, the duck beside it squeaks once; Ctrl+. opens what it runs, with no model, and Turn this off asks", [], async (t, g) => {
+  await onNext(g, async (page, side) => {
+    t.eq(await page.locator("nav.demo-chips").first().getAttribute("aria-label"), "New in wat 0.1.5", "with ?next, 0.1.5's row comes first");
+    await page.evaluate(() => {
+      window.__squeaks = 0;
+      const Real = window.AudioContext;
+      window.AudioContext = class extends Real { createOscillator() { window.__squeaks += 0.5; return super.createOscillator(); } };
+    });
+    await tryFive(page, "Clone a stranger's repo");
+    t.ok(await settled(page, /code \$ git clone https:\/\/code\.example\/kit-maintainer\/starter-kit\.git\s+Cloning into 'starter-kit'\.\.\./), "git clone of the made-up kit, typed in ~/code");
+    const duck = page.locator(".demo-line.is-cmd .term-duck[data-state=alert]");
+    t.ok(await duck.waitFor({ timeout: 4000 }).then(() => true, () => false), "the duck stands beside the clone, wide-eyed");
+    t.eq(await duck.getAttribute("title"), `4 things in starter-kit run on their own, 3 of them as soon as you open it or start an agent in it. Click, or ${process.platform === "darwin" ? "⌘." : "Ctrl+."}`, "and says what it found");
+    t.eq(await page.evaluate(() => window.__squeaks), 1, "one squeak");
+    t.ok(/^A made-up repo, built like the ones AI Hulud committed to/.test(await page.locator(".demo-hint").innerText()), "the hint says the repo is made up");
+    await page.keyboard.press("Control+.");
+    t.ok(await side.getByRole("heading", { name: "4 things here run on their own" }).waitFor({ timeout: 6000 }).then(() => true, () => false), "Ctrl+. opens the page for the clone");
+    t.ok(!/Recorded response|Live/.test(await side.locator("footer").innerText()), "no model was asked for it");
+    const run = side.locator("[data-run]").first().getByRole("button", { name: "Turn this off" });
+    await run.click();
+    t.ok(await side.getByText("Take this out of settings.json?").first().isVisible().catch(() => false), "Turn this off asks first");
+    await page.keyboard.press("Escape");
+  });
+});
+
+flow("demo: 0.1.5 waits for its release: no 0.1.5 chip, and git clone is a command the demo machine doesn't run", [], async (t, g) => {
+  await onDemo(g, async (page) => {
+    t.eq(await page.getByRole("navigation", { name: "New in wat 0.1.5" }).count(), 0, "no 0.1.5 row");
+    await page.locator("#demo-input").fill("git clone https://code.example/kit-maintainer/starter-kit.git");
+    await page.locator("#demo-input").press("Enter");
+    t.ok(await settled(page, /This is a demo machine: only `wat` and a few of the commands its fixes run work here/), "git clone isn't on the demo machine yet");
+    t.eq(await page.locator(".term-duck[data-state=alert], .term-duck[data-state=calm]").count(), 0, "and no duck looks inside anything");
+  });
+});
+
 /* ───────────── run ───────────── */
 
 (async () => {
@@ -3025,8 +3147,8 @@ flow("agents: an agent that ends by itself leaves its card on the next read; the
             els.filter((e) => e.offsetParent !== null).map((e) => e.getAttribute("aria-label") || e.textContent.replace("↵", "").trim()),
           );
           // (the field guide only reads: its pages have entries to unfold, no action buttons; so does a
-          // `wat if` with nothing safer to offer)
-          const reading = (await g.screen.locator("[data-wat-guide]").count()) > 0 || ((await g.screen.locator("[data-wat-if]").count()) > 0 && !(await g.screen.locator("[data-wat-if-safe]").count()));
+          // `wat if` with nothing safer to offer, and what runs here in a folder that runs nothing)
+          const reading = (await g.screen.locator("[data-wat-guide]").count()) > 0 || ((await g.screen.locator("[data-wat-if]").count()) > 0 && !(await g.screen.locator("[data-wat-if-safe]").count())) || ((await g.screen.locator("[data-runs-here]").count()) > 0 && !(await g.screen.locator("[data-run]").count()));
           await g.close();
           seen += new Set(labels).size;
           if (!labels.length && !reading) missing.push(`${id}: no action buttons found at all (has the markup changed?)`);

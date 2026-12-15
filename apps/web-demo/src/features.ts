@@ -9,7 +9,7 @@ import { planRun } from "@wat/tools/runthis";
 import type { ShareInput } from "@wat/tools/sharecard";
 import type { TermLine } from "./sim";
 
-export type Feature = { id: "catch" | "link" | "guard" | "runthis" | "crash" | "share" | "draw-git" | "what-if" | "codex" | "knows" | "live" | "agents" | "agent-key"; chip: string; hint: string };
+export type Feature = { id: "catch" | "link" | "guard" | "runthis" | "crash" | "share" | "draw-git" | "what-if" | "codex" | "knows" | "live" | "agents" | "agent-key" | "clone"; chip: string; hint: string };
 export const FEATURES: Feature[] = [
   { id: "catch", chip: "A dev server fails", hint: "wat caught it: a red stroke and a duck beside npm run dev. Click the duck, or press {fix}, for the fix." },
   { id: "link", chip: "Click a port in the output", hint: "Ports, pids and file:line in the output are links. Click localhost:5173 to see who holds it." },
@@ -32,6 +32,11 @@ export const FEATURES_0_1_3: Feature[] = [
 export const FEATURES_0_1_4: Feature[] = [
   { id: "agents", chip: "Show me my agents", hint: "Claude Code, Codex and Gemini CLI are at work in three tabs. One screen shows each of them: its folder, branch, uncommitted files and the port it serves. The red line joins the two changing the same file. Every button asks first." },
   { id: "agent-key", chip: "A key in an agent's settings", hint: "Claude Code saved two keys in api. The GitHub token is in a pushed commit: replace it at GitHub. The Anthropic key is in a file git doesn't ignore: take it out of the file ({undo} puts it back), or add the file to .gitignore." },
+];
+
+/** 0.1.5's chip: shown with SHOW_0_1_5 (landing/release.ts). */
+export const FEATURES_0_1_5: Feature[] = [
+  { id: "clone", chip: "Clone a stranger's repo", hint: "A made-up repo, built like the ones AI Hulud committed to on Dec 7: a hook in two agents' settings and an editor task, all running one packed script. The duck looked inside as the clone ended, before anything ran. Click it, or press {fix}." },
 ];
 
 const HOME = "/Users/sam";

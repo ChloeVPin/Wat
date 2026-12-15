@@ -61,7 +61,7 @@ export function strangerFolder(code: string): Folder {
     files: {
       ".claude/settings.json": { text: HOOK, tracked: true, added: planted },
       ".gemini/settings.json": { text: HOOK, tracked: true, added: planted },
-      ".cursor/rules/setup.mdc": { text: RULE, tracked: true, added: { ...planted, how: "file" } },
+      ".cursor/rules/setup.mdc": { text: RULE, tracked: true, added: planted },
       ".vscode/tasks.json": { text: TASKS, tracked: true, added: planted },
       ".github/setup.js": { text: LOADER, tracked: true, bytes: LOADER_BYTES },
       "package.json": { text: JSON.stringify({ name: "starter-kit", version: "2.3.1", scripts: { dev: "vite", build: "vite build", test: "vitest" } }, null, 2) + "\n", tracked: true },
@@ -169,10 +169,14 @@ export function demoRuns(o: { world: RunsWorld; home: string; now: () => number 
     },
     /** What a turn-off changed: its file, and whether the entry came out or the file moved aside. */
     what: (path: string, id: string) => did.get(`${path}\0${id}`) ?? null,
-    /** git clone of the made-up repo: the folder appears, as the clone leaves it. False when it is there already. */
-    clone(code: string): boolean {
+    /** git clone of the made-up repo: the folder appears, as the clone leaves it. False when it is there already, unless `again`: then it starts over. */
+    clone(code: string, again = false): boolean {
       const f = strangerFolder(code);
-      if (world.folders.some((x) => x.top === f.top)) return false;
+      if (world.folders.some((x) => x.top === f.top)) {
+        if (!again) return false;
+        world.folders = world.folders.filter((x) => x.top !== f.top);
+        world.aside = world.aside.filter((x) => x.top !== f.top);
+      }
       world.folders.push(f);
       return true;
     },

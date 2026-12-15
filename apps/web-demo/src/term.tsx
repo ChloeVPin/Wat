@@ -128,15 +128,17 @@ export function TabStrip({ tabs, front, onFront, onClose, onNew, canNew }: { tab
 }
 
 /* ── lines ── */
-export type DuckState = "caught" | "drawing" | "ready";
+export type DuckState = "caught" | "drawing" | "ready" | "alert" | "calm";
 export type Line = TermLine & {
   key: string;
   /** a command: the folder its prompt names */
   dir?: string;
   /** a command that failed: a stroke of red pen in the gutter */
   failed?: boolean;
-  /** …and wat caught it: the duck stands beside it */
+  /** …and wat caught it: the duck stands beside it (or, beside a clone, it looked inside: alert or calm) */
   duck?: DuckState;
+  /** what the duck says, when it isn't about a failure */
+  says?: string;
 };
 export type TermLink = { kind: "port"; port: number } | { kind: "pid"; pid: number } | { kind: "path"; path: string; line: number };
 
@@ -180,7 +182,7 @@ export const Lines = memo(function Lines({ lines, fixKey, onDuck, onLink }: { li
       {lines.map((l) => (
         <div key={l.key} className={`demo-line is-${l.kind}${l.failed ? " wat-failed" : ""}`}>
           {l.duck && (
-            <button type="button" className="term-duck" data-state={l.duck} title={duckSays(l.duck, fixKey)} aria-label={duckSays(l.duck, fixKey)} aria-keyshortcuts="Control+. Meta+." onClick={(e) => (e.stopPropagation(), onDuck(l.key, e.detail === 0))}>
+            <button type="button" className="term-duck" data-state={l.duck} title={l.says ? `${l.says} Click, or ${fixKey}` : duckSays(l.duck, fixKey)} aria-label={l.says ? `${l.says} Click, or ${fixKey}` : duckSays(l.duck, fixKey)} aria-keyshortcuts="Control+. Meta+." onClick={(e) => (e.stopPropagation(), onDuck(l.key, e.detail === 0))}>
               <TermDuck />
             </button>
           )}
@@ -196,6 +198,38 @@ export const Lines = memo(function Lines({ lines, fixKey, onDuck, onLink }: { li
     </>
   );
 });
+
+/**
+ * A rubber duck's squeak, made on the page (no sound file), as the app's terminal makes it
+ * (apps/panel/src/renderer/terminal.ts): two short chirps that rise and fall.
+ */
+let audio: AudioContext | null = null;
+export function squeak() {
+  try {
+    audio ??= new AudioContext();
+    void audio.resume();
+    const now = audio.currentTime + 0.02;
+    for (const [at, low, high] of [[0, 820, 1480], [0.17, 900, 1620]] as const) {
+      const o = audio.createOscillator();
+      const tone = audio.createBiquadFilter();
+      const g = audio.createGain();
+      o.type = "square";
+      tone.type = "lowpass";
+      tone.frequency.value = 3200;
+      o.frequency.setValueAtTime(low, now + at);
+      o.frequency.exponentialRampToValueAtTime(high, now + at + 0.06);
+      o.frequency.exponentialRampToValueAtTime(low * 0.92, now + at + 0.13);
+      g.gain.setValueAtTime(0.0001, now + at);
+      g.gain.exponentialRampToValueAtTime(0.07, now + at + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.14);
+      o.connect(tone).connect(g).connect(audio.destination);
+      o.start(now + at);
+      o.stop(now + at + 0.15);
+    }
+  } catch {
+    // no sound here: the duck still stands there
+  }
+}
 
 /* ── the services strip ── */
 export type Svc = {
