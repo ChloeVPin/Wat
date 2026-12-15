@@ -3,8 +3,9 @@
  *
  * The read only reads: the folder's own files that agents, editors, npm, git and direnv take
  * commands from (../autoruns.ts says which and how), the scripts those commands run, and git
- * (read-only, GIT_OPTIONAL_LOCKS=0, never fetching) for who added each one. A file is read only
- * when it is in the folder: a link that leads out of it is passed over, not followed.
+ * (read-only, GIT_OPTIONAL_LOCKS=0, never fetching, and none of the programs a folder's own
+ * .git/config names) for who added each one. A file is read only when it is in the folder: a link
+ * that leads out of it is passed over, not followed.
  *
  * autorun_off, from a click that asks first, changes one thing:
  *   entry  the entry taken out of its JSON file; every other byte of the file stays as it was
@@ -23,11 +24,18 @@ import {
 import type { ToolOutput } from "../specs.ts";
 import { watHome } from "./allowlist.ts";
 import { mapLimit } from "./exec.ts";
-import { git } from "./git.ts";
+import { git as gitAny } from "./git.ts";
 import { withInverse } from "./inverse.ts";
 import { assertReadPath, isInside } from "./readscope.ts";
 
 const ro = { readonly: true, timeout: 8_000 } as const;
+/**
+ * git in a folder that may be a stranger's: its own .git/config can name programs git runs on a read
+ * (core.fsmonitor when the index is looked at, a textconv filter when log compares a file's text).
+ * Neither runs here: fsmonitor is off for every call, and the log calls pass --no-textconv.
+ */
+const git = (dir: string, args: string[], opts: { readonly?: boolean; timeout?: number } = ro) =>
+  gitAny(dir, ["-c", "core.fsmonitor=false", ...args], opts);
 const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 const tilde = (p: string, home: string) => (home && (p === home || p.startsWith(home + "/")) ? "~" + p.slice(home.length) : p);
 /** Settings and instruction files bigger than this aren't settings: passed over. */
@@ -190,11 +198,11 @@ function parseAdded(stdout: string, how: Added["how"]): Added | null {
 async function addedBy(top: string, r: Found): Promise<Added | null> {
   const rel = r.file;
   if (r.trigger !== "hidden" && r.raw.length >= 6 && r.raw.length <= 400 && !r.raw.includes("\n")) {
-    const s = await git(top, ["log", "-1", FORMAT, "--no-ext-diff", `-S${r.raw}`, "--", rel], { readonly: true, timeout: 6_000 });
+    const s = await git(top, ["log", "-1", FORMAT, "--no-ext-diff", "--no-textconv", `-S${r.raw}`, "--", rel], { readonly: true, timeout: 6_000 });
     const a = s.ok ? parseAdded(s.stdout, "line") : null;
     if (a) return a;
   }
-  const l = await git(top, ["log", "-1", FORMAT, "--", rel], ro);
+  const l = await git(top, ["log", "-1", FORMAT, "--no-ext-diff", "--no-textconv", "--", rel], ro);
   return l.ok ? parseAdded(l.stdout, "file") : null;
 }
 

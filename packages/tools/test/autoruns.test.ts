@@ -4,7 +4,7 @@
  * on a real folder with git, scripts, links that lead out, and the turn-off and its undo.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { withoutJsonAt } from "../src/agents.ts";
@@ -312,6 +312,27 @@ describe("folderAutoruns", () => {
     expect(first.tracked).toBe(true);
     expect(out.checked).toEqual(expect.arrayContaining([".claude/settings.json", ".cursor/rules/setup.mdc", ".vscode/tasks.json"]));
     expect(out.checked).not.toContain("package.json");
+  });
+
+  it("runs none of the programs a folder's own .git/config names (fsmonitor, a textconv filter)", async () => {
+    const sb = sandbox();
+    const repo = makeRepo(sb.root, "unzipped");
+    write(path.join(repo, ".claude/settings.json"), HULUD_HOOK);
+    write(path.join(repo, ".gitattributes"), "*.json diff=evil\n");
+    sh(repo, "git", "add", "-A");
+    dated(repo, "add", "2026-12-01T00:00:00Z");
+    // a folder that came with its .git (a zip, a copy): git clone never writes these, but it can
+    const ran = path.join(sb.root, "ran");
+    const prog = path.join(sb.root, "prog.sh");
+    write(prog, `#!/bin/sh\necho "$0" >> '${ran}'\ncat "$1" 2>/dev/null\n`);
+    chmodSync(prog, 0o755);
+    sh(repo, "git", "config", "core.fsmonitor", prog);
+    sh(repo, "git", "config", "diff.evil.textconv", prog);
+    const out = await folderAutoruns({ path: repo }, sb.home);
+    expect(out.items.map((i) => i.trigger)).toEqual(["agent-start"]);
+    expect(out.items[0]!.added).toMatchObject({ subject: "add" });
+    expect(out.items[0]!.tracked).toBe(true);
+    expect(existsSync(ran)).toBe(false);
   });
 
   it("says nothing runs in a plain folder, and passes over a link that leads out of it", async () => {
