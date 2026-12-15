@@ -19,6 +19,7 @@ import path from "node:path";
 import { withoutJsonAt } from "../agents.ts";
 import {
   asksFirst, claudeStartsAllMcp, envrc, gitHook, RUN_FILES, runsInFile, scriptHead, scriptOf, scriptSigns, tookOf,
+  workspaceMatch, workspacePatterns,
   type FoundRun,
 } from "../autoruns.ts";
 import type { ToolOutput } from "../specs.ts";
@@ -69,6 +70,36 @@ async function namesIn(dir: string, rel: string): Promise<string[]> {
   return entries.filter((e) => e.isFile() || e.isSymbolicLink()).map((e) => e.name).sort();
 }
 
+/** Workspace packages read at most (an install at the top runs their install scripts too). */
+const WORKSPACES_MAX = 200;
+/** The folders in a folder of the folder, sorted: never a link, node_modules or a dot folder. */
+async function dirsIn(top: string, rel: string): Promise<string[]> {
+  const entries = await fs.readdir(path.join(top, rel), { withFileTypes: true }).catch(() => []);
+  return entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules").map((e) => e.name).sort();
+}
+/** The workspace package folders the patterns name, relative to the top, in order, at most WORKSPACES_MAX. */
+async function workspaceDirs(top: string, ws: { include: string[]; exclude: string[] }): Promise<string[]> {
+  const out = new Set<string>();
+  let looked = 0;
+  const walk = async (pats: string[], at: string): Promise<void> => {
+    if (out.size >= WORKSPACES_MAX || ++looked > 4000) return;
+    if (!pats.length) {
+      if (at && !ws.exclude.some((x) => workspaceMatch(at, x))) out.add(at);
+      return;
+    }
+    const [p, ...rest] = pats as [string, ...string[]];
+    const join = (name: string) => (at ? `${at}/${name}` : name);
+    if (p === "**") {
+      await walk(rest, at);
+      for (const name of await dirsIn(top, at)) await walk(pats, join(name));
+    } else if (p.includes("*")) {
+      for (const name of await dirsIn(top, at)) if (workspaceMatch(name, p)) await walk(rest, join(name));
+    } else if ((await dirsIn(top, at)).includes(p)) await walk(rest, join(p));
+  };
+  for (const pattern of ws.include) await walk(pattern.split("/"), "");
+  return [...out];
+}
+
 /** Where the folder's own files start: its git work tree, or the folder itself outside git. */
 async function topOf(dir: string): Promise<{ top: string; repo: boolean }> {
   const r = await git(dir, ["rev-parse", "--show-toplevel"], ro);
@@ -116,6 +147,16 @@ async function collect(top: string, repo: boolean): Promise<{ items: Found[]; ch
       const e = envrc(rel, f.text);
       if (e) add(f.abs, [e]);
     } else add(f.abs, runsInFile(rel, f.text, { claudeAllMcp: allMcp }));
+  }
+  // workspace packages: an install at the top runs their install scripts too
+  const pnpmWs = await readInside(top, "pnpm-workspace.yaml");
+  if (pnpmWs) checked.push("pnpm-workspace.yaml");
+  for (const dir of await workspaceDirs(top, workspacePatterns(pkg?.text ?? null, pnpmWs?.text ?? null))) {
+    const rel = `${dir}/package.json`;
+    const f = await readInside(top, rel);
+    if (!f) continue;
+    checked.push(rel);
+    add(f.abs, runsInFile(rel, f.text));
   }
   if (repo) {
     // a hooks folder this folder's git is pointed at (husky's own is read above)
@@ -224,7 +265,10 @@ export async function folderAutoruns(args: { path: string }, home: string = os.h
   const rows = await mapLimit(items, 4, async (r) => {
     // the file that runs: the script a command names, or the file itself when the whole file runs
     const own = r.trigger === "direnv" || r.trigger === "git-hook";
-    const rel = own ? r.file : r.trigger === "hidden" ? null : scriptOf(r.raw);
+    const named = own || r.trigger === "hidden" ? null : scriptOf(r.raw);
+    // a workspace package's install script runs in that package's folder
+    const from = r.trigger === "install" && r.file.endsWith("/package.json") ? path.posix.dirname(r.file) : "";
+    const rel = own ? r.file : named && from ? path.posix.join(from, named) : named;
     const script = rel ? await scriptAt(base, rel) : null;
     const isTracked = tracked.has(r.file);
     return {

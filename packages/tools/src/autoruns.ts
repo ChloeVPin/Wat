@@ -702,7 +702,7 @@ export function runsInFile(rel: string, text: string, o: { claudeAllMcp?: boolea
   } else if (rel === ".devcontainer/devcontainer.json" || rel === ".devcontainer.json") {
     const root = json();
     if (root) out = devcontainer(root, rel, plain);
-  } else if (rel === "package.json") {
+  } else if (rel === "package.json" || rel.endsWith("/package.json")) {
     const root = json();
     if (root) out = packageScripts(root, rel);
   } else if (rel === ".cursor/permissions.json") {
@@ -822,6 +822,53 @@ export const tookOf = (shown: string): string => {
   const one = shown.replace(/\s+/g, " ").trim();
   return one.length > 60 ? `${one.slice(0, 59)}…` : one;
 };
+
+/**
+ * The workspace packages whose install scripts an install at the top runs too: package.json's
+ * "workspaces" (npm, yarn, bun; a list, or { packages }) and pnpm-workspace.yaml's packages. Each
+ * pattern is a folder path inside the folder, "*" for any one name and "**" for any depth; "!" ones
+ * take folders out. A pattern that climbs out ("..", "/") or isn't a plain path is passed over.
+ */
+export function workspacePatterns(pkgText: string | null, pnpmYaml: string | null): { include: string[]; exclude: string[] } {
+  const raw: string[] = [];
+  if (pkgText) {
+    const root = parseJsonc(pkgText);
+    const ws = isObject(root) ? root.workspaces : undefined;
+    const list = Array.isArray(ws) ? ws : isObject(ws) && Array.isArray(ws.packages) ? ws.packages : [];
+    for (const w of list) if (typeof w === "string") raw.push(w);
+  }
+  if (pnpmYaml) {
+    let inPackages = false;
+    for (const line of pnpmYaml.split(/\r?\n/)) {
+      if (/^packages\s*:\s*(#.*)?$/.test(line)) { inPackages = true; continue; }
+      if (!inPackages) continue;
+      const item = /^\s+-\s*(?:"([^"]*)"|'([^']*)'|([^#\s]+))\s*(?:#.*)?$/.exec(line);
+      if (item) raw.push(item[1] ?? item[2] ?? item[3] ?? "");
+      else if (/^\S/.test(line)) inPackages = false;
+    }
+  }
+  const include: string[] = [];
+  const exclude: string[] = [];
+  for (const r of raw) {
+    const not = r.startsWith("!");
+    const p = (not ? r.slice(1) : r).trim().replace(/^\.\//, "").replace(/\/package\.json$/, "").replace(/\/+$/, "");
+    if (!p || p.startsWith("/") || p.split("/").some((seg) => seg === ".." || seg === ".") || !/^[\w@.\-/*]+$/.test(p)) continue;
+    (not ? exclude : include).push(p);
+  }
+  return { include: [...new Set(include)], exclude: [...new Set(exclude)] };
+}
+
+/** Does a folder path match a workspace pattern ("packages/*", "apps/**", "tools/cli")? */
+export function workspaceMatch(dir: string, pattern: string): boolean {
+  const seg = (s: string) => new RegExp(`^${s.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*")}$`);
+  const go = (pats: string[], parts: string[]): boolean => {
+    if (!pats.length) return !parts.length;
+    const [p, ...rest] = pats as [string, ...string[]];
+    if (p === "**") return go(rest, parts) || (parts.length > 0 && go(pats, parts.slice(1)));
+    return parts.length > 0 && seg(p).test(parts[0]!) && go(rest, parts.slice(1));
+  };
+  return go(pattern.split("/"), dir.split("/"));
+}
 
 export function runsTitle(n: number): string {
   return n === 0 ? "wat found nothing that runs on its own" : `${plural(n, "thing")} here ${n === 1 ? "runs" : "run"} on ${n === 1 ? "its" : "their"} own`;

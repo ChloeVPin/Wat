@@ -9,7 +9,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { withoutJsonAt } from "../src/agents.ts";
 import {
-  asksFirst, cloneSays, commandLine, hiddenText, hookWhen, parseJsonc, pinnedSpec, runsInFile, runsLede, runsLoud, runsTitle, scriptHead, scriptOf, scriptSigns, serverPackage, tookOf,
+  asksFirst, cloneSays, commandLine, hiddenText, hookWhen, parseJsonc, pinnedSpec, runsInFile, runsLede, runsLoud, runsTitle, scriptHead, scriptOf, scriptSigns, serverPackage, tookOf, workspaceMatch, workspacePatterns,
 } from "../src/autoruns.ts";
 import { autorunId, autorunOff, folderAutoruns, putAsideBack } from "../src/node/autoruns.ts";
 import { createGuardedNodeTools, createNodeTools, planUndo, runUndo } from "../src/node/index.ts";
@@ -335,6 +335,31 @@ describe("folderAutoruns", () => {
     expect(existsSync(ran)).toBe(false);
   });
 
+  it("reads the workspace packages' install scripts too, from their own folder, and never node_modules", async () => {
+    const sb = sandbox();
+    const repo = makeRepo(sb.root, "mono");
+    write(path.join(repo, "package.json"), JSON.stringify({ name: "mono", private: true, scripts: { build: "tsc -b" } }, null, 2));
+    write(path.join(repo, "pnpm-workspace.yaml"), "packages:\n  - 'packages/*'\n  - '!packages/skip'\n");
+    const evil = `${JSON.stringify({ name: "@mono/ui", scripts: { postinstall: "node ./setup.js", build: "vite build" } }, null, 2)}\n`;
+    write(path.join(repo, "packages/ui/package.json"), evil);
+    write(path.join(repo, "packages/ui/setup.js"), LOADER);
+    write(path.join(repo, "packages/core/package.json"), JSON.stringify({ name: "@mono/core", scripts: { build: "tsc" } }));
+    write(path.join(repo, "packages/skip/package.json"), JSON.stringify({ scripts: { preinstall: "echo skipped" } }));
+    write(path.join(repo, "node_modules/left-pad/package.json"), JSON.stringify({ scripts: { install: "echo dep" } }));
+    write(path.join(repo, "setup.js"), "console.log('the top one, not this');\n");
+    sh(repo, "git", "add", "-A");
+    dated(repo, "packages", "2026-12-01T00:00:00Z");
+    const out = await folderAutoruns({ path: repo }, sb.home);
+    expect(out.items.map((i) => [i.who, i.trigger, i.file, i.at, i.command])).toEqual([["npm", "install", "packages/ui/package.json", "scripts.postinstall", "node ./setup.js"]]);
+    expect(out.items[0]!.script).toMatchObject({ path: "packages/ui/setup.js", packed: true });
+    expect(out.checked).toEqual(expect.arrayContaining(["package.json", "pnpm-workspace.yaml", "packages/ui/package.json", "packages/core/package.json"]));
+    expect(out.checked).not.toContain("packages/skip/package.json");
+    expect(out.checked.some((c) => c.includes("node_modules"))).toBe(false);
+    // and Turn this off takes only that line out of the package's file
+    expect(await autorunOff({ path: repo, id: out.items[0]!.id }, sb.home)).toMatchObject({ ok: true });
+    expect(readFileSync(path.join(repo, "packages/ui/package.json"), "utf8")).toBe(`${JSON.stringify({ name: "@mono/ui", scripts: { build: "vite build" } }, null, 2)}\n`);
+  });
+
   it("says nothing runs in a plain folder, and passes over a link that leads out of it", async () => {
     const sb = sandbox();
     const dir = path.join(sb.root, "plain");
@@ -370,6 +395,26 @@ describe("folderAutoruns", () => {
   it("refuses a folder outside home", async () => {
     const sb = sandbox();
     await expect(folderAutoruns({ path: sb.base }, sb.home)).rejects.toThrow(/outside your home/);
+  });
+});
+
+describe("workspaces: the packages an install at the top runs the scripts of", () => {
+  it("reads package.json's list or { packages }, and pnpm-workspace.yaml, and passes over a pattern that climbs out", () => {
+    expect(workspacePatterns(JSON.stringify({ workspaces: ["packages/*", "!packages/skip", "../out", "/abs", "./apps/web/", "a/./b", "x y"] }), null))
+      .toEqual({ include: ["packages/*", "apps/web"], exclude: ["packages/skip"] });
+    expect(workspacePatterns(JSON.stringify({ workspaces: { packages: ["libs/**"], nohoist: ["**"] } }), null)).toEqual({ include: ["libs/**"], exclude: [] });
+    const yaml = "# monorepo\npackages:\n  - 'apps/*'\n  - \"packages/*\"   # libraries\n  - tools/cli\n  - '!**/test/**'\n\ncatalog:\n  react: ^19\n  - not/this\n";
+    expect(workspacePatterns(null, yaml)).toEqual({ include: ["apps/*", "packages/*", "tools/cli"], exclude: ["**/test/**"] });
+    expect(workspacePatterns("{ not json", "packages: []\n")).toEqual({ include: [], exclude: [] });
+  });
+  it("matches one name for *, any depth for **", () => {
+    expect(workspaceMatch("packages/a", "packages/*")).toBe(true);
+    expect(workspaceMatch("packages/a/b", "packages/*")).toBe(false);
+    expect(workspaceMatch("libs/a/b", "libs/**")).toBe(true);
+    expect(workspaceMatch("x/test/y", "**/test/**")).toBe(true);
+    expect(workspaceMatch("tools/cli", "tools/cli")).toBe(true);
+    expect(workspaceMatch("tools/clix", "tools/cli")).toBe(false);
+    expect(workspaceMatch("pkg-a", "pkg-*")).toBe(true);
   });
 });
 
