@@ -24,6 +24,10 @@
   --beak: #f08a24;
   --eraser: #f4a7b4;
   --hl-hatch: var(--hl);
+  /* The main button's highlighter, and the ink written on it (the same yellow by day and at night). */
+  --fill-wash: var(--hl-wash);
+  --fill-hatch: var(--hl);
+  --on-fill: var(--ink);
 
   --secondary: #f0efe9;
   --muted: #f0efe9;
@@ -48,6 +52,9 @@
   --beak: #ff9d3d;
   --eraser: #d98593;
   --hl-hatch: #a8840e;
+  --fill-wash: #f2c230;
+  --fill-hatch: #c99700;
+  --on-fill: #1d2027;
   --secondary: #2a2e37;
   --muted: #2a2e37;
   --accent: #2a2e37;
@@ -163,13 +170,8 @@
    wrapper deep, inside the "redrawing" dim layer.) */
 .wat-screen > div > [aria-busy] > div { opacity: 1 !important; transition: none !important; }
 
-/* Light text over yellow scribbles: lift the letters off the lines in dark mode. */
-[data-theme="dark"] [data-fill="hatch"] { text-shadow: 0 0 2px var(--paper), 0 0 5px var(--paper), 0 0 8px var(--paper); }
-/* The same lift for what is drawn on it (the return key, the spinner): an SVG takes no text-shadow.
-   (The box's own ink is its direct child svg, so it is left alone.) */
-[data-theme="dark"] [data-fill="hatch"] > :not(svg) svg { filter: drop-shadow(0 0 1.5px var(--paper)) drop-shadow(0 0 3px var(--paper)); }
-/* The return key is dimmed beside the label; over the scribbles in dark mode that dims it away. */
-[data-theme="dark"] [data-fill="hatch"] > [aria-hidden="true"]:has(> svg) { opacity: 0.9; }
+/* What is written on the highlighter is in the ink that reads on it: dark at night too. */
+.wat-root [data-fill="hatch"] { color: var(--on-fill); }
 
 /* ---- The duck ---- */
 .wat-duck { transform-box: fill-box; transform-origin: 50% 100%; transition: transform 220ms cubic-bezier(0.3, 0.7, 0.3, 1); }

@@ -1012,8 +1012,11 @@ const portOpen = (port) =>
         await term.evaluate(() => window.__watTerm.term.focus());
         await term.keyboard.press(KEYS.fix);
         await until(async () => (await state()).dock.open, 5000);
-        const runsPage = (await until(async () => { const t = await dockText(); return /things here run on their own/.test(t) && /Turn this off/.test(t) ? t : null; }, 8000)) ?? (await dockText());
-        check("the duck's key opens what the clone runs, read from the new folder: the hook, the task, the packed script and the commit that put them in", /2 things here run on their own/.test(runsPage) && /When Claude Code starts in this folder/.test(runsPage) && /When you open this folder in VS Code or Cursor/.test(runsPage) && /packed so no one can read it through/.test(runsPage) && /kit-maintainer/.test(runsPage) && !/\bsafe\b/i.test(runsPage) && (await state()).caught.drawnAhead === askedBefore, runsPage.replace(/\s+/g, " ").slice(0, 160));
+        await until(async () => { const t = await dockText(); return /things here run on their own/.test(t) && /Turn this off/.test(t) ? t : null; }, 8000);
+        // Who added a thing and what it reads are behind its "why?": open the first card's.
+        await (await dockPage())?.locator("[data-run-show]").first().click().catch(() => {});
+        const runsPage = (await until(async () => { const t = await dockText(); return /kit-maintainer/.test(t) ? t : null; }, 4000)) ?? (await dockText());
+        check("the duck's key opens what the clone runs, read from the new folder: the hook, the task, the packed script, and behind why? the commit that put them in", /2 things here run on their own/.test(runsPage) && /When Claude Code starts in this folder/.test(runsPage) && /When you open this folder in VS Code or Cursor/.test(runsPage) && /packed so no one can read it through/.test(runsPage) && /kit-maintainer/.test(runsPage) && !/\bsafe\b/i.test(runsPage) && (await state()).caught.drawnAhead === askedBefore, runsPage.replace(/\s+/g, " ").slice(0, 160));
         await sleep(600);
         await term.screenshot({ path: path.join(SHOTS, "electron-t2-clone-open.png") }).catch(() => {});
         await closeDock();

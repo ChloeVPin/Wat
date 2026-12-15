@@ -340,9 +340,9 @@ export function InkBox({ as = "div", fill = "none", tone = HL, stroke = INK, wei
     if (outline) base.push(roughPath(d, { seed: s, roughness: 0.9, bowing: 0.8, stroke, strokeWidth: weight, strokeLineDash: dashed ? [5, 5] : undefined }));
     if (fill === "wash") base.push(roughPath(d, { seed: s, roughness: 0, stroke: "none", fill: tone, fillStyle: "solid" }));
     if (fill === "hatch") {
-      hatch.push(roughPath(d, { seed: s, roughness: 0, stroke: "none", fill: "var(--hl-wash)", fillStyle: "solid" }));
-      // Highlighter yellow is softened in dark mode (--hl-hatch) so light text on it stays readable.
-      hatch.push(roughPath(roundRect(5, 5, w - 10, h - 10, radius), { seed: s, roughness: 0.5, stroke: "none", fill: tone === HL ? "var(--hl-hatch)" : tone, fillStyle: "hachure", hachureGap: 5.5, hachureAngle: -52, fillWeight: 2.6 }));
+      hatch.push(roughPath(d, { seed: s, roughness: 0, stroke: "none", fill: "var(--fill-wash)", fillStyle: "solid" }));
+      // The same highlighter by day and at night; what is written on it takes --on-fill.
+      hatch.push(roughPath(roundRect(5, 5, w - 10, h - 10, radius), { seed: s, roughness: 0.5, stroke: "none", fill: tone === HL ? "var(--fill-hatch)" : tone, fillStyle: "hachure", hachureGap: 5.5, hachureAngle: -52, fillWeight: 2.6 }));
     }
     return { base, hatch };
   }, [w, h, fill, tone, stroke, weight, radius, dashed, outline, s]);

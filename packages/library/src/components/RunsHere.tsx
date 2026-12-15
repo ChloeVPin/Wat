@@ -179,7 +179,7 @@ export const RunsHere = defineComponent({
               <ul className="flex flex-col gap-3">
                 {mine.map(({ item: it, key, gone, fresh }) => {
                   const start = g.id === "start";
-                  const stroke = start || it.trigger === "hidden" ? RED : g.id === "later" ? SOFT : INK;
+                  const stroke = g.id === "later" ? SOFT : INK;
                   const picked = str(fields.id.value) === it.id;
                   const again = !!it.script && firstScript.get(it.script.path) !== it.id;
                   const sameCommit = !!it.added && it.tracked && firstCommit.get(it.added.commit) !== it.id;
@@ -189,6 +189,7 @@ export const RunsHere = defineComponent({
                   const shown = open === it.id;
                   const head = it.script?.head ?? [];
                   const fileName = it.file.split("/").pop() ?? it.file;
+                  const why = (!again && !!it.script?.does.length) || !!added || !!it.asks || !!it.also || head.length > 0;
                   return (
                     <Row key={key} gone={gone} fresh={fresh} data-run={it.id} data-trigger={it.trigger} {...bindSource?.("runs")}>
                       <InkBox stroke={stroke} weight={start ? 1.9 : 1.6} dashed={g.id === "later"} radius={10} className="flex flex-col gap-2 px-3.5 py-3" aria-label={`${it.who}: ${it.when}`}>
@@ -208,39 +209,42 @@ export const RunsHere = defineComponent({
                           </code>
                         )}
                         {it.script && (it.script.path !== it.file || it.script.packed || it.script.does.length > 0) && (
-                          <div className="flex flex-col gap-1 text-[14px] leading-snug" data-run-script={it.script.packed ? "packed" : "plain"} data-run-again={again || undefined}>
-                            <p className={cn(it.script.packed && "font-semibold text-pen")}>
-                              {again ? `It runs the same ${it.script.packed ? "packed " : ""}script, ${it.script.path}.` : scriptWords(it.script)}
-                            </p>
-                            {!again && it.script.does.length > 0 && (
+                          <p className={cn("text-[14px] leading-snug", it.script.packed && "font-semibold text-pen")} data-run-script={it.script.packed ? "packed" : "plain"} data-run-again={again || undefined}>
+                            {again ? `It runs the same ${it.script.packed ? "packed " : ""}script, ${it.script.path}.` : scriptWords(it.script)}
+                          </p>
+                        )}
+                        {it.pinned === false && it.pkg && (
+                          <p className="text-[14px] leading-snug text-muted-foreground" data-run-pinned="false">Each start takes whatever version of {it.pkg} was published last.</p>
+                        )}
+                        {/* One fact on the card; the reasons behind it are one press away. */}
+                        {shown && (
+                          <div id={`${uid}-${it.id}`} className="flex flex-col gap-2 text-[14px] leading-snug" data-run-why="">
+                            {!again && it.script && it.script.does.length > 0 && (
                               <p className="text-muted-foreground" data-run-does="">
                                 {it.script.packed ? "What can be read of it: " : "Its words show it "}
                                 {it.script.does.map((d) => d.does).join(", ")}.
                               </p>
                             )}
-                          </div>
-                        )}
-                        {it.pinned === false && it.pkg && (
-                          <p className="text-[14px] leading-snug text-muted-foreground" data-run-pinned="false">Each start takes whatever version of {it.pkg} was published last.</p>
-                        )}
-                        {added && <p className="text-[13px] leading-snug text-muted-foreground" data-run-added="">{added}</p>}
-                        {(it.asks || it.also) && (
-                          <p className="text-[13px] leading-snug text-muted-foreground" data-run-asks="">
-                            {[it.asks, it.also].filter(Boolean).join(" ")}
-                          </p>
-                        )}
-                        {shown && it.script && head.length > 0 && (
-                          <div id={`${uid}-${it.id}`} className="flex flex-col gap-1" data-run-head="">
-                            <pre className="max-h-48 overflow-auto rounded-md border border-ink-soft/50 bg-muted/40 px-2 py-1.5 font-mono text-[12px] leading-snug whitespace-pre-wrap break-all">{head.join("\n")}</pre>
-                            {it.script.does.map((d) => (
-                              <p key={d.does} className="flex flex-col text-[13px] leading-snug text-muted-foreground" data-run-seen="">
-                                <span>
-                                  Where it {d.does}
-                                  {it.script!.lines > 1 ? `, on line ${d.line}` : ""}:
-                                </span>
-                                <span className="font-mono text-[12px] break-all">{d.seen}</span>
+                            {added && <p className="text-muted-foreground" data-run-added="">{added}</p>}
+                            {(it.asks || it.also) && (
+                              <p className="text-muted-foreground" data-run-asks="">
+                                {[it.asks, it.also].filter(Boolean).join(" ")}
                               </p>
-                            ))}
+                            )}
+                            {it.script && head.length > 0 && (
+                              <div className="flex flex-col gap-1" data-run-head="">
+                                <pre className="max-h-48 overflow-auto rounded-md border border-ink-soft/50 bg-muted/40 px-2 py-1.5 font-mono text-[12px] leading-snug whitespace-pre-wrap break-all">{head.join("\n")}</pre>
+                                {it.script.does.map((d) => (
+                                  <p key={d.does} className="flex flex-col text-[13px] leading-snug text-muted-foreground" data-run-seen="">
+                                    <span>
+                                      Where it {d.does}
+                                      {it.script!.lines > 1 ? `, on line ${d.line}` : ""}:
+                                    </span>
+                                    <span className="font-mono text-[12px] break-all">{d.seen}</span>
+                                  </p>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         )}
                         <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -261,16 +265,16 @@ export const RunsHere = defineComponent({
                               }}
                             />
                           )}
-                          {it.script && head.length > 0 && (
+                          {why && (
                             <button
                               type="button"
-                              className="rounded-md px-2 py-1 text-[13px] font-medium text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pen"
+                              className="rounded-md px-2 py-1 text-[14px] font-medium text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground aria-expanded:text-foreground aria-expanded:decoration-solid"
                               aria-expanded={shown}
                               aria-controls={`${uid}-${it.id}`}
                               onClick={() => setOpen(shown ? null : it.id)}
                               data-run-show=""
                             >
-                              {shown ? "Hide the script" : "Show the script"}
+                              why?
                             </button>
                           )}
                           {it.off === "none" && (

@@ -184,7 +184,7 @@ function Setting({ text }: { text: string }) {
   const parts = text.split(/(\[[A-Za-z ]+\])/g);
   return (
     <code className="block font-mono text-[12px] leading-snug break-words text-muted-foreground">
-      {parts.map((p, i) => (/^\[[A-Za-z ]+\]$/.test(p) ? <span key={i} className="font-semibold text-pen">{p}</span> : <span key={i}>{p}</span>))}
+      {parts.map((p, i) => (/^\[[A-Za-z ]+\]$/.test(p) ? <span key={i} className="font-semibold text-foreground">{p}</span> : <span key={i}>{p}</span>))}
     </code>
   );
 }
@@ -311,7 +311,7 @@ export const AgentsMap = defineComponent({
               const saving = str(fields.folder.value) === a.repo && a.repo !== "";
               return (
                 <Row key={key} gone={gone} fresh={fresh} data-agent={a.id} data-kind={a.kind} {...bindSource?.("agents")}>
-                  <InkBox stroke={clash.length ? RED : INK} weight={clash.length ? 1.9 : 1.6} radius={10} className="relative flex flex-col gap-2 px-3.5 py-3" aria-label={`${a.name} in ${a.folder || "an unknown folder"}`}>
+                  <InkBox stroke={INK} weight={clash.length ? 1.9 : 1.6} radius={10} className="relative flex flex-col gap-2 px-3.5 py-3" aria-label={`${a.name} in ${a.folder || "an unknown folder"}`}>
                     <div className="flex items-start gap-3">
                       <Desk id={a.id} writing={act.now} />
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -359,7 +359,7 @@ export const AgentsMap = defineComponent({
                     ))}
                     {a.guard && <GuardDay guard={a.guard} />}
                     {saved.length > 0 && (
-                      <p className="text-[13px] text-pen">
+                      <p className="text-[13px] text-muted-foreground">
                         {saved.length === 1 ? `${saved[0]!.what[0]!.toUpperCase()}${saved[0]!.what.slice(1)} is saved in its settings.` : `${plural(saved.length, "key")} saved in its settings.`} See below.
                       </p>
                     )}
@@ -467,7 +467,7 @@ function KeysPart({ bind, anchor, keys, elsewhere, settled, streaming, props, fi
             const mine = picked === k.id;
             return (
               <Row key={key} gone={gone} fresh={fresh} data-key={k.id} data-git={k.git} {...bind?.("keys")}>
-                <InkBox stroke={stakes.tone === "bad" ? RED : stakes.tone === "warn" ? INK : SOFT} dashed={stakes.tone === "calm"} radius={10} className="flex flex-col gap-2 px-3.5 py-3">
+                <InkBox stroke={stakes.tone === "calm" ? SOFT : INK} weight={stakes.tone === "bad" ? 1.9 : 1.6} dashed={stakes.tone === "calm"} radius={10} className="flex flex-col gap-2 px-3.5 py-3">
                   <div className="flex flex-col gap-0.5">
                     <p className="text-[15px] leading-snug">
                       <span className="font-semibold">{k.what[0]!.toUpperCase() + k.what.slice(1)}</span>

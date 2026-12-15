@@ -2973,14 +2973,20 @@ flow("runs: the page reads the starter kit: what starts on its own, the one pack
   t.eq(await g.screen.locator("[data-runs-group]").evaluateAll((els) => els.map((e) => e.dataset.runsGroup)), ["start", "told"], "what starts on its own comes first, then what it tells agents");
   t.eq(await g.screen.locator("[data-run-stamp]").count(), 3, "RUNS ON ITS OWN on the three that need nothing from you");
   t.eq(await g.screen.locator("[data-run-script=packed]").count(), 4, "each card says its script is packed");
-  t.eq(await g.screen.locator("[data-run-does]").count(), 1, "what can be read of it is said once, on the first card");
-  t.ok(/^Put in by 3f9e2b1 “chore: editor config”, by kit-maintainer, dated Mar 4, 2019\. A commit's date can be set to anything\.$/.test(await g.screen.locator("[data-run-added]").first().innerText()), "the commit that put it in, and that its date proves nothing");
+  t.eq(await g.screen.locator("[data-run-script=packed].text-pen").count(), 4, "the packed script is each card's one line in red");
+  t.eq(await g.screen.locator("[data-run-why]").count(), 0, "the reasons wait behind why?");
   t.ok(!/\bsafe\b/i.test(await g.text()), "nothing on it says safe");
   t.eq((await g.mutations()).length, 0, "drawing it changed nothing");
   const first = g.screen.locator("[data-run]").first();
   await first.locator("[data-run-show]").click();
-  t.ok(await first.locator("[data-run-head] pre").isVisible(), "Show the script shows its first lines");
+  t.eq(await first.locator("[data-run-show]").getAttribute("aria-expanded"), "true", "why? opens the reasons");
+  t.eq(await first.locator("[data-run-does]").count(), 1, "what can be read of it, on the first card");
+  t.ok(/^Put in by 3f9e2b1 “chore: editor config”, by kit-maintainer, dated Mar 4, 2019\. A commit's date can be set to anything\.$/.test(await first.locator("[data-run-added]").innerText()), "the commit that put it in, and that its date proves nothing");
+  t.ok(await first.locator("[data-run-head] pre").isVisible(), "and the script's first lines");
   t.eq(await first.locator("[data-run-seen]").count(), 4, "and where each thing it does was seen");
+  await g.screen.locator("[data-run]").nth(1).locator("[data-run-show]").click();
+  t.eq(await g.screen.locator("[data-run-does]").count(), 0, "a later card says the same script once: nothing to repeat");
+  t.eq(await first.locator("[data-run-why]").count(), 0, "one card's reasons open at a time");
 });
 
 flow("runs: Turn this off asks, then takes only Claude Code's hook out of .claude/settings.json; Ctrl+Z puts it back", [["runs", "Turn this off"]], async (t, g) => {

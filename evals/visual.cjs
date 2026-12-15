@@ -76,6 +76,15 @@ const VARIANTS = [
 const panel = (page) => page.locator("main [data-current]");
 const keysLive = (page) => page.waitForSelector("[data-wat-keys=live]", { timeout: 5000 });
 /** Press a run button; `confirm`: it asks first, so press it again once the double-click guard is past. */
+/**
+ * The pull names its backup by the second it ran (refs/wat/backup/<seconds>), and the page's clock
+ * runs from NOW, so the name depended on how long the page took to get there. Write the same one.
+ */
+const sameBackupName = (page) =>
+  page.evaluate(() => {
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) if (/refs\/wat\/backup\/\d+/.test(n.data)) n.data = n.data.replace(/(refs\/wat\/backup\/)\d+/g, "$11765274402");
+  });
 async function pressRun(page, name, confirm) {
   // (kept by element: its label changes as it asks)
   const run = await panel(page).getByRole("button", { name }).first().locator("xpath=ancestor::*[@data-phase][1]").elementHandle();
@@ -126,9 +135,9 @@ const ACTS = {
   "knows-list": (page) => knowsOn(page),
   "knows-read": (page) => knowsPin(page, panel(page).getByText("old-landing", { exact: true }).first()),
   "knows-written": (page) => knowsPin(page, panel(page).locator("h1").first()),
-  // what runs here: the first card's script shown, its Turn this off asking, and the undo after it
+  // what runs here: the first card's reasons shown (why?), its Turn this off asking, and the undo after it
   "runs-shown": async (page) => {
-    await panel(page).getByRole("button", { name: "Show the script" }).first().click();
+    await panel(page).getByRole("button", { name: "why?" }).first().click();
     await panel(page).locator("[data-run-seen]").first().waitFor({ timeout: 5000 });
   },
   "runs-confirm": async (page) => {
@@ -228,11 +237,13 @@ const ACTS = {
   "turn-offer": async (page) => {
     await pressRun(page, "Pull and replay your 2 commits", true);
     await page.waitForSelector("main [data-current] [data-wat-offer]", { timeout: 8000 });
+    await sameBackupName(page);
   },
   "turn-pledged": async (page) => {
     await ACTS["turn-offer"](page);
     await panel(page).locator("[data-wat-pledge]").click();
     await page.waitForSelector("main [data-current] [data-wat-pledged]", { timeout: 5000 });
+    await sameBackupName(page);
   },
   "turn-card": (page) => page.waitForSelector('main [data-current] [data-wat-turn="waiting"]', { timeout: 8000 }),
   "turn-shown": async (page) => {

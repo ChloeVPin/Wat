@@ -897,7 +897,7 @@ export function RunButton(p: RunButtonProps) {
           data-wat-act=""
         >
           <span className="flex min-w-0 flex-1 items-center gap-2 text-balance">
-            {phase === "running" && <Scribble color={filled ? INK : "currentColor"} />}
+            {phase === "running" && <Scribble color="currentColor" />}
             {done && <Tick />}
             {asking && !again && p.confirmNote ? (
               <span className="flex flex-col">

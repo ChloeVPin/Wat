@@ -298,10 +298,10 @@ export const BranchCleaner = defineComponent({
           <Underline className="tabular-nums">{rolled}</Underline> {rolled === 1 ? "branch" : "branches"} to tidy
         </>
       );
-      lede = "Merged ones are ticked. Unmerged work is safe.";
+      lede = "Merged ones are ticked. Branches with work that isn't merged are left alone.";
     } else {
       title = "Nothing merged yet";
-      lede = "None of these are merged, so nothing is safe to delete.";
+      lede = "None of these are merged, so wat leaves them all alone.";
     }
 
     return (
@@ -343,7 +343,7 @@ export const BranchCleaner = defineComponent({
                           <label className={cn("flex min-h-[33px] cursor-pointer items-center gap-3 text-[15px]", b.current && "cursor-default text-muted-foreground")}>
                             <InkCheck checked={on} disabled={b.current} onChange={() => toggle(repo, b.name)} label={`${b.name}, ${state}`} />
                             <span className={cn("min-w-0 flex-1 truncate font-mono text-[13px]", b.current && "text-muted-foreground")}>{b.name}</span>
-                            <span className={cn("shrink-0 text-sm", !b.current && !b.merged ? "font-semibold text-pen" : "text-muted-foreground")}>{state}</span>
+                            <span className={cn("shrink-0 text-sm", !b.current && !b.merged ? "font-semibold text-foreground" : "text-muted-foreground")}>{state}</span>
                           </label>
                         </Row>
                       );
@@ -359,6 +359,7 @@ export const BranchCleaner = defineComponent({
                           action={props.action}
                           kind={isPrimary ? "primary" : "secondary"}
                           primaryKey={isPrimary}
+                          block={isPrimary}
                           disabled={!asked.length}
                           confirm={`Delete ${plural(asked.length, "local branch", "local branches")}?`}
                           // Exactly what the second click deletes, and where.
