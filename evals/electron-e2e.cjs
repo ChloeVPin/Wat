@@ -1019,6 +1019,7 @@ const portOpen = (port) =>
         await closeDock();
 
         // ── a long command ends in a tab that isn't in front: one notification; clicking it goes there ──
+        // (slow.js waits 3 s after node starts; a slow runner's start-up rounds that to 4 s)
         const long = "node slow.js";
         await key(long);
         await sleep(300);
@@ -1026,7 +1027,7 @@ const portOpen = (port) =>
         await until(async () => (await state()).sessions.length === 2, 8000);
         const told = await until(async () => (await state()).alerts.find((n) => n.title.includes(long)), 12000);
         st = await state();
-        check("a long command that ends in a tab that isn't in front sends one notification; quick ones, and ones in view, none", !!told && told.title === `✗ ${long} failed (exit 1)` && /after 3s in ~\/code\/site/.test(told.body) && st.alerts.length === 1 && st.sessions[1]?.active === true, JSON.stringify(st.alerts.map((n) => `${n.title} / ${n.body}`)));
+        check("a long command that ends in a tab that isn't in front sends one notification; quick ones, and ones in view, none", !!told && told.title === `✗ ${long} failed (exit 1)` && /after [34]s in ~\/code\/site/.test(told.body) && st.alerts.length === 1 && st.sessions[1]?.active === true, JSON.stringify(st.alerts.map((n) => `${n.title} / ${n.body}`)));
         await until(async () => (await tabs())[0].ducks.some((d) => d.state === "ready"), MODEL_WAIT);
         await app.evaluate(() => globalThis.__watAlerts.click(0));
         await until(async () => (await state()).dock.open, 5000);
