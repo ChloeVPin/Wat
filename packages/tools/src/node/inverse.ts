@@ -36,10 +36,15 @@ export type Inverse =
   /** remove packages package_add put in (only names that weren't in package.json before), with the same manager */
   | { kind: "package-remove"; dir: string; manager: string; names: string[]; dev?: boolean }
   /**
-   * a settings file wat rewrote (agent_key_remove), put back from the copy wat kept (`backup`),
+   * a settings file wat rewrote (agent_key_remove, autorun_off), put back from the copy wat kept (`backup`),
    * only while the file is still exactly what wat wrote (`after`, sha256)
    */
   | { kind: "file-text"; path: string; backup: string; after: string }
+  /**
+   * a file autorun_off moved into wat's backups (`backup`, whose sha256 is `sum`), put back where it
+   * was with its mode, only while nothing is at `path` again
+   */
+  | { kind: "file-aside"; path: string; backup: string; sum: string; mode: number }
   /** put a file's mode back (chmod_exec), only while it is still the mode wat set */
   | { kind: "file-mode"; path: string; from: number; to: number }
   /**

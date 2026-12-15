@@ -529,17 +529,62 @@ export function withoutApproval(text: string, at: string, raw: string, keyPath?:
     node = (node as Record<string | number, unknown>)[k];
   }
   if (!Array.isArray(node) || node[index] !== raw) return null;
-  node.splice(index, 1);
+  return withoutJsonAt(text, [...keys, index]);
+}
+
+/**
+ * A JSON text with one value taken out: the array entry or the object member at `keyPath`. Only
+ * it and the comma beside it are cut; every other byte stays as it was. Null when the text isn't
+ * JSON (comments included), nothing is at `keyPath`, or the cut wouldn't leave exactly the same
+ * value less that one entry.
+ */
+export function withoutJsonAt(text: string, keyPath: ReadonlyArray<string | number>): string | null {
+  if (!keyPath.length) return null;
+  let root: unknown;
+  try {
+    root = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const keys = keyPath.slice(0, -1);
+  const last = keyPath.at(-1)!;
+  // what the value must be afterwards
+  let node: unknown = root;
+  for (const k of keys) {
+    if (!node || typeof node !== "object") return null;
+    if (typeof k === "number" ? !Array.isArray(node) : Array.isArray(node)) return null;
+    node = (node as Record<string | number, unknown>)[k];
+  }
+  if (typeof last === "number") {
+    if (!Array.isArray(node) || last < 0 || last >= node.length) return null;
+    node.splice(last, 1);
+  } else {
+    if (!node || typeof node !== "object" || Array.isArray(node) || !Object.hasOwn(node, last)) return null;
+    delete (node as Record<string, unknown>)[last];
+  }
   // the same entry, found in the text
-  const list = spanAt(text, keys);
-  if (!list || text[list.start] !== "[") return null;
-  const items = elementsOf(text, list.start);
-  const it = items?.[index];
-  if (!items || !it) return null;
+  const outer = spanAt(text, keys);
+  if (!outer) return null;
   let cut: [number, number];
-  if (items.length === 1) cut = [list.start + 1, list.end - 1]; // the only entry: the list becomes []
-  else if (index < items.length - 1) cut = [it.start, items[index + 1]!.start]; // the entry, its comma, the space to the next
-  else cut = [items[index - 1]!.end, it.end]; // the last: the comma before it, then it
+  if (typeof last === "number") {
+    if (text[outer.start] !== "[") return null;
+    const items = elementsOf(text, outer.start);
+    const it = items?.[last];
+    if (!items || !it) return null;
+    if (items.length === 1) cut = [outer.start + 1, outer.end - 1]; // the only entry: the list becomes []
+    else if (last < items.length - 1) cut = [it.start, items[last + 1]!.start]; // the entry, its comma, the space to the next
+    else cut = [items[last - 1]!.end, it.end]; // the last: the comma before it, then it
+  } else {
+    if (text[outer.start] !== "{") return null;
+    const members = membersOf(text, outer.start);
+    // a repeated key: JSON.parse keeps the last, and every copy of it has to go
+    if (!members || members.filter((m) => m.key === last).length !== 1) return null;
+    const i = members.findIndex((m) => m.key === last);
+    const m = members[i]!;
+    if (members.length === 1) cut = [outer.start + 1, outer.end - 1]; // the only member: the object becomes {}
+    else if (i < members.length - 1) cut = [m.keyStart, members[i + 1]!.keyStart];
+    else cut = [members[i - 1]!.end, m.end];
+  }
   const next = text.slice(0, cut[0]) + text.slice(cut[1]);
   try {
     return JSON.stringify(JSON.parse(next)) === JSON.stringify(root) ? next : null;
@@ -574,8 +619,8 @@ function skipValue(t: string, i: number): number {
   return m ? i + m[0].length : -1;
 }
 /** An object's members (`{` at `i`): each key, decoded, and where its value is. */
-function membersOf(t: string, i: number): (Array<{ key: string } & Span> & { end: number }) | null {
-  const out = [] as unknown as Array<{ key: string } & Span> & { end: number };
+function membersOf(t: string, i: number): (Array<{ key: string; keyStart: number } & Span> & { end: number }) | null {
+  const out = [] as unknown as Array<{ key: string; keyStart: number } & Span> & { end: number };
   i = skipWs(t, i + 1);
   if (t[i] === "}") return Object.assign(out, { end: i + 1 });
   for (;;) {
@@ -587,7 +632,7 @@ function membersOf(t: string, i: number): (Array<{ key: string } & Span> & { end
     const start = skipWs(t, i + 1);
     const end = skipValue(t, start);
     if (end < 0) return null;
-    out.push({ key: JSON.parse(t.slice(k0, k1)) as string, start, end });
+    out.push({ key: JSON.parse(t.slice(k0, k1)) as string, keyStart: k0, start, end });
     i = skipWs(t, end);
     if (t[i] === ",") i++;
     else if (t[i] === "}") return Object.assign(out, { end: i + 1 });

@@ -37,6 +37,7 @@ import path from "node:path";
 import { redactDeep } from "../redact.ts";
 import { assertRepo, watHome } from "./allowlist.ts";
 import { restoreText } from "./agents.ts";
+import { putAsideBack } from "./autoruns.ts";
 import { putBack, putBackProblem, trashHowTo, type TrashItem } from "./disk.ts";
 import { octal, packageRemove, restoreMode, tilde } from "./fixes.ts";
 import { currentBranch, git, headSha, indexTree, isClean, retrack, unignoreLine, upstreamOf, type Back } from "./git.ts";
@@ -196,6 +197,11 @@ function did(a: Action): string {
     case "trash_put_back": { const n = path.basename(s("originalPath")); return n ? `Put ${n} back` : "Put a Trash item back"; }
     case "work_save": return "Saved an agent's work to a branch";
     case "agent_key_remove": return `Took a saved key out of ${path.basename(s("file"))}`;
+    case "autorun_off": {
+      const inv = a.inverse;
+      const file = inv && "kind" in inv && (inv.kind === "file-text" || inv.kind === "file-aside") && typeof inv.path === "string" ? path.basename(inv.path) : "";
+      return inv && "kind" in inv && inv.kind === "file-aside" ? `Moved ${file || "a file"} aside` : `Turned off something ${file ? `in ${file}` : "a folder runs"}`;
+    }
     default: return a.tool;
   }
 }
@@ -493,7 +499,7 @@ async function checkMode(inv: Extract<Inverse, { kind: "file-mode" }>, home: str
   };
 }
 
-async function checkFileText(inv: Extract<Inverse, { kind: "file-text" }>, home: string, line: string): Promise<Check> {
+async function checkFileText(inv: Extract<Inverse, { kind: "file-text" }>, home: string, line: string, tool = ""): Promise<Check> {
   const dry = await restoreText(inv, home, true);
   const name = typeof inv.path === "string" ? tilde(inv.path, home) : "the file";
   if (!dry.ok) {
@@ -504,7 +510,7 @@ async function checkFileText(inv: Extract<Inverse, { kind: "file-text" }>, home:
       ...(copy
         ? [
             { text: "Compare wat's copy of the file as it was with the file now:", cmd: `diff -u ${copy} ${sh(name)}` },
-            { text: "Copying it back puts the approval back, and undoes everything that changed since:", cmd: `cp ${copy} ${sh(name)}` },
+            { text: `Copying it back puts ${tool === "autorun_off" ? "what wat turned off" : "the approval"} back, and undoes everything that changed since:`, cmd: `cp ${copy} ${sh(name)}` },
           ]
         : []),
     ]);
@@ -514,11 +520,32 @@ async function checkFileText(inv: Extract<Inverse, { kind: "file-text" }>, home:
     line: `Put ${path.basename(inv.path)} back`,
     title: `Put ${path.basename(inv.path)} back as it was?`,
     items: [name],
-    note: "The saved approval, key and all, goes back into the file.",
+    note: tool === "autorun_off" ? "What wat turned off goes back into the file, and runs again." : "The saved approval, key and all, goes back into the file.",
     button: "Put it back",
     apply: async () => {
       const r = await restoreText(inv, home);
       return r.ok ? { ok: true, title: `${path.basename(inv.path)} is as it was`, items: [name], message: r.message } : { ok: false, title: "Nothing changed", items: [], message: r.message };
+    },
+  };
+}
+
+async function checkAside(inv: Extract<Inverse, { kind: "file-aside" }>, home: string, line: string): Promise<Check> {
+  const dry = await putAsideBack(inv, home, true);
+  const name = typeof inv.path === "string" ? tilde(inv.path, home) : "the file";
+  if (!dry.ok) {
+    const copy = typeof inv.backup === "string" ? sh(tilde(inv.backup, home)) : null;
+    return how(line, "How to undo it by hand", [{ text: dry.message }, ...(copy ? [{ text: "wat's copy of the file as it was:", cmd: `cp ${copy} ${sh(name)}` }] : [])]);
+  }
+  return {
+    ok: true,
+    line: `Put ${path.basename(inv.path)} back`,
+    title: `Put ${path.basename(inv.path)} back?`,
+    items: [name],
+    note: "It goes back where it was, and runs again.",
+    button: "Put it back",
+    apply: async () => {
+      const r = await putAsideBack(inv, home);
+      return r.ok ? { ok: true, title: `${path.basename(inv.path)} is back`, items: [name], message: r.message } : { ok: false, title: "Nothing changed", items: [], message: r.message };
     },
   };
 }
@@ -618,7 +645,8 @@ async function check(a: Action, home: string, newer: Action[] = []): Promise<Che
       case "git-index": return await checkRetrack(inv, home, line);
       case "package-remove": return await checkPackages(inv, home, line);
       case "file-mode": return await checkMode(inv, home, line);
-      case "file-text": return await checkFileText(inv, home, line);
+      case "file-text": return await checkFileText(inv, home, line, a.tool);
+      case "file-aside": return await checkAside(inv, home, line);
       case "process": return await checkProcess(inv, home, line);
       case "guidance": {
         const cmds = Array.isArray(inv.commands) ? inv.commands.filter((c) => typeof c === "string") : [];

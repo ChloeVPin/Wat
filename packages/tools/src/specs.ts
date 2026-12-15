@@ -159,6 +159,34 @@ export const AgentOverlap = z.object({
   count: z.number(),
   where: z.string().describe("the folder (same-folder) or the project (same-files)"),
 });
+export const AutorunRow = z.object({
+  id: z.string().describe("which entry: autorun_off takes it"),
+  who: z.string().describe("what runs it: Claude Code, Codex, Gemini CLI, Copilot CLI, Cursor, VS Code, Dev Containers, npm, git, direnv, Coding agents"),
+  trigger: z.enum(["agent-start", "agent-hook", "agent-helper", "mcp", "plugin", "instruction", "hidden", "folder-open", "install", "container", "git-hook", "direnv", "approval"]).describe("agent-start: a hook when an agent starts here; approval: a command the folder lets an agent run without asking; instruction: a line telling agents to run it; hidden: text in an instruction file no one can see"),
+  when: z.string().describe("when it runs, in words"),
+  asks: z.string().describe("what asks you before it runs; empty when wat knows of nothing that does"),
+  file: z.string().describe("the file that sets it up, from the folder's top"),
+  at: z.string().describe("where in that file: hooks.SessionStart[0].hooks[0], scripts.postinstall, line 4"),
+  command: z.string().describe("exactly what runs, any secret replaced by its kind; for hidden text, the text"),
+  also: z.string().describe("another tool that runs it too; empty when none"),
+  off: z.enum(["entry", "file", "none"]).describe("how Turn this off works: entry, taken out of the file; file, the file moved into wat's backups; none, by hand"),
+  pinned: z.boolean().nullable().describe("a tool server started from a package: true when its version is named; null when not from a package"),
+  pkg: z.string().describe("that package, as written"),
+  script: z
+    .object({
+      path: z.string().describe("the file the command runs, from the folder's top"),
+      bytes: z.number(),
+      lines: z.number().describe("-1 when it was too big to count"),
+      head: z.array(z.string()).describe("its first lines, cut to 160 characters, secrets replaced"),
+      packed: z.boolean().describe("packed into lines too long to read through"),
+      does: z.array(z.object({ does: z.string().describe("reads your SSH keys, reaches the internet…"), line: z.number(), seen: z.string().describe("the words on that line it was seen in") })),
+    })
+    .nullable(),
+  added: z
+    .object({ commit: z.string(), author: z.string(), date: z.string().describe("the date the commit says; it can be set to anything"), subject: z.string(), how: z.enum(["line", "file"]).describe("line: the commit that put this text in; file: the file's last change") })
+    .nullable(),
+  tracked: z.boolean().describe("git tracks the file: it came with the folder"),
+});
 export const SavedKey = z.object({
   id: z.string().describe("which key: agent_key_remove takes it"),
   agent: AgentKind, name: z.string(),
@@ -448,6 +476,12 @@ export const TOOLS = {
     output: z.object({ keys: z.array(SavedKey), elsewhere: z.number(), scannedAt: iso }),
   }),
 
+  folder_autoruns: def({
+    description: "What a folder runs on its own: hooks and helpers in coding agents' settings (Claude Code, Codex, Gemini CLI, Copilot CLI, Cursor), the tool servers they start, VS Code tasks that run when the folder opens, dev container commands, npm install scripts, git hooks, .envrc, lines in AGENTS.md, CLAUDE.md and Cursor rules that tell an agent to run a script, and text in those files no one can see. For each: when it runs, what asks first, the script it runs (size, first lines, what it touches) and the commit that added it. Read-only; never says a command is safe.",
+    input: z.object({ path: scopedPath.describe("the folder") }),
+    output: z.object({ path: z.string(), top: z.string().describe("where its files were read: the git work tree's top, or the folder"), repo: z.boolean(), items: z.array(AutorunRow), checked: z.array(z.string()).describe("the files read, from the top"), scannedAt: iso }),
+  }),
+
   field_guide: def({
     description: "The person's field guide: which of wat's commands they have met (a wat button ran it), how often, when, in which folder, and what it did the last time. Counts, dates and one line each; nothing else. Feeds FieldGuide and Home's guide row.",
     input: z.object({}),
@@ -581,6 +615,12 @@ export const TOOLS = {
     mutation: true, asks: true,
     description: "Take one saved approval that holds a key out of an agent's settings file (an agent_keys id). wat keeps a copy of the file first; the agent asks again before that command.",
     input: z.object({ file: scopedPath, id: z.string().regex(/^[0-9a-f]{16}$/) }),
+    output: z.object({ ok: z.boolean(), message: z.string() }),
+  }),
+  autorun_off: def({
+    mutation: true, asks: true,
+    description: "Turn off one thing a folder runs on its own (a folder_autoruns id): the entry taken out of its file, every other byte left as it was, or the whole file (a Cursor rule, a git hook, .envrc) moved into wat's backups. wat keeps a copy first; Ctrl+Z puts it back.",
+    input: z.object({ path: scopedPath.describe("the folder"), id: z.string().regex(/^[0-9a-f]{16}$/) }),
     output: z.object({ ok: z.boolean(), message: z.string() }),
   }),
   key_page_open: def({

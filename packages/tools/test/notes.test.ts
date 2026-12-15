@@ -16,7 +16,7 @@ import { addCommand } from "../src/node/fixes.ts";
  */
 const WAT_UNDOES = new Set([
   "git.pull-rebase", "git.reset-soft", "git.reset-mixed", "git.amend", "git.revert", "git.rm-cached", "git.ignore",
-  "git.branch-d", "node.add", "files.chmod", "files.trash", "files.key-out",
+  "git.branch-d", "node.add", "files.chmod", "files.trash", "files.key-out", "files.autorun-off",
 ]);
 /** And of those undo only explains, the ones nothing can take back from here. */
 const FOR_GOOD = new Set(["ports.kill", "git.push", "git.push-delete", "docker.image-rm"]);
@@ -123,6 +123,7 @@ const TOOL_CASES: Record<string, [tool: string, cmd: string, parts: string[]]> =
   "files.trash": ["trash_paths", "", []],
   "git.save-work": ["work_save", "", []],
   "files.key-out": ["agent_key_remove", "", []],
+  "files.autorun-off": ["autorun_off", "", []],
   "ffmpeg.gif": ["media_convert", "ffmpeg -n -i demo.mov -filter_complex [0:v]fps=12,scale='min(480,iw)':-1:flags=lanczos,split[a][b] -loop 0 demo.gif", ["ffmpeg", "-i demo.mov", "fps=12,scale='min(480", "demo.gif"]],
 };
 

@@ -114,7 +114,7 @@ export function pageNotes(page: PageId, platform: Platform): string[] {
   return GUIDE_NOTE_IDS.filter((id) => noteById(id)!.page === page && onPlatform(id, platform));
 }
 /** Every note a wat button can run, in notes.ts order. */
-const GUIDE_NOTE_IDS = [...new Set(["process_kill", "git_pull_rebase", "git_push", "git_undo_commit", "git_revert", "git_untrack", "gitignore_add", "git_delete_branches", "package_add", "docker_start", "docker_remove", "chmod_exec", "trash_paths", "work_save", "agent_key_remove", "media_convert"].flatMap((t) => notesFor(t).map((n) => n.id)))];
+const GUIDE_NOTE_IDS = [...new Set(["process_kill", "git_pull_rebase", "git_push", "git_undo_commit", "git_revert", "git_untrack", "gitignore_add", "git_delete_branches", "package_add", "docker_start", "docker_remove", "chmod_exec", "trash_paths", "work_save", "agent_key_remove", "autorun_off", "media_convert"].flatMap((t) => notesFor(t).map((n) => n.id)))];
 
 /* ---- Writing ---------------------------------------------------------------------------------- */
 
@@ -170,6 +170,7 @@ const DID: Record<string, string> = {
   "files.trash": "Moved folders to the Trash.",
   "git.save-work": "Saved an agent's work to a branch.",
   "files.key-out": "Took a saved key out of a file.",
+  "files.autorun-off": "Turned off something a folder runs on its own.",
   "ffmpeg.gif": "Made a GIF.",
 };
 

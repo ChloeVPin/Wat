@@ -297,6 +297,16 @@ export const NOTES: Note[] = [
     undo: "Ctrl+Z puts the file back, if nothing has changed it since",
     also: "The key still works until you replace it. Taking it out stops it from spreading.",
   },
+  {
+    // No shell command: wat takes the one entry out of the file (or moves the file aside), after keeping a copy.
+    id: "files.autorun-off", page: "files", tool: "autorun_off", canon: "turn off what the folder runs on its own",
+    shape: /^$/,
+    parts: [],
+    reads: "the folder's own file that sets it up",
+    changes: "that one entry comes out of the file, every other byte as it was (a Cursor rule, a git hook or .envrc moves whole into ~/.wat/backups); a copy goes to ~/.wat/backups first",
+    undo: "Ctrl+Z puts it back, if nothing has changed the file since",
+    also: "git sees the change like any other: git diff shows it, and a commit would keep it.",
+  },
   /* ── ffmpeg ── */
   {
     id: "ffmpeg.gif", page: "ffmpeg", tool: "media_convert", canon: "ffmpeg -i <clip> … <clip>.gif",

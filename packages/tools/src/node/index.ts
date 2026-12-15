@@ -16,6 +16,7 @@ import {
 } from "./git.ts";
 import { gitGraph } from "./gitgraph.ts";
 import { agentKeyRemove, agentKeys, agentsList, keyPageOpen, workSave } from "./agents.ts";
+import { autorunOff, folderAutoruns } from "./autoruns.ts";
 import { whatIf } from "./whatif.ts";
 import { lastContext } from "./history.ts";
 import type { Copy, SendResult } from "./terminal.ts";
@@ -87,6 +88,7 @@ export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
     field_guide: () => readGuide(home()),
     agents_list: () => agentsList(home(), opts.own, opts.guests?.() ?? []),
     agent_keys: () => agentKeys(home()),
+    folder_autoruns: (a) => folderAutoruns(a, home()),
 
     process_kill: (a) => processKill(a, opts.own, opts.guests?.() ?? []),
     command_rerun: (a) => commandRerun(a, home(), opts.clipboard, opts.terminal),
@@ -108,6 +110,7 @@ export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
     trash_put_back: (a) => trashPutBack(a, home()),
     work_save: (a) => workSave(a, home()),
     agent_key_remove: (a) => agentKeyRemove(a, home()),
+    autorun_off: (a) => autorunOff(a, home()),
     key_page_open: (a) => keyPageOpen(a),
     clipboard_copy: (a) => clipboardCopy(a, opts.clipboard),
     open_url: (a) => openUrl(a),

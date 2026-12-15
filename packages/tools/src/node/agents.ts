@@ -541,7 +541,7 @@ export async function restoreText(inv: { path: string; backup: string; after: st
   if (path.dirname(path.resolve(inv.backup)) !== backups) return { ok: false, message: "The copy wat kept isn't where wat keeps copies." };
   const now = await fs.readFile(inv.path, "utf8").catch(() => null);
   if (now === null) return { ok: false, message: `${name} is gone.` };
-  if (sha(now) !== inv.after) return { ok: false, message: `${name} has changed since wat took the key out, so wat left it.` };
+  if (sha(now) !== inv.after) return { ok: false, message: `${name} has changed since wat changed it, so wat left it.` };
   const was = await fs.readFile(inv.backup, "utf8").catch(() => null);
   if (was === null) return { ok: false, message: "wat's copy of the file is gone." };
   if (dry) return { ok: true, message: "" };
