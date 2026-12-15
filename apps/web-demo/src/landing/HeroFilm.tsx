@@ -9,7 +9,7 @@ const FILM_LABEL = SHOW_0_1_3
   : "The wat launch film: a broken terminal, one hand-drawn screen, and buttons that fix it.";
 
 /**
- * The launch film in a macOS window. Only the poster comes with the page: the
+ * The launch film, on its own: no window around it. Only the poster comes with the page: the
  * film itself starts once the frame is near the viewport and the page is idle,
  * so it never competes with the hero for network or the main thread. It plays
  * muted and looped, and "Play with sound" restarts it from the beginning with
@@ -94,58 +94,48 @@ export function HeroFilm() {
   }
 
   return (
-    <div className="video-stage" id="video-stage" ref={stageRef}>
-      <div className="window">
-        <div className="window-bar">
-          <span className="window-dots" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
-          <span className="window-title">wat</span>
-          <span className="window-spacer" aria-hidden="true" />
-        </div>
-        <div className="window-body">
-          <video
-            ref={videoRef}
-            className="hero-video"
-            src={FILM}
-            poster={POSTER}
-            muted
-            loop
-            playsInline
-            preload="none"
-            aria-label={FILM_LABEL}
-          />
-          <button
-            type="button"
-            className="sound-btn"
-            onClick={toggleSound}
-            aria-pressed={withSound}
-            aria-label={withSound ? "Mute" : "Play with sound"}
+    // The scroll duck sits on its top edge, to one side, and slips down behind it.
+    <div className="video-stage" id="video-stage" ref={stageRef} data-duck-stop="" data-duck-id="film" data-duck-at="0.84 0.16" data-duck-mood="wat">
+      <div className="film">
+        <video
+          ref={videoRef}
+          className="hero-video"
+          src={FILM}
+          poster={POSTER}
+          muted
+          loop
+          playsInline
+          preload="none"
+          aria-label={FILM_LABEL}
+        />
+        <button
+          type="button"
+          className="sound-btn"
+          onClick={toggleSound}
+          aria-pressed={withSound}
+          aria-label={withSound ? "Mute" : "Play with sound"}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
           >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M4 9.5v5h3.5L13 19V5L7.5 9.5H4Z" />
-              {withSound ? (
-                <>
-                  <path d="M16.5 8.5a5 5 0 0 1 0 7" />
-                  <path d="M19 6a8.5 8.5 0 0 1 0 12" />
-                </>
-              ) : (
-                <path d="m16.5 9 5 5m0-5-5 5" />
-              )}
-            </svg>
-            <span className="sound-label">{withSound ? "Mute" : "Play with sound"}</span>
-          </button>
-        </div>
+            <path d="M4 9.5v5h3.5L13 19V5L7.5 9.5H4Z" />
+            {withSound ? (
+              <>
+                <path d="M16.5 8.5a5 5 0 0 1 0 7" />
+                <path d="M19 6a8.5 8.5 0 0 1 0 12" />
+              </>
+            ) : (
+              <path d="m16.5 9 5 5m0-5-5 5" />
+            )}
+          </svg>
+          <span className="sound-label">{withSound ? "Mute" : "Play with sound"}</span>
+        </button>
       </div>
     </div>
   );

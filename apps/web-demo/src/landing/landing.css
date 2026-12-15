@@ -20,6 +20,8 @@
   --rule: #eae8e8;
 
   --font-sans: 'Allo', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+  /* Titles only (the wordmark, the section headings, the footer's links): the app's hand. */
+  --font-hand: 'Shantell Sans Variable', ui-rounded, 'Allo', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --col-width: 1144px;
@@ -44,7 +46,7 @@ html {
 body {
   margin: 0;
   padding: 0;
-  background-color: var(--bg-paper);
+  /* (no background of its own: the page's comes from html, so the scroll duck can go behind words) */
   color: var(--ink-primary);
   overflow-x: hidden;
 }
@@ -92,10 +94,11 @@ button {
 
 .hero-headline {
   margin: 0;
+  font-family: var(--font-hand);
   font-size: 200px;
   line-height: 190px;
-  font-weight: 400;
-  letter-spacing: -11px;
+  font-weight: 800;
+  letter-spacing: -6px;
   color: var(--ink-primary);
   white-space: nowrap;
   will-change: transform, letter-spacing;
@@ -119,14 +122,15 @@ button {
   align-items: center;
   justify-content: center;
   margin-top: 8px;
+  /* under the scroll duck, which starts out sitting in the icon */
+  position: relative;
+  z-index: -2;
 }
 
 .app-icon-live {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  will-change: transform;
-  transform-style: preserve-3d;
 }
 
 .app-icon-tile {
@@ -142,14 +146,11 @@ button {
   will-change: transform, opacity;
 }
 
-.app-icon-tile img {
+.app-icon-svg {
   width: 100%;
   height: 100%;
-  object-fit: cover;
   display: block;
-  pointer-events: none;
   user-select: none;
-  -webkit-user-drag: none;
 }
 
 /* Launch film stage */
@@ -163,64 +164,19 @@ button {
 .video-stage {
   position: relative;
   width: 100%;
+  /* over the scroll duck, which slips down behind the film */
+  z-index: 2;
 }
 
-.window {
-  border-radius: 10px;
-  overflow: hidden;
-  background-color: var(--bg-tile);
-  box-shadow:
-    0 0 0 1px var(--rule),
-    0 30px 70px -40px rgba(8, 9, 7, 0.28),
-    0 8px 24px -16px rgba(8, 9, 7, 0.16);
-}
-
-.window-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 38px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--rule);
-  background-color: var(--bg-tile);
-}
-
-.window-dots {
-  display: flex;
-  gap: 8px;
-}
-
-.window-dots i {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: #ff5f57;
-}
-
-.window-dots i:nth-child(2) {
-  background: #febc2e;
-}
-
-.window-dots i:nth-child(3) {
-  background: #28c840;
-}
-
-.window-title {
-  flex: 1;
-  text-align: center;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1;
-  color: var(--ink-muted);
-}
-
-.window-spacer {
-  width: 49px;
-}
-
-.window-body {
+/* The film on its own: rounded corners and a soft shadow, no window around it. */
+.film {
   position: relative;
+  border-radius: 14px;
+  overflow: hidden;
   background-color: #000000;
+  box-shadow:
+    0 30px 70px -40px rgba(8, 9, 7, 0.3),
+    0 8px 24px -16px rgba(8, 9, 7, 0.16);
 }
 
 .hero-video {
@@ -276,7 +232,8 @@ button {
 
 /* Download pills */
 .download-section {
-  margin: 48px auto 0;
+  /* room for the scroll duck to sit on a button under the intro */
+  margin: 64px auto 0;
   padding: 0 24px;
   display: flex;
   flex-direction: column;
@@ -367,10 +324,11 @@ button {
 /* Statements */
 .statement-heading {
   margin: 0;
-  font-size: 54px;
-  line-height: 55px;
-  font-weight: 400;
-  letter-spacing: -2.5px;
+  font-family: var(--font-hand);
+  font-size: 50px;
+  line-height: 56px;
+  font-weight: 800;
+  letter-spacing: -1px;
   color: var(--ink-primary);
 }
 
@@ -459,7 +417,7 @@ button {
 /* Closing Call */
 .closing-section {
   margin: 240px auto 180px;
-  max-width: 680px;
+  max-width: 760px;
   text-align: center;
   padding: 0 24px;
 }
@@ -500,10 +458,12 @@ button {
 
 .footer-nav a {
   display: block;
-  font-size: 31px;
+  width: fit-content;
+  font-family: var(--font-hand);
+  font-size: 29px;
   line-height: 49px;
-  font-weight: 400;
-  letter-spacing: -1.1px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
   color: var(--ink-muted);
   transition: color 150ms ease;
 }
@@ -559,7 +519,7 @@ button {
 /* Motion states (applied by JS only when motion is allowed) */
 .js-motion .hero-headline {
   transform: translateY(40px);
-  letter-spacing: -8px;
+  letter-spacing: -3px;
   opacity: 0;
   transition:
     transform 800ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -570,7 +530,7 @@ button {
 
 .js-motion.is-loaded .hero-headline {
   transform: translateY(0);
-  letter-spacing: -11px;
+  letter-spacing: -6px;
   opacity: 1;
 }
 
@@ -624,11 +584,11 @@ button {
   .hero-headline {
     font-size: 10vw;
     line-height: 1;
-    letter-spacing: -0.06em;
+    letter-spacing: -0.03em;
   }
 
   .js-motion.is-loaded .hero-headline {
-    letter-spacing: -0.06em;
+    letter-spacing: -0.03em;
   }
 
   .hero-desc {
@@ -684,17 +644,8 @@ button {
     border-radius: 21px;
   }
 
-  .window-bar {
-    height: 34px;
-  }
-
-  .window-dots i {
-    width: 9px;
-    height: 9px;
-  }
-
-  .window-spacer {
-    width: 43px;
+  .film {
+    border-radius: 12px;
   }
 
   .sound-btn {
@@ -713,9 +664,9 @@ button {
   }
 
   .statement-heading {
-    font-size: 36px;
-    line-height: 38px;
-    letter-spacing: -1.5px;
+    font-size: 34px;
+    line-height: 40px;
+    letter-spacing: -0.6px;
   }
 
   .pill {
@@ -751,8 +702,8 @@ button {
   }
 
   .closing-section .statement-heading {
-    font-size: 38px;
-    line-height: 40px;
+    font-size: 36px;
+    line-height: 42px;
   }
 
   .site-footer {
@@ -765,7 +716,7 @@ button {
   }
 
   .footer-nav a {
-    font-size: 26px;
+    font-size: 25px;
     line-height: 42px;
   }
 
@@ -806,7 +757,7 @@ button {
   }
 
   .download-section {
-    margin-top: 32px;
+    margin-top: 48px;
   }
 
   .pill-row {
@@ -847,19 +798,119 @@ button {
     margin-top: 96px;
   }
 
+  .statement-heading {
+    font-size: 30px;
+    line-height: 36px;
+  }
+
   .closing-section {
     margin: 112px auto 96px;
   }
 
+  /* Small enough that "When something breaks," stays one line on a phone. */
   .closing-section .statement-heading {
-    font-size: 34px;
-    line-height: 36px;
+    font-size: min(28px, 6.9vw);
+    line-height: 1.25;
+    letter-spacing: -0.8px;
   }
 
   .footer-nav a {
-    font-size: 24px;
+    font-size: 23px;
     line-height: 38px;
   }
+}
+
+/* The scroll duck (ScrollDuck.tsx): one layer in the page, over the app icon it starts in and
+   under everything else, so it never covers a word, a button or the film, even on its way past
+   them. It never takes the pointer. Its colours are the app icon's (apps/panel/scripts/icons.tsx). */
+.duck-ink {
+  --paper: #fbfaf6;
+  --paper-line: #e9ebef;
+  --ink: #262a33;
+  --ink-soft: #717887;
+  --hl: #ffcf33;
+  --pen: #d9412c;
+  --beak: #f08a24;
+  --eraser: #f4a7b4;
+  --biro: #3b5bdb;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.duck-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  z-index: -1;
+  pointer-events: none;
+  user-select: none;
+}
+
+.duck-pos,
+.duck-enter {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.duck-svg {
+  position: absolute;
+  left: -80px;
+  top: -110px;
+  overflow: visible;
+}
+
+.duck-z {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transition: opacity 400ms ease;
+}
+
+.duck-z svg {
+  display: block;
+  width: calc(11px * var(--duck-scale, 1));
+  height: auto;
+  overflow: visible;
+}
+
+/* (Only while it sleeps.) */
+.duck-z[data-on="true"] svg {
+  animation: duck-z 2.8s ease-in-out infinite;
+}
+
+@keyframes duck-z {
+  0% {
+    transform: translate(0, 5px) scale(0.6);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(7px, -12px) scale(1.15);
+    opacity: 0;
+  }
+}
+
+.duck-layer.is-paused .duck-z svg {
+  animation-play-state: paused;
+}
+
+/* It comes in with the icon it starts in. */
+.js-motion .duck-enter {
+  opacity: 0;
+  transform: scale(1.04);
+  transition:
+    transform 700ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 500ms ease;
+}
+
+.js-motion.is-loaded .duck-enter {
+  opacity: 1;
+  transform: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

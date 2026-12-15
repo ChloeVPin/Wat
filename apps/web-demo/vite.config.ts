@@ -32,8 +32,9 @@ function devApi(env: Record<string, string>): Plugin {
 
 /**
  * Start the two fonts every screen is written in (Latin subsets of Shantell Sans and Geist Mono)
- * with the HTML, instead of after the CSS is parsed and the app has rendered text. The other
- * subsets stay on demand: a browser only fetches them for text that needs them.
+ * with the HTML, instead of after the CSS is parsed and the app has rendered text. The landing
+ * page's titles are in Shantell Sans too, the wordmark at the top among them. The other subsets
+ * stay on demand: a browser only fetches them for text that needs them.
  */
 function preloadFonts(): Plugin {
   let base = "/";
@@ -44,10 +45,14 @@ function preloadFonts(): Plugin {
       base = c.base;
     },
     transformIndexHtml(_html, ctx) {
-      // Only the demo is written in those two fonts; the landing page has its own.
-      if (!ctx.filename.endsWith("index.html")) return;
+      const wanted = ctx.filename.endsWith("landing.html")
+        ? /\/shantell-sans-latin-wght-normal-[\w-]+\.woff2$/
+        : ctx.filename.endsWith("index.html")
+          ? /\/(shantell-sans-latin-infm|geist-mono-latin-wght)-normal-[\w-]+\.woff2$/
+          : null;
+      if (!wanted) return;
       return Object.keys(ctx.bundle ?? {})
-        .filter((f) => /\/(shantell-sans-latin-infm|geist-mono-latin-wght)-normal-[\w-]+\.woff2$/.test(f))
+        .filter((f) => wanted.test(f))
         .map((f) => ({ tag: "link", injectTo: "head" as const, attrs: { rel: "preload", as: "font", type: "font/woff2", crossorigin: "", href: base + f } }));
     },
   };
