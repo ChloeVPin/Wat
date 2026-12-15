@@ -3006,7 +3006,7 @@ flow("runs: Turn this off asks, then takes only Claude Code's hook out of .claud
   t.ok(await undoShows(g, "plan"), "the first Ctrl+Z shows the undo screen");
   t.eq(await undoAt(g, "plan").getAttribute("data-can"), "run", "wat can put it back itself");
   const asks = await undoAt(g, "plan").innerText();
-  t.ok(/settings\.json/.test(asks) && !/\bsafe\b/i.test(asks), `it names the file it puts back (${asks.replace(/\s+/g, " ").slice(0, 160)})`);
+  t.ok(asks.includes("Took node .github/setup.js out of settings.json") && !/\bsafe\b/i.test(asks), `it names what it puts back, and where (${asks.replace(/\s+/g, " ").slice(0, 160)})`);
   t.ok(!(await kitFiles(g))[".claude/settings.json"].text.includes("setup.js"), "nothing is back yet");
   await g.key("Control+z");
   t.ok(await undoShows(g, "done"), "Ctrl+Z again does it");

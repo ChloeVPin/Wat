@@ -17,7 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { withoutJsonAt } from "../agents.ts";
 import {
-  asksFirst, claudeStartsAllMcp, envrc, gitHook, RUN_FILES, runsInFile, scriptHead, scriptOf, scriptSigns,
+  asksFirst, claudeStartsAllMcp, envrc, gitHook, RUN_FILES, runsInFile, scriptHead, scriptOf, scriptSigns, tookOf,
   type FoundRun,
 } from "../autoruns.ts";
 import type { ToolOutput } from "../specs.ts";
@@ -296,7 +296,7 @@ export async function autorunOff(args: { path: string; id: string }, home: strin
     if (!w.ok) return { ok: false, message: w.message };
     return withInverse(
       { ok: true, message: `Took it out of ${r.file}. ${r.who} won't run it${r.also ? ", and neither will the others that read the file" : ""}. Ctrl+Z puts it back.` },
-      { kind: "file-text", path: real, backup: w.backup, after: sha(next) },
+      { kind: "file-text", path: real, backup: w.backup, after: sha(next), took: tookOf(r.shown) },
     );
   }
   const m = await moveAside(real, home, shown);

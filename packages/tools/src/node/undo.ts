@@ -200,7 +200,9 @@ function did(a: Action): string {
     case "autorun_off": {
       const inv = a.inverse;
       const file = inv && "kind" in inv && (inv.kind === "file-text" || inv.kind === "file-aside") && typeof inv.path === "string" ? path.basename(inv.path) : "";
-      return inv && "kind" in inv && inv.kind === "file-aside" ? `Moved ${file || "a file"} aside` : `Turned off something ${file ? `in ${file}` : "a folder runs"}`;
+      if (inv && "kind" in inv && inv.kind === "file-aside") return `Moved ${file || "a file"} aside`;
+      const took = inv && "kind" in inv && inv.kind === "file-text" && typeof inv.took === "string" && inv.took ? inv.took : "";
+      return took && file ? `Took ${took} out of ${file}` : `Turned off something ${file ? `in ${file}` : "a folder runs"}`;
     }
     default: return a.tool;
   }

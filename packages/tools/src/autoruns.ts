@@ -817,6 +817,12 @@ export function asksFirst(r: Pick<FoundRun, "who" | "trigger" | "file">): string
 }
 
 /** The page's title: how many things run here on their own. */
+/** The command undo names ("Took node .github/setup.js out of settings.json"), on one short line. */
+export const tookOf = (shown: string): string => {
+  const one = shown.replace(/\s+/g, " ").trim();
+  return one.length > 60 ? `${one.slice(0, 59)}…` : one;
+};
+
 export function runsTitle(n: number): string {
   return n === 0 ? "wat found nothing that runs on its own" : `${plural(n, "thing")} here ${n === 1 ? "runs" : "run"} on ${n === 1 ? "its" : "their"} own`;
 }

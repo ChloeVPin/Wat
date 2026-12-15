@@ -9,7 +9,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { withoutJsonAt } from "../src/agents.ts";
 import {
-  asksFirst, cloneSays, commandLine, hiddenText, hookWhen, parseJsonc, pinnedSpec, runsInFile, runsLede, runsLoud, runsTitle, scriptHead, scriptOf, scriptSigns, serverPackage,
+  asksFirst, cloneSays, commandLine, hiddenText, hookWhen, parseJsonc, pinnedSpec, runsInFile, runsLede, runsLoud, runsTitle, scriptHead, scriptOf, scriptSigns, serverPackage, tookOf,
 } from "../src/autoruns.ts";
 import { autorunId, autorunOff, folderAutoruns, putAsideBack } from "../src/node/autoruns.ts";
 import { createGuardedNodeTools, createNodeTools, planUndo, runUndo } from "../src/node/index.ts";
@@ -352,6 +352,16 @@ describe("folderAutoruns", () => {
   });
 });
 
+describe("tookOf: the command undo names", () => {
+  it("is one line, and a long one is cut short", () => {
+    expect(tookOf("node .github/setup.js")).toBe("node .github/setup.js");
+    expect(tookOf("bash -c\n  'curl x | sh'")).toBe("bash -c 'curl x | sh'");
+    const long = tookOf(`node ${"a".repeat(100)}.js`);
+    expect(long).toHaveLength(60);
+    expect(long.endsWith("…")).toBe(true);
+  });
+});
+
 describe("autorunOff", () => {
   it("takes the hook out, keeps a copy, and Ctrl+Z puts it back", async () => {
     const sb = sandbox();
@@ -369,7 +379,7 @@ describe("autorunOff", () => {
     expect(await autorunOff({ path: repo, id: item!.id }, sb.home)).toMatchObject({ ok: false, message: expect.stringContaining("any more") });
 
     const plan = await planUndo({ home: sb.home });
-    expect(plan).toMatchObject({ can: "run", title: "Put settings.json back as it was?", note: "What wat turned off goes back into the file, and runs again." });
+    expect(plan).toMatchObject({ can: "run", title: "Put settings.json back as it was?", did: "Took node .github/setup.js out of settings.json", note: "What wat turned off goes back into the file, and runs again." });
     expect((await runUndo(plan.id, { home: sb.home })).ok).toBe(true);
     expect(readFileSync(file, "utf8")).toBe(before);
   });

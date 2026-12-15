@@ -6,7 +6,7 @@
  * so the demo can't say what the app wouldn't. Nothing here runs anything.
  */
 import { withoutJsonAt } from "@wat/tools/agents";
-import { asksFirst, envrc, gitHook, RUN_FILES, runsInFile, scriptHead, scriptOf, scriptSigns, claudeStartsAllMcp, type FoundRun } from "@wat/tools/autoruns";
+import { asksFirst, envrc, gitHook, RUN_FILES, runsInFile, scriptHead, scriptOf, scriptSigns, claudeStartsAllMcp, tookOf, type FoundRun } from "@wat/tools/autoruns";
 import type { ToolOutput } from "@wat/tools/specs";
 
 type Out = ToolOutput<"folder_autoruns">;
@@ -83,7 +83,7 @@ function idOf(s: string): string {
 export function demoRuns(o: { world: RunsWorld; home: string; now: () => number }) {
   const world = o.world;
   /** What each turn-off changed, for undo's words: by folder and id. */
-  const did = new Map<string, { top: string; file: string; kind: "entry" | "file" }>();
+  const did = new Map<string, { top: string; file: string; kind: "entry" | "file"; took?: string }>();
   const tilde = (p: string) => (p === o.home || p.startsWith(`${o.home}/`) ? `~${p.slice(o.home.length)}` : p);
   const folderOf = (path: string) => world.folders.filter((f) => path === f.top || path.startsWith(`${f.top}/`)).sort((a, b) => b.top.length - a.top.length)[0] ?? null;
 
@@ -159,7 +159,7 @@ export function demoRuns(o: { world: RunsWorld; home: string; now: () => number 
         const next = r.path ? withoutJsonAt(file.text, r.path) : null;
         if (next === null) return { ok: false, message: `wat couldn't take it out of ${tilde(`${f.top}/${r.file}`)} without changing anything else.` };
         f.files[r.file] = { ...file, text: next };
-        did.set(`${path}\0${id}`, { top: f.top, file: r.file, kind: "entry" });
+        did.set(`${path}\0${id}`, { top: f.top, file: r.file, kind: "entry", took: tookOf(r.shown) });
         return { ok: true, message: `Took it out of ${r.file}. ${r.who} won't run it${r.also ? ", and neither will the others that read the file" : ""}. Ctrl+Z puts it back.` };
       }
       world.aside.push({ top: f.top, rel: r.file, file });

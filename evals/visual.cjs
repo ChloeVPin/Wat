@@ -126,6 +126,19 @@ const ACTS = {
   "knows-list": (page) => knowsOn(page),
   "knows-read": (page) => knowsPin(page, panel(page).getByText("old-landing", { exact: true }).first()),
   "knows-written": (page) => knowsPin(page, panel(page).locator("h1").first()),
+  // what runs here: the first card's script shown, its Turn this off asking, and the undo after it
+  "runs-shown": async (page) => {
+    await panel(page).getByRole("button", { name: "Show the script" }).first().click();
+    await panel(page).locator("[data-run-seen]").first().waitFor({ timeout: 5000 });
+  },
+  "runs-confirm": async (page) => {
+    await panel(page).getByRole("button", { name: "Turn this off" }).first().click();
+    await page.waitForTimeout(450);
+  },
+  "runs-undo": async (page) => {
+    await pressRun(page, "Turn this off", true);
+    await ctrlZ(page, "plan");
+  },
   // a plan, one step at a time (light, dark): copy, ask, how, result, failed, skipped, done, keys, undo
   "plan-copied": (page) => planRun(page),
   "plan-confirm": async (page) => {
@@ -273,6 +286,9 @@ const ACTED = [
   ["guide.keys", "guide-cover"],
   ["guide.afterfix", "push-rejected"],
   ...["offer", "pledged", "card", "shown", "missed", "wrong", "failed", "typed", "again", "long", "keys"].map((t) => [`turn.${t}`, `turn-${t}`]),
+  ["runs.shown", "runs"],
+  ["runs.confirm", "runs"],
+  ["runs.undo", "runs"],
   ["plan.copied", "plan"],
   ["plan.confirm", "plan"],
   ["plan.how", "plan"],

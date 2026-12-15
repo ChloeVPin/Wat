@@ -37,9 +37,10 @@ export type Inverse =
   | { kind: "package-remove"; dir: string; manager: string; names: string[]; dev?: boolean }
   /**
    * a settings file wat rewrote (agent_key_remove, autorun_off), put back from the copy wat kept (`backup`),
-   * only while the file is still exactly what wat wrote (`after`, sha256)
+   * only while the file is still exactly what wat wrote (`after`, sha256). `took`: the command
+   * autorun_off took out, so undo can name it
    */
-  | { kind: "file-text"; path: string; backup: string; after: string }
+  | { kind: "file-text"; path: string; backup: string; after: string; took?: string }
   /**
    * a file autorun_off moved into wat's backups (`backup`, whose sha256 is `sum`), put back where it
    * was with its mode, only while nothing is at `path` again

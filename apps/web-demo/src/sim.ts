@@ -969,7 +969,8 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
       case "agent_key_remove": return `Took a saved key out of ${base(String(a.file))}`;
       case "autorun_off": {
         const w = runs.what(String(a.path), String(a.id));
-        return w?.kind === "file" ? `Moved ${base(w.file)} aside` : `Turned off something ${w ? `in ${base(w.file)}` : "a folder runs"}`;
+        if (w?.kind === "file") return `Moved ${base(w.file)} aside`;
+        return w?.took ? `Took ${w.took} out of ${base(w.file)}` : `Turned off something ${w ? `in ${base(w.file)}` : "a folder runs"}`;
       }
       case "docker_remove": return "Removed Docker images or volumes";
       case "media_convert": return "Converted a clip";
