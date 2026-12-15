@@ -10,22 +10,23 @@ import { Standup } from "./components/Standup";
 import { BranchCleaner } from "./components/BranchCleaner";
 import { GitGraph } from "./components/GitGraph";
 import { WhatIf } from "./components/WhatIf";
+import { AgentsMap } from "./components/AgentsMap";
 import { PortMap } from "./components/PortMap";
 import { MediaPanel } from "./components/MediaPanel";
 import { makeScreen } from "./components/Screen";
 import { FieldGuide } from "./components/FieldGuide";
 import { Plan, PlanStep } from "./components/Plan";
 
-export const SCREENS = ["FixCard", "Plan", "CommitUndo", "DiskMap", "TrashPanel", "FolderFindPanel", "FolderSizePanel", "Home", "Standup", "BranchCleaner", "GitGraph", "WhatIf", "MediaPanel", "PortMap", "FieldGuide", "Chooser"] as const;
+export const SCREENS = ["FixCard", "Plan", "CommitUndo", "DiskMap", "TrashPanel", "FolderFindPanel", "FolderSizePanel", "Home", "Standup", "BranchCleaner", "GitGraph", "WhatIf", "AgentsMap", "MediaPanel", "PortMap", "FieldGuide", "Chooser"] as const;
 export type ScreenName = (typeof SCREENS)[number];
 
 const Screen = makeScreen(
-  z.union([FixCard.ref, Plan.ref, CommitUndo.ref, DiskMap.ref, TrashPanel.ref, FolderFindPanel.ref, FolderSizePanel.ref, Home.ref, Standup.ref, BranchCleaner.ref, GitGraph.ref, WhatIf.ref, MediaPanel.ref, PortMap.ref, FieldGuide.ref, Chooser.ref]),
+  z.union([FixCard.ref, Plan.ref, CommitUndo.ref, DiskMap.ref, TrashPanel.ref, FolderFindPanel.ref, FolderSizePanel.ref, Home.ref, Standup.ref, BranchCleaner.ref, GitGraph.ref, WhatIf.ref, AgentsMap.ref, MediaPanel.ref, PortMap.ref, FieldGuide.ref, Chooser.ref]),
 );
 
 export const watLibrary = createLibrary({
   root: "Screen",
-  components: [Screen, FixCard, PortOwner, Fact, Notice, ActionButton, Plan, PlanStep, CommitUndo, UndoOption, DiskMap, TrashPanel, FolderFindPanel, FolderSizePanel, Home, Standup, BranchCleaner, GitGraph, WhatIf, MediaPanel, PortMap, FieldGuide, Chooser, Choice],
+  components: [Screen, FixCard, PortOwner, Fact, Notice, ActionButton, Plan, PlanStep, CommitUndo, UndoOption, DiskMap, TrashPanel, FolderFindPanel, FolderSizePanel, Home, Standup, BranchCleaner, GitGraph, WhatIf, AgentsMap, MediaPanel, PortMap, FieldGuide, Chooser, Choice],
   componentGroups: [
     { name: "Root", components: ["Screen"], notes: ["- root = Screen([x]) where x is exactly ONE of the screens below. Write this line first."] },
     {
@@ -73,6 +74,15 @@ export const watLibrary = createLibrary({
       notes: [
         '- Asked what a command would do before running it ("what would git push --force do", "is rm -rf dist safe", "if git reset --hard HEAD~2", "wat if docker system prune"): WhatIf("X", facts, graph, [copy]) with X exactly as they wrote it, facts = Query("what_if", {command: "X", cwd: last.cwd}, {items: []}), and graph = Query("git_graph", {repo: git.repo, n: 14}, {commits: []}) only when X is a git command and git is set (null otherwise).',
         '- copy = Mutation("clipboard_copy", {text: facts.safe.run}); the one button: ActionButton("Copy the safe version", facts.safe.command, Action([@Run(copy)]), "primary", copy, null, "Copied"). WhatIf shows it only when there is a safer version. Never a button that runs X: the person runs it themselves.',
+      ],
+    },
+    {
+      name: "Coding agents",
+      components: ["AgentsMap"],
+      notes: [
+        '- "show me my agents", "what are my agents doing", "which agents are running", "did my agents save any keys": AgentsMap with agents = Query("agents_list", {}, {agents: [], overlaps: []}, 5) and keys = Query("agent_keys", {}, {keys: [], elsewhere: 0}). The screen draws every agent and says what overlaps: never restate it.',
+        "- Its $variables, declared before use: $pid = 0, $folder = \"\", $who = \"\", $keyFile = \"\", $keyId = \"\", $keyRepo = \"\", $keyRel = \"\", $site = \"\". Its mutations take only those: kill = process_kill {pid: $pid}; save = work_save {path: $folder, agent: $who}; keyOut = agent_key_remove {file: $keyFile, id: $keyId}; untrack = git_untrack {repo: $keyRepo, path: $keyRel} and ignore = gitignore_add {repo: $keyRepo, pattern: $keyRel}; ignoreOnly = gitignore_add {repo: $keyRepo, pattern: $keyRel}; page = key_page_open {site: $site}.",
+        "- AgentsMap(agents, keys, $pid, $folder, $who, $keyFile, $keyId, $keyRepo, $keyRel, $site, Action([@Run(kill), @Run(agents)]), kill, Action([@Run(save), @Run(agents)]), save, Action([@Run(keyOut), @Run(keys)]), keyOut, Action([@Run(untrack), @Run(ignore), @Run(keys)]), ignore, Action([@Run(ignoreOnly), @Run(keys)]), ignoreOnly, Action([@Run(page)]), page). Nothing else on the screen.",
       ],
     },
     {

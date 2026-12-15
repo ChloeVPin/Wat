@@ -1,4 +1,5 @@
 import type { WatContext } from "./context";
+import { agentsProgram } from "./host/local";
 
 export type Example = { id: string; label: string; screen: string; context: WatContext; lang: string };
 
@@ -231,6 +232,19 @@ graph = Query("git_graph", {repo: "/Users/sam/code/api", n: 14}, {commits: []})
 pull = Mutation("git_pull_rebase", {repo: "/Users/sam/code/api"})
 g = GitGraph(graph, [fix])
 fix = ActionButton("Pull, then put your 2 on top", "git pull --rebase", Action([@Run(pull), @Run(graph)]), "primary", pull, "Pull the 3 new commits from origin/main and put your 2 on top? wat keeps a backup first.", "Caught up with origin")`,
+  },
+  {
+    id: "agents",
+    label: "wat show me my agents",
+    screen: "AgentsMap",
+    context: {
+      ...base,
+      question: "show me my agents",
+      last: { historyId: null, cmd: null, exit: null, cwd: "/Users/sam/code/api", output: null, outputSource: "none", secondsAgo: null },
+      project: null, git: { ...apiGit, ahead: 0, lastCommit: { subject: "Add webhook retries", pushed: true, secretFiles: [] } },
+    },
+    // the same program wat draws by itself for the question, with no model
+    lang: agentsProgram(),
   },
   {
     id: "whatif-force",

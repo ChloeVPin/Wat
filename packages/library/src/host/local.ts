@@ -8,6 +8,9 @@
  * `wat if <command>` is the third: what a command would do here, read before it runs. The command
  * goes into the program only as a quoted string (JSON's quoting, which Lang reads the same way),
  * and the only button copies the safer version wat worked out. Nothing in it runs the command.
+ *
+ * "show me my agents" is the fourth: the coding agents running here and the keys their settings
+ * hold. A fixed program with no value from the question in it; every button asks first.
  */
 import { gitOpOf } from "@wat/tools/gitgraph";
 import { classify } from "@wat/tools/risk";
@@ -82,5 +85,36 @@ export function whatIfProgram(command: string, at: { cwd: string; repo: string |
     'copy = Mutation("clipboard_copy", {text: facts.safe.run})',
     `w = WhatIf(${q(command)}, facts, ${drawn ? "graph" : "null"}, [c])`,
     'c = ActionButton("Copy the safe version", facts.safe.command, Action([@Run(copy)]), "primary", copy, null, "Copied")',
+  ].join("\n");
+}
+
+/** "show me my agents", "wat agents", "what are my agents doing": the agents screen, drawn with no model. */
+const AGENTS = /^(?:wat\s+)?(?:(?:my\s+)?(?:coding\s+)?agents(?:\s+running)?|(?:show|draw|list)(?:\s+me)?(?:\s+all)?(?:\s+(?:my|the))?\s+(?:coding\s+)?agents(?:\s+(?:running|at\s+work))?|what(?:['’]s|\s+is|\s+are)\s+my\s+(?:coding\s+)?agents\s+(?:doing|up\s+to)|(?:which|what)\s+(?:coding\s+)?agents\s+are\s+running)\s*[?.!]*$/i;
+export function asksAgents(question: string | null | undefined): boolean {
+  return typeof question === "string" && AGENTS.test(question.trim());
+}
+
+/** The agents screen: who runs where (read again every 5 s), and the keys in their settings. */
+export function agentsProgram(): string {
+  return [
+    "root = Screen([m])",
+    '$pid = 0',
+    '$folder = ""',
+    '$who = ""',
+    '$keyFile = ""',
+    '$keyId = ""',
+    '$keyRepo = ""',
+    '$keyRel = ""',
+    '$site = ""',
+    'agents = Query("agents_list", {}, {agents: [], overlaps: []}, 5)',
+    'keys = Query("agent_keys", {}, {keys: [], elsewhere: 0})',
+    'kill = Mutation("process_kill", {pid: $pid})',
+    'save = Mutation("work_save", {path: $folder, agent: $who})',
+    'keyOut = Mutation("agent_key_remove", {file: $keyFile, id: $keyId})',
+    'untrack = Mutation("git_untrack", {repo: $keyRepo, path: $keyRel})',
+    'ignore = Mutation("gitignore_add", {repo: $keyRepo, pattern: $keyRel})',
+    'ignoreOnly = Mutation("gitignore_add", {repo: $keyRepo, pattern: $keyRel})',
+    'page = Mutation("key_page_open", {site: $site})',
+    "m = AgentsMap(agents, keys, $pid, $folder, $who, $keyFile, $keyId, $keyRepo, $keyRel, $site, Action([@Run(kill), @Run(agents)]), kill, Action([@Run(save), @Run(agents)]), save, Action([@Run(keyOut), @Run(keys)]), keyOut, Action([@Run(untrack), @Run(ignore), @Run(keys)]), ignore, Action([@Run(ignoreOnly), @Run(keys)]), ignoreOnly, Action([@Run(page)]), page)",
   ].join("\n");
 }

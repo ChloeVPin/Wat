@@ -62,6 +62,8 @@ export type PanelProps = {
   share?: ShareBridge;
   /** `wat run this` from the Ready screen's row (a host that can read the folder the panel was asked from). */
   onRunThis?: () => void;
+  /** `wat show me my agents` from the Ready screen's row (a host that reads this machine's agents). */
+  onAgents?: () => void;
   /** A screen of the host's own on top of the one showing (run this, a share card): Esc and the back arrow close it. */
   top?: TopScreen | null;
   /** What "How wat knows" calls the machine a screen read: "this machine", or "the demo machine" (the web demo's reads are made up). */
@@ -381,7 +383,7 @@ const HOTKEY = MOD === "⌘" ? "⌥Space" : "Alt+Space";
  * What the panel shows before anything has been asked: three ways in, the duck at its notebook,
  * and where the keys are. Until a model is chosen, picking one comes first.
  */
-export function Ready({ onPickModel, onRunThis }: { onPickModel?: () => void; onRunThis?: () => void } = {}) {
+export function Ready({ onPickModel, onRunThis, onAgents }: { onPickModel?: () => void; onRunThis?: () => void; onAgents?: () => void } = {}) {
   // Once the keyboard is in use the footer says where the keys are; one hint is enough.
   const keys = useKeyboardInUse();
   const rows: [string, string][] = [
@@ -421,6 +423,15 @@ export function Ready({ onPickModel, onRunThis }: { onPickModel?: () => void; on
               wat run this
             </InkBox>
             <span className="text-[15px] text-muted-foreground">in a project's folder: what it takes to start it</span>
+          </li>
+        )}
+        {onAgents && (
+          <li className="flex items-center gap-3">
+            <InkBox as="button" type="button" radius={8} weight={1.3} className="shrink-0 px-2.5 py-1 font-mono text-[13px]" seed={44} onClick={onAgents} data-wat-act="" data-wat-agents-row="">
+              <span className="text-muted-foreground select-none">$ </span>
+              wat show me my agents
+            </InkBox>
+            <span className="text-[15px] text-muted-foreground">your agents at work</span>
           </li>
         )}
       </ul>
@@ -920,6 +931,11 @@ export function PanelView(p: PanelProps) {
       keeper.restore(undoFrom.current.el);
     });
   };
+  // A new question (a wat typed in the terminal while undo is up) is drawn in front: undo gives way,
+  // as settings do. (A running undo isn't dropped: it finishes, and the footer says how it went.)
+  const putUndoAway = useRef(() => {});
+  putUndoAway.current = () => void (undo.open && undo.close());
+  useEffect(() => putUndoAway.current(), [asked]);
   useEffect(() => {
     const on = () => openSettings();
     window.addEventListener("wat:settings", on);
@@ -1526,7 +1542,7 @@ export function PanelView(p: PanelProps) {
         {/* The screen stays mounted under the settings, so it comes back exactly as it was. */}
         <div hidden={over} inert={over || undefined}>
         {!session ? (
-          <div data-current={!over || undefined} data-screen="ready">{p.idle ?? <Ready onPickModel={p.settings && ready === false ? openSettings : undefined} onRunThis={p.onRunThis} />}</div>
+          <div data-current={!over || undefined} data-screen="ready">{p.idle ?? <Ready onPickModel={p.settings && ready === false ? openSettings : undefined} onRunThis={p.onRunThis} onAgents={p.onAgents} />}</div>
         ) : (
           <div className={cn("relative", swap && "wat-swap")} data-dir={swap?.dir === -1 ? "back" : undefined} style={swap ? ({ "--vh": `${swap.height}px` } as CSSProperties) : undefined}>
             {/* One shape for every slot, so a screen keeps its state whether it is showing, being

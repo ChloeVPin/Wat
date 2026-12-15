@@ -26,7 +26,7 @@ export const GUARD_CHECKS = ["parse", "screen", "tools", "safety"] as const;
  * Everything else reads once (and again on a button's @Run): a folder size or a disk scan every
  * few seconds would cost the machine for nothing.
  */
-export const REFRESHABLE = ["port_owner", "ports_list", "process_top", "process_info", "git_status"] as const;
+export const REFRESHABLE = ["port_owner", "ports_list", "process_top", "process_info", "git_status", "agents_list"] as const;
 /** The shortest re-read interval a screen may ask for, in seconds. */
 export const MIN_REFRESH = 2;
 export type GuardCheck = (typeof GUARD_CHECKS)[number];
@@ -288,7 +288,7 @@ const HOLD = new Set(["Query", "Mutation", "OpenUrl", "Action", "Run", "Set", "R
  * `bind` argument is the screen's own $variable for it. `remote`: what git_delete_branches' remote
  * must be (the local step never deletes on origin; the origin step only does that).
  */
-type OwnAction = { tools: string[]; bind?: Record<string, string>; remote?: boolean };
+type OwnAction = { tools: string[]; bind?: Record<string, string>; remote?: boolean; /** per tool, when its tools take differently named arguments */ binds?: Record<string, Record<string, string>> };
 const OWN_ACTIONS: Record<string, Record<string, OwnAction>> = {
   PortMap: { action: { tools: ["process_kill"], bind: { pid: "pid" } } },
   DiskMap: { action: { tools: ["trash_paths"], bind: { paths: "selected" } } },
@@ -304,6 +304,14 @@ const OWN_ACTIONS: Record<string, Record<string, OwnAction>> = {
   },
   MediaPanel: { action: { tools: ["media_convert"] } },
   Standup: { action: { tools: ["clipboard_copy"] } },
+  AgentsMap: {
+    stopAction: { tools: ["process_kill"], bind: { pid: "pid" } },
+    saveAction: { tools: ["work_save"], bind: { path: "folder", agent: "who" } },
+    keyOutAction: { tools: ["agent_key_remove"], bind: { file: "keyFile", id: "keyId" } },
+    untrackAction: { tools: ["git_untrack", "gitignore_add"], binds: { git_untrack: { repo: "keyRepo", path: "keyRel" }, gitignore_add: { repo: "keyRepo", pattern: "keyRel" } } },
+    ignoreAction: { tools: ["gitignore_add"], bind: { repo: "keyRepo", pattern: "keyRel" } },
+    pageAction: { tools: ["key_page_open"], bind: { site: "site" } },
+  },
 };
 
 /** A value as a short key: 4127, owner.pid, $pid. Null for anything else. */
@@ -722,7 +730,7 @@ export function createGuard(schema: LibraryJSONSchema, rootName = "Screen"): Gua
       const tool = toolOf.get(mutation) ?? "?";
       if (!own.tools.includes(tool)) return `${name}.${prop} runs ${tool} (${mutation}), but ${name}'s own button asks before ${own.tools.join(" or ")} only; that is all its action may run`;
       const args = argsOf.get(mutation);
-      for (const [arg, propName] of Object.entries(own.bind ?? {})) {
+      for (const [arg, propName] of Object.entries(own.binds?.[tool] ?? own.bind ?? {})) {
         const a = argOf(args, arg);
         const p = props.find(([k]) => k === propName)?.[1];
         if (a?.k !== "StateRef" || p?.k !== "StateRef" || a.n !== p.n)
