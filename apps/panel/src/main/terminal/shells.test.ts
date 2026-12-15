@@ -161,9 +161,14 @@ async function session(sh: Shell, o: { and?: string; fromRc: string; spaced?: bo
 
   // an empty Enter, and a line abandoned with Ctrl+C: neither is a command
   sh.key("\r");
-  await sleep(150);
+  await sh.idle();
+  const from = sh.raw().length;
   sh.key("echo never");
-  await sleep(150);
+  // (Ctrl+C waits until the line is drawn: sent 150 ms after the text on a slow macOS runner, fish
+  // kept the text, and the next command ran as "echo neverwat why did this fail".)
+  const plain = () => sh.raw().slice(from).replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "");
+  for (let i = 0; i < 100 && !plain().includes("never"); i++) await sleep(30);
+  await sleep(100);
   sh.key("\x03");
   await sleep(300);
   await sh.idle();
