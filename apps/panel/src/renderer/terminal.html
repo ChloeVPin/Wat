@@ -4,10 +4,12 @@
     <meta charset="UTF-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'none'" />
     <title>wat</title>
-    <style>html, body { height: 100%; margin: 0; background: #141413; overflow: hidden; }</style>
+    <!-- (no colour of its own until the page knows the terminal's: the window's shows meanwhile) -->
+    <style>html, body { height: 100%; margin: 0; background: transparent; overflow: hidden; }</style>
   </head>
   <body>
     <div id="stage">
+      <div id="bar" aria-hidden="true"></div>
       <div id="tabs" role="tablist" aria-label="Terminals" hidden><button id="new-tab" type="button" aria-label="New tab">+</button></div>
       <div id="ask" role="alertdialog" aria-label="Close this tab?" hidden></div>
       <div id="terminal"></div>

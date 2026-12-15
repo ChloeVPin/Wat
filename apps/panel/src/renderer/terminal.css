@@ -1,15 +1,34 @@
-/* wat's terminal: ink for the page, chalk for the text, the duck's yellow for the cursor only. */
+/* wat's terminal: ink for the page, chalk for the text, the duck's yellow for the cursor only.
+   Those are wat's own colours; the person's theme replaces the page's three (terminal.ts sets
+   them from themes.ts), and the duck keeps its yellow and its red pen. */
 :root {
   --term-bg: #141413;
   --term-pen: #ff7a66;
   --term-chalk: #e9e7dd;
   --term-dim: #8f8d85;
   --term-hl: #ffc928;
+  /* a line raised over the terminal (the question before a tab closes), a link's tip */
+  --term-raise: #1d1c1a;
+  --term-tip: #232220;
+  /* the page's background: the terminal's colour, as see-through as the settings say (once, on
+     #stage), and what covers it where something must hide what is under it (solid, or nothing) */
+  --term-fill: transparent;
+  --term-cover: var(--term-bg);
   --panel: 0px;
   --strip: 0px;
+  /* the window's own buttons: the traffic lights on the left (macOS), Electron's on the right (Linux, Windows) */
+  --lights: 0px;
+  --controls: 0px;
+  --bar-end: 0px;
 }
-html, body { height: 100%; margin: 0; background: var(--term-bg); overflow: hidden; }
-#stage { position: fixed; inset: 0; background: var(--term-bg); }
+html, body { height: 100%; margin: 0; background: transparent; overflow: hidden; }
+#stage { position: fixed; inset: 0; background: var(--term-fill); }
+/* No title bar: the band along the top moves the window (the tab strip with tabs, a slim band of
+   the terminal's own colour with one), and a double-click there zooms it as a title bar would. */
+#bar { position: absolute; inset: 0 var(--bar-end) auto 0; height: var(--strip); -webkit-app-region: drag; }
+/* Linux and Windows draw the window's buttons solid: on a see-through background the band they
+   sit on is solid too, so they don't show as a patch of their own. */
+:root[data-wat-band="solid"] #bar { background: var(--term-bg); }
 /* The panel's view covers the right-hand side when it is open (--panel, set by the main process):
    the terminal ends where the panel begins. The left padding is the gutter a failed command is
    marked in: a stroke of red pen, and wat's duck when wat caught it. */
@@ -21,8 +40,9 @@ html, body { height: 100%; margin: 0; background: var(--term-bg); overflow: hidd
    stroke of the duck's yellow under it. A dot says a command is running there, or that the last
    one failed. */
 #tabs {
-  position: absolute; inset: 0 var(--panel) auto 0; height: 34px; box-sizing: border-box;
-  display: flex; align-items: flex-end; gap: 2px; padding: 0 8px 0 10px;
+  position: absolute; inset: 0 max(var(--panel), var(--controls)) auto 0; height: 34px; box-sizing: border-box;
+  display: flex; align-items: flex-end; gap: 2px; padding: 0 8px 0 calc(10px + var(--lights));
+  -webkit-app-region: drag;
   font: 500 12px/1 "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
   color: var(--term-dim); user-select: none; -webkit-user-select: none; overflow: hidden;
 }
@@ -32,6 +52,7 @@ html, body { height: 100%; margin: 0; background: var(--term-bg); overflow: hidd
 .tab {
   position: relative; display: flex; align-items: center; gap: 7px; height: 28px; box-sizing: border-box;
   min-width: 64px; max-width: 200px; padding: 2px 8px 0 13px; cursor: default; outline: none; flex: 0 1 auto;
+  -webkit-app-region: no-drag;
 }
 .tab .tab-ink { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .tab .tab-ink path { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
@@ -39,7 +60,7 @@ html, body { height: 100%; margin: 0; background: var(--term-bg); overflow: hidd
 .tab .tab-ink .under { stroke: var(--term-hl); stroke-width: 2; stroke-opacity: 0; }
 .tab:hover { color: var(--term-chalk); }
 .tab:hover .tab-ink .outline { stroke-opacity: 0.22; }
-.tab[aria-selected="true"] { color: var(--term-chalk); background: var(--term-bg); }
+.tab[aria-selected="true"] { color: var(--term-chalk); background: var(--term-cover); }
 .tab[aria-selected="true"] .tab-ink .outline { stroke-opacity: 0.62; }
 .tab[aria-selected="true"] .tab-ink .under { stroke-opacity: 1; }
 .tab:focus-visible .tab-ink .outline { stroke: var(--term-hl); stroke-opacity: 0.9; }
@@ -50,6 +71,7 @@ html, body { height: 100%; margin: 0; background: var(--term-bg); overflow: hidd
 .tab[data-state="failed"] .dot { display: block; background: var(--term-pen); }
 @keyframes wat-tab-running { 50% { opacity: 0.35; } }
 .tab .x, #new-tab {
+  -webkit-app-region: no-drag;
   position: relative; flex: none; appearance: none; border: 0; background: none; color: inherit; cursor: default;
   font: inherit; font-size: 14px; line-height: 1; width: 16px; height: 16px; padding: 0; border-radius: 4px; opacity: 0;
 }
@@ -62,13 +84,13 @@ html, body { height: 100%; margin: 0; background: var(--term-bg); overflow: hidd
 #ask {
   position: absolute; inset: var(--strip) var(--panel) auto 0; z-index: 20; box-sizing: border-box;
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 8px 14px 9px 16px;
-  background: #1d1c1a; border-bottom: 1.5px dashed #e9e7dd40;
+  background: var(--term-raise); border-bottom: 1.5px dashed color-mix(in srgb, var(--term-chalk) 25%, transparent);
   font: 12px/1.5 "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace; color: var(--term-chalk);
 }
 #ask[hidden] { display: none; }
 #ask .said { flex: 1 1 240px; min-width: 0; }
 #ask code { font: inherit; color: var(--term-hl); }
-#ask button { appearance: none; font: inherit; font-weight: 600; cursor: default; padding: 3px 10px; border-radius: 7px 8px 6px 9px; border: 1.4px solid #e9e7dd66; background: none; color: var(--term-chalk); }
+#ask button { appearance: none; font: inherit; font-weight: 600; cursor: default; padding: 3px 10px; border-radius: 7px 8px 6px 9px; border: 1.4px solid color-mix(in srgb, var(--term-chalk) 40%, transparent); background: none; color: var(--term-chalk); }
 #ask button.yes { background: var(--term-hl); border-color: var(--term-hl); color: #141413; }
 #ask button:focus-visible { outline: 2px solid var(--term-chalk); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .tab[data-state="running"] .dot { animation: none; } }
@@ -99,7 +121,7 @@ html, body { height: 100%; margin: 0; background: var(--term-bg); overflow: hidd
 .wat-link .tip {
   position: absolute; max-width: 280px; padding: 3px 9px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   font: 500 11px/1.5 "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace; color: var(--term-chalk);
-  background: #232220; border: 1.2px solid #e9e7dd70; border-radius: 7px 9px 6px 10px / 9px 6px 10px 7px;
+  background: var(--term-tip); border: 1.2px solid color-mix(in srgb, var(--term-chalk) 44%, transparent); border-radius: 7px 9px 6px 10px / 9px 6px 10px 7px;
   box-shadow: 1.5px 2px 0 #00000055;
 }
 /* A failure wat caught: the duck stands in the gutter, left of the stroke. Faint until its screen
@@ -128,13 +150,13 @@ html, body { height: 100%; margin: 0; background: var(--term-bg); overflow: hidd
 .wat-cloned .wat-duck[data-state="alert"]:hover { transform: scale(1.25); }
 @keyframes wat-duck-hop { 0% { transform: translateY(0); } 35% { transform: translateY(-4px) rotate(-8deg); } 70% { transform: translateY(0) rotate(3deg); } 100% { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .wat-cloned .wat-duck[data-state="alert"] { animation: none; } }
-#gone { position: absolute; left: 16px; bottom: calc(12px + var(--services, 0px)); margin: 0; font: 13px/1.4 "JetBrains Mono Variable", ui-monospace, monospace; color: #8f8d85; }
+#gone { position: absolute; left: 16px; bottom: calc(12px + var(--services, 0px)); margin: 0; font: 13px/1.4 "JetBrains Mono Variable", ui-monospace, monospace; color: var(--term-dim); }
 /* The services strip: what the tabs have running (dev servers, watchers, containers), one chip
    each, along the bottom. The terminal ends above it while it is there (--services). */
 #services {
   position: absolute; inset: auto var(--panel) 0 0; height: 38px; box-sizing: border-box; z-index: 9;
   display: flex; align-items: center; gap: 8px; padding: 0 10px 2px 12px; overflow: hidden;
-  border-top: 1.5px dashed #e9e7dd2e; background: var(--term-bg);
+  border-top: 1.5px dashed color-mix(in srgb, var(--term-chalk) 18%, transparent); background: var(--term-cover);
   font: 500 11.5px/1 "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace; color: var(--term-dim);
   user-select: none; -webkit-user-select: none;
 }
@@ -156,7 +178,7 @@ html, body { height: 100%; margin: 0; background: var(--term-bg); overflow: hidd
 .chip[data-status="crashed"] .state { color: var(--term-pen); }
 .chip .acts { position: relative; display: flex; align-items: center; gap: 2px; margin-left: 3px; }
 .chip .act { appearance: none; border: 0; background: none; font: inherit; font-weight: 600; color: var(--term-chalk); opacity: 0.72; cursor: pointer; padding: 3px 5px; border-radius: 5px 6px 5px 7px; }
-.chip .act:hover { opacity: 1; background: #e9e7dd1c; }
+.chip .act:hover { opacity: 1; background: color-mix(in srgb, var(--term-chalk) 11%, transparent); }
 .chip .act.open:hover, .chip .act.restart:hover { color: var(--term-hl); }
 .chip .act.stop:hover { color: var(--term-pen); }
 .chip .act.sure { opacity: 1; color: #141413; background: var(--term-hl); }

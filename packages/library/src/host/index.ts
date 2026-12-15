@@ -12,6 +12,7 @@ export { useSessions, type AskFn, type AskEvent, type Session } from "./sessions
 export {
   Settings, type SettingsBridge, type SettingsProps, type ProviderConfig, type ProviderState, type PresetInfo, type DetectedAgent, type ModelsResult, type ModelTarget, type TerminalPrefs, type GuardScope, type GuardAgent, type GuardSetupPlan, type GuardSetupResult,
 } from "./Settings";
+export type { TerminalLookBridge, TerminalLookInfo, LookPrefs, LookPreset, GhosttyFound, GhosttyResult } from "./TerminalLook";
 export { UndoScreen, useUndo, type UndoBridge, type UndoDone, type UndoPlan, type UndoStep, type UndoView } from "./UndoScreen";
 export { currentChain } from "../components/shared";
 // a window key listener that stays put across renders (a key that re-renders the page is not lost)

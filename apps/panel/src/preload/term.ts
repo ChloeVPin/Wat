@@ -3,7 +3,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string; cwd: string };
-type Init = { platform: string; home: string; restore: { titles: string[]; active: number } | null; maxTabs: number };
+type Init = { platform: string; home: string; restore: { titles: string[]; active: number } | null; maxTabs: number; chrome: unknown; look: unknown };
 const on = <T extends unknown[]>(channel: string, cb: (...args: T) => void) => {
   const f = (_e: unknown, ...args: unknown[]) => cb(...(args as T));
   ipcRenderer.on(channel, f);
@@ -55,6 +55,12 @@ contextBridge.exposeInMainWorld("watTerm", {
   onCommand: (cb: (id: string, ev: { type: "start" | "end"; id: string; exit: number | null; command: string; caught?: boolean; errorLine?: string }) => void) => on("term:command", cb),
   /** how much of the window's right side wat's panel takes */
   onLayout: (cb: (layout: { panel: number }) => void) => on("term:layout", cb),
+  /** the window's frame: whose buttons sit where, and whether it is full screen */
+  onChrome: (cb: (chrome: unknown) => void) => on("term:chrome", cb),
+  /** how the terminal looks (Settings): colours, font, cursor, how see-through */
+  onLook: (cb: (look: unknown) => void) => on("term:look", cb),
+  /** how high the bar along the top is now (macOS keeps its traffic lights centred on it) */
+  bar: (height: number) => ipcRenderer.send("term:bar", height),
   readClipboard: (): Promise<string> => ipcRenderer.invoke("term:clipboard:read"),
   writeClipboard: (text: string) => ipcRenderer.send("term:clipboard:write", text),
   /** X11's selection (middle-click paste); nothing elsewhere */

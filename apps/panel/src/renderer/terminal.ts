@@ -10,15 +10,20 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
+import { barHeight, dockTop, type ChromeKind } from "../main/terminal/chrome";
 import { keyNames, terminalKey } from "../main/terminal/keys";
 import { errorSpan, findLinks, pathCandidates, type TermLink } from "../main/terminal/links";
 import { cwdFromOsc7 } from "../main/terminal/marks";
 import { cycleTab, moveTab, tabForKey, tabTitle } from "../main/terminal/tabs";
+import { lookOf, mix, WAT_THEME, type TermLook } from "../main/terminal/themes";
+import { DEFAULT_PREFS } from "../main/terminal/prefs";
 import { ruleInk, stroke, svg, tabInk } from "./term-ink";
 import { mountServices, type Chip, type ChipAction } from "./term-services";
 
 type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string; cwd: string };
-type Init = { platform: string; home: string; restore: { titles: string[]; active: number } | null; maxTabs: number };
+/** The window's frame (chrome.ts): whose buttons are where, full screen or not, how far the traffic lights reach. */
+type Chrome = { kind: ChromeKind; fullscreen: boolean; lights: number };
+type Init = { platform: string; home: string; restore: { titles: string[]; active: number } | null; maxTabs: number; chrome: Chrome; look: TermLook };
 type CommandEvent = { type: "start" | "end"; id: string; exit: number | null; command: string; caught?: boolean; errorLine?: string };
 type DuckState = "drawing" | "ready" | "idle";
 /** A clone that ended well, read: what the duck beside it says, and whether it squeaked. */
@@ -38,6 +43,9 @@ type Bridge = {
   onCwd: (cb: (id: string, cwd: string) => void) => () => void;
   onCommand: (cb: (id: string, ev: CommandEvent) => void) => () => void;
   onLayout: (cb: (layout: { panel: number }) => void) => () => void;
+  onChrome: (cb: (chrome: Chrome) => void) => () => void;
+  onLook: (cb: (look: TermLook) => void) => () => void;
+  bar: (height: number) => void;
   linksExist: (cwd: string, paths: string[]) => Promise<boolean[]>;
   link: (id: string, link: { kind: "port"; port: number } | { kind: "pid"; pid: number } | { kind: "path"; cwd: string; path: string; line: number; col: number | null }) => void;
   openCaught: (commandId: string) => void;
@@ -58,36 +66,31 @@ const api = (window as unknown as { watTerm: Bridge }).watTerm;
 const mac = api.platform === "darwin";
 const keys = keyNames(mac);
 
-/** wat's ink and paper, at night: the page is ink, the text chalk, the cursor the duck's yellow. */
-const theme: ITheme = {
-  background: "#141413",
-  foreground: "#e9e7dd",
-  cursor: "#ffc928",
-  cursorAccent: "#141413",
-  selectionBackground: "#ffc92847",
-  selectionInactiveBackground: "#ffc92826",
-  scrollbarSliderBackground: "#e9e7dd22",
-  scrollbarSliderHoverBackground: "#e9e7dd3a",
-  scrollbarSliderActiveBackground: "#e9e7dd55",
-  black: "#201f1d",
-  red: "#ff7a66",
-  green: "#6fcf97",
-  yellow: "#ffc928",
-  blue: "#8aa2ff",
-  magenta: "#d9a0e6",
-  cyan: "#7fd1c7",
-  white: "#d4d2c8",
-  brightBlack: "#77756d",
-  brightRed: "#ff9d8c",
-  brightGreen: "#93e0b2",
-  brightYellow: "#ffdb6b",
-  brightBlue: "#adbdff",
-  brightMagenta: "#e8bdf1",
-  brightCyan: "#a6e3db",
-  brightWhite: "#fbfaf6",
-};
+// ── how it looks (themes.ts, prefs.ts): wat's ink by default, the person's theme, font and cursor once main says ──
+/** wat's own font, and what stands in for a font that isn't installed */
 const FONT = '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, "DejaVu Sans Mono", monospace';
-const SIZE = 13;
+let look: TermLook = lookOf(DEFAULT_PREFS, false);
+const fontOf = (l: TermLook) => (l.fontFamily ? `"${l.fontFamily}", ${FONT}` : FONT);
+const ANSI = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white", "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite"] as const;
+/** xterm's colours for a look. See-through: xterm draws no background of its own, the page's shows. */
+function themeFor(l: TermLook): ITheme {
+  const t = l.theme;
+  const sel = t.selection.length === 9 ? t.selection : t.selection + "cc";
+  return {
+    background: l.opacity < 1 ? t.background + "00" : t.background,
+    foreground: t.foreground,
+    cursor: t.cursor,
+    cursorAccent: t.cursorAccent,
+    selectionBackground: sel,
+    selectionInactiveBackground: sel.slice(0, 7) + (t.id === WAT_THEME.id ? "26" : "66"),
+    scrollbarSliderBackground: t.foreground + "22",
+    scrollbarSliderHoverBackground: t.foreground + "3a",
+    scrollbarSliderActiveBackground: t.foreground + "55",
+    ...Object.fromEntries(ANSI.map((name, i) => [name, t.palette[i]])),
+  };
+}
+/** What xterm takes from a look. */
+const termOptions = (l: TermLook) => ({ theme: themeFor(l), fontFamily: fontOf(l), lineHeight: l.lineHeight, cursorStyle: l.cursorStyle, cursorBlink: l.cursorBlink, allowTransparency: l.opacity < 1 });
 
 const root = document.documentElement;
 const stage = document.getElementById("stage")!;
@@ -114,6 +117,8 @@ type Tab = {
   pane: HTMLDivElement;
   term: Terminal;
   fit: FitAddon;
+  /** xterm's WebGL renderer, while it draws this tab (else its DOM one) */
+  gl: WebglAddon | null;
   session: Started | null;
   cwd: string;
   /** what the shell set as its title */
@@ -159,7 +164,9 @@ let home = "";
 let maxTabs = 12;
 let nextKey = 1;
 const bySession = new Map<string, Tab>();
-let fontSize = SIZE;
+/** the size the settings say, and the size now (the zoom keys change it for this window only) */
+let baseSize = look.fontSize;
+let fontSize = baseSize;
 
 const titleOf = (t: Tab) => (t.cwd ? tabTitle(t.cwd, home) : t.remembered || t.said || "shell");
 const where = (t: Tab) => (home && (t.cwd === home || t.cwd.startsWith(home + "/")) ? "~" + t.cwd.slice(home.length) : t.cwd);
@@ -185,7 +192,7 @@ function reflect() {
 function drawStrip() {
   const many = tabs.length > 1;
   strip.hidden = !many;
-  stage.style.setProperty("--strip", many ? "34px" : "0px");
+  layoutBar();
   for (const [i, t] of tabs.entries()) {
     const title = titleOf(t);
     t.label.textContent = title;
@@ -221,18 +228,14 @@ function makeTab(remembered = ""): Tab {
   host.append(pane);
   const term = new Terminal({
     allowProposedApi: true,
-    fontFamily: FONT,
     fontSize,
-    lineHeight: 1.3,
     fontWeight: "400",
     fontWeightBold: "700",
-    cursorBlink: false,
-    cursorStyle: "block",
     cursorInactiveStyle: "outline",
     scrollback: 10_000,
     macOptionClickForcesSelection: true,
     drawBoldTextInBrightColors: false,
-    theme,
+    ...termOptions(look),
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
@@ -264,7 +267,7 @@ function makeTab(remembered = ""): Tab {
   x.title = `Close tab (${keys.closeTab})`;
   button.append(tabInk(nextKey * 13), dot, label, x);
 
-  const t: Tab = { key: nextKey++, pane, term, fit, session: null, cwd: "", said: "", remembered, running: null, failed: false, commands: 0, lastCommand: "", lastExit: null, marked: [], heard: [], failures: [], regions: [], dir: "", files: new Map(), ducks: new Map(), lastCaught: null, okMarks: [], okIds: [], okSeen: 0, okHeard: 0, clones: new Map(), lastClone: null, lastDuck: null, button, label };
+  const t: Tab = { key: nextKey++, pane, term, fit, gl: null, session: null, cwd: "", said: "", remembered, running: null, failed: false, commands: 0, lastCommand: "", lastExit: null, marked: [], heard: [], failures: [], regions: [], dir: "", files: new Map(), ducks: new Map(), lastCaught: null, okMarks: [], okIds: [], okSeen: 0, okHeard: 0, clones: new Map(), lastClone: null, lastDuck: null, button, label };
   button.dataset.key = String(t.key);
   button.addEventListener("click", (e) => (e.target === x ? closeTab(t) : activate(t)));
   button.addEventListener("auxclick", (e) => e.button === 1 && closeTab(t));
@@ -617,6 +620,30 @@ function squeak() {
   }
 }
 
+/**
+ * xterm's WebGL renderer, or its DOM one. WebGL draws a solid box behind dim, italic and
+ * overlined text whatever the theme's background, so a see-through background is drawn by the DOM.
+ */
+function renderWith(t: Tab, l: TermLook) {
+  const want = l.opacity >= 1;
+  if (want && !t.gl) {
+    try {
+      const gl = new WebglAddon();
+      gl.onContextLoss(() => {
+        gl.dispose();
+        if (t.gl === gl) t.gl = null;
+      });
+      t.term.loadAddon(gl);
+      t.gl = gl;
+    } catch {
+      /* no WebGL here: xterm draws with the DOM instead */
+    }
+  } else if (!want && t.gl) {
+    t.gl.dispose();
+    t.gl = null;
+  }
+}
+
 /** Open one more tab and its shell. The pane is in front while it is measured. */
 async function addTab(opts: { restore?: number; like?: string; remembered?: string } = {}): Promise<Tab | null> {
   if (tabs.length >= maxTabs) return null;
@@ -626,13 +653,7 @@ async function addTab(opts: { restore?: number; like?: string; remembered?: stri
   for (const o of tabs) o.pane.hidden = o !== t;
   drawStrip();
   t.term.open(t.pane);
-  try {
-    const gl = new WebglAddon();
-    gl.onContextLoss(() => gl.dispose());
-    t.term.loadAddon(gl);
-  } catch {
-    /* no WebGL here: xterm draws with the DOM instead */
-  }
+  renderWith(t, look);
   refit();
   let s: Started;
   try {
@@ -780,7 +801,7 @@ function termKey(t: Tab, e: KeyboardEvent): boolean {
     if (key === "a") return term.selectAll(), swallow();
     if (key === "=" || key === "+") return zoom(fontSize + 1), swallow();
     if (key === "-") return zoom(fontSize - 1), swallow();
-    if (key === "0") return zoom(SIZE), swallow();
+    if (key === "0") return zoom(baseSize), swallow();
     return true;
   }
   // Linux: Ctrl+C is the shell's, so copy and paste take Shift, as in every terminal there.
@@ -795,7 +816,7 @@ function termKey(t: Tab, e: KeyboardEvent): boolean {
     if (e.key === "Insert") return copy(term), swallow();
     if (key === "=" || key === "+") return zoom(fontSize + 1), swallow();
     if (key === "-") return zoom(fontSize - 1), swallow();
-    if (key === "0") return zoom(SIZE), swallow();
+    if (key === "0") return zoom(baseSize), swallow();
   }
   return true;
 }
@@ -820,6 +841,74 @@ api.onLayout(({ panel }) => {
   root.dataset.watPanel = panel > 0 ? "open" : "closed";
   if (!panel && !asking) active?.term.focus();
 });
+
+// ── no title bar (chrome.ts): the bar along the top, and the window's own buttons ──
+let chrome: Chrome = { kind: mac ? "mac" : "overlay", fullscreen: false, lights: 0 };
+let barSaid = -1;
+/** Linux and Windows: how much of the top-right corner the window's buttons take (Electron draws them over the page). */
+function controlsWidth(): number {
+  const wco = (navigator as unknown as { windowControlsOverlay?: { visible: boolean; getTitlebarAreaRect: () => DOMRect } }).windowControlsOverlay;
+  if (!wco?.visible) return 0;
+  const r = wco.getTitlebarAreaRect();
+  return r.width > 0 ? Math.max(0, Math.round(window.innerWidth - r.x - r.width)) : 0;
+}
+/** The bar: its height, room for the window's buttons, and where it may move the window. Main hears its height. */
+function layoutBar() {
+  const h = barHeight(chrome.kind, tabs.length, chrome.fullscreen);
+  const s = stage.style;
+  s.setProperty("--strip", `${h}px`);
+  s.setProperty("--lights", `${chrome.lights}px`);
+  s.setProperty("--controls", `${controlsWidth()}px`);
+  // (where the panel's view starts at the top, the bar under it moves nothing)
+  s.setProperty("--bar-end", dockTop(chrome.kind, chrome.fullscreen) > 0 ? "0px" : "var(--panel)");
+  root.dataset.watBar = String(h);
+  if (h !== barSaid) api.bar((barSaid = h));
+  band();
+}
+/** The band under Linux's and Windows' window buttons: solid where they show and the background is see-through (terminal.css). */
+function band() {
+  root.dataset.watBand = chrome.kind === "overlay" && !chrome.fullscreen && look.opacity < 1 ? "solid" : "";
+}
+(navigator as unknown as { windowControlsOverlay?: EventTarget }).windowControlsOverlay?.addEventListener("geometrychange", () => layoutBar());
+api.onChrome((c) => {
+  chrome = c;
+  layoutBar();
+  refitSoon();
+});
+
+/** A look (Settings changed it, or the page just loaded): the page's colours, and every tab's. */
+function paint(l: TermLook) {
+  const t = l.theme;
+  const wat = t.id === WAT_THEME.id;
+  const s = root.style;
+  const clear = l.opacity < 1;
+  s.setProperty("--term-bg", t.background);
+  s.setProperty("--term-chalk", t.foreground);
+  s.setProperty("--term-dim", wat ? "#8f8d85" : mix(t.foreground, t.background, 0.58));
+  s.setProperty("--term-raise", wat ? "#1d1c1a" : mix(t.foreground, t.background, 0.05));
+  s.setProperty("--term-tip", wat ? "#232220" : mix(t.foreground, t.background, 0.09));
+  s.setProperty("--term-fill", clear ? t.background + Math.round(l.opacity * 255).toString(16).padStart(2, "0") : t.background);
+  s.setProperty("--term-cover", clear ? "transparent" : t.background);
+  s.colorScheme = t.light ? "light" : "dark";
+  const d = root.dataset;
+  d.watTheme = t.id;
+  d.watOpacity = String(l.opacity);
+  d.watFont = l.fontFamily;
+}
+function applyLook(l: TermLook) {
+  const sized = l.fontSize !== look.fontSize;
+  look = l;
+  paint(l);
+  band();
+  if (sized) baseSize = fontSize = l.fontSize;
+  for (const t of tabs) {
+    Object.assign(t.term.options, termOptions(l));
+    t.term.options.fontSize = fontSize;
+    renderWith(t, l);
+  }
+  refit();
+}
+api.onLook(applyLook);
 
 // ── the services strip: what the tabs have running, along the bottom ──
 const services = mountServices({
@@ -847,6 +936,10 @@ const text = (t: Tab | null = active) => {
   textOf: (i: number) => text(tabs[i] ?? null),
   tabs: () => tabs.map((t) => ({ id: t.session?.id ?? null, title: titleOf(t), cwd: t.cwd, state: t.button.dataset.state, active: t === active, caught: t.lastCaught, ducks: [...t.ducks].map(([id, f]) => ({ id, state: f.state, shown: f.spots.some((x) => !!x.duck?.isConnected) })), clones: [...t.clones].map(([id, c]) => ({ id, says: c.read.says, loud: c.read.loud, shown: !!c.duck?.isConnected })) })),
   squeaks: () => squeaks,
+  look: () => {
+    const o = active?.term.options;
+    return { theme: look.theme.id, opacity: look.opacity, font: look.fontFamily, options: o ? { theme: { ...o.theme }, fontFamily: o.fontFamily, fontSize: o.fontSize, lineHeight: o.lineHeight, cursorStyle: o.cursorStyle, cursorBlink: o.cursorBlink, allowTransparency: o.allowTransparency } : null };
+  },
   services: () => services.list(),
   get term() { return active?.term; },
   get session() { return active?.session ?? null; },
@@ -854,10 +947,17 @@ const text = (t: Tab | null = active) => {
 
 async function main() {
   // The font first: xterm measures its cells once, and must measure the real one.
+  const asked = api.init().then((init) => {
+    // (the colours at once, before the font is in)
+    chrome = init.chrome;
+    applyLook(init.look);
+    layoutBar();
+    return init;
+  });
   const [init] = await Promise.all([
-    api.init(),
+    asked,
     Promise.race([
-      Promise.all([document.fonts.load(`400 ${SIZE}px "JetBrains Mono Variable"`), document.fonts.load(`700 ${SIZE}px "JetBrains Mono Variable"`), document.fonts.load(`italic 400 ${SIZE}px "JetBrains Mono Variable"`)]),
+      Promise.all([document.fonts.load(`400 13px "JetBrains Mono Variable"`), document.fonts.load(`700 13px "JetBrains Mono Variable"`), document.fonts.load(`italic 400 13px "JetBrains Mono Variable"`)]),
       new Promise((r) => setTimeout(r, 1500)),
     ]).catch(() => {}),
   ]);
