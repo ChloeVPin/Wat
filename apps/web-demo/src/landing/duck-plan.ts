@@ -1,12 +1,14 @@
 /**
- * Where the scroll duck is, as a pure function of how far the page is scrolled.
+ * Where the scroll duck goes, as pure functions.
  *
- * The duck sits on a stop (the app icon, the top edge of the film, a button, a heading...) and
- * hops to the next one as the page scrolls. Every position is in document pixels, so while it sits
- * it scrolls with what it sits on, like any other thing on the page. A hop takes a window of the
- * scroll: it takes off as its stop nears the top of the screen (or sooner, when the next stop is
- * close), and lands as the next stop reaches the upper middle. On screen that is a hop from high
- * to lower down, whatever the distance between the stops in the page.
+ * The duck keeps you company down the page. While you read, it sits on something near what you're
+ * reading (the app icon, the film's top edge, the download row, each heading, the rules of a list,
+ * the footer). When its perch is about to leave the window, it hops to another one that will still
+ * be in view when it lands; when none will be (the page is moving fast), it flies alongside you, in
+ * the margin, until there is one. Every move is a jump of its own, timed like one: a crouch, an arc
+ * under gravity, a landing. Both ends of a jump are points in the page, so the page can keep
+ * scrolling under it and it still lands exactly on its perch. It never snaps to a place and never
+ * hangs in the air because the page stopped.
  */
 
 export type Prop = "glasses" | "hardhat" | "magnifier" | "pencil" | "partyhat" | "nightcap";
@@ -25,175 +27,198 @@ export type Spot = {
   mood: Mood;
 };
 
-export type Hop = {
-  /** Scroll offsets: the crouch starts, it takes off, it lands. */
-  crouch: number;
-  take: number;
-  land: number;
-  /** How far above the higher end, on screen, the arc rises (px). */
-  lift: number;
-  /** A long hop: it flaps on the way. */
-  long: boolean;
-  /** The arc's depth (see hopPoint), worked out once. */
-  depth: number;
-  /**
-   * How much quicker than the scroll the hop starts (and slower it ends), -0.5 to 0.6: enough,
-   * where it can be, that it rises off its stop instead of sinking into it as the page goes up.
-   */
-  rush: number;
-  /**
-   * A long hop's swing out beside the column of text, so that on its way down it flies past the
-   * words instead of across them (null: straight, where there's no room). `x` is where it goes
-   * to; it is out by `out` (a share of the hop) and starts back in at `back`.
-   */
-  swing: Swing | null;
+/**
+ * Everything measured once per layout. `ceiling`: how far below the top of the window a perch must
+ * be for the whole duck to show above it (px). `lane`: where across it flies alongside the page,
+ * beside the words (or at the window's right edge, its head peeking in, with no room beside them);
+ * `lanes`: other places across for stretches of the page (from `t` to `b`) that are wider, like the film.
+ */
+export type Plan = {
+  spots: Spot[];
+  view: number;
+  scale: number;
+  ceiling: number;
+  lane: number;
+  lanes: { t: number; b: number; x: number }[];
 };
 
-export type Swing = { x: number; out: number; back: number };
+/** Where across the duck flies alongside the page at document height `y`. */
+export function laneX(plan: Plan, y: number): number {
+  for (const l of plan.lanes) if (y >= l.t && y <= l.b) return l.x;
+  return plan.lane;
+}
 
-export type Plan = { spots: Spot[]; hops: Hop[]; view: number; scale: number };
+/** Scrolled less than this, the duck is home, in the icon. */
+export const HOME_SCROLL = 24;
+/** Flying alongside, it keeps about this far down the window (a share of its height). */
+export const LANE_AT = 0.38;
+/** While the page moves it settles on a perch that will be here when it lands (shares of the window). */
+const LAND_LOW = 0.12;
+const LAND_HIGH = 0.66;
+/** It aims for perches near here, where you read. */
+const READ_AT = 0.42;
 
-/** Where on the screen (a share of its height) a stop is left, and landed on. */
-const TAKE_AT = 0.16;
-const LAND_AT = 0.5;
+/** Where the duck is going: a stop (its index) or the lane alongside the page. */
+export type Aim = number | "lane";
 
-/**
- * The scroll windows of the hops between `spots` (spots[0] is home: it leaves at the first bit of
- * scroll). `view` is the window's height, `max` the furthest the page scrolls, `height` how tall
- * the duck stands (its arc never takes it off the top of the screen).
- */
-export function schedule(spots: Spot[], view: number, max: number, height = 60): Hop[] {
-  const n = spots.length - 1;
-  if (n < 1) return [];
-  const minHop = 0.24 * view;
-  // A hop over more than about a screen would crawl; the one far hop (down behind the film) is out
-  // of sight most of the way.
-  const maxHop = 1.0 * view;
-  const rest = 0.1 * view;
-  const firstCrouch = Math.min(36, 0.05 * view);
-  const take: number[] = [];
-  const land: number[] = [];
-  for (let k = 0; k < n; k++) {
-    const a = spots[k]!;
-    const b = spots[k + 1]!;
-    const idealLand = b.y - LAND_AT * view;
-    let t: number;
-    if (k === 0) t = firstCrouch;
-    else {
-      t = Math.min(a.y - TAKE_AT * view, idealLand - minHop);
-      t = Math.max(t, idealLand - maxHop, land[k - 1]! + rest);
-    }
-    take.push(t);
-    land.push(Math.max(idealLand, t + minHop));
-  }
-  // The last landing has to happen before the page runs out: pull the end in, then make room
-  // backwards (hops get shorter, rests shorter), keeping the first take-off where it is.
-  const end = Math.max(0, max - 2);
-  if (land[n - 1]! > end) {
-    land[n - 1] = end;
-    for (let k = n - 1; k >= 0; k--) {
-      const shortest = k === n - 1 ? 0.6 * minHop : minHop;
-      if (take[k]! > land[k]! - shortest) take[k] = land[k]! - shortest;
-      if (k > 0 && land[k - 1]! > take[k]! - 0.5 * rest) land[k - 1] = take[k]! - 0.5 * rest;
-    }
-  }
-  // Still no room (a very short page, or a very tall window): share the scroll out evenly.
-  const ok = take.every((t, k) => t >= (k ? land[k - 1]! : 0) && land[k]! > t + 8);
-  if (!ok) {
-    const span = Math.max(n * 40, end - firstCrouch);
-    for (let k = 0; k < n; k++) {
-      take[k] = firstCrouch + (span * k) / n;
-      land[k] = firstCrouch + (span * (k + 0.8)) / n;
-    }
-  }
-  return take.map((t, k) => {
-    const a = spots[k]!;
-    const b = spots[k + 1]!;
-    const prev = k ? land[k - 1]! : 0;
-    const crouch = Math.max(prev + 0.4 * (t - prev), t - Math.min(0.06 * view, 60));
-    const ay = a.y - t;
-    const by = b.y - land[k]!;
-    const onScreen = Math.hypot(b.x - a.x, by - ay);
-    const top = Math.max(height + 12, Math.min(ay, by) - Math.min(90, Math.max(26, 0.09 * view, 0.12 * onScreen)));
-    const hop: Hop = { crouch: k === 0 ? 0 : crouch, take: t, land: land[k]!, lift: 0, long: onScreen > 0.32 * view, depth: 0, rush: 0, swing: null };
-    return arc(hop, a, b, Math.max(0, Math.min(ay, by) - top));
-  });
+/** How long a jump of `d` px is in the air, in ms. */
+export const jumpMs = (d: number) => Math.max(480, Math.min(1300, 420 + 0.58 * d));
+
+/** Where stop `s` is on the screen (px from the window's top) `ahead` s from now, the page going at `vel` px/s. */
+const screenAt = (s: Spot, scroll: number, vel: number, ahead: number) => s.y - scroll - vel * ahead;
+/** While the page moves, it lands only where it can then stay this long (s), not to be off again at once. */
+const DWELL = 0.7;
+
+/** Whether a perch `y` px from the top of the window shows the whole duck. */
+export function inView(plan: Plan, y: number): boolean {
+  return y >= plan.ceiling && y <= plan.view - 10;
 }
 
 /**
- * Give a hop from `a` to `b` an arc that rises `lift` above its higher end, on the screen. `level`
- * lets it start slower than the scroll too, so that it leaves its stop level instead of rising
- * off it (off a button with words just above).
+ * Whether the duck can stay with stop `i` (on it, or on its way there and landing in `ahead` s):
+ * the perch is in view with a little room, now and when it would land. Home is home only at the top.
  */
-export function arc(h: Hop, a: Spot, b: Spot, lift: number, level = false): Hop {
-  const ay = a.y - h.take;
-  const by = b.y - h.land;
-  h.lift = lift;
-  h.depth = arcDepth(ay, by, Math.min(ay, by) - lift);
-  // In the page, it leaves its stop at (by - ay - depth) * speed + (land - take) a unit of the
-  // hop: not downward, if the start is quick enough (and, `level`, not upward either).
-  const rise = h.depth - (by - ay);
-  h.rush = rise > 0 ? Math.min(0.6, Math.max(level ? -0.5 : 0, (h.land - h.take) / rise - 1)) : 0.6;
-  return h;
+export function keeps(plan: Plan, i: number, scroll: number, vel: number, ahead: number): boolean {
+  if (i === 0) return scroll < HOME_SCROLL;
+  const s = plan.spots[i];
+  if (!s || scroll < HOME_SCROLL) return false;
+  const now = screenAt(s, scroll, 0, 0);
+  const then = screenAt(s, scroll, vel, ahead);
+  return roomy(plan, Math.min(now, then)) && roomy(plan, Math.max(now, then));
 }
 
-/** Where the plan has the duck at scroll offset `s`. */
-export type At =
-  | { kind: "sit"; spot: number; crouch: number; next: number }
-  | { kind: "hop"; hop: number; p: number };
+/** In view with a little room to spare (px from the top of the window). */
+const roomy = (plan: Plan, y: number) => y >= plan.ceiling + 0.03 * plan.view && y <= plan.view - 10;
 
-export function at(plan: Plan, s: number): At {
-  const { hops } = plan;
-  for (let k = 0; k < hops.length; k++) {
-    const h = hops[k]!;
-    if (s < h.take) {
-      const crouch = h.take > h.crouch ? clamp01((s - h.crouch) / (h.take - h.crouch)) : 0;
-      return { kind: "sit", spot: k, crouch, next: k + 1 };
+/**
+ * The perch to go to from `from`, or null to fly alongside. It must be in view now, and where it
+ * will be once the duck gets there (the page going on at `vel` px/s) must be well inside the
+ * window; with the page at rest, anywhere in view. Of those, the one nearest where you read.
+ */
+export function perchFor(plan: Plan, from: Point, scroll: number, vel: number, resting: boolean): number | null {
+  const { spots, view, ceiling } = plan;
+  if (scroll < HOME_SCROLL) return 0;
+  const lo = ceiling + (resting ? 0.04 : LAND_LOW) * view;
+  const hi = resting ? view - 20 : LAND_HIGH * view;
+  let best: number | null = null;
+  let bestOff = Infinity;
+  for (let i = 1; i < spots.length; i++) {
+    const s = spots[i]!;
+    if (!inView(plan, screenAt(s, scroll, 0, 0))) continue;
+    const t = (jumpMs(Math.hypot(s.x - from.x, s.y - from.y)) + 120) / 1000;
+    const at = screenAt(s, scroll, resting ? 0 : vel, t);
+    if (at < lo || at > hi) continue;
+    if (!resting && !roomy(plan, screenAt(s, scroll, vel, t + DWELL))) continue;
+    const off = Math.abs(at - READ_AT * view);
+    if (off < bestOff) {
+      best = i;
+      bestOff = off;
     }
-    if (s < h.land) return { kind: "hop", hop: k, p: (s - h.take) / (h.land - h.take) };
   }
-  return { kind: "sit", spot: hops.length, crouch: 0, next: -1 };
+  return best;
 }
 
-/** The duck mid-hop: document position, and on-screen velocity per unit of p (for its pitch and facing). */
-export function hopPoint(plan: Plan, k: number, p: number) {
-  const here = path(plan, k, p);
-  const e = 0.004;
-  const lo = path(plan, k, Math.max(0, p - e));
-  const hi = path(plan, k, Math.min(1, p + e));
-  const span = Math.min(1, p + e) - Math.max(0, p - e);
-  return { x: here.x, y: here.ys + here.s, dx: (hi.x - lo.x) / span, dy: (hi.ys - lo.ys) / span };
+/**
+ * Where the duck goes next, given where it's going now (`aim`), where it is, and the page: at
+ * `scroll`, moving `vel` px/s, at rest or not. `left`: ms until it lands, if it's in the air on
+ * its way to a stop. It stays with its stop for as long as that stop will be in view; leaving the
+ * icon, it goes onto the film if that's in view; otherwise it takes the best perch, or the lane.
+ * Staying needs less room than choosing, so it never goes back and forth on the same spot.
+ */
+export function decide(plan: Plan, aim: Aim, pos: Point, scroll: number, vel: number, resting: boolean, left: number): Aim {
+  if (scroll < HOME_SCROLL) return 0;
+  if (aim !== "lane" && aim !== 0 && keeps(plan, aim, scroll, vel, left > 0 ? left / 1000 : 0.15)) return aim;
+  const film = plan.spots[1];
+  if (aim === 0 && film && keeps(plan, 1, scroll, vel, 0.75)) return 1;
+  return perchFor(plan, pos, scroll, vel, resting) ?? "lane";
 }
 
-/** Just where the duck is mid-hop, in the page (for trying paths out). */
-export function hopXY(plan: Plan, k: number, p: number) {
-  const here = path(plan, k, p);
-  return { x: here.x, y: here.ys + here.s };
+export type Point = { x: number; y: number };
+
+/** A jump from `from` to `to` (document px), `dur` ms in the air. */
+export type Flight = {
+  from: Point;
+  to: Point;
+  dur: number;
+  /** The arc's depth (see arcDepth). */
+  depth: number;
+  /** Where across it is halfway, out beside the words in between (null: straight). */
+  side: number | null;
+  /** It came in from off the screen (above or below): no ceiling for it. */
+  entering: boolean;
+  /** A long way (over a third of the window): it flies, flapping, and brakes before it lands. */
+  long: boolean;
+};
+
+/**
+ * A jump from `from` to `to`, seen from scroll offset `scroll`. A duck whose stop has gone off the
+ * screen doesn't make the whole trip in view: it comes in from just past the edge. A jump takes
+ * longer the further it goes (480 to 1150 ms), and rises a little above its higher end, never
+ * above `ceiling` px from the top of the window unless it starts there.
+ */
+export function flight(from: Point, to: Point, scroll: number, view: number, ceiling: number, side: number | null = null): Flight {
+  const top = scroll - 12;
+  const bottom = scroll + view + ceiling;
+  const start = { x: from.x, y: Math.max(top, Math.min(bottom, from.y)) };
+  const entering = start.y !== from.y || from.y < scroll + ceiling;
+  const d = Math.hypot(to.x - start.x, to.y - start.y);
+  const dur = jumpMs(d);
+  const high = Math.min(start.y, to.y);
+  let apex = high - Math.max(22, Math.min(110, 28 + 0.16 * d));
+  if (entering) apex = high - 10;
+  else apex = Math.max(apex, Math.min(high, scroll + ceiling));
+  return { from: start, to, dur, depth: arcDepth(start.y, to.y, apex), side, entering, long: d > 0.35 * view };
 }
 
-function path(plan: Plan, k: number, u: number) {
-  const h = plan.hops[k]!;
-  const a = plan.spots[k]!;
-  const b = plan.spots[k + 1]!;
-  const q = u + h.rush * u * (1 - u);
-  // On screen it goes from where its stop is at take-off to where the next is at landing, on a
-  // parabola through both whose top is `lift` above the higher end...
-  const ay = a.y - h.take;
-  const by = b.y - h.land;
-  const ys = ay + (by - ay) * q - h.depth * q * (1 - q);
-  // ...a little quicker sideways at the start, as a jump is...
-  let x = a.x + (b.x - a.x) * (1 - Math.pow(1 - q, 1.3));
-  // ...and out beside the text and back in, on a long hop that would cross it.
-  // (Out while it is still up by the stop it left, back in only over the space above the next.)
-  const w = h.swing;
-  if (w) x += (w.x - x) * smooth(0.03, w.out, q) * (1 - smooth(w.back, 0.985, q));
-  return { x, ys, s: h.take + (h.land - h.take) * u };
+/**
+ * How far through the jump it is at `t` ms after take-off (0 to 1). A hop is steady, a touch soft at
+ * each end, so its arc falls the way a thrown thing does; a long flight eases out of the air,
+ * wings braking, instead of hitting the ground at its fastest.
+ */
+export function progress(f: Flight, t: number): number {
+  const u = clamp01(t / f.dur);
+  const soft = u * u * (3 - 2 * u);
+  return f.long ? 0.3 * u + 0.7 * soft : 0.84 * u + 0.16 * soft;
 }
 
-/** 0 before a, 1 after b, smooth between. */
-function smooth(a: number, b: number, t: number): number {
-  const u = clamp01((t - a) / (b - a));
-  return u * u * (3 - 2 * u);
+/** Where the duck is `t` ms after take-off (document px), and its velocity there (px per unit of the jump). */
+export function flyAt(f: Flight, t: number) {
+  const q = progress(f, t);
+  const { from: a, to: b, depth, side } = f;
+  const y = a.y + (b.y - a.y) * q - depth * q * (1 - q);
+  const dy = b.y - a.y - depth * (1 - 2 * q);
+  let x: number;
+  let dx: number;
+  if (side === null) {
+    x = a.x + (b.x - a.x) * q;
+    dx = b.x - a.x;
+  } else {
+    // A curve that passes through `side` halfway.
+    const c = 2 * side - (a.x + b.x) / 2;
+    x = (1 - q) * (1 - q) * a.x + 2 * q * (1 - q) * c + q * q * b.x;
+    dx = 2 * (1 - q) * (c - a.x) + 2 * q * (b.x - c);
+  }
+  return { x, y, dx, dy, q, done: t >= f.dur };
+}
+
+/**
+ * The jump `f`, bowed out through `side` halfway across (null: straight), and timed for the way
+ * it now goes: a bow round some words makes the path longer, so the jump takes longer too and the
+ * duck never darts.
+ */
+export function bowed(f: Flight, side: number | null, view: number): Flight {
+  const g = { ...f, side };
+  let len = 0;
+  let prev = flyAt({ ...g, dur: 1, long: false }, 0);
+  for (let i = 1; i <= 24; i++) {
+    const p = flyAt({ ...g, dur: 24, long: false }, i);
+    len += Math.hypot(p.x - prev.x, p.y - prev.y);
+    prev = p;
+  }
+  // (Measured along the arc, less what a straight jump's own arc adds, which jumpMs already allows for.)
+  const straight = Math.hypot(f.to.x - f.from.x, f.to.y - f.from.y);
+  const d = side === null ? straight : Math.max(straight, len - 0.2 * f.depth);
+  return { ...g, dur: jumpMs(d), long: d > 0.35 * view };
 }
 
 /** c such that min over p of ay + (by - ay) p - c p (1 - p) is `top`. */

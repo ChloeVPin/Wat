@@ -1,16 +1,20 @@
 import { useLayoutEffect, useRef } from "react";
 import { BELLY_X, BODY, EYES, MARKS, PENCIL, PENCIL_WING, POINT_WING, PROPS, TILE, WING } from "./duck-ink";
-import { arc, at, clamp01, hopPoint, hopXY, outline, overlaps, schedule, type Box, type Mood, type Plan, type Prop, type Spot, type Swing } from "./duck-plan";
+import { bowed, clamp01, decide, flight, flyAt, LANE_AT, laneX, outline, overlaps, type Aim, type Box, type Flight, type Mood, type Plan, type Point, type Prop, type Spot } from "./duck-plan";
 import { Ink } from "./DuckInk";
 
 /**
  * The duck that leaves the app icon and comes down the page with you.
  *
- * Where it is comes from the plan (duck-plan.ts): a pure function of the scroll offset, followed
- * through one critically damped smoothing so a wheel's steps don't stutter. Its stops are the
- * elements marked data-duck-stop, measured on load, on resize and once the fonts are in, never
- * while scrolling. The layer is one absolutely positioned element in the page, so a duck that sits
- * scrolls with what it sits on in the compositor; only hops move it, by transform.
+ * It sits on something near what you're reading and keeps you company as you scroll: it stays on
+ * its perch while that's in view, hops to another that will still be in view when it lands, and
+ * flies alongside the words while the page moves too fast for that (duck-plan.ts decide). Getting
+ * anywhere is a jump with its own timing (a crouch, an arc, a landing), so it never snaps however
+ * fast the page moves and never hangs in the air when the page stops. Its perches are the elements
+ * marked data-duck-stop and the rules of long lists, measured on load, on resize and once the fonts
+ * are in, never while scrolling. The layer is one absolutely positioned element in the page, so a
+ * duck that sits scrolls with what it sits on in the compositor; only jumps and flying alongside
+ * move it, by transform.
  *
  * Everything else is secondary motion on top of that: a squash before it jumps and on landing, a
  * stretch in the air, wings that flap on long hops, an eye that follows the pointer, blinks, a
@@ -40,9 +44,35 @@ export function ScrollDuck() {
     };
 
     let plan: Plan | null = null;
+    let inkMap: InkMap | null = null;
     let view = window.innerHeight;
-    // The scroll offset the duck follows, smoothed (critically damped, about 100 ms).
-    const follow = { s: window.scrollY, v: 0, ready: false };
+    // Where it's on or going to (a stop, or the lane alongside the page), and the jump it's making (if any).
+    let heading: Aim = 0;
+    let fly: Flight | null = null;
+    let flyFrom = 0;
+    let crouchMs = 0;
+    let pos: Point = { x: 0, y: 0 };
+    // Flying alongside, it goes with you: with the scroll, a little behind it (on a spring, so it's
+    // smooth in the page even when the page moves in steps), and never far enough behind to leave
+    // the window. A jump there is made in that moving frame; `inFrame`: the jump under way is.
+    const frame0 = { x: 0, v: 0 };
+    let inFrame = false;
+    // Where that frame was when the jump under way left its perch (see below).
+    let flyS0 = 0;
+    let decidedAt = -1e9;
+    // Where across the lane is (beside the words, or beside the film), eased from one to the other.
+    const across = { x: 0, v: 0 };
+    let scrolledAt = -1e9;
+    const hover = { x: 0, v: 0 };
+    // What it wears and how it looks, from the stop it last sat on (it changes them as it lands).
+    let wearing: Prop | null = null;
+    let feeling: Mood = "wat";
+    // How fast the page is moving (px/s), for where it looks with no pointer about.
+    // (Over the last third of a second, and eased: a mouse wheel moves the page in steps, and a
+    // frame's step is no measure of its speed.)
+    let lastScroll = window.scrollY;
+    let scrollVel = 0;
+    const recentScroll: { t: number; s: number }[] = [];
     const pointer = { x: 0, y: 0, t: -1e9, fine: window.matchMedia("(hover: hover) and (pointer: fine)").matches };
     // Springs: squash and stretch, which way it faces, where it looks, a flinch, each prop's pop.
     const squash = { x: 0, v: 0 };
@@ -62,10 +92,6 @@ export function ScrollDuck() {
     let last = 0;
     let flapPhase = 0;
     let first = true;
-    let lastTarget = window.scrollY;
-    let movedAt = 0;
-    const hover = { x: 0, v: 0 };
-    const glide = { x: 0, v: 0 };
     const written = new Map<Element, string>();
 
     /** Set a transform (style, or the SVG attribute) or an opacity, only when it changes. */
@@ -84,15 +110,15 @@ export function ScrollDuck() {
 
     function measureNow() {
       view = window.innerHeight;
-      const next = measure(root!);
-      if (!next) return;
+      const measured = measure(root!);
+      if (!measured) return;
+      const next = measured.plan;
       plan = next;
+      inkMap = measured.ink;
       root!.dataset.stops = next.spots.map((s) => s.id).join(" ");
-      if (!follow.ready) {
-        follow.s = window.scrollY;
-        follow.v = 0;
-        follow.ready = true;
-      }
+      if (heading !== "lane") heading = Math.min(heading, next.spots.length - 1);
+      // A jump on its way lands where its stop is now.
+      if (fly && heading !== "lane") fly.to = { x: next.spots[heading]!.x, y: next.spots[heading]!.y };
       const home = next.spots[0]!;
       const tile = docBox(document.querySelector<HTMLElement>(".app-icon-tile"));
       if (tile) {
@@ -137,6 +163,12 @@ export function ScrollDuck() {
       );
     }
 
+    /** A jump to `to`: straight, or bowed out beside the words it would cross, where there's room. */
+    function jump(from: Point, to: Spot, scroll: number, scale: number, ceiling: number): Flight {
+      const f = flight(from, { x: to.x, y: to.y }, scroll, view, ceiling);
+      return inkMap ? bowed(f, sideFor(f, inkMap, scale, wearing, to.prop), view) : f;
+    }
+
     function frame(now: number) {
       raf = 0;
       if (!plan) return;
@@ -144,100 +176,174 @@ export function ScrollDuck() {
       last = now;
       let busy = false;
 
-      // 1. The scroll, smoothed. A jump of more than a screen and a half (a link, find in page)
-      //    is taken at once instead of played through.
-      const target = window.scrollY;
-      if (target !== lastTarget) {
-        lastTarget = target;
-        movedAt = now;
-      }
-      if (Math.abs(target - follow.s) > 1.5 * view) {
-        follow.s = target;
-        follow.v = 0;
-      }
-      smoothDamp(follow, target, 0.1, dt);
-      if (Math.abs(target - follow.s) > 0.05 || Math.abs(follow.v) > 1) busy = true;
-      else {
-        follow.s = target;
-        follow.v = 0;
-      }
-
-      // 2. Where the plan puts it.
-      const st = at(plan, follow.s);
       const scale = plan.scale;
+      const spots = plan.spots;
+      const scroll = window.scrollY;
+      const ceiling = plan.ceiling;
+      const jumped = Math.abs(scroll - lastScroll) > 1.5 * view;
+      if (scroll !== lastScroll) scrolledAt = now;
+      recentScroll.push({ t: now, s: scroll });
+      while (recentScroll.length > 2 && now - recentScroll[1]!.t >= 320) recentScroll.shift();
+      const since = recentScroll[0]!;
+      const measured = now - since.t > 30 ? ((scroll - since.s) * 1000) / (now - since.t) : 0;
+      scrollVel += (measured - scrollVel) * (1 - Math.exp(-dt / 0.1));
+      lastScroll = scroll;
+      if (Math.abs(scrollVel) > 4) busy = true;
+
+      // 1. Where it should be: staying with its perch while that stays in view, else the best
+      //    perch that will be in view when it lands, else the lane alongside the page. A change
+      //    starts a jump there, from wherever it is: off its perch with a crouch, or straight on
+      //    from the air. Where the page opens, or after a jump of the page itself (a link, find in
+      //    page), it is simply there.
+      const resting = now - scrolledAt > 160 && Math.abs(scrollVel) < 120;
+      if (first || jumped) {
+        frame0.x = scroll;
+        frame0.v = 0;
+      } else spring(frame0, scroll, 9, 1, dt);
+      frame0.x = Math.max(scroll + ceiling + 6 - LANE_AT * view, Math.min(scroll + (0.8 - LANE_AT) * view, frame0.x));
+      const acrossTo = laneX(plan, frame0.x + LANE_AT * view);
+      if (first || jumped) {
+        across.x = acrossTo;
+        across.v = 0;
+      } else spring(across, acrossTo, 5, 1, dt);
+      const laneSpot: Point = { x: across.x, y: LANE_AT * view };
+      if (first || jumped) {
+        heading = decide(plan, -1, pos, scroll, 0, true, 0);
+        fly = null;
+        const at = heading === "lane" ? null : spots[heading]!;
+        wearing = at ? at.prop : wearing;
+        feeling = at ? at.mood : feeling;
+      } else {
+        const left = fly && heading !== "lane" ? Math.max(0, fly.dur + crouchMs - (now - flyFrom)) : 0;
+        const next = decide(plan, heading, pos, scroll, scrollVel, resting, left);
+        // Once it has made up its mind, it sticks to it for a moment (going home aside).
+        if (next !== heading && (now - decidedAt > COMMIT_MS || next === 0)) {
+          decidedAt = now;
+          const airborne = !!fly || heading === "lane";
+          // (A crouch is only ever on a perch, in the page.)
+          const crouched = !!fly && now - flyFrom < crouchMs;
+          const from = crouched ? fly!.from : pos;
+          heading = next;
+          if (heading === "lane") {
+            // Off to fly alongside: no crouch, the page is going.
+            fly = flight({ x: from.x, y: from.y - frame0.x }, laneSpot, 0, view, ceiling);
+            inFrame = true;
+            flyFrom = now;
+            crouchMs = 0;
+          } else {
+            fly = jump(from, spots[heading]!, scroll, scale, ceiling);
+            inFrame = false;
+            flyS0 = frame0.x;
+            if (!crouched) {
+              flyFrom = now;
+              const onScreen = from.y > scroll + ceiling && from.y < scroll + view;
+              crouchMs = fly.entering || !onScreen || airborne || wasHop ? 0 : CROUCH_MS;
+            }
+          }
+        }
+      }
+      const inLane = heading === "lane";
+      if (inLane && fly) fly.to = { x: across.x, y: fly.to.y };
+
+      // 2. Where that puts it.
       let x: number;
       let y: number;
       let pitch = 0;
       let want: 1 | -1 = face;
       let squashTo = 0;
-      let prop: Prop | null;
-      let mood: Mood;
+      let prop: Prop | null = wearing;
+      let mood: Mood = feeling;
       let spot: Spot | null = null;
       let flap = 0;
       let beat = false;
-      let hovering = false;
-      let gliding = false;
+      let crouching = false;
       let lookTo = { x: 0, y: 0 };
-      if (st.kind === "sit") {
-        spot = plan.spots[st.spot]!;
-        x = spot.x;
-        y = spot.y;
-        prop = spot.prop;
-        mood = spot.mood;
-        squashTo = -0.15 * easeInOut(st.crouch);
-        if (wasHop && !first) {
-          squash.v -= 3.4; // landing
-          sitSince = now;
-        }
-        wasHop = false;
-        if (st.crouch > 0 && st.next >= 0) {
-          // About to jump: it turns to where it's going.
-          const to = plan.spots[st.next]!;
-          if (Math.abs(to.x - spot.x) > 24) want = to.x > spot.x ? 1 : -1;
-          lookTo = aim(to.x - spot.x, to.y - plan.hops[st.spot]!.land - (spot.y - follow.s), 0.8);
+      const target = inLane ? null : spots[heading as number]!;
+      if (fly) {
+        const t = now - flyFrom;
+        busy = true;
+        if (t < crouchMs) {
+          // About to jump: it crouches, turned to where it's going.
+          crouching = true;
+          flyS0 = frame0.x;
+          x = fly.from.x;
+          y = fly.from.y;
+          squashTo = -0.15 * easeInOut(t / crouchMs);
+          if (Math.abs(fly.to.x - x) > 24) want = fly.to.x > x ? 1 : -1;
+          lookTo = aim(fly.to.x - x, fly.to.y - y, 0.8);
+        } else {
+          const pt = flyAt(fly, t - crouchMs);
+          // A jump to the lane is made in the moving frame. A jump to a perch starts in it too and
+          // ends in the page: if the page moves while it's in the air, it takes off with you
+          // instead of being carried off the screen with the page, and still lands on its perch.
+          if (inFrame) pt.y += frame0.x;
+          else pt.y += (1 - pt.q) * (frame0.x - flyS0);
+          if (pt.done && inLane) {
+            fly = null;
+            x = pt.x;
+            y = pt.y;
+          } else if (pt.done) {
+            fly = null;
+            squash.v -= 3.4; // landing
+            sitSince = now;
+            wasHop = false;
+            x = target!.x;
+            y = target!.y;
+          } else {
+            x = pt.x;
+            y = pt.y;
+            if (!wasHop) squash.v += 2.6; // take-off
+            wasHop = true;
+            const q = pt.q;
+            // It faces the way it's going across, and noses down as it falls, up as it rises.
+            if (Math.abs(pt.dx) > 0.25 * Math.max(60, Math.abs(fly.to.x - fly.from.x))) want = pt.dx > 0 ? 1 : -1;
+            const fade = clamp01(q / 0.12) * clamp01((1 - q) / 0.18);
+            pitch = Math.max(-16, Math.min(22, ((Math.atan2(pt.dy, Math.abs(pt.dx) + 120) * 180) / Math.PI) * 0.32)) * fade;
+            squashTo = 0.11 * Math.pow(Math.abs(1 - 2 * q), 1.5);
+            // On a long jump it flaps; on a short one the wing just lifts a little.
+            const long = fly.long;
+            beat = long;
+            flap = long ? Math.sin(Math.PI * clamp01((q - 0.08) / 0.78)) : 0.35 * Math.sin(Math.PI * q);
+            // Near the end it's already dressed for where it lands.
+            prop = q < 0.8 || !target ? wearing : target.prop;
+            mood = soberOf(q < 0.8 || !target ? feeling : target.mood);
+            lookTo = aim(fly.to.x - x, fly.to.y - y, 0.7);
+          }
         }
       } else {
-        const h = plan.hops[st.hop]!;
-        const a = plan.spots[st.hop]!;
-        const b = plan.spots[st.hop + 1]!;
-        const pt = hopPoint(plan, st.hop, st.p);
-        x = pt.x;
-        y = pt.y;
-        // In a quick scroll the smoothed offset trails the page, which lifts the duck by the lag.
-        // A soft ceiling keeps its hat on the screen (soft, so the arc has no corner).
-        const d = y - (target + CEILING * scale);
-        if (d < 16) y -= d - 16 * Math.exp((d - 16) / 16);
-        if (!wasHop && !first) squash.v += 2.6; // take-off
-        wasHop = true;
-        // It faces the way it's flying (out to the side and back in, on a swing).
-        if (Math.abs(pt.dx) > 0.25 * Math.max(60, Math.abs(b.x - a.x))) want = pt.dx > 0 ? 1 : -1;
-        else if (h.swing === null && Math.abs(b.x - a.x) > 24) want = b.x > a.x ? 1 : -1;
-        const fade = clamp01(st.p / 0.12) * clamp01((1 - st.p) / 0.18);
-        // Nose down as it falls, up as it rises.
-        pitch = Math.max(-16, Math.min(22, (Math.atan2(pt.dy, Math.abs(pt.dx) + 120) * 180) / Math.PI * 0.32)) * fade;
-        squashTo = 0.11 * Math.pow(Math.abs(1 - 2 * st.p), 1.5);
-        prop = st.p < 0.9 ? a.prop : b.prop;
-        mood = st.p < 0.9 ? soberOf(a.mood) : soberOf(b.mood);
-        // On a long hop it flaps; on a short one the wing just lifts a little. Left in the air (the
-        // page stopped mid-hop), it hovers a moment, flapping and bobbing, then glides, wing out and
-        // still, until the page moves again (and the loop can sleep).
-        const still = now - movedAt;
-        hovering = still > 140 && still < 1400;
-        gliding = still >= 1400;
-        beat = !gliding && (h.long || hovering);
-        flap = h.long ? Math.sin(Math.PI * clamp01((st.p - 0.08) / 0.78)) : 0.35 * Math.sin(Math.PI * st.p);
-        if (hovering || gliding) flap = Math.max(flap, 0.75);
-        if (!gliding) busy = true;
-        lookTo = aim(b.x - x, b.y - y, 0.7);
+        x = 0;
+        y = 0;
       }
+      if (!fly && inLane) {
+        // Alongside: wings going while the page moves, held out once it stops; a gentle bob.
+        const active = now - scrolledAt < 1800;
+        x = laneSpot.x;
+        y = frame0.x + laneSpot.y + hover.x * Math.sin((now / 1000) * Math.PI * 2 * 1.1) * 3 * scale;
+        if (Math.abs(frame0.x - scroll) > 0.5 || Math.abs(frame0.v) > 1 || Math.abs(across.x - acrossTo) > 0.5) busy = true;
+        busy = spring(hover, active ? 1 : 0, 6, 1, dt) || busy;
+        if (active) busy = true;
+        beat = active;
+        flap = 0.75;
+        want = x > window.innerWidth / 2 ? -1 : 1;
+        pitch = Math.max(-8, Math.min(8, scrollVel / 300));
+        mood = soberOf(feeling);
+        lookTo = { x: 0.35 * want, y: Math.max(-0.6, Math.min(0.6, scrollVel / 2500)) };
+      } else if (!fly) {
+        spot = spots[heading as number]!;
+        x = spot.x;
+        y = spot.y;
+        prop = wearing = spot.prop;
+        mood = feeling = spot.mood;
+        if (wasHop) wasHop = false;
+      }
+      pos = { x, y };
 
       // 3. Which way it faces: where it's going; sitting, it turns to the pointer behind it.
       const screenX = x - window.scrollX;
-      const screenY = y - target;
+      const screenY = y - scroll;
       const eyeX = screenX + face * 22 * scale;
       const eyeY = screenY - 39 * scale;
       const recent = pointer.fine && now - pointer.t < 9000;
-      const crouching = st.kind === "sit" && st.crouch > 0;
       if (spot) {
         if (!crouching) {
           // Just landed, it looks the way it came a moment before settling round.
@@ -254,7 +360,7 @@ export function ScrollDuck() {
         }
         if (recent && !crouching) lookTo = aim(pointer.x - eyeX, pointer.y - eyeY, 1);
         // No pointer (a phone): it looks ahead, and down or up the way the page is going.
-        else if (!recent && !crouching) lookTo = { x: 0.35 * face, y: Math.max(-0.6, Math.min(0.6, follow.v / 2500)) };
+        else if (!recent && !crouching) lookTo = { x: 0.35 * face, y: Math.max(-0.6, Math.min(0.6, scrollVel / 2500)) };
       }
       if (first) {
         // Where the page opens: already settled there, facing its way.
@@ -264,14 +370,14 @@ export function ScrollDuck() {
       if (want !== face) face = want;
 
       // Asleep only once it has sat a moment; mid-flinch it's wide awake.
-      if (mood === "asleep" && (st.kind !== "sit" || now - sitSince < 700)) {
+      if (mood === "asleep" && (fly || now - sitSince < 700)) {
         mood = "plain";
-        if (st.kind === "sit") busy = true;
+        if (!fly) busy = true;
       }
       if (flinch.x > 0.25 && mood === "asleep") mood = "wat";
 
       // 4. A flinch, when the pointer comes right up to it (sitting, and not more than once in a while).
-      if (recent && st.kind === "sit") {
+      if (recent && !fly) {
         const cx = screenX + face * 6 * scale;
         const cy = screenY - 24 * scale;
         const inside = Math.hypot(pointer.x - cx, (pointer.y - cy) * 1.2) < 34 * scale;
@@ -288,8 +394,6 @@ export function ScrollDuck() {
       busy = spring(flip, face, 24, 0.82, dt) || busy;
       busy = springXY(look, lookTo, 16, dt) || busy;
       busy = spring(flinch, 0, 22, 0.5, dt) || busy;
-      busy = spring(hover, hovering ? 1 : 0, 9, 1, dt) || busy;
-      busy = spring(glide, gliding ? 1 : 0, 10, 1, dt) || busy;
       for (const p of PROP_NAMES) busy = spring(pops[p], p === prop ? 1 : 0, 30, p === prop ? 0.5 : 1, dt) || busy;
 
       // 6. Write it out (transforms and opacity only).
@@ -301,8 +405,7 @@ export function ScrollDuck() {
       const turning = 1 - Math.min(1, Math.abs(f));
       const fl = Math.max(0, flinch.x);
       const sq = squash.x - 0.08 * fl;
-      const bob = hover.x * Math.sin((now / 1000) * Math.PI * 2 * 1.7) * 2.5 * scale;
-      const lift = -4 * scale * turning - 3 * scale * fl + bob;
+      const lift = -4 * scale * turning - 3 * scale * fl;
       // Head up or down toward what it looks at, nose along the arc, and a lean away when startled.
       const nod = mood === "asleep" ? 7 : 0;
       const tilt = facing * (look.y * 7 + pitch + nod) + flinch.dir * 9 * fl;
@@ -327,12 +430,8 @@ export function ScrollDuck() {
       show(el.wings.pencil, held === "pencil");
       show(el.wings.point, held === "point");
       if (flap > 0.01 && held === "stand") {
-        const g = clamp01(glide.x);
-        const beating = beat || (g > 0.001 && g < 0.999);
-        if (beating) flapPhase += dt * 5.2;
-        const wave = beating ? 0.5 - 0.5 * Math.cos(flapPhase * Math.PI * 2) : 1;
-        // (Gliding, the beat eases into a wing held out.)
-        const k = g > 0.001 ? wave * (1 - g) + 0.8 * g : wave;
+        if (beat) flapPhase += dt * 5.2;
+        const k = beat ? 0.5 - 0.5 * Math.cos(flapPhase * Math.PI * 2) : 1;
         write(el.wing, `rotate(${r2(58 * flap * k)} 6 -14)`, "attr");
       } else {
         flapPhase = 0;
@@ -356,7 +455,7 @@ export function ScrollDuck() {
       if (asleep) write(el.z, `translate(${r2(facing * 26 * scale - 4)}px, ${r2(-70 * scale)}px)`);
 
       // For anyone checking where it is (the landing flows): where it sits, or "hop".
-      const where = st.kind === "sit" ? plan.spots[st.spot]!.id : "hop";
+      const where = fly ? "hop" : inLane ? "alongside" : spots[heading as number]!.id;
       if (where !== lastAt) {
         lastAt = where;
         root!.dataset.at = where;
@@ -477,6 +576,10 @@ export function ScrollDuck() {
 
 /** How far above its feet the duck reaches, hat and stretch included, in units: no hop goes higher on the screen. */
 const CEILING = 76;
+/** How long it crouches before it jumps off a stop (ms). */
+const CROUCH_MS = 120;
+/** It doesn't change its mind about where it's going more often than this. */
+const COMMIT_MS = 300;
 const PROP_NAMES: Prop[] = ["glasses", "hardhat", "magnifier", "pencil", "partyhat", "nightcap"];
 /** What each prop pops in from (the duck's own units). */
 const PIVOTS: Record<Prop, [number, number]> = {
@@ -505,17 +608,6 @@ const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2,
 function blinkCurve(t: number): number {
   if (t < 0 || t > 170) return 1;
   return t < 70 ? 1 - 0.9 * (t / 70) : 0.1 + 0.9 * ((t - 70) / 100);
-}
-
-/** Unity's SmoothDamp: a critically damped follow that reaches `target` in about `time` seconds. */
-function smoothDamp(s: { s: number; v: number }, target: number, time: number, dt: number) {
-  const omega = 2 / time;
-  const x = omega * dt;
-  const exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
-  const change = s.s - target;
-  const temp = (s.v + omega * change) * dt;
-  s.v = (s.v - omega * temp) * exp;
-  s.s = target + (change + temp) * exp;
 }
 
 /** A damped spring toward `target`, stepped in small slices. Returns whether it is still moving. */
@@ -650,22 +742,18 @@ function rows(boxes: Box[]): Rows {
   return out;
 }
 
-/** How many steps (of fifty) of hop `k` have the duck over one of the boxes in `ink` (counting stops at `enough`). */
-function crossings(plan: Plan, k: number, ink: Rows, enough: number): number {
-  const a = plan.spots[k]!;
-  const b = plan.spots[k + 1]!;
+/** The words and buttons a jump should go round: filed by rows, all of them, and how wide the page is. */
+type InkMap = { rows: Rows; boxes: Box[]; width: number };
+
+/** How many of 25 points along jump `f` have the duck over one of the boxes in `rows` (counting stops at `enough`). */
+function crossings(f: Flight, rows: Rows, scale: number, a: Prop | null, b: Prop | null, enough: number): number {
   let hits = 0;
-  let px = hopXY(plan, k, 0.02).x;
-  for (let i = 2; i < 49; i++) {
-    const p = i / 50;
-    const pt = hopXY(plan, k, p);
-    const body = outline(pt.x, pt.y, plan.scale, pt.x >= px ? 1 : -1, p < 0.9 ? a.prop : b.prop);
-    px = pt.x;
+  for (let i = 3; i <= 27; i++) {
+    const pt = flyAt(f, (f.dur * i) / 30);
+    const body = outline(pt.x, pt.y, scale, pt.dx >= 0 ? 1 : -1, pt.q < 0.8 ? a : b);
     let hit = false;
     for (const d of body) {
-      for (let r = Math.floor(d.t / ROW); r <= Math.floor(d.b / ROW) && !hit; r++) {
-        hit = !!ink.get(r)?.some((o) => overlaps(d, o));
-      }
+      for (let r = Math.floor(d.t / ROW); r <= Math.floor(d.b / ROW) && !hit; r++) hit = !!rows.get(r)?.some((o) => overlaps(d, o));
       if (hit) break;
     }
     if (hit && ++hits >= enough) break;
@@ -673,7 +761,41 @@ function crossings(plan: Plan, k: number, ink: Rows, enough: number): number {
   return hits;
 }
 
-function measure(layer: HTMLElement): Plan | null {
+/**
+ * Where a jump that would cross words bows out to: just past the edge of the words between its two
+ * ends, on the side that crosses fewest, where the whole duck fits (null: straight, behind the
+ * words, as on a phone).
+ */
+function sideFor(f: Flight, ink: InkMap, scale: number, a: Prop | null, b: Prop | null): number | null {
+  const straight = crossings(f, ink.rows, scale, a, b, Infinity);
+  if (straight <= 2 || ink.width < 600) return null;
+  const lo = Math.min(f.from.y, f.to.y);
+  const hi = Math.max(f.from.y, f.to.y);
+  const band = ink.boxes.filter((o) => o.b > lo + 4 && o.t < hi - 4);
+  if (!band.length) return null;
+  const left = Math.min(...band.map((o) => o.l));
+  const right = Math.max(...band.map((o) => o.r));
+  // (A little more room than the duck's outline: in the air it leans, and stretches.)
+  const reach = 43 * scale;
+  const gap = 14;
+  const sides: number[] = [];
+  if (right + gap + 2 * reach + 4 <= ink.width) sides.push(right + gap + reach);
+  if (left - gap - 2 * reach - 4 >= 0) sides.push(left - gap - reach);
+  const mid = (f.from.x + f.to.x) / 2;
+  sides.sort((u, v) => Math.abs(u - mid) - Math.abs(v - mid));
+  let best: number | null = null;
+  let fewest = straight;
+  for (const x of sides) {
+    const hits = crossings({ ...f, side: x }, ink.rows, scale, a, b, fewest);
+    if (hits < fewest) {
+      best = x;
+      fewest = hits;
+    }
+  }
+  return best;
+}
+
+function measure(layer: HTMLElement): { plan: Plan; ink: InkMap } | null {
   const tileEl = document.querySelector<HTMLElement>(".app-icon-tile");
   const tile = docBox(tileEl);
   if (!tile || !tileEl) return null;
@@ -764,73 +886,57 @@ function measure(layer: HTMLElement): Plan | null {
       break;
     }
   }
-  const max = document.documentElement.scrollHeight - window.innerHeight;
   const view = window.innerHeight;
-  const hops = schedule(spots, view, max, CEILING * scale);
-  const plan: Plan = { spots, hops, view, scale };
-  // A hop that would cross words or buttons swings out beside them: just past the edge of what lies
-  // between its two stops, where the whole duck fits there, or else off the left edge of the
-  // screen (a phone). The film and what's on it don't count: the duck goes behind the film.
+
+  // Between two stops more than half a window apart (a long list), it also perches on the rules
+  // between the list's items, a third of a window apart at least, where there's room above the
+  // rule: so it comes down the list beside you instead of leaving the screen. It keeps what it
+  // wore on the section's heading.
+  const rules: { y: number; l: number; r: number }[] = [];
+  for (const li of document.querySelectorAll<HTMLElement>(".how-step, .safety-rule")) {
+    const b = docBox(li);
+    if (!b) continue;
+    rules.push({ y: b.t, l: b.l, r: b.r });
+    if (li.matches(".how-step:last-child")) rules.push({ y: b.b, l: b.l, r: b.r });
+  }
+  rules.sort((u, v) => u.y - v.y);
+  const gap = 0.33 * view;
+  const perched: Spot[] = [];
+  for (let k = 0; k + 1 < spots.length; k++) {
+    const a = spots[k]!;
+    const b = spots[k + 1]!;
+    perched.push(a);
+    if (k === 0 || b.y - a.y < 0.55 * view) continue;
+    let lastY = a.y;
+    for (const rule of rules) {
+      if (rule.y < lastY + gap || rule.y > b.y - gap) continue;
+      for (const f of [0.92, 0.8, 0.66, 0.08, 0.2]) {
+        const x = rule.l + (rule.r - rule.l) * f;
+        const face = towardMiddle(x);
+        if (!clear(x, rule.y + 0.5, face, a.prop)) continue;
+        perched.push({ id: `${a.id}-rule`, x, y: rule.y + 0.5, face, turn: clear(x, rule.y + 0.5, face === 1 ? -1 : 1, a.prop), prop: a.prop, mood: "plain" });
+        lastY = rule.y;
+        break;
+      }
+    }
+  }
+  if (spots.length) perched.push(spots[spots.length - 1]!);
+  spots.splice(0, spots.length, ...perched);
+
+  // What a jump goes round: words and buttons, but not the film and what's on it (the duck goes
+  // behind the film), nor the icon it starts in.
   const film = docBox(document.querySelector<HTMLElement>(".video-stage"));
   const inFilm = (o: Box) => !!film && o.l >= film.l - 1 && o.r <= film.r + 1 && o.t >= film.t - 1 && o.b <= film.b + 1;
   const inked = obstacles.filter((o) => !inFilm(o) && !(o.l === tile.l && o.t === tile.t && o.r === tile.r && o.b === tile.b));
-  const reach = 43 * scale;
-  hops.forEach((h, k) => {
-    const a = spots[k]!;
-    const b = spots[k + 1]!;
-    const near = inked.filter((o) => o.b > Math.min(a.y, b.y) - 150 - CEILING * scale && o.t < Math.max(a.y, b.y) + 50);
-    const ink = rows(near);
-    const straight = crossings(plan, k, ink, Infinity);
-    if (!straight) return;
-    const band = near.filter((o) => o.b > a.y + 4 && o.t < b.y - 4);
-    const sides: number[] = [];
-    if (band.length) {
-      const left = Math.min(...band.map((o) => o.l));
-      const right = Math.max(...band.map((o) => o.r));
-      // (A little more room than the duck's outline: in the air it leans, and stretches.)
-      const gap = 14;
-      if (right + gap + 2 * reach + 4 <= width) sides.push(right + gap + reach);
-      if (left - gap - 2 * reach - 4 >= 0) sides.push(left - gap - reach);
-      // A stop already out in the margin: straight down (or up) from it.
-      for (const x of [a.x, b.x]) {
-        if ((x + reach <= left - gap && x - reach >= 4) || (x - reach >= right + gap && x + reach <= width - 4)) sides.push(x);
-      }
-      const mid = (a.x + b.x) / 2;
-      sides.sort((u, v) => Math.abs(u - mid) - Math.abs(v - mid));
-    }
-    // Tried along the path, a step at a time: where it swings out to, when it goes out and comes
-    // back, and a flatter arc (off a button with words just above it). The fewest words crossed
-    // wins, the gentlest first; a flatter arc has to earn its place (it's less of a hop).
-    const lift = h.lift;
-    const shapes = [[lift, false, 0], [lift, true, 0.25], [lift / 2, false, 0.75], [lift / 2, true, 1], [0, false, 1.5]] as const;
-    const tryOut = (xs: (number | null)[], start: number) => {
-      let pick = { lift, level: false, swing: null as Swing | null, score: start };
-      for (const [l, level, cost] of shapes) {
-        arc(h, a, b, l, level);
-        if (level && h.rush >= 0) continue; // the same as without
-        for (const x of xs) {
-          for (const back of x === null ? [0] : [0.8, 0.85, 0.9]) {
-            for (const out of x === null ? [0] : [0.3, 0.22, 0.15]) {
-              h.swing = x === null ? null : { x, out, back };
-              const hits = crossings(plan, k, ink, pick.score - cost);
-              if (hits + cost < pick.score) pick = { lift: l, level, swing: h.swing, score: hits + cost };
-            }
-          }
-        }
-      }
-      return pick;
-    };
-    let pick = tryOut([null, ...sides], straight);
-    // Off the screen only on a phone, where there's no room beside the text, or it crosses far less
-    // that way; and never on the way out of the icon (that hop is the one everyone sees: it stays
-    // in view, behind the words where it has to). On a wider screen a duck that leaves with room to
-    // spare looks lost: it stays, and passes behind the words.
-    if (pick.score > 2 && k > 0 && width < 600) {
-      const off = tryOut([-reach - 6], sides.length ? Math.ceil(pick.score / 2) : pick.score);
-      if (off.swing) pick = off;
-    }
-    arc(h, a, b, pick.lift, pick.level);
-    h.swing = pick.swing;
-  });
-  return { spots, hops, view, scale };
+  // Where it flies alongside: just right of the words (the widest line below the film), facing
+  // them; beside the film, right of that (from a little above it, so all of the duck is clear). With
+  // no room for the whole duck there (a phone, a narrow window), at the window's edge, its head
+  // peeking in.
+  const edge = width + 4 * scale;
+  const beside = (r: number) => (r + 24 + 79 * scale + 8 <= width ? Math.min(r + 24 + 43 * scale, (r + width) / 2) : edge);
+  const words = inked.filter((o) => o.t > (film?.b ?? 0) && o.b < (spots[spots.length - 2]?.y ?? Infinity));
+  const lane = beside(Math.max(0, ...words.map((o) => o.r)));
+  const lanes = film ? [{ t: film.t - 10, b: film.b + 80 * scale, x: beside(film.r) }] : [];
+  const ceiling = CEILING * scale + 12;
+  return { plan: { spots, view, scale, ceiling, lane, lanes }, ink: { rows: rows(inked), boxes: inked, width } };
 }
