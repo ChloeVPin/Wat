@@ -18,7 +18,7 @@
  * font, cursor, a see-through background) is the person's (prefs.ts, themes.ts), and changes
  * live; the panel keeps its own look.
  */
-import { app, BrowserWindow, clipboard, ipcMain, screen, shell, systemPreferences, WebContentsView, type Rectangle, type WebContents } from "electron";
+import { app, BrowserWindow, clipboard, ipcMain, nativeTheme, screen, shell, systemPreferences, WebContentsView, type Rectangle, type WebContents } from "electron";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -27,7 +27,7 @@ import { writePrivate } from "../private-file";
 import { editorStart, resolveShown } from "./editor";
 import { collapse, expand, onScreen, panelWidth, type Expansion } from "./geometry";
 import type { CommandEntry, LogEvent } from "./log";
-import { barHeight, chromeKind, dockTop, lightsAt, LIGHTS_WIDTH, overlayOf, seeThrough, windowChrome } from "./chrome";
+import { barHeight, chromeKind, dockOverlay, dockTop, lightsAt, LIGHTS_WIDTH, overlayOf, seeThrough, windowChrome } from "./chrome";
 import { monospaceFonts } from "./fonts";
 import type { TerminalPrefs } from "./prefs";
 import { lookOf, THEMES, themeOf, WAT_THEME, type TermLook } from "./themes";
@@ -232,9 +232,13 @@ function createWindow(): BrowserWindow {
   const tellLayout = () => !w.isDestroyed() && w.webContents.send("term:layout", { panel: open && view ? view.getBounds().width : 0 });
   w.webContents.on("did-finish-load", tellLayout);
   // Full screen: no window buttons to leave room for, and no band with one tab.
-  const screenChanged = () => (tellChrome(w), layout());
+  const screenChanged = () => (tellChrome(w), layout(), paintButtons(w));
   w.on("enter-full-screen", screenChanged);
   w.on("leave-full-screen", screenChanged);
+  // (the system turned light or dark: the panel follows it, and so do the buttons on its paper)
+  const themed = () => open && paintButtons(w);
+  nativeTheme.on("updated", themed);
+  w.on("closed", () => nativeTheme.off("updated", themed));
   void w.loadFile(path.join(host!.dir, "renderer", "terminal.html"));
   w.once("ready-to-show", () => w.show());
   w.on("resize", () => (layout(), saveState()));
@@ -375,7 +379,9 @@ export function openDock({ focus = true }: { focus?: boolean } = {}) {
   const height = Math.max(0, content.height - top);
   const mac = process.platform === "darwin";
   // The terminal's page learns its new right edge first: its text never reflows into room the panel takes.
-  w.webContents.send("term:layout", { panel: pw });
+  // (and how long the view slides in for: the panel's paper above it slides in with it)
+  w.webContents.send("term:layout", { panel: pw, slideIn: still() || (mac && grown.grew > 0) ? 0 : OPEN_MS });
+  paintButtons(w);
   w.setMinimumSize(Math.min(MIN.width + pw, finalWidth), MIN.height);
   if (grown.grew > 0) {
     if (mac && !still()) {
@@ -390,7 +396,7 @@ export function openDock({ focus = true }: { focus?: boolean } = {}) {
   if (!(mac && grown.grew > 0 && !still())) {
     v.setVisible(true);
     if (still()) v.setBounds({ x: finalWidth - pw, y: top, width: pw, height });
-    else slideView(v, finalWidth, finalWidth - pw, top, pw, height, 170);
+    else slideView(v, finalWidth, finalWidth - pw, top, pw, height, OPEN_MS);
   }
   if (focus) v.webContents.focus();
   saveState();
@@ -414,6 +420,7 @@ export function closeDock() {
     v.setVisible(false);
     w.setMinimumSize(MIN.width, MIN.height);
     w.webContents.send("term:layout", { panel: 0 });
+    paintButtons(w);
     if (e && e.grew > 0 && !w.isMaximized() && !w.isFullScreen()) w.setBounds(collapse(w.getBounds(), e, MIN.width), process.platform === "darwin" && !still());
     saveState();
   };
@@ -429,8 +436,14 @@ export function closeDock() {
     saveState();
     return;
   }
-  slideView(v, width - pw, width, top, pw, height, 120, finish);
+  // (the panel's paper above the view slides out with it; the terminal keeps its width until the view is gone)
+  w.webContents.send("term:layout", { panel: pw, slideOut: CLOSE_MS });
+  slideView(v, width - pw, width, top, pw, height, CLOSE_MS, finish);
 }
+
+/** How long the panel's view slides in and out for (an ease-out; terminal.css slides the paper above it alike). */
+const OPEN_MS = 170;
+const CLOSE_MS = 120;
 
 /** Slide the panel's view between two x positions (the window itself doesn't move). */
 function slideView(v: WebContentsView, from: number, to: number, y: number, width: number, height: number, ms: number, then?: () => void) {
@@ -468,6 +481,20 @@ function currentLook(): TermLook {
   return lookOf(prefs, !!terminalWindow() && seeThrough(process.platform, transparentWin, prefs));
 }
 /**
+ * Linux and Windows: the window's buttons, in the colours of what they sit on. While the panel is
+ * open that is the panel's paper (chrome.ts), by day or at night as the system is; otherwise the
+ * terminal's band.
+ */
+function paintButtons(w: BrowserWindow, t = currentLook().theme) {
+  if (KIND !== "overlay" || w.isDestroyed()) return;
+  try {
+    w.setTitleBarOverlay(open && !w.isFullScreen() ? dockOverlay(nativeTheme.shouldUseDarkColors) : overlayOf(t));
+  } catch {
+    /* a platform without them */
+  }
+}
+
+/**
  * The settings changed (Settings): the window and every tab take the new look at once. What the
  * window does itself: its own colour (shown while it resizes), the colours of its buttons
  * (Linux, Windows), the blur behind it (macOS vibrancy, Windows acrylic).
@@ -495,11 +522,11 @@ export function applyLook() {
         windowBg = null;
       }
       if (!clear) paint(t.background);
-      w.setTitleBarOverlay(overlayOf(t));
+      paintButtons(w, t);
     } else {
       // (a transparent window stays clear: the page draws its own background, as solid as it is asked)
       paint(transparentWin ? "#00000000" : t.background);
-      w.setTitleBarOverlay(overlayOf(t));
+      paintButtons(w, t);
     }
   } catch {
     /* a platform without one of these: the page's own colours still change */

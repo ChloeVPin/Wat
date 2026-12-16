@@ -42,7 +42,7 @@ type Bridge = {
   onExit: (cb: (id: string, code: number) => void) => () => void;
   onCwd: (cb: (id: string, cwd: string) => void) => () => void;
   onCommand: (cb: (id: string, ev: CommandEvent) => void) => () => void;
-  onLayout: (cb: (layout: { panel: number }) => void) => () => void;
+  onLayout: (cb: (layout: { panel: number; slideIn?: number; slideOut?: number }) => void) => () => void;
   onChrome: (cb: (chrome: Chrome) => void) => () => void;
   onLook: (cb: (look: TermLook) => void) => () => void;
   bar: (height: number) => void;
@@ -836,9 +836,12 @@ const refitSoon = () => {
   fitting = window.setTimeout(refit, 70);
 };
 new ResizeObserver(refitSoon).observe(host);
-api.onLayout(({ panel }) => {
+api.onLayout(({ panel, slideIn, slideOut }) => {
   stage.style.setProperty("--panel", `${Math.max(0, Math.round(panel))}px`);
-  root.dataset.watPanel = panel > 0 ? "open" : "closed";
+  // (how long the panel's view slides for: the panel's paper above it, #dock-cap, goes with it)
+  if (slideIn !== undefined) root.style.setProperty("--cap-in", `${Math.max(0, slideIn)}ms`);
+  if (slideOut !== undefined) root.style.setProperty("--cap-out", `${Math.max(0, slideOut)}ms`);
+  root.dataset.watPanel = panel <= 0 ? "closed" : slideOut !== undefined ? "leaving" : "open";
   if (!panel && !asking) active?.term.focus();
 });
 
@@ -861,6 +864,8 @@ function layoutBar() {
   s.setProperty("--controls", `${controlsWidth()}px`);
   // (where the panel's view starts at the top, the bar under it moves nothing)
   s.setProperty("--bar-end", dockTop(chrome.kind, chrome.fullscreen) > 0 ? "0px" : "var(--panel)");
+  // (the panel's paper above its view, as high as the view starts down: none on macOS or in full screen)
+  s.setProperty("--dock-cap", `${dockTop(chrome.kind, chrome.fullscreen)}px`);
   root.dataset.watBar = String(h);
   if (h !== barSaid) api.bar((barSaid = h));
   band();

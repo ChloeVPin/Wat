@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
-import { barHeight, chromeKind, dockTop, lightsAt, overlayOf, seeThrough, SOLO, STRIP, windowChrome } from "./chrome";
+import { barHeight, chromeKind, dockOverlay, dockTop, lightsAt, overlayOf, PANEL_PAPER, seeThrough, SOLO, STRIP, windowChrome } from "./chrome";
 import { DEFAULT_PREFS } from "./prefs";
 
 test("no title bar anywhere: macOS keeps its traffic lights, Linux and Windows get Electron's buttons in the terminal's colours", () => {
@@ -58,4 +60,28 @@ test("the traffic lights are centred on the bar; the panel opens under Linux's a
   assert.equal(dockTop("overlay", false), STRIP);
   assert.equal(dockTop("overlay", true), 0);
   assert.equal(dockTop("mac", false), 0);
+});
+
+test("above the panel's view, its paper carries on to the top: the panel's own colours, by day and at night", () => {
+  const root = path.resolve(__dirname, "../../../../..");
+  const styles = fs.readFileSync(path.join(root, "packages/library/src/styles.css"), "utf8");
+  const night = styles.indexOf('[data-theme="dark"] {');
+  const token = (name: string, dark: boolean) => {
+    const from = dark ? night : 0;
+    const m = new RegExp(`--${name}:\\s*(#[0-9a-f]{6});`).exec(styles.slice(from));
+    return m?.[1];
+  };
+  assert.ok(night > 0);
+  assert.deepEqual(PANEL_PAPER.light, { background: token("paper", false), foreground: token("ink", false) });
+  assert.deepEqual(PANEL_PAPER.dark, { background: token("paper", true), foreground: token("ink", true) });
+  // the window's buttons sit on that paper while the panel is open
+  assert.deepEqual(dockOverlay(false), { color: "#fbfaf6", symbolColor: "#262a33", height: STRIP });
+  assert.deepEqual(dockOverlay(true), { color: "#1d2027", symbolColor: "#ecebe4", height: STRIP });
+  // terminal.css draws the same paper and grid lines as the panel
+  const css = fs.readFileSync(path.join(root, "apps/panel/src/renderer/terminal.css"), "utf8");
+  const cap = css.slice(css.indexOf("#dock-cap {"));
+  for (const dark of [false, true]) {
+    assert.ok(cap.includes(token("paper", dark)!), `paper ${dark ? "at night" : "by day"}`);
+    assert.ok(cap.includes(token("paper-line", dark)!), `grid ${dark ? "at night" : "by day"}`);
+  }
 });

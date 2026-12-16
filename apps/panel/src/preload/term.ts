@@ -53,8 +53,8 @@ contextBridge.exposeInMainWorld("watTerm", {
   onCwd: (cb: (id: string, cwd: string) => void) => on("term:cwd", cb),
   /** a command started or ended (its exit code), from the shell's own marks */
   onCommand: (cb: (id: string, ev: { type: "start" | "end"; id: string; exit: number | null; command: string; caught?: boolean; errorLine?: string }) => void) => on("term:command", cb),
-  /** how much of the window's right side wat's panel takes */
-  onLayout: (cb: (layout: { panel: number }) => void) => on("term:layout", cb),
+  /** how much of the window's right side wat's panel takes, and how long its view slides in or out for */
+  onLayout: (cb: (layout: { panel: number; slideIn?: number; slideOut?: number }) => void) => on("term:layout", cb),
   /** the window's frame: whose buttons sit where, and whether it is full screen */
   onChrome: (cb: (chrome: unknown) => void) => on("term:chrome", cb),
   /** how the terminal looks (Settings): colours, font, cursor, how see-through */

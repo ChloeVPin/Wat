@@ -842,6 +842,12 @@ const portOpen = (port) =>
         const over = await term.evaluate(() => { const o = navigator.windowControlsOverlay; return o?.visible ? JSON.parse(JSON.stringify(o.getTitlebarAreaRect())) : null; });
         const under = process.platform === "darwin" ? pb?.y === 0 && pb.height === st.dock.content.height : !!over && !!pb && pb.y === over.height && pb.y + pb.height === st.dock.content.height;
         check("the panel opens under the window's buttons, never beneath them", under, JSON.stringify({ panel: pb, buttons: over }));
+        // Above the view, the panel's own paper carries on to the window's top edge (terminal.css
+        // #dock-cap): the panel runs from top to bottom, and that strip moves the window as the bar does.
+        const cap = await term.evaluate(() => { const c = document.getElementById("dock-cap"); const r = c.getBoundingClientRect(); const cs = getComputedStyle(c); return { x: Math.round(r.x), y: r.y, width: Math.round(r.width), height: r.height, bg: cs.backgroundColor, region: cs.getPropertyValue("-webkit-app-region"), shown: cs.display !== "none" }; });
+        const paper = await dock.evaluate(() => getComputedStyle(document.querySelector(".wat-root")).backgroundColor);
+        const capped = process.platform === "darwin" ? !cap.shown || cap.height === 0 : !!pb && cap.shown && cap.y === 0 && cap.height === pb.y && cap.x === pb.x && cap.width === pb.width && cap.bg === paper && cap.region === "drag";
+        check("the panel runs from the window's top edge to its bottom: above its view, its own paper", capped, JSON.stringify({ cap, paper, panel: pb }));
         check("the screen is drawn from the terminal's log: the command, its exit code, who holds the port", drawn.includes("node serve.js") && /exit 1/.test(drawn) && new RegExp(`Port ${tPort}`).test(drawn) && drawn.includes("old-docs"), drawn.replace(/\s+/g, " ").slice(0, 120));
         const reach = { dock: await dock.evaluate(() => ({ pty: "watTerm" in window, panel: "wat" in window })), term: await term.evaluate(() => ({ pty: "watTerm" in window, panel: "wat" in window })) };
         check("the panel's page has no way to the pty, and the terminal's page none to the panel's tools", !reach.dock.pty && reach.dock.panel && reach.term.pty && !reach.term.panel, JSON.stringify(reach));
