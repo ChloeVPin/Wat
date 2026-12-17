@@ -18,12 +18,13 @@ A folder-by-folder map of the repo. No source file is over 800 lines except the 
 | Folder | What's in it |
 | --- | --- |
 | `src/specs.ts` | Every tool's name, input schema (zod) and whether it changes anything |
-| `src/node/` | The tools' Node implementations, one file per area (git, disk, ports, docker, files, undo, agents, ...) |
+| `src/node/` | The tools' Node implementations, one file per area (git, disk, ports, docker, files, undo, agents, ...). Undo's checks for files are in `undo-files.ts` |
 | `src/shell.ts` | The shell notes behind "how?": the parser here, the notes in `shell/`, one file per family (JavaScript, Python, the system, git, docker, files) |
 | `src/notes.ts`, `guide.ts`, `practice.ts` | Each tool's own notes, the field guide, and "your turn" |
 | `src/risk.ts`, `risk-view.ts` | How risky a command is, and how `wat if` shows it |
 | `src/agents.ts`, `agent-hooks.ts`, `claude-hook.ts` | Coding agents: finding them, and the guard's hooks into them |
 | `src/autoruns.ts`, `runthis.ts`, `services.ts` | What runs on its own in a folder, Run this, and the services strip's rules |
+| `src/changes.ts` | What an agent changed: which changes are worth a look (a key, a test taken out, CI, dependencies), the lines to show, and the words. `node/changed.ts` reads the folder and puts a file back |
 
 ## packages/cli: `wat` in your shell
 
@@ -44,7 +45,8 @@ command; `capture.ts` the scrollback; `client.ts` the bridge to the app.
 ## apps/web-demo: the website and the browser demo
 
 `src/landing/` is the landing page; `src/App.tsx` the demo page; `src/sim.ts` the demo machine
-(an in-memory world with the same tool contract); `server/` the hosted model route.
+(an in-memory world with the same tool contract), with some of its worlds in files of their own
+(`agents-sim.ts`, `runs-sim.ts`, `changed-sim.ts`); `server/` the hosted model route.
 
 ## evals: the checks
 

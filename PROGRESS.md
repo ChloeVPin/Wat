@@ -1,5 +1,30 @@
 # Progress
 
+## Dec 17, 2026: what an agent changed, worth a look
+
+- `wat what changed` (or "what did claude change") draws a page of the files an agent changed in the
+  folder, with only the ones worth reading as cards. No model is asked. A change is worth a look when it:
+  - writes a key into a file, or adds a file that holds keys;
+  - adds something that runs on its own (a hook, a postinstall, an editor task: the 0.1.5 rules);
+  - takes a test out, skips one, or leaves a `.only`;
+  - changes CI, or lets a CI step fail and the run still pass;
+  - adds or changes a dependency, or changes a lockfile with no manifest change beside it;
+  - deletes a file.
+- "Since when" is the agent's start when wat's terminal saw it start (wat keeps the changed files'
+  text in memory from that moment, never on disk), else where the branch left main, else the last push,
+  else the last commit.
+- Each card has "Put this file back", which asks first. A changed file gets its old text back, a new
+  one moves into wat's backups, a deleted one is made again. Ctrl+Z brings the agent's version back.
+  A file that changed since wat read it is left alone.
+- In wat's terminal, when an agent's command (claude, codex, gemini, opencode, copilot, aider and
+  others) ends well, the clone duck stands beside it if something stood out: "Claude Code changed
+  6 files. 3 are worth a look." One switch in Settings, "Look at what agents change", on at first.
+- The web demo has the scene behind `?next`: Claude Code fixes a flaky test in api and, on the way,
+  skips the failing test, lets CI pass when tests fail, and writes a Stripe test key into the config.
+- Known limit: an agent that exits with an error gets no duck. `wat what changed` still works.
+- Checks: tools 21 new tests, flows 5 new (and the coverage check knows a page where nothing stood
+  out), 20 new visual states.
+
 ## Dec 17, 2026: the biggest files split into folders (moves only)
 
 - Each part moved as written, with its own imports, and every old import path still works (the old
