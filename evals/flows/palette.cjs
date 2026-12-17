@@ -1,10 +1,12 @@
 // The palette (0.1.6): everything wat can do, over the demo's terminal, on the app's key.
 const { flow } = require("./harness.cjs");
 const { onDemo, settled } = require("./demo.cjs");
+// (the demo has the palette with ?next until 0.1.6 is out: landing/release.ts)
+const onNext = (g, fn) => onDemo(g, fn, undefined, "?next&recorded&theme=light");
 
 /* ── the palette: Ctrl+Shift+P here (the checks' browser is not a Mac), Cmd+P on one ── */
 const KEY = "Control+Shift+P";
-const COMMANDS = ["The last command", "What runs here", "My agents at work", "My git, drawn", "What a command would do", "Run this project", "My disk", "Dev servers and ports", "Branches I can delete", "What I did yesterday", "My trash", "Undo my last commit", "How big a folder is", "My field guide", "Settings"];
+const COMMANDS = ["The last command", "What runs here", "My agents at work", "What an agent changed", "My git, drawn", "What a command would do", "Run this project", "My disk", "Dev servers and ports", "Branches I can delete", "What I did yesterday", "My trash", "Undo my last commit", "How big a folder is", "My field guide", "Settings"];
 const termText = (page) => page.locator("#demo-term-body").innerText();
 const isOpen = (page) => page.locator(".demo-palette").count().then((n) => n > 0);
 const lines = (page) => page.locator(".demo-palette [role=option] .name").allInnerTexts();
@@ -23,7 +25,7 @@ const openPalette = async (page) => {
 };
 
 flow("demo: the palette (Ctrl+Shift+P) lists everything wat can do; words in any order find a line; Esc closes it and the keys go back to the prompt", [], async (t, g) => {
-  await onDemo(g, async (page) => {
+  await onNext(g, async (page) => {
     const before = await termText(page);
     await page.locator("#demo-input").focus();
     await page.keyboard.press("Control+p");
@@ -35,7 +37,7 @@ flow("demo: the palette (Ctrl+Shift+P) lists everything wat can do; words in any
     t.eq(await page.getByRole("listbox", { name: "wat's commands" }).getByRole("option").count(), COMMANDS.length, "a listbox of options");
     t.eq(await lines(page), COMMANDS, "every command of wat's, one line each, in the list's order");
     const n = await notes(page);
-    t.eq([n[0], n[1], n[4], n[14]], ["wat", "wat what runs here", "wat if <command>", "Ctrl+, in the panel"], "each line says the wat words it stands for, dimmed");
+    t.eq([n[0], n[1], n[3], n[5], n[15]], ["wat", "wat what runs here", "wat what changed", "wat if <command>", "Ctrl+, in the panel"], "each line says the wat words it stands for, dimmed");
     t.eq(await inFront(page), "The last command", "the first line is in front, and the field points at it (aria-activedescendant)");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
@@ -80,7 +82,7 @@ flow("demo: the palette (Ctrl+Shift+P) lists everything wat can do; words in any
 });
 
 flow("demo: a palette line does what typing its wat does: What runs here prints its wat and the panel draws it, keys back at the prompt; a question asked before is in the list", [], async (t, g) => {
-  await onDemo(g, async (page, side) => {
+  await onNext(g, async (page, side) => {
     await page.locator("#demo-input").focus();
     await openPalette(page);
     await page.keyboard.type("runs here");
@@ -111,7 +113,7 @@ flow("demo: a palette line does what typing its wat does: What runs here prints 
 });
 
 flow("demo: the palette's wat if line starts the field, and what follows is asked as wat if; Settings opens the panel's settings; Esc there leaves the panel open", [], async (t, g) => {
-  await onDemo(g, async (page, side) => {
+  await onNext(g, async (page, side) => {
     await page.locator("#demo-input").focus();
     await openPalette(page);
     await page.keyboard.type("would do");
@@ -136,5 +138,14 @@ flow("demo: the palette's wat if line starts the field, and what follows is aske
     t.ok(await side.getByText("Who draws your screens?").first().waitFor({ timeout: 4000 }).then(() => true, () => false), "Settings opens the panel's settings");
     t.ok(await page.waitForFunction(() => !!document.activeElement?.closest("#demo-side"), null, { timeout: 2000 }).then(() => true, () => false), "with the keys, as the app's Settings come up");
     t.ok(!/\$ wat settings/.test(await termText(page)), "nothing typed for it");
+  });
+});
+
+flow("demo: until 0.1.6 is out, the site's demo has no palette: its key does nothing without ?next", [], async (t, g) => {
+  await onDemo(g, async (page) => {
+    await page.locator("#demo-input").focus();
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+p" : "Control+Shift+p");
+    await page.waitForTimeout(300);
+    t.eq(await isOpen(page), false, "no palette");
   });
 });

@@ -244,15 +244,17 @@ describe("wat what changed: what an agent changed that deserves a look, drawn wi
 
 describe("the terminal's palette: its lines for these screens ask what the screens know", () => {
   const ask = (id: string) => PALETTE_COMMANDS.find((c) => c.id === id)!.ask;
-  it("what runs here, my agents and wat if are drawn here with no model, as when typed", () => {
+  it("what runs here, my agents, what changed and wat if are drawn here with no model, as when typed", () => {
     expect(asksRunsHere(ask("runs"))).toBe(true);
     expect(asksAgents(ask("agents"))).toBe(true);
+    expect(asksWhatChanged(ask("changed"))).toBe(true);
     expect(asksWhatIf(`${ask("if")} git push --force`)).toBe("git push --force");
   });
   it("no other line is taken for one of them by mistake", () => {
-    for (const c of PALETTE_COMMANDS.filter((x) => x.ask && !["runs", "agents"].includes(x.id))) {
+    for (const c of PALETTE_COMMANDS.filter((x) => x.ask && !["runs", "agents", "changed"].includes(x.id))) {
       expect(asksRunsHere(c.ask), c.id).toBe(false);
       expect(asksAgents(c.ask), c.id).toBe(false);
+      expect(asksWhatChanged(c.ask), c.id).toBe(false);
     }
   });
 });

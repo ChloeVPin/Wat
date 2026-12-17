@@ -40,6 +40,7 @@ export const PALETTE_COMMANDS: readonly Command[] = [
   { id: "last", name: "The last command", ask: null, also: "fix failed error broke why" },
   { id: "runs", name: "What runs here", ask: "what runs here", also: "folder repo clone open hooks autoruns" },
   { id: "agents", name: "My agents at work", ask: "show me my agents", also: "coding claude codex gemini cursor copilot keys" },
+  { id: "changed", name: "What an agent changed", ask: "what changed", also: "claude codex changes files review put back" },
   { id: "git", name: "My git, drawn", ask: "show me my git", also: "draw graph history branch behind ahead" },
   { id: "if", name: "What a command would do", ask: "if", takes: "command", also: "before run risky force" },
   { id: "runthis", name: "Run this project", ask: "run this", also: "start setup install steps" },
