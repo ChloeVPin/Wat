@@ -36,10 +36,8 @@ import os from "node:os";
 import path from "node:path";
 import { redactDeep } from "../redact.ts";
 import { assertRepo, watHome } from "./allowlist.ts";
-import { restoreText } from "./agents.ts";
-import { putAsideBack } from "./autoruns.ts";
 import { putBack, putBackProblem, trashHowTo, type TrashItem } from "./disk.ts";
-import { octal, packageRemove, restoreMode, tilde } from "./fixes.ts";
+import { packageRemove, tilde } from "./fixes.ts";
 import { currentBranch, git, headSha, indexTree, isClean, retrack, unignoreLine, upstreamOf, type Back } from "./git.ts";
 import { readHistory, startedToIso, type HistoryEntry } from "./history.ts";
 import type { Inverse } from "./inverse.ts";
@@ -163,14 +161,8 @@ async function markUndone(a: Action, home?: string, by?: "hand"): Promise<void> 
 
 // ───────────────────────── each kind of change ─────────────────────────
 
-type Applied = { ok: boolean; title: string; items: string[]; note?: string; message: string; steps?: UndoStep[]; partial?: boolean };
-/** A change, looked at now: what putting it back would do, or how to do it by hand. */
-type Check =
-  | { ok: true; line: string; title: string; items: string[]; note?: string; button: string; blocked?: string[]; steps?: UndoStep[]; apply: () => Promise<Applied> }
-  | { ok: false; line: string; title: string; items: string[]; steps: UndoStep[] };
-
-const how = (line: string, title: string, steps: UndoStep[], items: string[] = []): Check => ({ ok: false, line, title, items, steps });
-const sh = (s: string) => (/^[\w@%+=:,./~-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+import { how, sh, type Applied, type Check } from "./undo-check.ts";
+import { checkAside, checkFileText, checkMade, checkMode } from "./undo-files.ts";
 
 /** The words a change is known by, for "Undo those 2 changes" and for a how-to heading. */
 function did(a: Action): string {
@@ -203,6 +195,13 @@ function did(a: Action): string {
       if (inv && "kind" in inv && inv.kind === "file-aside") return `Moved ${file || "a file"} aside`;
       const took = inv && "kind" in inv && inv.kind === "file-text" && typeof inv.took === "string" && inv.took ? inv.took : "";
       return took && file ? `Took ${took} out of ${file}` : `Turned off something ${file ? `in ${file}` : "a folder runs"}`;
+    }
+    case "file_put_back": {
+      const inv = a.inverse;
+      const name = path.basename(s("file")) || "a file";
+      if (inv && "kind" in inv && inv.kind === "file-aside") return `Moved ${name} into wat's backups`;
+      if (inv && "kind" in inv && inv.kind === "file-made") return `Made ${name} again`;
+      return `Put ${name} back as it was`;
     }
     default: return a.tool;
   }
@@ -483,75 +482,6 @@ async function checkPackages(inv: Extract<Inverse, { kind: "package-remove" }>, 
   };
 }
 
-async function checkMode(inv: Extract<Inverse, { kind: "file-mode" }>, home: string, line: string): Promise<Check> {
-  const dry = await restoreMode(inv, home, true);
-  if (!dry.ok) return how(line, "How to undo it by hand", [{ text: dry.message }, ...(typeof inv.path === "string" ? [{ text: "To take the bit off yourself:", cmd: `chmod u-x ${sh(tilde(inv.path, home))}` }] : [])]);
-  const base = path.basename(inv.path);
-  return {
-    ok: true,
-    line: `Take the run bit off ${base}`,
-    title: `Take the run bit off ${base}?`,
-    items: [`${tilde(inv.path, home)}  ${octal(inv.to)} → ${octal(inv.from)}`],
-    note: "It goes back to the mode it had.",
-    button: "Take it off",
-    apply: async () => {
-      const r = await restoreMode(inv, home);
-      return r.ok ? { ok: true, title: `${base} is back to ${octal(inv.from)}`, items: [tilde(inv.path, home)], message: r.message } : { ok: false, title: "Nothing changed", items: [], message: r.message };
-    },
-  };
-}
-
-async function checkFileText(inv: Extract<Inverse, { kind: "file-text" }>, home: string, line: string, tool = ""): Promise<Check> {
-  const dry = await restoreText(inv, home, true);
-  const name = typeof inv.path === "string" ? tilde(inv.path, home) : "the file";
-  if (!dry.ok) {
-    // the file changed since: a plain copy back would undo that too, so compare first
-    const copy = typeof inv.backup === "string" ? sh(tilde(inv.backup, home)) : null;
-    return how(line, "How to undo it by hand", [
-      { text: dry.message },
-      ...(copy
-        ? [
-            { text: "Compare wat's copy of the file as it was with the file now:", cmd: `diff -u ${copy} ${sh(name)}` },
-            { text: `Copying it back puts ${tool === "autorun_off" ? "what wat turned off" : "the approval"} back, and undoes everything that changed since:`, cmd: `cp ${copy} ${sh(name)}` },
-          ]
-        : []),
-    ]);
-  }
-  return {
-    ok: true,
-    line: `Put ${path.basename(inv.path)} back`,
-    title: `Put ${path.basename(inv.path)} back as it was?`,
-    items: [name],
-    note: tool === "autorun_off" ? "What wat turned off goes back into the file, and runs again." : "The saved approval, key and all, goes back into the file.",
-    button: "Put it back",
-    apply: async () => {
-      const r = await restoreText(inv, home);
-      return r.ok ? { ok: true, title: `${path.basename(inv.path)} is as it was`, items: [name], message: r.message } : { ok: false, title: "Nothing changed", items: [], message: r.message };
-    },
-  };
-}
-
-async function checkAside(inv: Extract<Inverse, { kind: "file-aside" }>, home: string, line: string): Promise<Check> {
-  const dry = await putAsideBack(inv, home, true);
-  const name = typeof inv.path === "string" ? tilde(inv.path, home) : "the file";
-  if (!dry.ok) {
-    const copy = typeof inv.backup === "string" ? sh(tilde(inv.backup, home)) : null;
-    return how(line, "How to undo it by hand", [{ text: dry.message }, ...(copy ? [{ text: "wat's copy of the file as it was:", cmd: `cp ${copy} ${sh(name)}` }] : [])]);
-  }
-  return {
-    ok: true,
-    line: `Put ${path.basename(inv.path)} back`,
-    title: `Put ${path.basename(inv.path)} back?`,
-    items: [name],
-    note: "It goes back where it was, and runs again.",
-    button: "Put it back",
-    apply: async () => {
-      const r = await putAsideBack(inv, home);
-      return r.ok ? { ok: true, title: `${path.basename(inv.path)} is back`, items: [name], message: r.message } : { ok: false, title: "Nothing changed", items: [], message: r.message };
-    },
-  };
-}
-
 /** The command that started a stopped process, from the shell history: run in its folder, ended when it was stopped. */
 async function startedBy(inv: Extract<Inverse, { kind: "process" }>, home: string): Promise<HistoryEntry | null> {
   if (!inv.cwd || !Number.isFinite(inv.at)) return null;
@@ -648,7 +578,8 @@ async function check(a: Action, home: string, newer: Action[] = []): Promise<Che
       case "package-remove": return await checkPackages(inv, home, line);
       case "file-mode": return await checkMode(inv, home, line);
       case "file-text": return await checkFileText(inv, home, line, a.tool);
-      case "file-aside": return await checkAside(inv, home, line);
+      case "file-aside": return await checkAside(inv, home, line, a.tool);
+      case "file-made": return await checkMade(inv, home, line);
       case "process": return await checkProcess(inv, home, line);
       case "guidance": {
         const cmds = Array.isArray(inv.commands) ? inv.commands.filter((c) => typeof c === "string") : [];

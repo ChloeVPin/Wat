@@ -46,6 +46,8 @@ export type Inverse =
    * was with its mode, only while nothing is at `path` again
    */
   | { kind: "file-aside"; path: string; backup: string; sum: string; mode: number }
+  /** a deleted file file_put_back made again (`sum`: sha256 of what wat wrote), taken away again while it is still that */
+  | { kind: "file-made"; path: string; sum: string }
   /** put a file's mode back (chmod_exec), only while it is still the mode wat set */
   | { kind: "file-mode"; path: string; from: number; to: number }
   /**

@@ -38,7 +38,7 @@ describe("which calls meet a command", () => {
     expect(pageNotes("docker", "mac")).toContain("docker.start-mac");
     expect(pageNotes("docker", "mac")).not.toContain("docker.start-linux");
     expect(pageNotes("git", "mac")).toHaveLength(11);
-    expect(pageNotes("files", "linux")).toEqual(["files.chmod", "files.trash", "files.key-out", "files.autorun-off"]);
+    expect(pageNotes("files", "linux")).toEqual(["files.chmod", "files.trash", "files.key-out", "files.autorun-off", "files.put-back"]);
   });
 
   it("a failed call meets nothing", () => {

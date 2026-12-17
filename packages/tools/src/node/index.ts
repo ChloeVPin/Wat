@@ -17,6 +17,7 @@ import {
 import { gitGraph } from "./gitgraph.ts";
 import { agentKeyRemove, agentKeys, agentsList, keyPageOpen, workSave } from "./agents.ts";
 import { autorunOff, folderAutoruns } from "./autoruns.ts";
+import { agentStarted, filePutBack, whatChanged } from "./changed.ts";
 import { whatIf } from "./whatif.ts";
 import { lastContext } from "./history.ts";
 import type { Copy, SendResult } from "./terminal.ts";
@@ -89,6 +90,7 @@ export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
     agents_list: () => agentsList(home(), opts.own, opts.guests?.() ?? []),
     agent_keys: () => agentKeys(home()),
     folder_autoruns: (a) => folderAutoruns(a, home()),
+    what_changed: (a) => whatChanged(a, home()),
 
     process_kill: (a) => processKill(a, opts.own, opts.guests?.() ?? []),
     command_rerun: (a) => commandRerun(a, home(), opts.clipboard, opts.terminal),
@@ -111,6 +113,7 @@ export function createRawNodeTools(opts: NodeToolsOptions = {}): NodeToolImpls {
     work_save: (a) => workSave(a, home()),
     agent_key_remove: (a) => agentKeyRemove(a, home()),
     autorun_off: (a) => autorunOff(a, home()),
+    file_put_back: (a) => filePutBack(a, home()),
     key_page_open: (a) => keyPageOpen(a),
     clipboard_copy: (a) => clipboardCopy(a, opts.clipboard),
     open_url: (a) => openUrl(a),
@@ -151,6 +154,7 @@ export function createGuardedNodeTools(opts: NodeToolsOptions = {}) {
 
 export { assertRepo, assertTrashable, getRoots, knownCacheDirs, knownCaches, loadConfig, watHome } from "./allowlist.ts";
 export { folderAutoruns } from "./autoruns.ts";
+export { agentStarted, whatChanged } from "./changed.ts";
 export { invalidateDiskCache } from "./disk.ts";
 export { guardLogFile, readGuardLog, recordGuard } from "./guardlog.ts";
 export { forgetGuide, guideFile, passInGuide, platformNow, pledgeInGuide, readGuide, recordToolRun, typedInGuide, updateGuide } from "./guide.ts";

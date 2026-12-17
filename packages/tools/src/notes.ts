@@ -307,6 +307,16 @@ export const NOTES: Note[] = [
     undo: "Ctrl+Z puts it back, if nothing has changed the file since",
     also: "git sees the change like any other: git diff shows it, and a commit would keep it.",
   },
+  {
+    // No shell command: wat writes the file's text as it was, moves a new file aside, or makes a deleted one again, after keeping a copy.
+    id: "files.put-back", page: "files", tool: "file_put_back", canon: "put one changed file back as it was",
+    shape: /^$/,
+    parts: [],
+    reads: "the file as it was when the agent started (or where the branch left main), and as it is now",
+    changes: "that one file: its old text written back, a file that is new moved into ~/.wat/backups, or a deleted file made again; a copy of it now goes to ~/.wat/backups first",
+    undo: "Ctrl+Z brings the changed file back, if nothing has changed it since",
+    also: "git sees the change like any other: git diff shows it, and a commit would keep it.",
+  },
   /* ── ffmpeg ── */
   {
     id: "ffmpeg.gif", page: "ffmpeg", tool: "media_convert", canon: "ffmpeg -i <clip> … <clip>.gif",

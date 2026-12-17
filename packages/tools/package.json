@@ -17,6 +17,7 @@
     "./agents": "./src/agents.ts",
     "./agent-hooks": "./src/agent-hooks.ts",
     "./autoruns": "./src/autoruns.ts",
+    "./changes": "./src/changes.ts",
     "./claude-hook": "./src/claude-hook.ts",
     "./services": "./src/services.ts",
     "./runthis": "./src/runthis.ts",

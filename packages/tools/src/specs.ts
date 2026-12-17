@@ -152,6 +152,16 @@ export const AgentRow = z.object({
     .optional()
     .describe("what the agent guard asked you about today for an agent of this kind in this folder; null when nothing"),
 });
+export const ChangedRow = z.object({
+  id: z.string().describe("which file: file_put_back takes it"),
+  path: z.string().describe("from the folder's top"),
+  from: z.string().describe("where a moved file was; empty otherwise"),
+  status: z.enum(["added", "changed", "deleted", "moved"]),
+  kinds: z.array(z.enum(["runs", "key", "tests", "ci", "deps", "lockfile", "deleted"])).describe("what about it stands out, the weightiest first"),
+  says: z.array(z.string()).describe("one line for each thing that stands out"),
+  lines: z.array(z.string()).describe("its changed lines with a little around them, secrets taken out: \"+ …\" put in, \"- …\" taken out, \"  …\" kept, \"…\" between parts"),
+  back: z.enum(["text", "aside", "make", "none"]).describe("how Put this file back works: text, its old text written back; aside, the new file moved into wat's backups; make, the deleted file made again; none, by hand"),
+});
 export const AgentOverlap = z.object({
   kind: z.enum(["same-folder", "same-files"]).describe("same-folder: two agents in one folder, their changes mix; same-files: different folders of one project changed the same files"),
   agents: z.array(z.string()).describe("the ids of the agents"),
@@ -482,6 +492,25 @@ export const TOOLS = {
     output: z.object({ path: z.string(), top: z.string().describe("where its files were read: the git work tree's top, or the folder"), repo: z.boolean(), items: z.array(AutorunRow), checked: z.array(z.string()).describe("the files read, from the top"), scannedAt: iso }),
   }),
 
+  what_changed: def({
+    description: "What changed in a folder since a coding agent started there (when wat's terminal saw it start), or else since its branch left the main one: the files that deserve a look, each with why (something new that runs on its own, a key written into a file, tests deleted, taken out or skipped, CI edited, packages added or changed, a lockfile changed alone, a file deleted) and its changed lines with secrets taken out, then how many other files changed. Read-only; never calls a change good or bad.",
+    input: z.object({ path: scopedPath.describe("the folder"), start: z.string().regex(/^[0-9a-f]{10}$/).optional().describe("one agent start wat's terminal saw; the newest in this folder when left out") }),
+    output: z.object({
+      path: z.string(), top: z.string().describe("the git work tree's top"), repo: z.boolean(),
+      since: z.object({
+        kind: z.enum(["agent", "branch", "push", "commit", "none"]).describe("agent: since an agent started; branch: since this branch left the main one; push: since the last push; commit: since the last commit; none: no commit yet"),
+        who: z.string().describe("the agent, for agent"), at: z.string().describe("when the agent started (ISO), for agent"),
+        ref: z.string().describe("the short commit compared with"), name: z.string().describe("the main branch, for branch"),
+        key: z.string().describe("what file_put_back's since takes"),
+      }),
+      files: z.number().describe("files changed in all"),
+      items: z.array(ChangedRow),
+      others: z.array(z.string()).describe("the other changed files, where nothing stood out (the first 40)"),
+      unread: z.number().describe("changed files wat didn't read: too many, or not knowable from when the agent started"),
+      scannedAt: iso,
+    }),
+  }),
+
   field_guide: def({
     description: "The person's field guide: which of wat's commands they have met (a wat button ran it), how often, when, in which folder, and what it did the last time. Counts, dates and one line each; nothing else. Feeds FieldGuide and Home's guide row.",
     input: z.object({}),
@@ -621,6 +650,17 @@ export const TOOLS = {
     mutation: true, asks: true,
     description: "Turn off one thing a folder runs on its own (a folder_autoruns id): the entry taken out of its file, every other byte left as it was, or the whole file (a Cursor rule, a git hook, .envrc) moved into wat's backups. wat keeps a copy first; Ctrl+Z puts it back.",
     input: z.object({ path: scopedPath.describe("the folder"), id: z.string().regex(/^[0-9a-f]{16}$/) }),
+    output: z.object({ ok: z.boolean(), message: z.string() }),
+  }),
+  file_put_back: def({
+    mutation: true, asks: true,
+    description: "Put one file a what_changed read showed back as it was: its old text written back, a file that is new moved into wat's backups, or a deleted file made again. Refuses when the file changed since the read. wat keeps a copy first; Ctrl+Z undoes it.",
+    input: z.object({
+      path: scopedPath.describe("the folder"),
+      file: z.string().min(1).max(4096).describe("the file, from the folder's top"),
+      id: z.string().regex(/^[0-9a-f]{16}$/).describe("the what_changed item id"),
+      since: z.string().regex(/^(?:|agent:[0-9a-f]{10}|[0-9a-f]{40,64})$/).describe("what_changed since.key"),
+    }),
     output: z.object({ ok: z.boolean(), message: z.string() }),
   }),
   key_page_open: def({
