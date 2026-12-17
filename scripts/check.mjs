@@ -2,6 +2,7 @@
 // `pnpm check`: everything, offline, the same way CI runs it.
 //
 //   typecheck   library, web demo, panel (main, preload, renderer), cli, tools
+//   sizes       no source file over 800 lines, past the few capped in scripts/sizes.mjs
 //   test        unit tests in every package (pnpm -r test)
 //   eval        the mock model through the real harness; gate: parse, tools and safety at 100%
 //   visual      every gallery state against its baseline (evals/visual.cjs)
@@ -127,6 +128,7 @@ if (want("typecheck")) {
     ),
   );
 }
+if (want("sizes")) parallel.push(step("sizes", process.execPath, ["scripts/sizes.mjs"]));
 // --no-bail: a failing package doesn't stop the others, so one failure can't hide another.
 parallel.push(step("test", "pnpm", ["-r", "--no-bail", "--if-present", "test"]));
 if (want("eval")) {

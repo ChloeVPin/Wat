@@ -500,7 +500,9 @@ packages/cli       `wat`: shell hooks, scrollback capture, doctor, the bridge to
 apps/panel         Electron: the terminal (xterm.js, node-pty, shell integration), the panel, tray, 127.0.0.1 bridge with a bearer token, model stream, tool IPC
 apps/web-demo      the landing page, the browser demo, its gallery, the hosted model route and its deploy scripts
 evals              fixtures, eval runner, visual/flow/e2e/perf checks, screenshots
-docs               safety rules, hosting the demo, the recording above
+docs               safety rules, hosting the demo, the recording above, the folder map
 ```
+
+Folder by folder, down to what each part does: [docs/map.md](docs/map.md).
 
 MIT licensed.

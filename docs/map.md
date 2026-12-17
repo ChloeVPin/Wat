@@ -1,0 +1,58 @@
+# Where things are
+
+A folder-by-folder map of the repo. No source file is over 800 lines except the few capped in
+`scripts/sizes.mjs`, so a new part of something goes in its own file, beside its siblings.
+
+## packages/library: the screens
+
+| Folder | What's in it |
+| --- | --- |
+| `src/components/` | One file per screen component the model can write (FixCard, DiskMap, PortMap, AgentsMap, RunsHere, ...), and `shared.tsx` for what they share |
+| `src/ink/` | The drawn look. `ink.tsx` has the pens, boxes and motion; `art/` has the duck (`duck.tsx`), the failure scenes (`scenes.tsx`), the panel's small duck (`mascot.tsx`) and row icons (`icons.tsx`). `art.tsx` gathers them |
+| `src/host/` | The panel around a screen. `PanelView.tsx` is the panel, with its parts in `panel/`: how one screen hands over to the next (`Body.tsx`), the duck, the ready screen, buttons. `Settings.tsx` is the settings page, with its parts in `settings/`: the bridge's types, the key field, the model picker, the guard and terminal setup |
+| `src/guard.ts` | The program guard: every screen a model writes is checked here before any of it runs. Its parts are in `guard/`: dangerous commands, reading values, which props hold commands, the streaming gate, the fallback screen |
+| `src/prompt.ts`, `model.ts` | What the model is told, and the model client |
+
+## packages/tools: what wat can read and do
+
+| Folder | What's in it |
+| --- | --- |
+| `src/specs.ts` | Every tool's name, input schema (zod) and whether it changes anything |
+| `src/node/` | The tools' Node implementations, one file per area (git, disk, ports, docker, files, undo, agents, ...) |
+| `src/shell.ts` | The shell notes behind "how?": the parser here, the notes in `shell/`, one file per family (JavaScript, Python, the system, git, docker, files) |
+| `src/notes.ts`, `guide.ts`, `practice.ts` | Each tool's own notes, the field guide, and "your turn" |
+| `src/risk.ts`, `risk-view.ts` | How risky a command is, and how `wat if` shows it |
+| `src/agents.ts`, `agent-hooks.ts`, `claude-hook.ts` | Coding agents: finding them, and the guard's hooks into them |
+| `src/autoruns.ts`, `runthis.ts`, `services.ts` | What runs on its own in a folder, Run this, and the services strip's rules |
+
+## packages/cli: `wat` in your shell
+
+`src/main.ts` is the command; `hooks/` the zsh, bash and fish hooks; `guard.ts` the agent guard's
+command; `capture.ts` the scrollback; `client.ts` the bridge to the app.
+
+## apps/panel: the Electron app
+
+| Folder | What's in it |
+| --- | --- |
+| `src/main/index.ts` | The main process: windows, tray, the 127.0.0.1 bridge, IPC. It shares state across all of that, so it stays one file (capped) |
+| `src/main/terminal/` | wat's terminal, one module per job, most with a test beside it: tabs, marks (OSC 133/7), the command log, alerts, links, keys, themes, fonts, the window and its frame |
+| `src/main/ai/` | Who draws the screens: providers, ACP agents, keys, the harness (see its README) |
+| `src/renderer/` | The pages: `terminal.ts` (xterm.js and the tab strip), `main.tsx` (the panel) |
+| `src/preload/` | What each page may ask the main process for, and nothing more |
+| `src/shell/` | The scripts wat's terminal starts your shell with (its marks) |
+
+## apps/web-demo: the website and the browser demo
+
+`src/landing/` is the landing page; `src/App.tsx` the demo page; `src/sim.ts` the demo machine
+(an in-memory world with the same tool contract); `server/` the hosted model route.
+
+## evals: the checks
+
+| File | What it checks |
+| --- | --- |
+| `flows.cjs` | Every action on every screen, clicked through. The harness and the flows are in `flows/`, one file per area; `node evals/flows.cjs disk port` runs only the flows whose names have those words |
+| `visual.cjs` | Every gallery state against its baseline in `visual-baseline/` |
+| `electron-e2e.cjs`, `e2e-tier2.cjs` | The real app in a real terminal |
+| `run.ts`, `gate.ts` | The mock model through the real harness, and its gate |
+
+`pnpm check` runs all of it the way CI does (`scripts/check.mjs`).

@@ -1,5 +1,26 @@
 # Progress
 
+## Dec 17, 2026: the biggest files split into folders (moves only)
+
+- Each part moved as written, with its own imports, and every old import path still works (the old
+  file re-exports what moved):
+  - `host/Settings.tsx` 1866 → 617 lines, parts in `host/settings/` (the bridge's types, small pieces,
+    model picker, key field, terminal switches, guard setup, terminal setup, provider).
+  - `host/PanelView.tsx` 1662 → 962, parts in `host/panel/` (Body, the duck, Ready, Sent, Trigger,
+    icons, early reads, the judge).
+  - `guard.ts` 1200 → 729, parts in `guard/` (dangerous commands, values, rules, the streaming gate, the
+    fallback screen).
+  - `ink/art.tsx` 1067 → a list of re-exports, parts in `ink/art/` (duck, scenes, mascot, icons).
+  - `tools/src/shell.ts` 1318 → 282: the notes in `shell/`, one file per family. `SHELL_NOTES` is the
+    same 99 notes in the same order (checked by value before and after).
+  - `evals/flows.cjs` 3187 → 124: the harness and nine area files in `evals/flows/`, required in the old
+    order. `node evals/flows.cjs [words]` is unchanged.
+- `pnpm check` has a size step (`scripts/sizes.mjs`): no source file over 800 lines. Fifteen files that
+  were already longer are capped near their length, each with its reason (one closure over shared
+  state, a page's styles, a list of rules).
+- `docs/map.md`: the repo folder by folder, linked from the README's Layout.
+- Checks after the moves: typecheck 6/6, flows 212/212, unit tests as before.
+
 ## Dec 17, 2026: the hook timing tests hold up on a slow CI runner
 
 - On `4019b97` the zsh hook's per-prompt record read 2112 µs against its 2 ms budget, on an ubuntu runner
