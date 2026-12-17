@@ -9,7 +9,7 @@ import { planRun } from "@wat/tools/runthis";
 import type { ShareInput } from "@wat/tools/sharecard";
 import type { TermLine } from "./sim";
 
-export type Feature = { id: "catch" | "link" | "guard" | "runthis" | "crash" | "share" | "draw-git" | "what-if" | "codex" | "knows" | "live" | "agents" | "agent-key" | "clone"; chip: string; hint: string };
+export type Feature = { id: "catch" | "link" | "guard" | "runthis" | "crash" | "share" | "draw-git" | "what-if" | "codex" | "knows" | "live" | "agents" | "agent-key" | "clone" | "changed"; chip: string; hint: string };
 export const FEATURES: Feature[] = [
   { id: "catch", chip: "A dev server fails", hint: "wat caught it: a red stroke and a duck beside npm run dev. Click the duck, or press {fix}, for the fix." },
   { id: "link", chip: "Click a port in the output", hint: "Ports, pids and file:line in the output are links. Click localhost:5173 to see who holds it." },
@@ -37,6 +37,24 @@ export const FEATURES_0_1_4: Feature[] = [
 /** 0.1.5's chip: shown with SHOW_0_1_5 (landing/release.ts). */
 export const FEATURES_0_1_5: Feature[] = [
   { id: "clone", chip: "Clone a stranger's repo", hint: "A made-up repo, built like the ones AI Hulud committed to on Dec 7: hooks in two agents' settings, an editor task and a Cursor rule, all running one packed script. The duck looked inside as the clone ended, before anything ran. Click it, or press {fix}, to see what runs." },
+];
+
+/** 0.1.6's chip: shown with SHOW_0_1_6 (landing/release.ts). */
+export const FEATURES_0_1_6: Feature[] = [
+  { id: "changed", chip: "Claude Code finishes a job", hint: "Claude Code says the flaky test is fixed. As it quit, the duck read the 6 files it changed: 3 are worth a look. Click it, or press {fix}." },
+];
+
+/* ── Claude Code in api, asked to fix the flaky webhook test, as it quits ── */
+export const CHANGED_LINES: TermLine[] = [
+  { kind: "cmd", text: "claude" },
+  { kind: "dim", text: "Claude Code (simulated: no agent is running here)" },
+  { kind: "out", text: "" },
+  { kind: "out", text: "> the webhook test is flaky, fix it" },
+  { kind: "out", text: "" },
+  { kind: "out", text: "● Added a retry around the signature check, with a test." },
+  { kind: "out", text: "● The webhook tests pass now." },
+  { kind: "out", text: "" },
+  { kind: "out", text: "> /exit" },
 ];
 
 const HOME = "/Users/sam";

@@ -14,6 +14,7 @@ import { reachable, resolveRev } from "@wat/tools/gitgraph";
 import { whatIfView, type RiskFacts } from "@wat/tools/risk-view";
 import { crewStart, demoAgents } from "./agents-sim";
 import { demoRuns, runsStart } from "./runs-sim";
+import { changedStart, demoChanged } from "./changed-sim";
 import { firstErrorLine, passOffer, practicable, recordTyped, setPledge, typedIn } from "@wat/tools/practice";
 
 const HOME = "/Users/sam";
@@ -212,10 +213,14 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     crew: crewStart(HOME, CODE),
     /** what each folder runs on its own (wat what runs here); the stranger's starter kit arrives with git clone */
     runs: runsStart(CODE),
+    /** what Claude Code changed in api (wat what changed) */
+    changed: changedStart(CODE),
   };
 
   /** What the demo machine's folders run on their own. */
   const runs = demoRuns({ world: state.runs, home: HOME, now });
+  /** What the agent changed in api, worth a look. */
+  const changed = demoChanged({ world: state.changed, code: CODE, now });
 
   /** The coding agents at work on the demo machine (wat show me my agents). */
   const agents = demoAgents({
@@ -769,6 +774,14 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
       await sleep(220);
       return runs.off(path, id);
     },
+    async what_changed({ path }) {
+      await read(260);
+      return changed.read(path);
+    },
+    async file_put_back(a) {
+      await sleep(220);
+      return changed.putBack(a);
+    },
     async key_page_open({ site }) {
       const page = agents.page(site);
       if (!page) return { ok: false, url: "", message: `wat doesn't know where ${site} keys are replaced.` };
@@ -866,7 +879,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
    * repo's parts are as fine as the app's rules: a commit undo minds the commits and what is staged
    * (HEAD and the index), a .gitignore line only the ignore list. The demo machine is a Mac, so the
    * Trash words are Finder's. */
-  type Part = "junk" | "branches" | "projects" | "modes" | "keys" | "runs" | `repo:${string}`;
+  type Part = "junk" | "branches" | "projects" | "modes" | "keys" | "runs" | "changed" | `repo:${string}`;
   type RepoField = "commits" | "staged" | "unstaged" | "ignore" | "incoming";
   /** `repo`: the whole repo before and after (for the words); `stopped`: the process process_kill stopped, as it was (what started it, and where) */
   type Done = { id: string; tool: string; args: Record<string, unknown>; out: Record<string, unknown>; at: string; run?: string; parts: Part[]; before: string[]; after: string[]; repo?: [string, string]; stopped?: PortInfo; agent?: { name: string; cwd: string; command: string }; undone?: boolean };
@@ -886,6 +899,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
       case "chmod_exec": return ["modes"];
       case "agent_key_remove": return ["keys"];
       case "autorun_off": return ["runs"];
+      case "file_put_back": return ["changed"];
       // changed, but nothing wat can put back: undo says how
       case "process_kill": case "git_push": case "docker_remove": case "media_convert": case "work_save": return [];
       // nothing to take back (a copy, a page, Docker started) or typed into the terminal
@@ -905,6 +919,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     if (p === "modes") return JSON.stringify(state.modes);
     if (p === "keys") return agents.snapshot();
     if (p === "runs") return runs.snapshot();
+    if (p === "changed") return changed.snapshot();
     const [g, f] = field(p);
     return JSON.stringify(g[f]);
   };
@@ -916,6 +931,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     else if (p === "modes") state.modes = v;
     else if (p === "keys") agents.restore(json);
     else if (p === "runs") runs.restore(json);
+    else if (p === "changed") changed.restore(json);
     else {
       const [g, f] = field(p);
       (g as Record<RepoField, unknown>)[f] = v;
@@ -967,6 +983,10 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
       case "process_kill": return c.agent ? `Stopped ${c.agent.name} (pid ${String(a.pid)})` : c.stopped?.project ? `Stopped ${c.stopped.project} (pid ${String(a.pid)})` : `Stopped pid ${String(a.pid)}`;
       case "work_save": return "Saved an agent's work to a branch";
       case "agent_key_remove": return `Took a saved key out of ${base(String(a.file))}`;
+      case "file_put_back": {
+        const w = changed.what(String(a.path), String(a.file));
+        return w === "added" ? `Moved ${base(String(a.file))} into wat's backups` : w === "deleted" ? `Made ${base(String(a.file))} again` : `Put ${base(String(a.file))} back as it was`;
+      }
       case "autorun_off": {
         const w = runs.what(String(a.path), String(a.id));
         if (w?.kind === "file") return `Moved ${base(w.file)} aside`;
@@ -1089,6 +1109,15 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
         }
         if (moved) return how(c, "How to undo it by hand", [{ text: `${file} has changed since wat changed it, so wat left it.` }, { text: "wat's copy of the file as it was:", cmd: `cp ~/.wat/backups/${name} ${file}` }]);
         return { ok: true, line: `Put ${name} back`, title: `Put ${name} back as it was?`, items: [file], note: "What wat turned off goes back into the file, and runs again.", button: "Put it back", done: { title: `${name} is as it was`, items: [file], message: `${file} is back as it was.` } };
+      }
+      case "file_put_back": {
+        const w = changed.what(String(a.path), String(a.file));
+        const name = base(String(a.file));
+        const file = tilde(`${String(a.path)}/${String(a.file)}`);
+        if (moved) return how(c, "How to undo it by hand", [{ text: `${file} has changed since wat put it back, so wat left it.` }, { text: "wat's copy of the file as the agent left it:", cmd: `cp ~/.wat/backups/${name} ${file}` }]);
+        if (w === "added") return { ok: true, line: `Put ${name} back`, title: `Put ${name} back?`, items: [file], note: "It goes back where it was.", button: "Put it back", done: { title: `${name} is back`, items: [file], message: `${file} is back where it was.` } };
+        if (w === "deleted") return { ok: true, line: `Take ${name} away again`, title: `Take ${name} away again?`, items: [file], note: "It goes into wat's backups, so the folder is as the agent left it.", button: "Take it away", done: { title: `${name} is gone again`, items: [file], message: `${file} is gone again. wat kept a copy in its backups.` } };
+        return { ok: true, line: `Bring back the changed ${name}`, title: `Bring back the changed ${name}?`, items: [file], note: "The file goes back to how the agent left it.", button: "Bring it back", done: { title: `${name} is as the agent left it`, items: [file], message: `${file} is back as the agent left it.` } };
       }
       case "media_convert": return how(c, "How to undo it by hand", [{ text: `The original is untouched. Delete ${tilde(String(c.out.output))} if you don't want the converted file.` }]);
       default: return how(c, "How to undo it by hand", [{ text: "wat can't undo this one itself." }]);
@@ -1322,7 +1351,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     ]),
   );
 
-  return { state, tools, record, context, shapeApi, undo, HOME, CODE, guide: guideStore, shell, practice, agents, runs };
+  return { state, tools, record, context, shapeApi, undo, HOME, CODE, guide: guideStore, shell, practice, agents, runs, changed };
 }
 
 export type Sim = ReturnType<typeof createSim>;

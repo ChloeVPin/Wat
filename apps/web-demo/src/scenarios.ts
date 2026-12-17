@@ -1,7 +1,7 @@
 import { apiOld, DOCKER_OUT, EXAMPLES, PLAN_OUT, PUSH_OUT, SEED_OUT, type Example } from "@wat/library";
 import type { Sim, TermLine } from "./sim";
 import { guideProgram, type Guide } from "@wat/tools/guide";
-import { runsProgram } from "@wat/library/host";
+import { runsProgram, whatChangedProgram } from "@wat/library/host";
 import { CRASH_EXAMPLE } from "./features";
 
 export type Scenario = {
@@ -52,6 +52,12 @@ export const SCENE_EXAMPLES: Example[] = [
     id: "runs-empty", label: "wat what runs here (new-app)", screen: "RunsHere",
     context: { ...base, question: "what runs here", last: { historyId: null, cmd: null, exit: null, cwd: "/Users/sam/code/new-app", output: null, outputSource: "none", secondsAgo: null }, project: null, git: null },
     lang: runsProgram("/Users/sam/code/new-app"),
+  },
+  // what changed, in a folder no agent has touched since its last commit
+  {
+    id: "changed-none", label: "wat what changed (new-app)", screen: "WhatChanged",
+    context: { ...base, question: "what changed", last: { historyId: null, cmd: null, exit: null, cwd: "/Users/sam/code/new-app", output: null, outputSource: "none", secondsAgo: null }, project: null, git: null },
+    lang: whatChangedProgram("/Users/sam/code/new-app"),
   },
   {
     id: "other", label: "pnpm dev → ENOENT .env.local", screen: "FixCard",

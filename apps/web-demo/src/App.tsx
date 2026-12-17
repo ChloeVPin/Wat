@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Duck, InkBox } from "@wat/library";
-import { agentsProgram, asksAgents, asksRunsHere, asksToRunThis, asksWhatIf, cachedTools, currentChain, localProgram, PanelView, ReadCache, runsProgram, RunThisScreen, ShareCardScreen, useRunThis, useSessions, useShare, whatIfProgram, type AskFn, type DetectedAgent, type GuardBridge, type GuardChoice, type GuardOver, type GuardView, type RunThisBridge, type RunThisEvent, type SettingsBridge, type TopScreen, useWindowKey } from "@wat/library/host";
+import { agentsProgram, asksAgents, asksRunsHere, asksToRunThis, asksWhatChanged, asksWhatIf, cachedTools, currentChain, localProgram, PanelView, ReadCache, runsProgram, RunThisScreen, whatChangedProgram, ShareCardScreen, useRunThis, useSessions, useShare, whatIfProgram, type AskFn, type DetectedAgent, type GuardBridge, type GuardChoice, type GuardOver, type GuardView, type RunThisBridge, type RunThisEvent, type SettingsBridge, type TopScreen, useWindowKey } from "@wat/library/host";
 import { browserShare, guardExample } from "./hostScreens";
 import { PRESETS } from "@wat/library/model";
 import { createSim, type TermLine } from "./sim";
 import { makeAsk } from "./ask";
 import { SCENARIOS, type Scenario } from "./scenarios";
-import { AGENT_AFTER, AGENT_LINES, AGENT_TABS, CLONE_LINES, CODEX_AFTER, CODEX_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DIVERGED_LINES, DIVERGED_OUT, DOCS_LINES, FEATURES, FEATURES_0_1_3, FEATURES_0_1_4, FEATURES_0_1_5, LANDING_LINES, LINK_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, type Feature } from "./features";
-import { SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5 } from "./landing/release";
+import { AGENT_AFTER, AGENT_LINES, AGENT_TABS, CHANGED_LINES, CLONE_LINES, CODEX_AFTER, CODEX_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DIVERGED_LINES, DIVERGED_OUT, DOCS_LINES, FEATURES, FEATURES_0_1_3, FEATURES_0_1_4, FEATURES_0_1_5, FEATURES_0_1_6, LANDING_LINES, LINK_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, type Feature } from "./features";
+import { SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5, SHOW_0_1_6 } from "./landing/release";
 import { Lines, Services, squeak, TabStrip, type Line, type Svc, type SvcAction, type TermLink } from "./term";
 import { STRANGER } from "./runs-sim";
 import { cloneSays, runsLoud } from "@wat/tools/autoruns";
+import { agentSays } from "@wat/tools/changes";
 
 type Theme = "light" | "dark";
 const systemTheme = (): Theme => (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
@@ -86,7 +87,7 @@ const DEFAULT_HINT = SHOW_0_1_5
   ? "New in 0.1.4: every coding agent at work on this machine, on one screen. Pick something below, or type in it."
   : SHOW_0_1_3 ? "New in 0.1.3: your git, drawn, and screens that show where each part came from. Pick something below, or type in it." : "New in 0.1.2: wat is a terminal now. Pick something below, or type in it.";
 /** The chips' features: the newest release's first once it is out (or with ?next). */
-const ALL_FEATURES = [...(SHOW_0_1_5 ? FEATURES_0_1_5 : []), ...(SHOW_0_1_4 ? FEATURES_0_1_4 : []), ...(SHOW_0_1_3 ? FEATURES_0_1_3 : []), ...FEATURES];
+const ALL_FEATURES = [...(SHOW_0_1_6 ? FEATURES_0_1_6 : []), ...(SHOW_0_1_5 ? FEATURES_0_1_5 : []), ...(SHOW_0_1_4 ? FEATURES_0_1_4 : []), ...(SHOW_0_1_3 ? FEATURES_0_1_3 : []), ...FEATURES];
 /** The agents' own tabs (0.1.4's chips): never a shell to play a scenario in. */
 const AGENT_TAB_IDS = AGENT_TABS.map((a) => a.id);
 /** Servers the demo page starts itself (a fresh clone's, a restarted api) get pids from here. */
@@ -382,6 +383,9 @@ export function App() {
       // "what runs here" (0.1.5): what the tab's folder runs on its own, as in the app
       const here = SHOW_0_1_5 && asksRunsHere(question) ? store.current.find((t) => t.id === watTab.current) : null;
       if (here) return startLocal(question!.trim(), runsProgram(here.cwd.replace(/^~(?=\/|$)/, sim.HOME)));
+      // "what changed" (0.1.6): what Claude Code changed in the tab's folder, worth a look, as in the app
+      const there = SHOW_0_1_6 && asksWhatChanged(question) ? store.current.find((t) => t.id === watTab.current) : null;
+      if (there) return startLocal(question!.trim(), whatChangedProgram(there.cwd.replace(/^~(?=\/|$)/, sim.HOME)));
       void start(question);
     },
     [start, startLocal, openRunThis, closeTops, sim],
@@ -483,6 +487,28 @@ export function App() {
       }, reducedMotion() ? 0 : 450);
     },
     [print, patchTab, sim],
+  );
+
+  /**
+   * Claude Code quits in a tab (0.1.6): wat reads what it changed in the folder since it started, as
+   * the app does when an agent's command ends, and the duck stands beside the agent's command,
+   * wide-eyed and squeaking when a key or something that runs on its own stood out. The duck, or its
+   * key, opens what it changed.
+   */
+  const agentDone = useCallback(
+    (to: string) => {
+      patchTab(to, () => ({ busy: null }));
+      const folder = (store.current.find((t) => t.id === to)?.cwd ?? "~/code/api").replace(/^~(?=\/|$)/, sim.HOME);
+      const read = sim.changed.read(folder);
+      const key = [...(store.current.find((t) => t.id === to)?.lines ?? [])].reverse().find((l) => l.kind === "cmd" && l.text === "claude")?.key;
+      if (!read.items.length || !key) return;
+      const loud = read.items.some((i) => i.kinds[0] === "runs" || i.kinds[0] === "key");
+      const says = agentSays(read.since.who, read.files, read.items.length);
+      patchTab(to, (t) => ({ lines: t.lines.map((l) => (l.key === key ? { ...l, duck: loud ? "alert" : "calm", says } : l)) }));
+      caught.current = { tab: to, key, ask: null, local: { question: "what changed", program: whatChangedProgram(folder, read.since.key.replace(/^agent:/, "")) } };
+      if (loud) squeak();
+    },
+    [patchTab, sim],
   );
 
   useWindowKey((e) => {
@@ -658,6 +684,13 @@ export function App() {
         const id = shellTab();
         cd(id, sim.CODE);
         pending.current = setTimeout(() => cloneHere(`git clone ${STRANGER.url}`, id, f.hint.replace("{fix}", FIX_KEY)), 650);
+      } else if (f.id === "changed") {
+        // Claude Code in api, asked to fix the flaky webhook test: it quits, then the duck (agentDone)
+        sim.changed.reset();
+        setExtra((list) => list.filter((s) => s.id !== "api"));
+        featureTab("api", "~/code/api", "claude");
+        print(CHANGED_LINES, "api");
+        pending.current = setTimeout(() => agentDone("api"), reducedMotion() ? 0 : 900);
       } else if (f.id === "knows" || f.id === "live") {
         const holder = oldLanding();
         const port = SCENARIOS.find((x) => x.id === "port")!;
@@ -695,7 +728,7 @@ export function App() {
         setOpen(true);
       }
     },
-    [sim, shellTab, cd, print, endGuard, featureTab, closeTops, patchTab, runWat, runThis, card, oldLanding, apiServer, play, setTabs, setFront, cloneHere],
+    [sim, shellTab, cd, print, endGuard, featureTab, closeTops, patchTab, runWat, runThis, card, oldLanding, apiServer, play, setTabs, setFront, cloneHere, agentDone],
   );
 
   // Deep links: ?play=port opens straight into a scenario (used for screenshots and sharing).
@@ -979,6 +1012,7 @@ export function App() {
       </p>
       {(
         [
+          ...(SHOW_0_1_6 ? ([["New in wat 0.1.6", "new in 0.1.6", FEATURES_0_1_6.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))]] as const) : []),
           ...(SHOW_0_1_5 ? ([["New in wat 0.1.5", "new in 0.1.5", FEATURES_0_1_5.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))]] as const) : []),
           ...(SHOW_0_1_4 ? ([["New in wat 0.1.4", "new in 0.1.4", FEATURES_0_1_4.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))]] as const) : []),
           ...(SHOW_0_1_3 ? ([["New in wat 0.1.3", "new in 0.1.3", FEATURES_0_1_3.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))]] as const) : []),
