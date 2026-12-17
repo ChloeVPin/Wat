@@ -100,7 +100,7 @@ What wat's terminal does on top of that:
   number. The request carries `User-Agent: wat/<version>` and nothing about you or your machine.
   When there is a newer one, a quiet line at the right of the window's top band says
   `wat 0.1.7 is out · What's new`. A click opens that release's page in your browser, where the
-  downloads are, and × hides that version for good. wat doesn't download or install anything.
+  downloads are, and × hides that version for good. Downloading and installing it stay yours.
   The switch, "Tell me when a new version is out", is in Settings, which also says when wat last asked.
 
 Then break something and type `wat` (in wat's terminal, or in your own once `wat setup` has run), or ask: `wat why is my disk full`. `wat doctor` checks the whole
