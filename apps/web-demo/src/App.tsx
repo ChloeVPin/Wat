@@ -527,7 +527,7 @@ export function App() {
     } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "." && caught.current) {
       e.preventDefault();
       openFix(true);
-    } else if (paletteKey(e) && !e.repeat) {
+    } else if (SHOW_0_1_6 && paletteKey(e) && !e.repeat) {
       e.preventDefault();
       if (palette) closePalette(true);
       else setPalette(true);

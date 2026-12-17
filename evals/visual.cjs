@@ -385,6 +385,8 @@ const DEMO = {
   },
 };
 const DEMO_PHONE = ["idle", "fix", "guard"];
+// (demo states of what the site shows with ?next until 0.1.6 is out)
+const NEXT = ["palette"];
 
 function statesFor(ids) {
   const out = [];
@@ -394,7 +396,7 @@ function statesFor(ids) {
     out.push({ name: `idle.${theme}`, query: `?gallery&still&idle&theme=${theme}` });
     for (const id of HOST) out.push({ name: `host.${id}.${theme}`, query: `?gallery&still&host=${id}&theme=${theme}`, host: id });
     for (const [name, id, extra = ""] of ACTED) out.push({ name: `${name}.${theme}`, query: `?gallery&still&log&id=${id}&theme=${theme}${extra}`, act: name.replace(".", "-") });
-    for (const id of Object.keys(DEMO)) out.push({ name: `demo.${id}.desk.${theme}`, query: `?recorded&still&theme=${theme}`, demo: id, view: DESK, target: ".demo-win" });
+    for (const id of Object.keys(DEMO)) out.push({ name: `demo.${id}.desk.${theme}`, query: `?recorded&still&theme=${theme}${NEXT.includes(id) ? "&next" : ""}`, demo: id, view: DESK, target: ".demo-win" });
     for (const id of DEMO_PHONE) out.push({ name: `demo.${id}.phone.${theme}`, query: `?recorded&still&theme=${theme}`, demo: id, view: PHONE, target: "page" });
     out.push({ name: `art.before.${theme}`, query: `?gallery&still&art&theme=${theme}`, full: true });
     out.push({ name: `art.fixed.${theme}`, query: `?gallery&still&art&fixed&theme=${theme}`, full: true });
