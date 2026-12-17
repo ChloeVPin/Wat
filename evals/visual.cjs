@@ -377,6 +377,12 @@ const DEMO = {
     await tryChip(page, "Share a fix");
     await page.locator("#demo-side [data-wat-share=ready]").waitFor({ timeout: 8000 });
   },
+  // the palette (Ctrl+Shift+P here), over the terminal, with every command in it
+  palette: async (page) => {
+    await duckReady(page);
+    await page.keyboard.press("Control+Shift+P");
+    await page.locator(".demo-palette [role=combobox]").waitFor({ timeout: 3000 });
+  },
 };
 const DEMO_PHONE = ["idle", "fix", "guard"];
 
