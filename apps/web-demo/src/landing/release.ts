@@ -1,6 +1,5 @@
 /**
- * The site's switches for each release. RELEASE_0_1_2, RELEASE_0_1_3 and RELEASE_0_1_4 are on: v0.1.4 is
- * out.
+ * The site's switches for each release. All four are on: v0.1.5 is out.
  *
  * RELEASE_0_1_3 off: the landing page and the demo are as they were for 0.1.2, element for element.
  * On: the version reads v0.1.3, the downloads point at the v0.1.3 release, the landing page shows
@@ -12,13 +11,17 @@
  *
  * RELEASE_0_1_4 works the same way: on, the version reads v0.1.4, the downloads point at the v0.1.4
  * release, the landing page shows "New in 0.1.4" above 0.1.3's, and the demo's first row of chips is
- * 0.1.4's. `?next` previewed it before then (SHOW_0_1_4). The hero still plays the 0.1.3 film.
+ * 0.1.4's. `?next` previewed it before then (SHOW_0_1_4).
+ *
+ * RELEASE_0_1_5 too: the version reads v0.1.5, the downloads point at the v0.1.5 release, the landing
+ * page shows "New in 0.1.5" first and plays the 0.1.5 film, and the demo's first row of chips is
+ * 0.1.5's, with git clone on the demo machine.
  */
 export const RELEASE_0_1_2 = true;
 export const RELEASE_0_1_3 = true;
 export const RELEASE_0_1_4 = true;
-/** Off until v0.1.5 is out: what runs here, and the stranger's clone that shows it. */
-export const RELEASE_0_1_5 = false;
+/** What runs here, the stranger's clone that shows it, and the redesign. */
+export const RELEASE_0_1_5 = true;
 
 const asked = typeof location !== "undefined" && new URLSearchParams(location.search).has("next");
 /** Whether this page shows what 0.1.3 adds: released, or previewed with ?next. */

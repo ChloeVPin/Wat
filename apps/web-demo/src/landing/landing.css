@@ -841,7 +841,10 @@ button {
   position: absolute;
   left: 0;
   top: 0;
-  width: 0;
+  /* as wide as the page and clipped at its sides: on a phone the duck can hang past the right
+     edge, and the page then scrolled sideways. Up and down it still goes where it likes. */
+  width: 100%;
+  overflow-x: clip;
   height: 0;
   z-index: -1;
   pointer-events: none;

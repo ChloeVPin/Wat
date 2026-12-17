@@ -3,16 +3,31 @@ import { LiveLogo } from "./LiveLogo";
 import { Pill } from "./Pill";
 import { ScrollDuck } from "./ScrollDuck";
 import { useEntrance, useReducedMotion } from "./useEntrance";
-import { RELEASE_0_1_2, RELEASE_0_1_3, RELEASE_0_1_4, SHOW_0_1_3, SHOW_0_1_4 } from "./release";
+import { RELEASE_0_1_2, RELEASE_0_1_3, RELEASE_0_1_4, RELEASE_0_1_5, SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5 } from "./release";
 
 const REPO = "https://github.com/ChloeVPin/Wat";
 // 0.1.2 on have builds for both Macs and for Linux: their links go to the release, where each one is named.
-const RELEASE = `${REPO}/releases/tag/${RELEASE_0_1_4 ? "v0.1.4" : RELEASE_0_1_3 ? "v0.1.3" : "v0.1.2"}`;
+const RELEASE = `${REPO}/releases/tag/${RELEASE_0_1_5 ? "v0.1.5" : RELEASE_0_1_4 ? "v0.1.4" : RELEASE_0_1_3 ? "v0.1.3" : "v0.1.2"}`;
 const MAC_ARM = RELEASE_0_1_2 ? RELEASE : `${REPO}/releases/download/v0.1.1/wat-0.1.1-mac-arm64.dmg`;
 const MAC_INTEL = RELEASE_0_1_2 ? RELEASE : `${REPO}/releases/download/v0.1.1/wat-0.1.1-mac-x64.dmg`;
 // (a preview with ?next keeps it on the way to the demo)
-const DEMO = (SHOW_0_1_4 && !RELEASE_0_1_4) || (SHOW_0_1_3 && !RELEASE_0_1_3) ? "/demo?next" : "/demo";
-const VERSION = RELEASE_0_1_4 ? "v0.1.4" : RELEASE_0_1_3 ? "v0.1.3" : RELEASE_0_1_2 ? "v0.1.2" : "v0.1.1";
+const DEMO = (SHOW_0_1_5 && !RELEASE_0_1_5) || (SHOW_0_1_4 && !RELEASE_0_1_4) || (SHOW_0_1_3 && !RELEASE_0_1_3) ? "/demo?next" : "/demo";
+const VERSION = RELEASE_0_1_5 ? "v0.1.5" : RELEASE_0_1_4 ? "v0.1.4" : RELEASE_0_1_3 ? "v0.1.3" : RELEASE_0_1_2 ? "v0.1.2" : "v0.1.1";
+
+const NEW_0_1_5 = [
+  <>A redesign. The window has no title bar, and the terminal can be see-through while the panel stays paper.</>,
+  <>
+    Your terminal's look: themes like Dracula, Nord and Catppuccin, or your own colours, with font, size and cursor. "Use my
+    Ghostty settings" reads your Ghostty config and never writes it.
+  </>,
+  <>Screens draw in the order you read them, and red marks only what you could lose.</>,
+  <>
+    <code>wat what runs here</code> shows what a folder runs on its own: agent hooks, install scripts, git hooks, VS Code tasks
+    and <code>.envrc</code>. Each card says when it runs.
+  </>,
+  <>Clone a repo in wat and the duck reads it before you open it. If something in it starts on its own, the duck says how many.</>,
+  <>Each card's Turn this off button asks first and names the file. Undo puts it back.</>,
+];
 
 const NEW_0_1_4 = [
   <>
@@ -155,9 +170,26 @@ export function Landing() {
       </section>
 
       <main className="col">
+        {SHOW_0_1_5 && (
+          <section className="how-section" id="new-0-1-5">
+            <h2 className="statement-heading" data-duck-stop="magnifier" data-duck-word="New">
+              New in 0.1.5
+            </h2>
+            <ol className="how-steps">
+              {NEW_0_1_5.map((line, i) => (
+                <li className="how-step" key={i}>
+                  <span className="how-step-num" aria-hidden="true">
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
+                  <span>{line}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
         {SHOW_0_1_4 && (
           <section className="how-section" id="new-0-1-4">
-            <h2 className="statement-heading" data-duck-stop="magnifier" data-duck-word="New">
+            <h2 className="statement-heading" data-duck-stop="" data-duck-word="0.1.4">
               New in 0.1.4
             </h2>
             <ol className="how-steps">

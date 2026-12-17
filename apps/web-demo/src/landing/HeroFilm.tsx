@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { SHOW_0_1_3 } from "./release";
+import { SHOW_0_1_3, SHOW_0_1_5 } from "./release";
 
-/** 0.1.3's film once v0.1.3 is out (or previewed with ?next); the launch film before then. */
-const FILM = SHOW_0_1_3 ? "/launch/wat-0.1.3.mp4" : "/launch/wat-launch.mp4";
-const POSTER = SHOW_0_1_3 ? "/launch/poster-0.1.3.jpg" : "/launch/poster.jpg";
-const FILM_LABEL = SHOW_0_1_3
-  ? "The wat 0.1.3 film: wat if shows what a command would do before you run it, and each screen shows how wat knows."
-  : "The wat launch film: a broken terminal, one hand-drawn screen, and buttons that fix it.";
+/** The newest film that is out (or previewed with ?next): 0.1.5's, then 0.1.3's, then the launch film. */
+const FILM = SHOW_0_1_5 ? "/launch/wat-0.1.5.mp4" : SHOW_0_1_3 ? "/launch/wat-0.1.3.mp4" : "/launch/wat-launch.mp4";
+const POSTER = SHOW_0_1_5 ? "/launch/poster-0.1.5.jpg" : SHOW_0_1_3 ? "/launch/poster-0.1.3.jpg" : "/launch/poster.jpg";
+const FILM_LABEL = SHOW_0_1_5
+  ? "The wat 0.1.5 film: a repo is cloned in wat's terminal, the duck finds 4 things in it that run on their own, and one is turned off."
+  : SHOW_0_1_3
+    ? "The wat 0.1.3 film: wat if shows what a command would do before you run it, and each screen shows how wat knows."
+    : "The wat launch film: a broken terminal, one hand-drawn screen, and buttons that fix it.";
 
 /**
  * The launch film, on its own: no window around it. Only the poster comes with the page: the

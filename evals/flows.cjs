@@ -2519,14 +2519,15 @@ flow("demo: on a phone the terminal is on top and the panel is a sheet under it;
     t.ok(sheet.y >= term.y + term.height && sheet.height > term.height && Math.abs(sheet.width - term.width) < 2, `the sheet is under the terminal, as wide, and taller (${JSON.stringify([term, sheet])})`);
     t.ok(term.height >= 130, "the terminal keeps its tabs and last lines");
     t.eq(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "nothing overflows the page sideways");
-    t.eq(await page.locator(".demo-chips").first().evaluate((n) => n.scrollWidth > n.clientWidth && getComputedStyle(n).overflowX === "auto"), true, "the chips are one row that scrolls");
+    t.eq(await page.locator(".demo-chips").evaluateAll((ns) => ns.every((n) => getComputedStyle(n).overflowX === "auto")), true, "each row of chips is one row that can scroll");
+    t.eq(await page.getByRole("navigation", { name: "New in wat 0.1.3" }).evaluate((n) => n.scrollWidth > n.clientWidth), true, "and a row too long for the phone does (0.1.3's five)");
   }, { width: 390, height: 844 });
 });
 
-flow("demo: 0.1.3 stays: its chips are the second row, and the landing page lists it and plays its film", [], async (t, g) => {
+flow("demo: 0.1.3 stays: its chips are the third row, and the landing page lists it", [], async (t, g) => {
   await onDemo(g, async (page) => {
     const rows = await page.locator("nav.demo-chips").evaluateAll((ns) => ns.map((n) => n.getAttribute("aria-label")));
-    t.eq(rows, ["New in wat 0.1.4", "New in wat 0.1.3", "New in wat 0.1.2", "Bad moments to try"], "0.1.3's row comes after 0.1.4's and the others stay");
+    t.eq(rows, ["New in wat 0.1.5", "New in wat 0.1.4", "New in wat 0.1.3", "New in wat 0.1.2", "Bad moments to try"], "0.1.3's row comes after 0.1.5's and 0.1.4's, and the others stay");
     t.eq(await page.getByRole("navigation", { name: "New in wat 0.1.3" }).getByRole("button").allInnerTexts(), ["Draw my git", "wat if git push --force", "Codex resets your work", "How wat knows", "A screen that updates itself"], "five chips");
   });
   const back = g.page.url();
@@ -2535,12 +2536,6 @@ flow("demo: 0.1.3 stays: its chips are the second row, and the landing page list
     await g.page.goto(`${origin}/landing.html`);
     await g.page.waitForSelector("#how");
     t.eq(await g.page.locator("#new-0-1-3 li").count(), 5, "the landing page lists 0.1.3's five");
-    t.eq(await g.page.locator("video.hero-video").evaluate((v) => [v.getAttribute("src"), v.getAttribute("poster")]), ["/launch/wat-0.1.3.mp4", "/launch/poster-0.1.3.jpg"], "it plays the 0.1.3 film");
-    // The page server answers a missing file with the demo's page, so look at what came back.
-    const film = await (await g.page.request.get(`${origin}/launch/wat-0.1.3.mp4`)).body();
-    t.ok(film.subarray(4, 8).toString() === "ftyp" && film.length > 1e6, `the site serves the film (${film.length} bytes)`);
-    const poster = await (await g.page.request.get(`${origin}/launch/poster-0.1.3.jpg`)).body();
-    t.ok(poster[0] === 0xff && poster[1] === 0xd8, `and its poster (${poster.length} bytes)`);
   } finally {
     await g.page.goto(back);
     await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
@@ -2667,27 +2662,23 @@ async function busyKeys(page) {
   await page.waitForTimeout(100);
 }
 
-flow("demo: 0.1.4 is out: its chips come first, and the landing page lists it first and downloads v0.1.4", [], async (t, g) => {
+flow("demo: 0.1.4 stays: its chips are the second row, and the landing page lists it second", [], async (t, g) => {
   await onDemo(g, async (page) => {
     const rows = await page.locator("nav.demo-chips").evaluateAll((ns) => ns.map((n) => n.getAttribute("aria-label")));
-    t.eq(rows, ["New in wat 0.1.4", "New in wat 0.1.3", "New in wat 0.1.2", "Bad moments to try"], "0.1.4's row comes first and the others stay");
+    t.eq(rows, ["New in wat 0.1.5", "New in wat 0.1.4", "New in wat 0.1.3", "New in wat 0.1.2", "Bad moments to try"], "0.1.4's row comes after 0.1.5's and the others stay");
     t.eq(await page.getByRole("navigation", { name: "New in wat 0.1.4" }).getByRole("button").allInnerTexts(), ["Show me my agents", "A key in an agent's settings"], "two chips");
-    t.ok(/^New in 0\.1\.4/.test(await page.locator(".demo-hint").innerText()), "the hint is 0.1.4's");
   });
   const back = g.page.url();
   try {
     const origin = new URL(back).origin;
     await g.page.goto(`${origin}/landing.html`);
     await g.page.waitForSelector("#how");
-    t.eq(await g.page.locator("main.col > section").evaluateAll((ns) => ns.map((n) => n.id)).then((ids) => ids.slice(0, 3)), ["new-0-1-4", "new-0-1-3", "new"], "New in 0.1.4 comes first, above 0.1.3's and 0.1.2's");
+    t.eq(await g.page.locator("main.col > section").evaluateAll((ns) => ns.map((n) => n.id)).then((ids) => ids.slice(0, 4)), ["new-0-1-5", "new-0-1-4", "new-0-1-3", "new"], "New in 0.1.4 comes second, under 0.1.5's and above 0.1.3's and 0.1.2's");
     t.ok((await g.page.locator("#new-0-1-4 li").count()) >= 3, "and lists what it adds");
-    t.ok(/releases\/tag\/v0\.1\.4$/.test(await g.page.locator(".download-section a").first().getAttribute("href")), "its downloads point at the v0.1.4 release");
-    t.ok(/v0\.1\.4/.test(await g.page.locator(".footer-copyright").innerText()), "the version is v0.1.4");
-    t.eq(await g.page.getByRole("link", { name: "Try it in your browser" }).getAttribute("href"), "/demo", "its demo link needs no ?next");
     // The scroll duck: one layer that never takes a click, sitting in the icon at the top, with a stop at each part of the page.
     await g.page.waitForFunction(() => !!document.querySelector(".duck-layer")?.dataset.stops, null, { timeout: 5000 });
     const duck = await g.page.locator(".duck-layer").evaluate((n) => ({ stops: n.dataset.stops.split(" "), at: n.dataset.at, events: getComputedStyle(n).pointerEvents }));
-    t.ok(["home", "film", "download", "new-0-1-4", "new-0-1-3", "how", "safety", "closing", "footer"].every((s) => duck.stops.includes(s)), `the duck has a stop at each part of the page (${duck.stops.join(" ")})`);
+    t.ok(["home", "film", "download", "new-0-1-5", "new-0-1-4", "new-0-1-3", "how", "safety", "closing", "footer"].every((s) => duck.stops.includes(s)), `the duck has a stop at each part of the page (${duck.stops.join(" ")})`);
     t.eq([duck.at, duck.events], ["home", "none"], "it sits in the icon at the top and never takes a click");
   } finally {
     await g.page.goto(back);
@@ -3060,8 +3051,8 @@ flow("runs-empty: a folder that runs nothing says what was read, and never that 
 
 const tryFive = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.5" }).getByRole("button", { name }).click();
 flow("demo: Clone a stranger's repo: the clone ends, the duck beside it squeaks once; Ctrl+. opens what it runs, with no model, and Turn this off asks", [], async (t, g) => {
-  await onNext(g, async (page, side) => {
-    t.eq(await page.locator("nav.demo-chips").first().getAttribute("aria-label"), "New in wat 0.1.5", "with ?next, 0.1.5's row comes first");
+  await onDemo(g, async (page, side) => {
+    t.eq(await page.locator("nav.demo-chips").first().getAttribute("aria-label"), "New in wat 0.1.5", "0.1.5's row comes first");
     await page.evaluate(() => {
       window.__squeaks = 0;
       const Real = window.AudioContext;
@@ -3085,14 +3076,33 @@ flow("demo: Clone a stranger's repo: the clone ends, the duck beside it squeaks 
   });
 });
 
-flow("demo: 0.1.5 waits for its release: no 0.1.5 chip, and git clone is a command the demo machine doesn't run", [], async (t, g) => {
+flow("demo: 0.1.5 is out: its chips come first, and the landing page lists it first, plays its film and downloads v0.1.5", [], async (t, g) => {
   await onDemo(g, async (page) => {
-    t.eq(await page.getByRole("navigation", { name: "New in wat 0.1.5" }).count(), 0, "no 0.1.5 row");
-    await page.locator("#demo-input").fill("git clone https://code.example/kit-maintainer/starter-kit.git");
-    await page.locator("#demo-input").press("Enter");
-    t.ok(await settled(page, /This is a demo machine: only `wat` and a few of the commands its fixes run work here/), "git clone isn't on the demo machine yet");
-    t.eq(await page.locator(".term-duck[data-state=alert], .term-duck[data-state=calm]").count(), 0, "and no duck looks inside anything");
+    const rows = await page.locator("nav.demo-chips").evaluateAll((ns) => ns.map((n) => n.getAttribute("aria-label")));
+    t.eq(rows[0], "New in wat 0.1.5", "0.1.5's row comes first");
+    t.ok(/^New in 0\.1\.5/.test(await page.locator(".demo-hint").innerText()), "the hint is 0.1.5's");
   });
+  const back = g.page.url();
+  try {
+    const origin = new URL(back).origin;
+    await g.page.goto(`${origin}/landing.html`);
+    await g.page.waitForSelector("#how");
+    t.eq(await g.page.locator("main.col > section").first().getAttribute("id"), "new-0-1-5", "New in 0.1.5 comes first");
+    t.eq(await g.page.locator("#new-0-1-5 li").count(), 6, "and lists what it adds");
+    t.ok(!/\bsafe\b/i.test(await g.page.locator("#new-0-1-5").innerText()), "none of it calls a folder safe");
+    t.ok(/releases\/tag\/v0\.1\.5$/.test(await g.page.locator(".download-section a").first().getAttribute("href")), "its downloads point at the v0.1.5 release");
+    t.ok(/v0\.1\.5/.test(await g.page.locator(".footer-copyright").innerText()), "the version is v0.1.5");
+    t.eq(await g.page.getByRole("link", { name: "Try it in your browser" }).getAttribute("href"), "/demo", "its demo link needs no ?next");
+    t.eq(await g.page.locator("video.hero-video").evaluate((v) => [v.getAttribute("src"), v.getAttribute("poster")]), ["/launch/wat-0.1.5.mp4", "/launch/poster-0.1.5.jpg"], "it plays the 0.1.5 film");
+    // The page server answers a missing file with the demo's page, so look at what came back.
+    const film = await (await g.page.request.get(`${origin}/launch/wat-0.1.5.mp4`)).body();
+    t.ok(film.subarray(4, 8).toString() === "ftyp" && film.length > 1e6, `the site serves the film (${film.length} bytes)`);
+    const poster = await (await g.page.request.get(`${origin}/launch/poster-0.1.5.jpg`)).body();
+    t.ok(poster[0] === 0xff && poster[1] === 0xd8, `and its poster (${poster.length} bytes)`);
+  } finally {
+    await g.page.goto(back);
+    await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
+  }
 });
 
 /* ───────────── run ───────────── */

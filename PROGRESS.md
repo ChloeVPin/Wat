@@ -1,5 +1,22 @@
 # Progress
 
+## Dec 17, 2026: v0.1.5 released
+
+- `release.yml` dispatched with tag `v0.1.5` on `7ad6b82` (CI green on every job). The release notes
+  open with the redesign.
+- `RELEASE_0_1_5` is on (`apps/web-demo/src/landing/release.ts`): the landing page reads v0.1.5, its
+  downloads point at the v0.1.5 release, "New in 0.1.5" comes first (six lines: the redesign, your
+  terminal's look, drawing order and red, what runs here, the clone, Turn this off), and the demo's first
+  row of chips is 0.1.5's, with `git clone` on the demo machine.
+- The hero plays the 0.1.5 film (`public/launch/wat-0.1.5.mp4`, 1080p CRF 20, 14.7 MB, faststart; the
+  poster is its "4 things here run on their own" frame at 13 s).
+- The scroll duck's layer is as wide as the page and clips sideways (`landing.css`): on a phone the duck
+  hung 35 px past the right edge and the page scrolled sideways (also on the live 0.1.4 page).
+- Flows: the release-switch flows check the released page (0.1.5 first, 0.1.4 second, 0.1.3 third, the
+  hero film and poster served); the phone flow checks each chip row is one row that can scroll, since
+  0.1.5's row has one chip. 212/212. Visual: the 22 demo states have new baselines (one chip row
+  more, 34 px shorter window); 438 others match.
+
 ## Dec 17, 2026: a box's old look fades out at its new size
 
 - `InkBox` (`packages/library/src/ink/ink.tsx`): when a box changes look and size at once (a question
