@@ -1,0 +1,27 @@
+/* "wat 0.1.7 is out · What's new" (term-update.ts): one quiet line at the right of the band along
+   the top, the tab strip with tabs or the slim band with one, left of the window's own buttons and
+   of the panel. It sits in a band the window already has, so the terminal below never moves for it;
+   in full screen with one tab there is no band, and no line. Dim like a tab's name, with the duck's
+   yellow under "What's new" when the pointer is on it. */
+.wat-update {
+  position: absolute; top: 0; right: max(var(--panel), var(--controls)); height: var(--strip); z-index: 10;
+  max-width: calc(100% - max(var(--panel), var(--controls)) - var(--lights) - 40px);
+  box-sizing: border-box; display: flex; align-items: center; gap: 1px; padding: 0 6px 0 4px;
+  font: 500 11.5px/1 "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace; color: var(--term-dim);
+  -webkit-app-region: no-drag; user-select: none; -webkit-user-select: none;
+}
+.wat-update[hidden], :root[data-wat-bar="0"] .wat-update { display: none; }
+/* with tabs, level with their names (they sit at the strip's bottom) */
+#tabs:not([hidden]) ~ .wat-update { padding-top: 6px; }
+.wat-update button {
+  appearance: none; border: 0; background: none; font: inherit; color: inherit; cursor: pointer;
+  padding: 3px 5px; border-radius: 5px 6px 5px 7px; white-space: nowrap;
+}
+.wat-update .go { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wat-update .go .new { color: var(--term-chalk); text-decoration: underline 1px color-mix(in srgb, var(--term-chalk) 35%, transparent); text-underline-offset: 3px; }
+.wat-update .go:hover { color: var(--term-chalk); }
+.wat-update .go:hover .new { text-decoration-color: var(--term-hl); text-decoration-thickness: 2px; }
+.wat-update .x { flex: none; font-size: 13px; padding: 2px 4px; opacity: 0.55; }
+.wat-update .x:hover { opacity: 1; color: var(--term-pen); }
+/* the tabs give the line its room at the strip's right end */
+:root[data-wat-update] #tabs { padding-right: calc(8px + var(--update-w, 0px)); }

@@ -59,6 +59,11 @@ contextBridge.exposeInMainWorld("watTerm", {
   onChrome: (cb: (chrome: unknown) => void) => on("term:chrome", cb),
   /** how the terminal looks (Settings): colours, font, cursor, how see-through */
   onLook: (cb: (look: unknown) => void) => on("term:look", cb),
+  /** "wat 0.1.7 is out" (main/update.ts): the note for the top band, or null, now and whenever it changes */
+  update: (): Promise<unknown> => ipcRenderer.invoke("term:update:get"),
+  onUpdate: (cb: (note: unknown) => void) => on("term:update", cb),
+  /** the note's ×: that version is not mentioned again */
+  dismissUpdate: (version: string) => ipcRenderer.send("term:update:dismiss", version),
   /** how high the bar along the top is now (macOS keeps its traffic lights centred on it) */
   bar: (height: number) => ipcRenderer.send("term:bar", height),
   readClipboard: (): Promise<string> => ipcRenderer.invoke("term:clipboard:read"),

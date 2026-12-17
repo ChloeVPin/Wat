@@ -19,6 +19,7 @@ import { lookOf, mix, WAT_THEME, type TermLook } from "../main/terminal/themes";
 import { DEFAULT_PREFS } from "../main/terminal/prefs";
 import { ruleInk, stroke, svg, tabInk } from "./term-ink";
 import { mountServices, type Chip, type ChipAction } from "./term-services";
+import { mountUpdateNote } from "./term-update";
 
 type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string; cwd: string };
 /** The window's frame (chrome.ts): whose buttons are where, full screen or not, how far the traffic lights reach. */
@@ -929,6 +930,9 @@ const services = mountServices({
   atPrompt: (id) => bySession.get(id)?.running === null,
 });
 api.onServices((chips) => services.set(chips));
+
+// ── "wat 0.1.7 is out" (term-update.ts): one quiet line at the right of the band along the top ──
+mountUpdateNote(stage);
 
 /** For the checks (evals, packaged-e2e): what is on a terminal's screen, as text. */
 const text = (t: Tab | null = active) => {
