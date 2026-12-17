@@ -1,5 +1,46 @@
 # Progress
 
+## Dec 17, 2026: wat says when a new version is out (for 0.1.6)
+
+- Once a day, while Settings' new switch "Tell me when a new version is out" is on (it is at first),
+  the installed app asks `https://api.github.com/repos/ChloeVPin/Wat/releases/latest` for the newest
+  release: one GET with `User-Agent: wat/<version>` and GitHub's `Accept`, no key, cookie or id, no
+  redirects followed, 8 s at most, any failure silent. The ask is counted before it goes, so a day
+  passes before the next one whatever came of it. Drafts, prereleases and tags that aren't x.y.z are
+  passed over. `~/.wat/update.json` (mode 600) keeps the last ask, the newest release and the version
+  put away.
+- When that release is newer than the app, wat's terminal has one line at the right of its top band
+  (the tab strip with tabs, the slim band with one): "wat 0.1.7 is out · What's new", dim like a tab's
+  name, with the first heading of the release notes in its tooltip. A click opens the release's page
+  through `term:open`, as links in the output do; the page is built from the version number. × puts
+  that version, and anything older, away for good. The line sits in a band the window already has, so
+  the terminal's text never moves; with tabs, the strip keeps room for it. In full screen with one tab
+  there is no band, and no line.
+- Settings, under the switch: "Once a day wat asks api.github.com for the newest version number.
+  Nothing about you or your machine is sent." and "Last asked: 10:02." (or "Not asked yet.").
+- Code: `apps/panel/src/main/update.ts` decides (where to ask, whether a day has passed, what the
+  answer says, what to show) with `update.test.ts` beside it; `update-fetch.ts` is the request;
+  `update-run.ts` keeps the file, the hourly look and the terminal page's two messages;
+  `renderer/term-update.ts` and `term-update.css` draw the line. `index.ts`, `preload/term.ts` and
+  `renderer/terminal.ts` only wire them in.
+- Only the installed app asks GitHub. A copy run from a checkout (development, the e2e, CI) asks only
+  where `WAT_UPDATE_URL` points, and `WAT_UPDATE_CHECK=0` turns it off anywhere. The e2e sets it to 0
+  for every app it starts but one, in 6v, whose ask goes to a fake release server on 127.0.0.1: the
+  line shows in the band with the terminal's first row where it was, the one request has the app's
+  version and no cookie or key, the click opens the release's page (a stub in place of the browser),
+  Settings says what is sent and when, and × is kept in `update.json`. `packaged-e2e.cjs` sets it to 0
+  and starts with an ask a moment old in its scratch `~/.wat`, for the app Launch Services starts on
+  a Mac without that variable.
+- Words that had become untrue: `docs/safety.md`'s "Anything that leaves the machine asks on its own"
+  is now "A change that leaves the machine asks on its own", and the README's Safety line likewise;
+  both, and the README's list of what the terminal does, say what the check sends. The landing page's
+  safety line "the “What wat sent” footer shows everything it did send" now ends "everything it sent
+  your model".
+- Checks: typecheck 6/6; panel unit tests 308/308 (the 14 new in `update.test.ts`, one more in
+  `prefs.test.ts`); evals unit tests 549/549; sizes; e2e 179/180, the one miss "trash_list never
+  presents an unreadable Trash as empty", which a run as root misses anyway (chmod 000 doesn't stop
+  root). Not checked on a real Mac: the line in the 28 px band beside the traffic lights.
+
 ## Dec 17, 2026: what an agent changed, worth a look
 
 - `wat what changed` (or "what did claude change") draws a page of the files an agent changed in the
@@ -24,6 +65,7 @@
 - Known limit: an agent that exits with an error gets no duck. `wat what changed` still works.
 - Checks: tools 21 new tests, flows 5 new (and the coverage check knows a page where nothing stood
   out), 20 new visual states.
+
 
 ## Dec 17, 2026: the biggest files split into folders (moves only)
 
