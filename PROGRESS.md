@@ -1,5 +1,30 @@
 # Progress
 
+## Dec 17, 2026: a box's old look fades out at its new size
+
+- `InkBox` (`packages/library/src/ink/ink.tsx`): when a box changes look and size at once (a question
+  asked, then answered), its old look fades out in its own `<svg class="wat-ghost">` scaled to the new
+  size, with `vector-effect: non-scaling-stroke` so the old lines keep their pen. Before, the old ink
+  spilled over whatever sat beside a box that shrank.
+- A rubbed-out row (`wat-row-rub`, `styles.css`) fades to 0 as the eraser passes; it stopped at 0.4 and
+  left the right edge of a drawn outline as a thin line.
+- `docs/releases/v0.1.5.md` now opens with the redesign (window, look, ink system, motion, colour), from
+  the Dec 16 commits.
+- Checked: typecheck, visual 460/460, flows 212/212. Not checked on a real Mac.
+
+## Dec 16, 2026: the redesign (window, look, ink, motion)
+
+- `7b4dfb0`: no title bar on any platform; themes, see-through terminal (blur on macOS), font, size, line
+  height, cursor; "Use my Ghostty settings" reads Ghostty's config and never writes it.
+- `5135470`: three pens and two hands replace about 20 stroke widths and 24 roughness values; five text
+  sizes and three weights replace 21 and 5; `design-scale.test.ts` fails on anything in between.
+- `10bdd52`: red only where something is lost; one main button; dark mode's highlighter as bright as by
+  day; runs cards keep title, command and one red fact.
+- `a3c3127`: screens draw in reading order in about 0.75 s, a third of that for a kind seen today; one
+  ease-out curve and four lengths (120, 200, 320, 480 ms).
+- `d53f256`: the docked panel's paper and margin rule run to the window's top edge on Linux.
+- Not verified on real hardware: the frameless window and the see-through terminal on a Mac.
+
 ## Dec 15, 2026: 0.1.5, what runs here, behind its release switch
 
 - `wat what runs here` (also "what does this repo run on its own", "is this folder safe to open", "check
