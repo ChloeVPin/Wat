@@ -94,7 +94,7 @@ describe("typing finds lines: several words, any order, any case", () => {
     expect(find("git")).toEqual(["My git, drawn", "Branches I can delete", "Undo my last commit"]);
   });
 
-  it("finds questions asked lately by their words, not by 'asked before'", () => {
+  it("finds questions asked lately by their own words; 'asked before' finds none", () => {
     expect(find("npm fail", ["why does npm test fail"])).toEqual(["why does npm test fail"]);
     expect(find("asked", ["why does npm test fail"])).toEqual([]);
   });

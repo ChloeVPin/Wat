@@ -1,5 +1,32 @@
 # Progress
 
+## Dec 17, 2026: the palette (for 0.1.6)
+
+- `Cmd+P` on a Mac, `Ctrl+Shift+P` elsewhere, opens a list over wat's terminal: one line per command
+  of wat's, then the questions asked lately. The commands are the ones the panel and the CLI answer
+  today (the last command, what runs here, my agents, my git, `wat if`, run this, disk, ports,
+  branches, yesterday, trash, undo my last commit, `wat how big is`, the field guide, Settings), each
+  with its `wat ...` words dimmed beside it. The list and how typed words find a line are one module,
+  `packages/tools/src/palette.ts`, shared by the app and the demo.
+- Words in any order, any case; `↑`/`↓` move (round from the top), `Enter` runs, `Esc` closes, and the
+  keys go back to the terminal. `wat if` and `wat how big is` fill in the field and wait for the rest.
+- A line asks the panel exactly what typing its `wat ...` in that tab would: the same path as the CLI's
+  ask (`askInTerminal`), with the tab's folder and session. Nothing is typed into the shell and nothing
+  is added to the tab's log. The questions asked lately are kept in memory only, six at most.
+- Keys (`keys.ts`): both were free. Plain `Ctrl+P` stays the shell's (history), `Cmd+K` still clears. In
+  the browser demo the same key works in Chromium; Firefox may keep `Ctrl+Shift+P` for its private
+  window (not checked).
+- Drawn as the rest of the terminal: one hand-drawn box on the tip's ink, the line in front underlined
+  with the duck's yellow as the tab in front is. No new colours. It doesn't slide in with reduced motion.
+  A dialog with a listbox (`aria-activedescendant` on the field).
+- The demo has the same palette, on the same key, with every command in it (the demo machine answers
+  all of them; Settings opens its read-only settings).
+- Checked: typecheck 6/6; tools palette tests 16/16 (the 4 `files.test.ts` root failures as before);
+  panel 296/296 with the key tests; evals 551/551; flows 215/215 (3 new in `flows/palette.cjs`);
+  visual 462/462 (`demo.palette.desk.{light,dark}` are new, the only baselines added); electron e2e
+  on Linux: the palette step passes (178/179, the miss is the unreadable-Trash check, which can't fail
+  as root). Not checked on a real Mac (`Cmd+P` there is tested in `keys.test.ts` only).
+
 ## Dec 17, 2026: wat says when a new version is out (for 0.1.6)
 
 - Once a day, while Settings' new switch "Tell me when a new version is out" is on (it is at first),

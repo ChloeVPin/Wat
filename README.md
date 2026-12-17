@@ -90,6 +90,12 @@ What wat's terminal does on top of that:
   `✓ npm test finished in 1m 12s` or `✗ npm test failed (exit 1)`. Clicking it brings that tab
   forward, and opens the fix if the command failed. Never for full-screen programs (vim, less, htop,
   ssh and the like). The switch and the seconds are in Settings.
+- **Everything wat can do, in one list.** `Cmd+P` on a Mac, `Ctrl+Shift+P` elsewhere (plain `Ctrl+P`
+  stays your shell's), opens it over the terminal: one line per command, then the questions you asked
+  lately. Type a few words in any order to find a line, `↑`/`↓` to move, `Enter` to run it, `Esc` to
+  close. A line asks the panel what typing its `wat ...` in that tab would ask, and nothing is typed
+  into your shell. `wat if` and `wat how big is` fill in the field, and you type the command or folder
+  after them.
 - **Tabs.** `Cmd+T` / `Cmd+W` / `Cmd+1`..`9` on a Mac; `Ctrl+Shift+T` / `Ctrl+Shift+W` / `Ctrl+1`..`9`
   elsewhere (plain `Ctrl+T` and `Ctrl+W` stay your shell's), `Ctrl+Tab` to cycle, drag to reorder.
   Each tab is its own shell with its own log, and `wat` typed in a tab is about that tab. The strip

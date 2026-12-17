@@ -25,7 +25,7 @@ export type PaletteItem = {
   takes?: string;
   /** more words the line is found by */
   also: string;
-  /** a question asked lately, not one of wat's commands */
+  /** a question asked lately: its own line, under wat's commands */
   recent?: boolean;
 };
 
