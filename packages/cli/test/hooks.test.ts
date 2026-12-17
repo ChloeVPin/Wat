@@ -30,11 +30,20 @@ type Shell = "bash" | "zsh";
  *
  * On a CI runner (CI is set) fish's nudge gets 10 ms: on Dec 15 the ubuntu runners read 5071, 5179
  * and 6912 µs for it with no hook changed, while fish alone took 1021 to 1914 µs there (521 µs on
- * the machine where the 5 ms was set). Run anywhere else, every limit stays as above.
+ * the machine where the 5 ms was set).
+ *
+ * zsh's record gets 4 ms there too: on Dec 17 one ubuntu runner read every shell about 2.7 times its
+ * usual (zsh's failed command 1318 µs without the app, against 493) and zsh's record 2112 µs, with no
+ * hook changed. And on a CI runner a timing test that misses runs again, up to twice: on Dec 16 a
+ * macOS runner read zsh's nudge 25095 µs, five times its worst before. A slow hook misses every
+ * time; a busy runner seldom three times in a row. Run anywhere else, every limit stays as above
+ * and nothing runs again.
  */
 const MAC = process.platform === "darwin";
-const RECORD_LIMIT_US = MAC ? ({ bash: 8000, zsh: 5000, fish: 7000 } as const) : ({ bash: 4000, zsh: 2000, fish: 5000 } as const);
 const CI = !!process.env.CI;
+const RECORD_LIMIT_US = MAC ? { bash: 8000, zsh: 5000, fish: 7000 } : { bash: 4000, zsh: CI ? 4000 : 2000, fish: 5000 };
+/** For the timing tests: on a CI runner one that misses runs again, up to twice. */
+const TIMED = { retry: CI ? 2 : 0 };
 const nudgeLimit = (shell: "bash" | "zsh" | "fish"): number => (MAC ? 25_000 : CI && shell === "fish" ? 10_000 : 5000);
 function shellArgs(shell: "bash" | "zsh" | "fish", prog: string): string[] {
   return shell === "fish" ? ["--no-config", "-c", prog] : ["-c", prog];
@@ -211,7 +220,7 @@ function sharedHookTests(shell: Shell): void {
     expect(session(shell, ["echo newest"], { watHome: small }).entries).toHaveLength(400); // under the limit: untouched
   });
 
-  it(`adds under ${RECORD_LIMIT_US[shell] / 1000} ms per prompt`, () => {
+  it(`adds under ${RECORD_LIMIT_US[shell] / 1000} ms per prompt`, TIMED, () => {
     // Full record cycles (preexec bookkeeping + JSON line + append) inside one shell.
     const begin = shell === "bash" ? '__wat_begin "$c"' : '__wat_preexec "$c"';
     const end = shell === "bash" ? "__wat_write 1" : "one; __wat_precmd"; // no subshell: `(exit 1)` would time a fork
@@ -529,7 +538,7 @@ describe.skipIf(!has("fish") || !has("tmux"))("fish hook (executed in a real int
     expect(existsSync(join(home, "w"))).toBe(false);
   });
 
-  it(`adds under ${RECORD_LIMIT_US.fish / 1000} ms per prompt`, () => {
+  it(`adds under ${RECORD_LIMIT_US.fish / 1000} ms per prompt`, TIMED, () => {
     const home = tmpDir();
     const setup = `source "$HOOK"; set -g __wat_writes; set -g __wat_tty /dev/pts/0; set -g __wat_clock 1
 set -g CMD_DURATION 12
@@ -662,7 +671,7 @@ describe("failure nudge cost", () => {
     return { micros, nudges: app.seen.filter((x) => x.url === "/nudge").length };
   }
 
-  for (const shell of shells) it(`${shell}: under ${nudgeLimit(shell) / 1000} ms per failed command, every nudge delivered`, async () => {
+  for (const shell of shells) it(`${shell}: under ${nudgeLimit(shell) / 1000} ms per failed command, every nudge delivered`, TIMED, async () => {
     // Twice each, the better of the two: one run can be slowed by whatever else the machine is doing.
     const lives = [await measure(shell, true), await measure(shell, true)];
     const nones = [await measure(shell, false), await measure(shell, false)];

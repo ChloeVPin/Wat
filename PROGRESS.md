@@ -1,5 +1,14 @@
 # Progress
 
+## Dec 17, 2026: the hook timing tests hold up on a slow CI runner
+
+- On `4019b97` the zsh hook's per-prompt record read 2112 µs against its 2 ms budget, on an ubuntu runner
+  that read every shell about 2.7 times its usual (zsh's failed command 1318 µs without the app, against
+  493). On Dec 16 a macOS runner read zsh's nudge 25095 µs against 25 ms. No hook had changed either time.
+- On a CI runner zsh's record now gets 4 ms (fish's nudge got 10 ms there on Dec 15), and a timing test
+  that misses runs again, up to twice (vitest's `retry`). A slow hook misses all three times. Run anywhere
+  else, every budget is as before and nothing runs again (`packages/cli/test/hooks.test.ts`).
+
 ## Dec 17, 2026: v0.1.5 released
 
 - `release.yml` dispatched with tag `v0.1.5` on `7ad6b82` (CI green on every job). The release notes
