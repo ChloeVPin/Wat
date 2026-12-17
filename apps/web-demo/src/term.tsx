@@ -19,7 +19,7 @@ function rng(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-type P = [number, number];
+export type P = [number, number];
 const f = (n: number) => n.toFixed(1);
 function pass(points: P[], rand: () => number, wobble: number): string {
   const j = () => (rand() - 0.5) * 2 * wobble;
@@ -33,12 +33,12 @@ function pass(points: P[], rand: () => number, wobble: number): string {
   return d;
 }
 /** A hand-drawn stroke through `points`: two passes that don't quite agree. */
-function stroke(points: P[], seed: number, wobble = 0.8): string {
+export function stroke(points: P[], seed: number, wobble = 0.8): string {
   const rand = rng(seed);
   return `${pass(points, rand, wobble)}${pass(points, rand, wobble * 0.7)}`;
 }
 const seedOf = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7);
-function Ink({ className, box, paths }: { className: string; box: string; paths: { d: string; className?: string }[] }) {
+export function Ink({ className, box, paths }: { className: string; box: string; paths: { d: string; className?: string }[] }) {
   return (
     <svg className={className} viewBox={box} preserveAspectRatio="none" aria-hidden="true">
       {paths.map((p, i) => (

@@ -12,6 +12,8 @@ import { Lines, Services, squeak, TabStrip, type Line, type Svc, type SvcAction,
 import { STRANGER } from "./runs-sim";
 import { cloneSays, runsLoud } from "@wat/tools/autoruns";
 import { agentSays } from "@wat/tools/changes";
+import { remember, type PaletteRun } from "@wat/tools/palette";
+import { Palette } from "./palette";
 
 type Theme = "light" | "dark";
 const systemTheme = (): Theme => (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
@@ -34,6 +36,8 @@ const HOTKEY = MAC ? "⌥Space" : "Alt+Space";
 /** The key that opens the fix wat drew for the last failure it caught, as in the app. */
 const FIX_KEY = MAC ? "⌘." : "Ctrl+.";
 const UNDO_KEY = MAC ? "⌘Z" : "Ctrl+Z";
+/** The palette's key, as the app's (keys.ts): Cmd+P on a Mac, Ctrl+Shift+P elsewhere, where Ctrl+P is the shell's. */
+const paletteKey = (e: KeyboardEvent) => e.key.toLowerCase() === "p" && !e.altKey && (MAC ? e.metaKey && !e.ctrlKey && !e.shiftKey : e.ctrlKey && e.shiftKey && !e.metaKey);
 const DAY_DUCK = { "--ink": "#262a33", "--hl": "#ffcf33", "--beak": "#f08a24" } as React.CSSProperties;
 
 /** A few agents as the demo machine would find them: what the real settings show, nothing more. */
@@ -103,6 +107,11 @@ export function App() {
   const [linger, setLinger] = useState(false);
   const [active, setActive] = useState<string | null>(null);
   const [hint, setHint] = useState(DEFAULT_HINT);
+  // The palette (palette.tsx): open or not, the questions asked lately (newest first), and a count
+  // that goes up when one of its lines opens Settings.
+  const [palette, setPalette] = useState(false);
+  const [askedLately, setAskedLately] = useState<string[]>([]);
+  const [settingsAt, setSettingsAt] = useState(0);
   const termEnd = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -518,12 +527,24 @@ export function App() {
     } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "." && caught.current) {
       e.preventDefault();
       openFix(true);
+    } else if (paletteKey(e) && !e.repeat) {
+      e.preventDefault();
+      if (palette) closePalette(true);
+      else setPalette(true);
     }
   });
+  /** `refocus`: the keys go back to the prompt (or the lines, while a command runs), before the box goes */
+  const closePalette = (refocus: boolean) => {
+    if (refocus) (inputRef.current ?? termBody.current)?.focus({ preventScroll: true });
+    setPalette(false);
+  };
+  // (Settings from the palette: the panel's own listener is there once the panel is)
+  useEffect(() => void (settingsAt && window.dispatchEvent(new CustomEvent("wat:settings"))), [settingsAt]);
 
   const runWat = useCallback(
     (question: string | null, from = frontRef.current) => {
       setAsked(true);
+      if (question) setAskedLately((list) => remember(list, question));
       watTab.current = from;
       print([{ kind: "cmd", text: question ? `wat ${question}` : "wat" }, { kind: "dim", text: "wat → panel" }], from);
       setOpen(true);
@@ -853,6 +874,19 @@ export function App() {
     if (frontRef.current === id) setFront((store.current[at] ?? store.current[at - 1] ?? store.current[0])!.id);
   };
 
+  /** `wat ...` typed at the prompt, or its line in the palette: the same thing. */
+  const typedWat = (question: string | null) => {
+    clearTimeout(pending.current);
+    clearTimeout(later.current);
+    setActive(null);
+    runWat(question);
+  };
+  const runPalette = (r: PaletteRun) => {
+    if ("ask" in r) return typedWat(r.ask);
+    setOpen(true);
+    setSummoned((n) => n + 1);
+    setSettingsAt((n) => n + 1);
+  };
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const text = input.trim();
@@ -860,10 +894,7 @@ export function App() {
     if (!text) return;
     const m = /^wat(?:\s+(.*))?$/.exec(text);
     if (m) {
-      clearTimeout(pending.current);
-      clearTimeout(later.current);
-      setActive(null);
-      runWat(m[1]?.trim() || null);
+      typedWat(m[1]?.trim() || null);
     } else if (SHOW_0_1_5 && /^(?:git\s+clone|gh\s+repo\s+clone)(?:\s|$)/.test(text)) {
       cloneHere(text, front);
     } else {
@@ -898,7 +929,7 @@ export function App() {
         {/* wat's window: the terminal, and the panel docked on its right when it is open (the window grows to make room) */}
         <div className="demo-win">
           {/* the page's main content until the panel opens (then the panel's <main> is) */}
-          <section className="demo-term" role={open ? undefined : "main"} aria-label="wat's terminal on the demo machine" onClick={() => !window.getSelection()?.toString() && inputRef.current?.focus()}>
+          <section className="demo-term" role={open ? undefined : "main"} aria-label="wat's terminal on the demo machine" aria-keyshortcuts={MAC ? "Meta+P" : "Control+Shift+P"} onClick={() => !window.getSelection()?.toString() && inputRef.current?.focus()}>
             <div className="demo-term-bar">
               <span className="demo-term-dots" aria-hidden="true">
                 <i /><i /><i />
@@ -958,6 +989,7 @@ export function App() {
               <div ref={termEnd} />
             </div>
             <Services list={services} now={now} onAct={onService} />
+            {palette && <Palette mac={MAC} recent={askedLately} onRun={runPalette} onClose={closePalette} />}
           </section>
 
           {/* Not a landmark: once open, the panel's own <header> and <main> are the page's banner and
