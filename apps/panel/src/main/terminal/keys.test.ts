@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { terminalKey, type KeyLike } from "./keys";
+import { keyNames, terminalKey, type KeyLike } from "./keys";
 
 const k = (key: string, mods = "", code?: string): KeyLike => ({ key, code, ctrlKey: mods.includes("c"), metaKey: mods.includes("m"), altKey: mods.includes("a"), shiftKey: mods.includes("s") });
 
@@ -52,10 +52,41 @@ test("the fix for the last caught failure: Cmd+. on a Mac, Ctrl+. elsewhere, and
   assert.equal(terminalKey(k(".", "a"), false), null);
 });
 
+test("the palette: Cmd+P on a Mac, Ctrl+Shift+P elsewhere, so plain Ctrl+P stays the shell's", () => {
+  assert.deepEqual(terminalKey(k("p", "m"), true), { do: "palette" });
+  assert.deepEqual(terminalKey(k("P", "cs"), false), { do: "palette" });
+  // (the shell's: the line before)
+  assert.equal(terminalKey(k("p", "c"), true), null);
+  assert.equal(terminalKey(k("p", "c"), false), null);
+  // (and nothing near it)
+  assert.equal(terminalKey(k("P", "ms"), true), null);
+  assert.equal(terminalKey(k("p", "ma"), true), null);
+  assert.equal(terminalKey(k("p", "mc"), true), null);
+  assert.equal(terminalKey(k("p", "m"), false), null);
+  assert.equal(terminalKey(k("P", "csa"), false), null);
+  assert.equal(terminalKey(k("P", "ms"), false), null);
+  assert.equal(terminalKey(k("p", "a"), false), null);
+});
+
+test("Cmd+K and the page's own keys (copy, paste, select all, clear, zoom) are not the window's: the page keeps them", () => {
+  for (const key of ["k", "c", "v", "a", "=", "+", "-", "0"]) assert.equal(terminalKey(k(key, "m"), true), null, `cmd+${key}`);
+  for (const key of ["C", "V", "A", "+", "=", "K"]) assert.equal(terminalKey(k(key, "cs"), false), null, `ctrl+shift+${key}`);
+  for (const key of ["k", "=", "-", "0"]) assert.equal(terminalKey(k(key, "c"), false), null, `ctrl+${key}`);
+});
+
+test("each of the window's keys is written once, and none is another's", () => {
+  for (const mac of [true, false]) {
+    const names = Object.values(keyNames(mac));
+    assert.equal(new Set(names).size, names.length, names.join(" "));
+  }
+  assert.equal(keyNames(true).palette, "⌘P");
+  assert.equal(keyNames(false).palette, "Ctrl+Shift+P");
+});
+
 test("plain typing, and the shell's own keys, are nobody's but the shell's", () => {
   for (const mac of [true, false]) {
     for (const key of ["a", "1", "Tab", "Enter", "Escape", "ArrowUp", ".", "t", "w"]) assert.equal(terminalKey(k(key), mac), null, key);
-    for (const key of ["c", "d", "z", "l", "r", "a", "e", "k", "u"]) assert.equal(terminalKey(k(key, "c"), mac), null, `ctrl+${key}`);
+    for (const key of ["c", "d", "z", "l", "r", "a", "e", "k", "u", "p", "n"]) assert.equal(terminalKey(k(key, "c"), mac), null, `ctrl+${key}`);
     assert.equal(terminalKey(k("Tab", "s"), mac), null);
     assert.equal(terminalKey(k("1", "a"), mac), null);
   }
