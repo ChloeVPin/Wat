@@ -1,5 +1,6 @@
 /**
- * The terminal's switches: catch failures, draw ahead, check clones, tell me when it finishes,
+ * The terminal's switches: catch failures, draw ahead, check clones, look at what agents change,
+ * tell me when it finishes,
  * and tell me when a new version is out.
  */
 import { useEffect, useState } from "react";
