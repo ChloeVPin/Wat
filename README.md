@@ -96,6 +96,12 @@ What wat's terminal does on top of that:
   shows each tab's folder and a dot when its last command failed or one is running; closing a tab
   with something running asks first. On quit wat writes down each tab's folder and title (no
   commands, no output) and opens them again next time; "Fresh start" in Settings turns that off.
+- **It says when a new version is out.** Once a day wat asks api.github.com for the newest version
+  number. The request carries `User-Agent: wat/<version>` and nothing about you or your machine.
+  When there is a newer one, a quiet line at the right of the window's top band says
+  `wat 0.1.7 is out · What's new`. A click opens that release's page in your browser, where the
+  downloads are, and × hides that version for good. wat doesn't download or install anything.
+  The switch, "Tell me when a new version is out", is in Settings, which also says when wat last asked.
 
 Then break something and type `wat` (in wat's terminal, or in your own once `wat setup` has run), or ask: `wat why is my disk full`. `wat doctor` checks the whole
 setup and says what to fix. Each fix wat runs draws a line in your field guide (`g` in the panel,
@@ -157,10 +163,12 @@ fix = ActionButton("Stop it and rerun", "kill " + owner.pid + " && npm run dev",
 - Only your click runs a mutation, and anything destructive asks first, naming exactly what it touches.
 - Reversible first: folders go to the Trash, dropping a commit leaves a backup ref, branches go only
   once merged (`git branch -d`), a stop is SIGTERM first. Only your code roots and known caches.
-- Anything that leaves the machine (a push, deleting merged branches on origin) is its own button,
+- A change that leaves the machine (a push, deleting merged branches on origin) is its own button,
   and its question says what goes where.
 - No shell from the model: typed, validated tools, and a rerun types back exactly the command that failed.
 - Secrets are redacted before anything reaches a model, and file contents are never sent. File and folder questions return names, sizes and dates only, inside your home folder (Trash excepted); private key, mail, browser-profile and cloud-credential folders are never read.
+- Besides your model, wat asks one thing of the internet on its own: once a day, api.github.com for
+  the newest version number, with nothing about you or your machine in the request. Settings turns it off.
 - API keys stay in the app's main process, encrypted with the OS keychain where there is one; the panel
   can set a key, never read one.
 - wat never re-runs a failed command to get its output: it reads your terminal's scrollback or a pipe.

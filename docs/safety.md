@@ -8,7 +8,7 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 - **Nothing is lost quietly.** wat never empties the Trash and never deletes anything permanently. Folders go to the Trash, dropping a commit leaves a backup ref, branches
   are deleted only once merged (`git branch -d`), a stop is SIGTERM first. Tools only touch your code
   roots (`~/code`, `~/dev`, `~/src`, ... or `roots` in `~/.wat/config.json`) and known caches.
-- **Anything that leaves the machine asks on its own.** A push, or deleting merged branches on
+- **A change that leaves the machine asks on its own.** A push, or deleting merged branches on
   origin, is a separate button whose question says how many commits go to which remote and branch, or
   which branches go from origin. It never rides along with a local fix. A push that GitHub refused
   because a commit holds a secret is never answered with GitHub's link that lets the secret through.
@@ -18,6 +18,17 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 - **The model sees little, and you can see all of it.** The command, its exit code, the last lines of
   output and a few facts, with secrets redacted first. File contents are never sent. "What wat sent"
   in the footer shows exactly what the model saw.
+- **Besides the model, one request a day, with nothing of yours in it.** While Settings' "Tell me
+  when a new version is out" is on (it is at first), wat asks
+  `https://api.github.com/repos/ChloeVPin/Wat/releases/latest` at most once a day: one GET with no
+  key, cookie or id, and no machine name. The one header that says anything is
+  `User-Agent: wat/<version>`. GitHub sees the address the request comes from, as it would for any
+  web page. From the answer wat keeps a version number and one line of its notes, shown as plain
+  text, and the page the note opens is built from that version number alone. Redirects aren't
+  followed, it gives up after 8 seconds, and any failure is silent. `~/.wat/update.json` (mode 600)
+  keeps when it last asked and the version you hid. A copy run from a checkout asks only where
+  `WAT_UPDATE_URL` points (the e2e's fake release on 127.0.0.1), and `WAT_UPDATE_CHECK=0` turns it
+  off anywhere. Nothing is downloaded or installed: the note stops at the link.
 - **File questions stay read-only and scoped.** Trash contents, folder discovery and folder sizing return
   names, sizes and dates only, never contents. They stay inside your home folder (plus Trash folders on
   mounted volumes), refuse private key, mail, browser-profile and cloud-credential locations, skip files
@@ -181,6 +192,8 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 | What runs here: the files read, the script read as text, what is never said | `packages/tools/src/autoruns.ts` (`RUN_FILES`, `runsInFile`, `scriptSigns`, `hiddenText`) |
 | What runs here: the read inside the folder, git with fsmonitor and textconv off, Turn this off with a copy first, its undo | `packages/tools/src/node/autoruns.ts` (`folderAutoruns`, `autorunOff`, `putAsideBack`), `packages/tools/src/node/undo.ts` (`file-text`, `file-aside`) |
 | The check after a clone: which command lines count, the switch, only a count and a sentence sent to the tab | `apps/panel/src/main/terminal/clone.ts`, `apps/panel/src/main/index.ts` (`checkClone`), `apps/panel/src/main/terminal/prefs.ts` (`checkClones`) |
+| The update check: where it asks (GitHub, or nowhere from a checkout), once a day, the page built from the version, a hidden version stays hidden | `apps/panel/src/main/update.ts` |
+| The update check's one request: its headers, no redirects, its timeout; the file and the switch | `apps/panel/src/main/update-fetch.ts`, `apps/panel/src/main/update-run.ts`, `apps/panel/src/main/terminal/prefs.ts` (`updateCheck`) |
 | The hosted demo: body cap, one context shape, rate limits | `apps/web-demo/server/` |
 
 ## The agent guard

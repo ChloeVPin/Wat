@@ -72,7 +72,7 @@ const SAFETY = [
   "Only a click changes anything.",
   "Risky steps confirm and name exactly what they touch.",
   "Nothing is deleted for good: the Trash, backup refs, one undo.",
-  "It never sends what's inside your files; the \u201cWhat wat sent\u201d footer shows everything it did send.",
+  "It never sends what's inside your files; the \u201cWhat wat sent\u201d footer shows everything it sent your model.",
   "Your API key never leaves the app's main process.",
 ];
 
