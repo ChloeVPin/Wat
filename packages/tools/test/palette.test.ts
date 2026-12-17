@@ -38,8 +38,8 @@ describe("the palette's lines: wat's own commands, as typed in the terminal", ()
   });
 
   it("Settings says where its key is, for a Mac and elsewhere", () => {
-    expect(items([], true).find((i) => i.id === "settings")?.note).toBe("in the panel, ⌘,");
-    expect(items([], false).find((i) => i.id === "settings")?.note).toBe("in the panel, Ctrl+,");
+    expect(items([], true).find((i) => i.id === "settings")?.note).toBe("⌘, in the panel");
+    expect(items([], false).find((i) => i.id === "settings")?.note).toBe("Ctrl+, in the panel");
   });
 });
 

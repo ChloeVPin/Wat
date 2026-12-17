@@ -73,7 +73,7 @@ export function remember(list: readonly string[], question: string | null | unde
 export function paletteItems(o: { mac: boolean; recent?: readonly string[] }): PaletteItem[] {
   const items: PaletteItem[] = PALETTE_COMMANDS.map((c) =>
     c.id === "settings"
-      ? { id: c.id, name: c.name, note: `in the panel, ${o.mac ? "⌘," : "Ctrl+,"}`, run: { settings: true }, also: c.also }
+      ? { id: c.id, name: c.name, note: `${o.mac ? "⌘," : "Ctrl+,"} in the panel`, run: { settings: true }, also: c.also }
       : { id: c.id, name: c.name, note: c.ask === null ? "wat" : `wat ${c.ask}${c.takes ? ` <${c.takes}>` : ""}`, run: { ask: c.ask }, ...(c.takes ? { takes: c.takes } : {}), also: c.also },
   );
   // (a question that is one of the commands is that command's line already)
