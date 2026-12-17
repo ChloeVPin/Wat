@@ -22,10 +22,12 @@ import { giveBackRoom, makeRoom } from "./room";
 import { clearNotice, nudgeRoute, watchTray } from "./nudge";
 import { commandPlan, installCommand } from "./command";
 import { GuardDesk, readGuardAsk } from "./guard";
-import { allRiskFacts, folderAutoruns, guardPlan, hookFile, installGuard, noPlan, recordGuard, repoRoot, runThisPlan, shellQuote, uninstallGuard, type GuardScope } from "@wat/tools/node";
+import { agentStarted, allRiskFacts, folderAutoruns, guardPlan, hookFile, installGuard, noPlan, recordGuard, repoRoot, runThisPlan, shellQuote, uninstallGuard, whatChanged, type GuardScope } from "@wat/tools/node";
 import { isAgentId, type AgentId } from "@wat/tools/agent-hooks";
 import { cloneSays, runsLoud } from "@wat/tools/autoruns";
 import { clonedFolder } from "./terminal/clone";
+import { agentOf } from "./terminal/agentrun";
+import { agentSays } from "@wat/tools/changes";
 import { RunThisDesk } from "./runthis";
 import { saveShareCard, shareWhere, type ShareHost } from "./share";
 import { trustSystemCAs } from "./trust";
@@ -531,11 +533,13 @@ function onTerminalCommand(s: TermSession, ev: Exclude<LogEvent, { type: "cwd" }
   if (stepped) sendToDock("wat:runthis:step", stepped);
   if (ev.type === "start") {
     if (!isWatLine(entry.command)) cancelDrawing();
+    noteAgentStart(entry);
     return {};
   }
   const prefs = terminalPrefs(readConfig());
   tellFinished(s, entry, prefs);
   void checkClone(s, entry, prefs);
+  void checkAgent(s, entry, prefs);
   if (!worthCatching(entry)) return {};
   // (its error line is a link in the terminal, whether or not wat catches failures by itself)
   const errorLine = firstErrorLine(entry.output);
@@ -608,7 +612,7 @@ function tellFinished(s: TermSession, entry: CommandEntry, prefs: ReturnType<typ
  * as soon as the folder is opened or an agent starts in it. Clicking the duck opens that page.
  * Nothing is turned off from here: each card's own button does that, after asking.
  */
-const clonesRead = new Map<string, { session: string; folder: string }>();
+const clonesRead = new Map<string, { session: string; show: { kind: "runs"; path: string } | { kind: "changed"; path: string; start: string } }>();
 async function checkClone(s: TermSession, entry: CommandEntry, prefs: ReturnType<typeof terminalPrefs>) {
   if (!prefs.checkClones || entry.exitCode !== 0) return;
   const folder = clonedFolder(entry.command, entry.cwd, os.homedir());
@@ -616,22 +620,48 @@ async function checkClone(s: TermSession, entry: CommandEntry, prefs: ReturnType
   const read = await folderAutoruns({ path: folder }, os.homedir()).catch(() => null);
   if (!read?.items.length || !terminalSession(s.id)) return;
   const top = read.top || folder;
-  clonesRead.set(entry.id, { session: s.id, folder: top });
+  clonesRead.set(entry.id, { session: s.id, show: { kind: "runs", path: top } });
   if (clonesRead.size > 20) clonesRead.delete(clonesRead.keys().next().value!);
   sendToTerminal("term:clone", s.id, { id: entry.id, says: cloneSays(path.basename(top), read.items), loud: read.items.some(runsLoud), n: read.items.length });
 }
 function openClone(entryId: string): boolean {
   const c = clonesRead.get(entryId);
   if (!c || !terminalSession(c.session)) return false;
-  showLocal({ kind: "runs", path: c.folder });
+  showLocal(c.show);
   return true;
+}
+/**
+ * A coding agent started in wat's terminal (`claude`, `codex`, `gemini`…): wat keeps how its folder
+ * is then (read only, on this machine), and when the agent stops reads what changed since. When
+ * something deserves a look the same duck stands beside the agent's line, saying how many, and
+ * clicking it opens that page. Nothing is put back from here: each card's own button does that.
+ */
+const agentStarts = new Map<string, Promise<{ start: string; who: string; folder: string } | null>>();
+function noteAgentStart(entry: CommandEntry) {
+  const who = agentOf(entry.command);
+  if (!who || !terminalPrefs(readConfig()).checkAgents) return;
+  agentStarts.set(entry.id, agentStarted(entry.cwd, who).then((start) => (start ? { start, who, folder: entry.cwd } : null), () => null));
+  if (agentStarts.size > 20) agentStarts.delete(agentStarts.keys().next().value!);
+}
+async function checkAgent(s: TermSession, entry: CommandEntry, prefs: ReturnType<typeof terminalPrefs>) {
+  const started = agentStarts.get(entry.id);
+  if (!started) return;
+  agentStarts.delete(entry.id);
+  const st = await started;
+  if (!st || !prefs.checkAgents) return;
+  const read = await whatChanged({ path: st.folder, start: st.start }, os.homedir()).catch(() => null);
+  if (!read?.items.length || !terminalSession(s.id)) return;
+  clonesRead.set(entry.id, { session: s.id, show: { kind: "changed", path: read.top || st.folder, start: st.start } });
+  if (clonesRead.size > 20) clonesRead.delete(clonesRead.keys().next().value!);
+  const loud = read.items.some((i) => i.kinds[0] === "runs" || i.kinds[0] === "key");
+  sendToTerminal("term:clone", s.id, { id: entry.id, says: agentSays(st.who, read.files, read.items.length), loud, n: read.items.length });
 }
 /**
  * A port or a pid clicked in the terminal's output: the panel opens on a screen wat draws itself
  * (library/host/local.ts), from that one number. It reads who holds the port, or what the process
  * is; no model is asked and nothing changes. Stopping the process is a button there, which asks first.
  */
-function showLocal(show: { kind: "port"; port: number } | { kind: "process"; pid: number } | { kind: "runs"; path: string }) {
+function showLocal(show: { kind: "port"; port: number } | { kind: "process"; pid: number } | { kind: "runs"; path: string } | { kind: "changed"; path: string; start: string }) {
   clearNotice();
   if (catching) clearTimeout(catching);
   catching = null;

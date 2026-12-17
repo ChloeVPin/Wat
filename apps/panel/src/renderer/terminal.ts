@@ -539,11 +539,13 @@ function claim(t: Tab, f: Failure, h: Heard) {
 /** how far wat is with a screen, heard before the duck it belongs to was there */
 const early = new Map<string, DuckState>();
 
-// ── the duck beside a clone whose new folder runs things on its own ──
+// ── the duck beside a clone whose new folder runs things on its own, or an agent that changed things ──
 /**
  * A clone ended well and wat read the new folder (index.ts): the duck stands beside the clone's
  * prompt, wide-eyed and squeaking when something there starts as soon as the folder is opened or
  * an agent starts in it, calm otherwise. Clicking it, or the fix key, opens what it found.
+ * The same duck stands beside a coding agent that stopped, when something it changed deserves a
+ * look (wide-eyed for a new script that runs on its own or a key in a file).
  */
 function standByClone(t: Tab, read: CloneRead) {
   if (t.clones.has(read.id)) return;

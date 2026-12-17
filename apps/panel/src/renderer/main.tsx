@@ -1,7 +1,7 @@
 import "@wat/library/jitless";
 import { StrictMode, useCallback, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
-import { agentsProgram, asksAgents, asksRunsHere, asksToRunThis, asksWhatIf, currentChain, localProgram, PanelView, runsProgram, RunThisScreen, useRunThis, useSessions, whatIfProgram, type AskEvent, type AskFn, type GuardBridge, type PracticeHost, type RunThisBridge, type SettingsBridge, type ShareBridge, type TopScreen, type UndoBridge } from "@wat/library/host";
+import { agentsProgram, asksAgents, asksRunsHere, asksToRunThis, asksWhatChanged, asksWhatIf, currentChain, localProgram, PanelView, runsProgram, RunThisScreen, useRunThis, useSessions, whatChangedProgram, whatIfProgram, type AskEvent, type AskFn, type GuardBridge, type PracticeHost, type RunThisBridge, type SettingsBridge, type ShareBridge, type TopScreen, type UndoBridge } from "@wat/library/host";
 import { TOOL_NAMES } from "@wat/tools/specs";
 import "./panel.css";
 
@@ -106,6 +106,11 @@ function Panel() {
       if (asksRunsHere(question)) {
         const here = await bridge.whereAsked?.().catch(() => null);
         if (here?.cwd) return startLocal(question!.trim(), runsProgram(here.cwd));
+      }
+      // "what changed": what changed in that folder since an agent started there, worth a look, no model
+      if (asksWhatChanged(question)) {
+        const here = await bridge.whereAsked?.().catch(() => null);
+        if (here?.cwd) return startLocal(question!.trim(), whatChangedProgram(here.cwd));
       }
       void start(question);
     },

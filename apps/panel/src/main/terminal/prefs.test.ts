@@ -12,6 +12,8 @@ test("fields of the wrong type fall back one by one", () => {
   assert.equal(DEFAULT_PREFS.autoCatch, true);
   assert.equal(DEFAULT_PREFS.checkClones, true);
   assert.deepEqual(terminalPrefs({ terminal: { checkClones: false } }), { ...DEFAULT_PREFS, checkClones: false });
+  assert.equal(DEFAULT_PREFS.checkAgents, true);
+  assert.deepEqual(terminalPrefs({ terminal: { checkAgents: false } }), { ...DEFAULT_PREFS, checkAgents: false });
   assert.equal(DEFAULT_PREFS.drawAhead, true);
   assert.equal(terminalPrefs({ terminal: { freshStart: true } }).freshStart, true);
 });

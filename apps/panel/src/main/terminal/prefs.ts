@@ -21,6 +21,8 @@ export type TerminalPrefs = {
   drawAhead: boolean;
   /** after a git clone, the duck reads the new folder for what it runs on its own (on this machine; nothing is sent) */
   checkClones: boolean;
+  /** when a coding agent started here stops, the duck reads what changed in its folder since it started (on this machine; nothing is sent) */
+  checkAgents: boolean;
   /** start with one new tab at home instead of the tabs that were open */
   freshStart: boolean;
   /** a long command that ends while wat is not in front sends a system notification */
@@ -70,7 +72,7 @@ export const FONT_NAME_MAX = 64;
 export const LOOK_KEYS = ["opacity", "blur", "fontFamily", "fontSize", "lineHeight", "cursorStyle", "cursorBlink", "theme", "colors"] as const;
 
 export const DEFAULT_PREFS: TerminalPrefs = {
-  autoCatch: true, drawAhead: true, checkClones: true, freshStart: false, notify: true, notifyAfterSec: 10, guardTimeoutSec: 60, shareAsk: false,
+  autoCatch: true, drawAhead: true, checkClones: true, checkAgents: true, freshStart: false, notify: true, notifyAfterSec: 10, guardTimeoutSec: 60, shareAsk: false,
   opacity: 100, blur: false, fontFamily: "", fontSize: 13, lineHeight: 1.3, cursorStyle: "block", cursorBlink: false, theme: "wat", colors: null,
 };
 
@@ -123,6 +125,7 @@ export function terminalPrefs(config: unknown): TerminalPrefs {
     autoCatch: bool(o.autoCatch, DEFAULT_PREFS.autoCatch),
     drawAhead: bool(o.drawAhead, DEFAULT_PREFS.drawAhead),
     checkClones: bool(o.checkClones, DEFAULT_PREFS.checkClones),
+    checkAgents: bool(o.checkAgents, DEFAULT_PREFS.checkAgents),
     freshStart: bool(o.freshStart, DEFAULT_PREFS.freshStart),
     notify: bool(o.notify, DEFAULT_PREFS.notify),
     notifyAfterSec: seconds(o.notifyAfterSec, DEFAULT_PREFS.notifyAfterSec),

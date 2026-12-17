@@ -34,6 +34,11 @@ export function TerminalSwitches({ get, set }: { get: NonNullable<SettingsBridge
             After <code className="font-mono text-note">git clone</code> finishes here, the duck reads the new folder's files for anything that runs on its own, and stands beside the clone when it finds some. It squeaks when something starts as soon as you open the folder or start an agent in it. The read stays on this machine.
           </Switch>
         )}
+        {prefs.checkAgents !== undefined && (
+          <Switch name="checkAgents" on={prefs.checkAgents} onChange={(on) => change({ checkAgents: on })} title="Look at what agents change">
+            When Claude Code, Codex, Gemini CLI or another coding agent you started here stops, the duck reads what changed in its folder since it started, and stands beside it when something deserves a look: a new script that runs on its own, a key in a file, tests skipped or deleted, CI edited. The read stays on this machine.
+          </Switch>
+        )}
         {prefs.notify !== undefined && (
           <Switch name="notify" on={prefs.notify} onChange={(on) => change({ notify: on })} title="Tell me when a long command finishes">
             A notification when a command that ran for{" "}

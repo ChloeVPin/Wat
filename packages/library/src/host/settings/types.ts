@@ -54,7 +54,7 @@ export type CommandPlan = {
 };
 export type CommandResult = { ok: true; plan: CommandPlan; backup: string | null; did: string[] } | { ok: false; message: string; plan: CommandPlan; did: string[] };
 /** The switches of wat's own terminal (the desktop app only); a host shows a row for each one it has. */
-export type TerminalPrefs = { autoCatch?: boolean; drawAhead?: boolean; checkClones?: boolean; freshStart?: boolean; notify?: boolean; notifyAfterSec?: number; guardTimeoutSec?: number; shareAsk?: boolean };
+export type TerminalPrefs = { autoCatch?: boolean; drawAhead?: boolean; checkClones?: boolean; checkAgents?: boolean; freshStart?: boolean; notify?: boolean; notifyAfterSec?: number; guardTimeoutSec?: number; shareAsk?: boolean };
 /** Where the agent guard's hook goes: the agent's own config file for you, or the project's. */
 export type GuardScope = "user" | "project";
 /** The coding agents whose hook Settings can add, in the order it shows them. */
