@@ -12,22 +12,23 @@ import { GitGraph } from "./components/GitGraph";
 import { WhatIf } from "./components/WhatIf";
 import { AgentsMap } from "./components/AgentsMap";
 import { RunsHere } from "./components/RunsHere";
+import { WhatChanged } from "./components/WhatChanged";
 import { PortMap } from "./components/PortMap";
 import { MediaPanel } from "./components/MediaPanel";
 import { makeScreen } from "./components/Screen";
 import { FieldGuide } from "./components/FieldGuide";
 import { Plan, PlanStep } from "./components/Plan";
 
-export const SCREENS = ["FixCard", "Plan", "CommitUndo", "DiskMap", "TrashPanel", "FolderFindPanel", "FolderSizePanel", "Home", "Standup", "BranchCleaner", "GitGraph", "WhatIf", "AgentsMap", "RunsHere", "MediaPanel", "PortMap", "FieldGuide", "Chooser"] as const;
+export const SCREENS = ["FixCard", "Plan", "CommitUndo", "DiskMap", "TrashPanel", "FolderFindPanel", "FolderSizePanel", "Home", "Standup", "BranchCleaner", "GitGraph", "WhatIf", "AgentsMap", "RunsHere", "WhatChanged", "MediaPanel", "PortMap", "FieldGuide", "Chooser"] as const;
 export type ScreenName = (typeof SCREENS)[number];
 
 const Screen = makeScreen(
-  z.union([FixCard.ref, Plan.ref, CommitUndo.ref, DiskMap.ref, TrashPanel.ref, FolderFindPanel.ref, FolderSizePanel.ref, Home.ref, Standup.ref, BranchCleaner.ref, GitGraph.ref, WhatIf.ref, AgentsMap.ref, RunsHere.ref, MediaPanel.ref, PortMap.ref, FieldGuide.ref, Chooser.ref]),
+  z.union([FixCard.ref, Plan.ref, CommitUndo.ref, DiskMap.ref, TrashPanel.ref, FolderFindPanel.ref, FolderSizePanel.ref, Home.ref, Standup.ref, BranchCleaner.ref, GitGraph.ref, WhatIf.ref, AgentsMap.ref, RunsHere.ref, WhatChanged.ref, MediaPanel.ref, PortMap.ref, FieldGuide.ref, Chooser.ref]),
 );
 
 export const watLibrary = createLibrary({
   root: "Screen",
-  components: [Screen, FixCard, PortOwner, Fact, Notice, ActionButton, Plan, PlanStep, CommitUndo, UndoOption, DiskMap, TrashPanel, FolderFindPanel, FolderSizePanel, Home, Standup, BranchCleaner, GitGraph, WhatIf, AgentsMap, RunsHere, MediaPanel, PortMap, FieldGuide, Chooser, Choice],
+  components: [Screen, FixCard, PortOwner, Fact, Notice, ActionButton, Plan, PlanStep, CommitUndo, UndoOption, DiskMap, TrashPanel, FolderFindPanel, FolderSizePanel, Home, Standup, BranchCleaner, GitGraph, WhatIf, AgentsMap, RunsHere, WhatChanged, MediaPanel, PortMap, FieldGuide, Chooser, Choice],
   componentGroups: [
     { name: "Root", components: ["Screen"], notes: ["- root = Screen([x]) where x is exactly ONE of the screens below. Write this line first."] },
     {
@@ -93,6 +94,15 @@ export const watLibrary = createLibrary({
         '- "what runs here", "what does this repo run", "is this repo safe to open", "check this clone": RunsHere with runs = Query("folder_autoruns", {path: last.cwd}, {items: [], checked: []}). The screen says what runs, when, and what asks first: never restate it, and never call the folder or a command safe.',
         '- Its $variables, declared before use: $folder = "", $id = "". Its one mutation takes only those: off = autorun_off {path: $folder, id: $id}.',
         "- RunsHere(runs, $folder, $id, Action([@Run(off), @Run(runs)]), off). Nothing else on the screen.",
+      ],
+    },
+    {
+      name: "What an agent changed",
+      components: ["WhatChanged"],
+      notes: [
+        '- "what changed", "what did the agent change", "what did claude do here": WhatChanged with changes = Query("what_changed", {path: last.cwd}, {items: [], others: []}). The screen says what stands out and why: never restate it, and never call a change good, bad or safe.',
+        '- Its $variables, declared before use: $folder = "", $file = "", $id = "", $since = "". Its one mutation takes only those: back = file_put_back {path: $folder, file: $file, id: $id, since: $since}.',
+        "- WhatChanged(changes, $folder, $file, $id, $since, Action([@Run(back), @Run(changes)]), back). Nothing else on the screen.",
       ],
     },
     {

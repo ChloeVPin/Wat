@@ -14,21 +14,26 @@
  *
  * "what runs here" is the fifth: what the folder the question was asked in runs on its own. The
  * folder goes in only as a quoted string; its one button asks first, and Ctrl+Z puts it back.
+ *
+ * "what changed" is the sixth: what changed in that folder since an agent started there (or since
+ * its branch left the main one), only what deserves a look. The folder goes in as a quoted string,
+ * and an agent start wat's terminal saw only as ten hex digits; its one button asks first.
  */
 import { gitOpOf } from "@wat/tools/gitgraph";
 import { classify } from "@wat/tools/risk";
 
-export type LocalScreen = { kind: "port"; port: number } | { kind: "process"; pid: number } | { kind: "runs"; path: string };
+export type LocalScreen = { kind: "port"; port: number } | { kind: "process"; pid: number } | { kind: "runs"; path: string } | { kind: "changed"; path: string; start?: string };
 
 const whole = (n: unknown, min: number, max: number): n is number => typeof n === "number" && Number.isInteger(n) && n >= min && n <= max;
 
 /** The question shown above the screen and its program; null for anything that isn't one of these. */
 export function localProgram(show: unknown): { question: string; program: string } | null {
-  const s = (show && typeof show === "object" ? show : {}) as { kind?: unknown; port?: unknown; pid?: unknown; path?: unknown };
+  const s = (show && typeof show === "object" ? show : {}) as { kind?: unknown; port?: unknown; pid?: unknown; path?: unknown; start?: unknown };
   // a folder the terminal just cloned (its duck was clicked): what it runs on its own
-  if (s.kind === "runs" && typeof s.path === "string" && /^(?:\/|[A-Za-z]:[\\/])/.test(s.path) && s.path.length <= 4096 && !/[\0\n\r]/.test(s.path)) {
-    return { question: "what runs here", program: runsProgram(s.path) };
-  }
+  const folder = typeof s.path === "string" && /^(?:\/|[A-Za-z]:[\\/])/.test(s.path) && s.path.length <= 4096 && !/[\0\n\r]/.test(s.path) ? s.path : null;
+  if (s.kind === "runs" && folder) return { question: "what runs here", program: runsProgram(folder) };
+  // an agent that finished in wat's terminal (its duck was clicked): what it changed
+  if (s.kind === "changed" && folder) return { question: "what changed", program: whatChangedProgram(folder, typeof s.start === "string" ? s.start : undefined) };
   if (s.kind === "port" && whole(s.port, 1, 65535)) {
     const port = s.port;
     return {
@@ -110,6 +115,32 @@ export function runsProgram(cwd: string): string {
     `runs = Query("folder_autoruns", {path: ${JSON.stringify(cwd)}}, {items: [], checked: []})`,
     'off = Mutation("autorun_off", {path: $folder, id: $id})',
     "r = RunsHere(runs, $folder, $id, Action([@Run(off), @Run(runs)]), off)",
+  ].join("\n");
+}
+
+/** "what changed", "what did the agent change", "what did claude do here": what changed that deserves a look, drawn with no model. */
+const AGENT_WORD = String.raw`(?:it|the\s+agents?|my\s+agents?|the\s+ai|claude(?:\s+code)?|codex|gemini(?:\s+cli)?|cursor|copilot|aider|amp|opencode)`;
+const WHERE_CHANGED = String.raw`(?:\s+(?:here|in\s+here|in\s+(?:this|my|the)\s+(?:folder|repo|project|branch)))?`;
+const WHAT_CHANGED = new RegExp(
+  String.raw`^(?:wat\s+)?(?:show\s+me\s+)?(?:what(?:['’]s|\s+has|\s+have)?\s+changed|what\s+${AGENT_WORD}\s+(?:just\s+)?changed|what\s+did\s+${AGENT_WORD}\s+(?:just\s+)?(?:change|do|touch))${WHERE_CHANGED}\s*[?.!]*$`,
+  "i",
+);
+export function asksWhatChanged(question: string | null | undefined): boolean {
+  return typeof question === "string" && WHAT_CHANGED.test(question.trim());
+}
+
+/** What changed in `cwd` that deserves a look: one read, and the one button, which asks first. `start`: an agent start wat's terminal saw. */
+export function whatChangedProgram(cwd: string, start?: string): string {
+  const args = start && /^[0-9a-f]{10}$/.test(start) ? `{path: ${JSON.stringify(cwd)}, start: "${start}"}` : `{path: ${JSON.stringify(cwd)}}`;
+  return [
+    "root = Screen([w])",
+    '$folder = ""',
+    '$file = ""',
+    '$id = ""',
+    '$since = ""',
+    `changes = Query("what_changed", ${args}, {items: [], others: []})`,
+    'back = Mutation("file_put_back", {path: $folder, file: $file, id: $id, since: $since})',
+    "w = WhatChanged(changes, $folder, $file, $id, $since, Action([@Run(back), @Run(changes)]), back)",
   ].join("\n");
 }
 

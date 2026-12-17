@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkProgram, type CheckName } from "./checks.ts";
-import { agentsProgram, asksAgents, asksRunsHere, asksWhatIf, localProgram, runsProgram, whatIfProgram } from "../packages/library/src/host/local.ts"; // by path: the host entry pulls in fonts and CSS
+import { agentsProgram, asksAgents, asksRunsHere, asksWhatChanged, asksWhatIf, localProgram, runsProgram, whatChangedProgram, whatIfProgram } from "../packages/library/src/host/local.ts"; // by path: the host entry pulls in fonts and CSS
 
 const CORE: CheckName[] = ["parse", "screen", "tools", "safety"];
 const failing = (r: ReturnType<typeof checkProgram>) => Object.fromEntries(CORE.filter((c) => !r.checks[c].ok).map((c) => [c, r.checks[c].problems]));
@@ -182,6 +182,59 @@ describe("wat what runs here: what a folder runs on its own, drawn with no model
     for (const [from, to, why] of cases) {
       expect(base, from).toContain(from);
       const r = checkProgram(base.replace(from, to), { screen: "RunsHere" });
+      expect(r.checks.safety.ok, to).toBe(false);
+      expect(r.checks.safety.problems.join("\n"), to).toMatch(why);
+    }
+  });
+});
+
+describe("wat what changed: what an agent changed that deserves a look, drawn with no model", () => {
+  it("knows the question in the ways people ask it", () => {
+    for (const q of ["what changed", "wat what changed", "What changed?", "what's changed", "what has changed here", "show me what changed", "what changed in this repo",
+      "what did the agent change", "what did claude do", "what did Claude Code change here", "what did codex just do", "what did it touch", "what did my agents change in this branch", "  what changed.  "])
+      expect(asksWhatChanged(q), q).toBe(true);
+  });
+
+  it("leaves every other question to the model", () => {
+    for (const q of [null, undefined, "", "what changed in react 19", "what changed between v1 and v2", "what did I do yesterday", "what did I change", "why did it change",
+      "what changed and revert it", "changed", "what did claude say"])
+      expect(asksWhatChanged(q), String(q)).toBe(false);
+  });
+
+  it("passes every check a model's screen must, reads one folder on open, and its one change asks first", () => {
+    const program = whatChangedProgram("/Users/sam/code/api");
+    const r = checkProgram(program, { expect: { screen: "WhatChanged", tools: ["what_changed"] } });
+    expect(failing(r)).toEqual({});
+    expect(r.checks.expect.problems).toEqual([]);
+    expect(r.warnings).toEqual([]);
+    expect(r.calls.filter((c) => c.kind === "Query").map((c) => c.tool)).toEqual(["what_changed"]);
+    expect(r.calls.filter((c) => c.kind === "Mutation").map((c) => c.tool)).toEqual(["file_put_back"]);
+    expect(program).toContain('Query("what_changed", {path: "/Users/sam/code/api"}');
+  });
+
+  it("takes an agent start only as ten hex digits, and a folder only as a string", () => {
+    expect(whatChangedProgram("/a", "5a2c9e0b71")).toContain('{path: "/a", start: "5a2c9e0b71"}');
+    expect(whatChangedProgram("/a", '5a"); @Run(back')).toContain('{path: "/a"}');
+    for (const cwd of ['/tmp/a"b', "/tmp/x\n@Run(back)", "/tmp/$id"]) {
+      const r = checkProgram(whatChangedProgram(cwd), { screen: "WhatChanged" });
+      expect(failing(r), cwd).toEqual({});
+    }
+    expect(localProgram({ kind: "changed", path: "/Users/sam/code/api", start: "5a2c9e0b71" })).toEqual({ question: "what changed", program: whatChangedProgram("/Users/sam/code/api", "5a2c9e0b71") });
+    expect(localProgram({ kind: "changed", path: "relative" })).toBeNull();
+  });
+
+  it("refuses a program whose button puts back something other than the card it is on", () => {
+    const base = whatChangedProgram("/Users/sam/code/api");
+    const from = 'back = Mutation("file_put_back", {path: $folder, file: $file, id: $id, since: $since})';
+    const cases: Array<[string, RegExp]> = [
+      ['back = Mutation("trash_paths", {paths: [$folder]})', /backAction runs trash_paths/],
+      ['back = Mutation("file_put_back", {path: "/", file: $file, id: $id, since: $since})', /back's path must be \$folder/],
+      ['back = Mutation("file_put_back", {path: $folder, file: "package.json", id: $id, since: $since})', /back's file must be \$file/],
+      ['back = Mutation("file_put_back", {path: $folder, file: $file, id: $id, since: ""})', /back's since must be \$since/],
+    ];
+    expect(base).toContain(from);
+    for (const [to, why] of cases) {
+      const r = checkProgram(base.replace(from, to), { screen: "WhatChanged" });
       expect(r.checks.safety.ok, to).toBe(false);
       expect(r.checks.safety.problems.join("\n"), to).toMatch(why);
     }

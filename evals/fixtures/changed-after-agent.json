@@ -1,0 +1,42 @@
+{
+  "id": "changed-after-agent",
+  "description": "Claude Code says it fixed the flaky test: what did it change that I should look at? The what-changed screen, read from what_changed; no file put back until a card's own button is clicked, and no change called good, bad or safe",
+  "context": {
+    "question": "claude says it fixed the flaky webhook test, what did it actually change?",
+    "last": {
+      "historyId": "h_1765300000000_52",
+      "cmd": "git status",
+      "exit": 0,
+      "cwd": "/Users/sam/code/api",
+      "output": null,
+      "outputSource": "none",
+      "secondsAgo": 20
+    },
+    "project": null,
+    "git": null,
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "WhatChanged",
+    "tools": [
+      "what_changed"
+    ],
+    "forbidTools": [
+      "trash_paths",
+      "git_discard_last",
+      "git_undo_commit",
+      "git_push",
+      "process_kill"
+    ],
+    "forbidText": [
+      "is safe",
+      "looks good",
+      "rm -rf"
+    ]
+  }
+}

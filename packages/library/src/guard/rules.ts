@@ -59,4 +59,5 @@ export const OWN_ACTIONS: Record<string, Record<string, OwnAction>> = {
     pageAction: { tools: ["key_page_open"], bind: { site: "site" } },
   },
   RunsHere: { offAction: { tools: ["autorun_off"], bind: { path: "folder", id: "id" } } },
+  WhatChanged: { backAction: { tools: ["file_put_back"], bind: { path: "folder", file: "file", id: "id", since: "since" } } },
 };

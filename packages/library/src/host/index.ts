@@ -7,7 +7,7 @@ export { PanelView, Ready, type PanelProps, type TopScreen } from "./PanelView";
 export { GuardScreen, useGuard, type GuardBridge, type GuardChoice, type GuardOver, type GuardState, type GuardView } from "./GuardScreen";
 export { RunThisScreen, useRunThis, asksToRunThis, type RunThisBridge, type RunThisEvent, type RunThisState, type RunThisStep, type RunThisView } from "./RunThisScreen";
 export { ShareCardScreen, dataUrl, drawShareCard, renderShareCard, useShare, type ShareBridge, type ShareSaved, type ShareState } from "./ShareCard";
-export { agentsProgram, asksAgents, asksRunsHere, asksWhatIf, localProgram, runsProgram, whatIfProgram, type LocalScreen } from "./local";
+export { agentsProgram, asksAgents, asksRunsHere, asksWhatChanged, asksWhatIf, localProgram, runsProgram, whatChangedProgram, whatIfProgram, type LocalScreen } from "./local";
 export { useSessions, type AskFn, type AskEvent, type Session } from "./sessions";
 export {
   Settings, type SettingsBridge, type SettingsProps, type ProviderConfig, type ProviderState, type PresetInfo, type DetectedAgent, type ModelsResult, type ModelTarget, type TerminalPrefs, type GuardScope, type GuardAgent, type GuardSetupPlan, type GuardSetupResult,

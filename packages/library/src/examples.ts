@@ -1,5 +1,5 @@
 import type { WatContext } from "./context";
-import { agentsProgram, runsProgram } from "./host/local";
+import { agentsProgram, runsProgram, whatChangedProgram } from "./host/local";
 
 export type Example = { id: string; label: string; screen: string; context: WatContext; lang: string };
 
@@ -258,6 +258,19 @@ fix = ActionButton("Pull, then put your 2 on top", "git pull --rebase", Action([
     },
     // the same program wat draws by itself for the question, with no model
     lang: runsProgram("/Users/sam/code/starter-kit"),
+  },
+  {
+    id: "changed",
+    label: "wat what changed",
+    screen: "WhatChanged",
+    context: {
+      ...base,
+      question: "what changed",
+      last: { historyId: null, cmd: null, exit: null, cwd: "/Users/sam/code/api", output: null, outputSource: "none", secondsAgo: null },
+      project: null, git: { ...apiGit, ahead: 1, lastCommit: { subject: "Fix flaky webhook test", pushed: false, secretFiles: [] } },
+    },
+    // the same program wat draws by itself for the question, with no model
+    lang: whatChangedProgram("/Users/sam/code/api"),
   },
   {
     id: "whatif-force",
