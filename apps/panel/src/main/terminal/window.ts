@@ -62,6 +62,12 @@ type Host = {
   onWindow?: (open: boolean) => void;
   /** the panel in the window was closed (Esc, its close button) */
   onDockClosed?: () => void;
+  /** a line of the palette: the panel asks what `wat <question>` typed in this tab would (null: `wat` on its own) */
+  ask?: (s: TermSession, question: string | null) => void;
+  /** the palette's Settings line */
+  openSettings?: () => void;
+  /** the questions asked of the panel lately, newest first, for the palette */
+  recent?: () => string[];
 };
 let host: Host | null = null;
 let win: BrowserWindow | null = null;
@@ -784,6 +790,21 @@ export function initTerminal(h: Host) {
   // on its own. Only for a clone this window's own logs ran and wat read (index.ts keeps which).
   ipcMain.on("term:clone:open", (e, id: unknown) => {
     if (fromTerminal(e) && typeof id === "string" && sessionOfCommand(id)) host?.openClone?.(id);
+  });
+  // The palette (renderer/palette.ts): the questions asked lately, and a line picked there, which asks
+  // what `wat <question>` typed in that tab would. Nothing is typed into its shell.
+  ipcMain.handle("term:palette:recent", (e) => {
+    if (!fromTerminal(e)) throw new Error("unknown sender");
+    return host?.recent?.() ?? [];
+  });
+  ipcMain.on("term:palette:ask", (e, id: unknown, question: unknown) => {
+    const s = fromTerminal(e) ? session(id) : undefined;
+    // eslint-disable-next-line no-control-regex
+    const bad = typeof question !== "string" || !question.trim() || question.length > 500 || /[\u0000-\u001f\u007f]/.test(question);
+    if (s && (question === null || !bad)) host?.ask?.(s, question === null ? null : (question as string).trim());
+  });
+  ipcMain.on("term:palette:settings", (e) => {
+    if (fromTerminal(e)) host?.openSettings?.();
   });
   // The tabs, left to right, and their titles (remembered for the next launch; see tabs.ts).
   ipcMain.on("term:tabs", (e, list: unknown) => {

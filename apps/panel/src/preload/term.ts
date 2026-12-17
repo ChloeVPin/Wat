@@ -1,5 +1,7 @@
 // The terminal page's bridge (src/main/terminal/window.ts): its own shell, the clipboard for copy
-// and paste, and opening a web link. Nothing of the panel's: no tools, no model, no settings.
+// and paste, and opening a web link. Nothing of the panel's: no tools, no model, no settings to read
+// or change. Its palette can hand the panel a question, as `wat` typed in the tab would, and bring
+// up the panel's Settings page, where nothing changes without a click.
 import { contextBridge, ipcRenderer } from "electron";
 
 type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string; cwd: string };
@@ -42,6 +44,12 @@ contextBridge.exposeInMainWorld("watTerm", {
   onServices: (cb: (chips: unknown[]) => void) => on("term:services", cb),
   /** a button on a service's chip: wat names nothing but the chip and the button */
   service: (id: string, action: "open" | "stop" | "restart" | "dismiss" | "fix") => ipcRenderer.send("term:service", id, action),
+  /** the palette (Cmd+P / Ctrl+Shift+P): the questions asked lately, listed after wat's own commands */
+  recent: (): Promise<string[]> => ipcRenderer.invoke("term:palette:recent"),
+  /** a line of the palette: the panel asks what `wat <question>` typed in this tab would (null: `wat` on its own); nothing is typed */
+  ask: (id: string, question: string | null) => ipcRenderer.send("term:palette:ask", id, question),
+  /** the palette's Settings line: Settings opens beside the terminal */
+  settings: () => ipcRenderer.send("term:palette:settings"),
   /** a key the app's menu would otherwise take (macOS: Cmd+W closes a tab) */
   onKey: (cb: (key: string) => void) => on("term:key", cb),
   write: (id: string, data: string) => ipcRenderer.send("term:write", id, data),

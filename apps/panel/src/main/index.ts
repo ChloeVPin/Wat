@@ -28,6 +28,7 @@ import { cloneSays, runsLoud } from "@wat/tools/autoruns";
 import { clonedFolder } from "./terminal/clone";
 import { agentOf } from "./terminal/agentrun";
 import { agentSays } from "@wat/tools/changes";
+import { remember } from "@wat/tools/palette";
 import { RunThisDesk } from "./runthis";
 import { saveShareCard, shareWhere, type ShareHost } from "./share";
 import { trustSystemCAs } from "./trust";
@@ -105,6 +106,9 @@ let dockSession: string | null = null;
 let dockAsked: { session: string; cwd: string; at: number } | null = null;
 let system = "";
 const streams = new Map<string, AbortController>();
+/** The questions asked of either panel lately, newest first: the terminal's palette lists them. Kept in memory, never written down. */
+let askedLately: string[] = [];
+const heard = (question: string | null) => void (question && (askedLately = remember(askedLately, question)));
 
 /* A failure that wat has already fixed must not come back. When an action works while the
  * panel is explaining a failed command (an ask with no question), that history entry is marked
@@ -360,6 +364,7 @@ function startBridge() {
             return reply(200, { ok: true, where: "terminal" });
           }
           lastCliOf.float = context;
+          heard(q);
           show({ focus: false });
           const send = () => win?.webContents.send("wat:ask", { question: q });
           if (win?.webContents.isLoading()) win.webContents.once("did-finish-load", send);
@@ -476,6 +481,7 @@ function terminalContext(s: TermSession, sent?: CliContext, about?: CommandEntry
       : { historyId: null, cmd: null, exit: null, cwd, output: null, outputSource: "none", ...here, at: new Date().toISOString() };
 }
 function askInTerminal(s: TermSession, question: string | null, sent: CliContext | undefined) {
+  heard(question);
   // A bare `wat` after a failure wat already caught: its screen is drawn (or being drawn) behind
   // the terminal, from this same context. Show that one instead of asking twice.
   const last = s.log.last();
@@ -490,6 +496,9 @@ function askInTerminal(s: TermSession, question: string | null, sent: CliContext
   openDock({ focus: false });
   sendToDock("wat:ask", { question });
 }
+
+/** What `wat <question>` typed at a tab's prompt sends with it (packages/cli/src/main.ts): the folder, nothing piped. The palette's lines send the same. */
+const typedIn = (s: TermSession): CliContext => ({ historyId: null, cmd: null, exit: null, output: null, outputSource: "none", cwd: s.log.cwd, tty: s.tty, tmuxPane: null, term: "wat", at: new Date().toISOString() });
 
 /* ── Auto-catch ────────────────────────────────────────────────────────────────────────────────
  * A command fails in wat's terminal (terminal/catch.ts says which failures count): a duck appears
@@ -968,6 +977,7 @@ ipcMain.on("wat:stream", async (e, id: string, question: string | null) => {
     return;
   }
   const lastCli = surface === "dock" ? dockContext() : lastCliOf.float;
+  heard(question);
   const send = (ev: unknown) => !e.sender.isDestroyed() && e.sender.send(`wat:stream:${id}`, ev);
   const ctl = new AbortController();
   streams.set(id, ctl);
@@ -1181,6 +1191,9 @@ else {
       openClone,
       showLocal,
       onDockClosed: () => void guardDesk.closed("dock"),
+      ask: (s, question) => askInTerminal(s, question, typedIn(s)),
+      openSettings: () => openSettings("dock"),
+      recent: () => askedLately,
       onWindow: (open) => {
         if (process.platform !== "darwin") return;
         if (open) void app.dock?.show();

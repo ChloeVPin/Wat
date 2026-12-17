@@ -20,6 +20,7 @@ import { DEFAULT_PREFS } from "../main/terminal/prefs";
 import { ruleInk, stroke, svg, tabInk } from "./term-ink";
 import { mountServices, type Chip, type ChipAction } from "./term-services";
 import { mountUpdateNote } from "./term-update";
+import { mountPalette } from "./palette";
 
 type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string; cwd: string };
 /** The window's frame (chrome.ts): whose buttons are where, full screen or not, how far the traffic lights reach. */
@@ -58,6 +59,9 @@ type Bridge = {
   onKey: (cb: (key: string) => void) => () => void;
   onServices: (cb: (chips: Chip[]) => void) => () => void;
   service: (id: string, action: ChipAction) => void;
+  recent: () => Promise<string[]>;
+  ask: (id: string, question: string | null) => void;
+  settings: () => void;
   readClipboard: () => Promise<string>;
   writeClipboard: (text: string) => void;
   writeSelection: (text: string) => void;
@@ -752,6 +756,8 @@ function windowKey(e: KeyboardEvent) {
   if (!k) return;
   e.preventDefault();
   e.stopPropagation();
+  if (k.do === "palette") return palette.toggle();
+  palette.close(false);
   if (k.do === "fix") {
     if (active?.lastDuck === "clone" && active.lastClone) api.openClone(active.lastClone);
     else if (active?.lastCaught) api.openCaught(active.lastCaught);
@@ -934,6 +940,15 @@ api.onServices((chips) => services.set(chips));
 // ── "wat 0.1.7 is out" (term-update.ts): one quiet line at the right of the band along the top ──
 mountUpdateNote(stage);
 
+// ── the palette (palette.ts): everything wat can do; a line asks what `wat ...` typed in this tab would ──
+const palette = mountPalette({
+  el: document.getElementById("palette")!,
+  mac,
+  recent: () => api.recent(),
+  run: (r) => ("settings" in r ? api.settings() : active?.session && api.ask(active.session.id, r.ask)),
+  closed: () => active?.term.focus(),
+});
+
 /** For the checks (evals, packaged-e2e): what is on a terminal's screen, as text. */
 const text = (t: Tab | null = active) => {
   if (!t) return "";
@@ -952,6 +967,7 @@ const text = (t: Tab | null = active) => {
     return { theme: look.theme.id, opacity: look.opacity, font: look.fontFamily, options: o ? { theme: { ...o.theme }, fontFamily: o.fontFamily, fontSize: o.fontSize, lineHeight: o.lineHeight, cursorStyle: o.cursorStyle, cursorBlink: o.cursorBlink, allowTransparency: o.allowTransparency } : null };
   },
   services: () => services.list(),
+  palette: () => palette.view(),
   get term() { return active?.term; },
   get session() { return active?.session ?? null; },
 };
@@ -1039,7 +1055,7 @@ async function main() {
     if (front) activate(front);
   }
   if (!tabs.length) await addTab();
-  window.addEventListener("focus", () => root.dataset.watPanel !== "open" && !asking && active?.term.focus());
+  window.addEventListener("focus", () => root.dataset.watPanel !== "open" && !asking && !palette.isOpen() && active?.term.focus());
   root.dataset.watReady = "1";
 }
 void main();
