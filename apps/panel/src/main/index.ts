@@ -39,6 +39,7 @@ import { worthCatching } from "./terminal/catch";
 import { isWatLine, pipedInto, type CommandEntry, type CommandLog, type LogEvent } from "./terminal/log";
 import { ghosttyPatch, readGhostty } from "./terminal/ghostty";
 import { LOOK_KEYS, terminalPrefs, withTerminalPrefs } from "./terminal/prefs";
+import { startUpdateCheck, updateAsked, updateSwitched } from "./update-run";
 import { sameTty, type TermSession } from "./terminal/session";
 import { applyLook, cliPath, closeDock, dockContents, dockFocused, dockOpen, endTerminals, hideTerminal, initTerminal, openDock, sendToDock, sendToTerminal, serviceKilled, terminalShells, sessionOfCommand, showTerminal, shownSession, terminalFocused, terminalSession, terminalVisible, terminalWindow, terminalsLiving, terminalLookInfo } from "./terminal/window";
 
@@ -1082,14 +1083,16 @@ ipcMain.handle("wat:ai:models", (e, t: unknown) => {
 });
 
 // ── wat's terminal (Settings): its own few switches, kept in config.json beside the rest ──
-ipcMain.handle("wat:terminal:prefs", (e) => (fromPanel(e), terminalPrefs(readConfig())));
+// (with when the update check last asked, which Settings shows under its switch: not a setting)
+ipcMain.handle("wat:terminal:prefs", (e) => (fromPanel(e), { ...terminalPrefs(readConfig()), updateAsked: updateAsked() }));
 ipcMain.handle("wat:terminal:set-prefs", (e, patch: unknown) => {
   fromPanel(e);
   const next = withTerminalPrefs(readConfig(), patch);
   writePrivate(CONFIG, JSON.stringify(next, null, 2));
   // (the terminal's look changes at once: its colours, font and cursor in every tab)
   if (patch && typeof patch === "object" && LOOK_KEYS.some((k) => k in patch)) applyLook();
-  return next.terminal;
+  if (patch && typeof patch === "object" && "updateCheck" in patch) updateSwitched();
+  return { ...next.terminal, updateAsked: updateAsked() };
 });
 // How the terminal looks: the presets, and what this window can show at once.
 ipcMain.handle("wat:terminal:look", (e) => (fromPanel(e), terminalLookInfo()));
@@ -1189,6 +1192,8 @@ else {
     createTray();
     startBridge();
     checkCommand();
+    // "wat 0.1.7 is out" (update.ts): once a day while Settings' switch is on, one ask of GitHub; the note is in the terminal's top band.
+    startUpdateCheck({ home: WAT_HOME, version: app.getVersion(), packaged: app.isPackaged, env: process.env, on: () => terminalPrefs(readConfig()).updateCheck, tell: (note) => sendToTerminal("term:update", note), fromTerminal: (e) => e.sender === terminalWindow()?.webContents });
     const hotkey = readConfig().hotkey || "Alt+Space";
     if (!globalShortcut.register(hotkey, summon)) console.warn(`wat: could not register ${hotkey}`);
     // Started again for Full Disk Access (fda-helper.ts), or by Settings' "Quit & Reopen" while wat waited for it.

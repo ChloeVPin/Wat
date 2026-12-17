@@ -66,6 +66,19 @@ test("share cards go to Downloads unless the switch says to ask; anything but a 
   assert.equal(withTerminalPrefs({}, { shareAsk: 1 }).terminal.shareAsk, false);
 });
 
+test("asking for a new version is on, unless the config says off; anything but a boolean is the default", () => {
+  assert.equal(DEFAULT_PREFS.updateCheck, true);
+  assert.equal(terminalPrefs({ terminal: { updateCheck: false } }).updateCheck, false);
+  assert.equal(terminalPrefs({ terminal: { updateCheck: "no" } }).updateCheck, true);
+  assert.equal(terminalPrefs({ terminal: { updateCheck: 0 } }).updateCheck, true);
+  const off = withTerminalPrefs({ hotkey: "Alt+Space" }, { updateCheck: false });
+  assert.equal(off.hotkey, "Alt+Space");
+  assert.deepEqual(off.terminal, { ...DEFAULT_PREFS, updateCheck: false });
+  assert.equal(withTerminalPrefs(off, { updateCheck: "on" }).terminal.updateCheck, false);
+  // (what Settings shows beside it, when wat last asked, is not a setting: it never lands in the file)
+  assert.equal("updateAsked" in withTerminalPrefs({}, { updateAsked: 5 }).terminal, false);
+});
+
 // ── how the terminal looks ──
 test("the look starts as wat's own: solid, JetBrains Mono at 13, a still block cursor, wat's ink", () => {
   assert.equal(DEFAULT_PREFS.opacity, 100);

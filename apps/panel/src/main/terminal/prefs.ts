@@ -33,6 +33,8 @@ export type TerminalPrefs = {
   guardTimeoutSec: number;
   /** share cards: ask where to save each one, instead of the Downloads folder */
   shareAsk: boolean;
+  /** once a day, ask GitHub for wat's newest version number, and say in the terminal when one is out (main/update.ts) */
+  updateCheck: boolean;
 
   // ── how the terminal looks (the docked panel keeps its own look) ──
   /** the terminal's background, in percent: 100 is solid, less lets the desktop show through */
@@ -72,7 +74,7 @@ export const FONT_NAME_MAX = 64;
 export const LOOK_KEYS = ["opacity", "blur", "fontFamily", "fontSize", "lineHeight", "cursorStyle", "cursorBlink", "theme", "colors"] as const;
 
 export const DEFAULT_PREFS: TerminalPrefs = {
-  autoCatch: true, drawAhead: true, checkClones: true, checkAgents: true, freshStart: false, notify: true, notifyAfterSec: 10, guardTimeoutSec: 60, shareAsk: false,
+  autoCatch: true, drawAhead: true, checkClones: true, checkAgents: true, freshStart: false, notify: true, notifyAfterSec: 10, guardTimeoutSec: 60, shareAsk: false, updateCheck: true,
   opacity: 100, blur: false, fontFamily: "", fontSize: 13, lineHeight: 1.3, cursorStyle: "block", cursorBlink: false, theme: "wat", colors: null,
 };
 
@@ -131,6 +133,7 @@ export function terminalPrefs(config: unknown): TerminalPrefs {
     notifyAfterSec: seconds(o.notifyAfterSec, DEFAULT_PREFS.notifyAfterSec),
     guardTimeoutSec: seconds(o.guardTimeoutSec, DEFAULT_PREFS.guardTimeoutSec, GUARD_TIMEOUT),
     shareAsk: bool(o.shareAsk, DEFAULT_PREFS.shareAsk),
+    updateCheck: bool(o.updateCheck, DEFAULT_PREFS.updateCheck),
     opacity: stepped(o.opacity, DEFAULT_PREFS.opacity, OPACITY, 1),
     blur: bool(o.blur, DEFAULT_PREFS.blur),
     fontFamily: fontName(o.fontFamily),
