@@ -887,7 +887,7 @@ const portOpen = (port) =>
     //     the next launch opens the same tabs in their folders.
     {
       const mac = process.platform === "darwin";
-      const KEYS = { fix: mac ? "Meta+." : "Control+.", newTab: mac ? "Meta+t" : "Control+Shift+T", tab: (n) => `${mac ? "Meta" : "Control"}+${n}` };
+      const KEYS = { fix: mac ? "Meta+." : "Control+.", newTab: mac ? "Meta+t" : "Control+Shift+T", tab: (n) => `${mac ? "Meta" : "Control"}+${n}`, palette: mac ? "Meta+p" : "Control+Shift+P" };
       const uHome = path.join(tmp, "tabs-home");
       const site = path.join(uHome, "code", "site"), api = path.join(uHome, "code", "api"), oldDir = path.join(uHome, "code", "old-docs");
       for (const d of [path.join(site, "src"), api, oldDir]) fs.mkdirSync(d, { recursive: true });
@@ -1011,6 +1011,22 @@ const portOpen = (port) =>
         check("a port in the output is a link: a click opens the panel on who holds it, read from this machine", !!portTip && /old-docs/.test(portScreen) && new RegExp(String(uPort)).test(portScreen) && /Read from this machine, no model/.test(portScreen) && (await state()).caught.drawnAhead === askedBefore && holder.exitCode === null, `tip ${JSON.stringify(portTip)}: ${portScreen.replace(/\s+/g, " ").slice(0, 110)}`);
         await sleep(600);
         await term.screenshot({ path: path.join(SHOTS, "electron-t2-port.png") }).catch(() => {});
+        await closeDock();
+
+        // ── the palette: every command of wat's over the terminal; a line asks the panel what typing its wat would, and types nothing ──
+        await atPrompt();
+        const typedBefore = (await state()).sessions[0].entries.length, screenBefore = await screen();
+        await term.evaluate(() => window.__watTerm.term.focus());
+        await term.keyboard.press(KEYS.palette);
+        const listed = await until(async () => { const v = await term.evaluate(() => window.__watTerm.palette()); return v.open && v.lines.length ? v : null; }, 3000);
+        await term.keyboard.type("agents", { delay: 4 });
+        const found = await term.evaluate(() => window.__watTerm.palette());
+        await term.screenshot({ path: path.join(SHOTS, "electron-t2-palette.png") }).catch(() => {});
+        await term.keyboard.press("Enter");
+        await until(async () => (await state()).dock.open, 5000);
+        const agentsAsked = await until(async () => /show me my agents/.test(await dockText()), 8000);
+        const palBack = await term.evaluate(() => ({ open: window.__watTerm.palette().open, keys: document.activeElement === window.__watTerm.term.textarea }));
+        check(`${mac ? "Cmd+P" : "Ctrl+Shift+P"} opens the palette with every command; Enter on a line asks the panel as typing its wat would, types nothing, and the keys go back to the terminal`, listed?.lines.length === 15 && found.lines[0] === "My agents at work" && !!agentsAsked && !palBack.open && palBack.keys && (await state()).sessions[0].entries.length === typedBefore && (await screen()) === screenBefore, `${listed?.lines.length ?? 0} lines, found ${JSON.stringify(found.lines)}, panel ${agentsAsked ? "asked" : "not asked"}, palette ${palBack.open ? "open" : "closed"}, keys ${palBack.keys ? "in the terminal" : "elsewhere"}`);
         await closeDock();
 
         // ── a clone whose folder runs things on its own: the duck stands beside it and squeaks; its key opens the page ──
