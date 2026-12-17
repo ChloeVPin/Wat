@@ -242,8 +242,8 @@
 .wat-row-out { display: grid; grid-template-rows: 1fr; animation: wat-row-close 380ms cubic-bezier(0.5, 0, 0.3, 1) 140ms forwards; }
 .wat-row-out > * { min-height: 0; overflow: hidden; animation: wat-row-rub 260ms cubic-bezier(0.23, 1, 0.32, 1) forwards; }
 @keyframes wat-row-close { to { grid-template-rows: 0fr; opacity: 0; } }
-/* A row is rubbed out from the left. clip-path can't ease from "none", so the stroke starts from an explicit empty inset (without it the row just vanished halfway). */
-@keyframes wat-row-rub { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 0 100%); opacity: 0.4; } }
+/* A row is rubbed out from the left. clip-path can't ease from "none", so the stroke starts from an explicit empty inset (without it the row just vanished halfway). It fades as it goes, all the way: the eraser slows at the end, and what it has not reached yet (the right edge of a drawn outline) would stay as a thin line. */
+@keyframes wat-row-rub { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 0 100%); opacity: 0; } }
 .wat-row-in { animation: wat-row-open 320ms cubic-bezier(0.23, 1, 0.32, 1) both; }
 @keyframes wat-row-open { from { opacity: 0; transform: translateY(-4px); } }
 /* ...and the other way (FixCard's Unfold): a line that arrives opens out with the same ease and
@@ -279,6 +279,8 @@
 @keyframes wat-door { 0% { transform: none; } 70% { transform: scaleX(0.52); } 100% { transform: scaleX(0.58); } }
 @keyframes wat-rebase { 0% { transform: none; } 45% { transform: translate(calc(var(--dx) * 0.4), calc(var(--dy) * 1.45)) scale(1.12); } 100% { transform: translate(var(--dx), var(--dy)); } }
 @keyframes wat-fade-out { to { opacity: 0; } }
+/* a box's old look, fading out at the box's new size: its lines keep their pen */
+.wat-ghost path { vector-effect: non-scaling-stroke; }
 @keyframes wat-wake { 0% { transform: none; } 28% { transform: translateY(-7px) rotate(-2.5deg); } 56% { transform: translateY(1.5px) rotate(1deg); } 78% { transform: translateY(-2px); } 100% { transform: none; } }
 @keyframes wat-float { 50% { transform: translateY(-2.5px) rotate(-2.5deg); } }
 @keyframes wat-tape { from { transform: scaleX(0); opacity: 0.4; } }

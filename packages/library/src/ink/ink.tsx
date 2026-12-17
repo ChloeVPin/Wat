@@ -516,28 +516,29 @@ export function InkBox({ as = "div", fill = "none", tone = HL, stroke = INK, wei
   const [drawnOn, setDrawnOn] = useState(!animate);
   // Looks fading out from on top of the current one (oldest first), and whether the current
   // look's hatching is new (scribbled in) rather than taking over from hatching already there.
-  const [fading, setFading] = useState<{ n: number; shapes: Drawable[] }[]>([]);
+  // (each at the size it was drawn for)
+  const [fading, setFading] = useState<{ n: number; shapes: Drawable[]; w: number; h: number }[]>([]);
   const [scribble, setScribble] = useState(0);
-  const painted = useRef<{ look: string; shapes: Drawable[] } | null>(null);
+  const painted = useRef<{ look: string; shapes: Drawable[]; w: number; h: number } | null>(null);
   const fades = useRef(0);
   useLayoutEffect(() => {
     if (!sized) return;
     const shapes = [...base, ...hatch];
     const was = painted.current;
-    painted.current = { look, shapes };
+    painted.current = { look, shapes, w, h };
     if (!animate) return;
     if (!was) {
       // A box that takes the place of one that just left, at its size, carries on from its ink.
       const from = takeOver(w, h, radius);
       if (!from) return;
       setDrawnOn(true);
-      setFading((f) => [...f.slice(-2), { n: ++fades.current, shapes: from }]);
+      setFading((f) => [...f.slice(-2), { n: ++fades.current, shapes: from, w, h }]);
       if (hatch.length && !from.some((d) => d.options.fillStyle === "hachure")) setScribble((n) => n + 1);
       return;
     }
     if (was.look === look) return;
     setDrawnOn(true);
-    setFading((f) => [...f.slice(-2), { n: ++fades.current, shapes: was.shapes }]);
+    setFading((f) => [...f.slice(-2), { n: ++fades.current, shapes: was.shapes, w: was.w, h: was.h }]);
     if (hatch.length && !was.look.startsWith("hatch")) setScribble((n) => n + 1);
     // (base and hatch follow w, h and look; only a new look starts a fade)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -579,15 +580,26 @@ export function InkBox({ as = "div", fill = "none", tone = HL, stroke = INK, wei
         {hatch.length > 0 && (
           <Sketch key={scribble} shapes={hatch} animate={drawing || scribbling} delay={drawing ? delay + 120 : 0} stagger={60} />
         )}
-        {/* the look it had, on top, fading: what's under it is already the new look */}
+        {/* the look it had, on top, fading: what's under it is already the new look. A box that
+            changes size as it changes look (a question asked, then answered) fades its old look
+            out at its new size, so the old ink never lies over what is beside it. */}
         {fading.map((f) => (
-          <g
+          <svg
             key={f.n}
-            style={{ animation: `wat-fade-out ${CHANGE_MS}ms ${EASE_OUT} forwards` }}
-            onAnimationEnd={(e) => e.target === e.currentTarget && setFading((all) => all.filter((x) => x.n !== f.n))}
+            className="wat-ghost"
+            width="100%"
+            height="100%"
+            viewBox={f.w !== w || f.h !== h ? `0 0 ${f.w} ${f.h}` : undefined}
+            preserveAspectRatio="none"
+            overflow="visible"
           >
-            <Sketch shapes={f.shapes} />
-          </g>
+            <g
+              style={{ animation: `wat-fade-out ${CHANGE_MS}ms ${EASE_OUT} forwards` }}
+              onAnimationEnd={(e) => e.target === e.currentTarget && setFading((all) => all.filter((x) => x.n !== f.n))}
+            >
+              <Sketch shapes={f.shapes} />
+            </g>
+          </svg>
         ))}
       </svg>
       {children}
