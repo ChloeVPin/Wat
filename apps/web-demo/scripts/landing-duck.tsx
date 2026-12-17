@@ -1,5 +1,5 @@
 /**
- * The landing page's duck, as path data: the app's own duck (packages/library/src/ink/art.tsx),
+ * The landing page's duck, as path data: the app's own duck (packages/library/src/ink/art/duck.tsx),
  * inked by the same rough.js pens with the same seeds as the app icon, and the few things it
  * wears on the way down the page. Written out once, so the landing page draws it with plain
  * <path>s and ships no rough.js. Run from the repo root after changing the duck or the icon:

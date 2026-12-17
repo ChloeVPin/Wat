@@ -1,5 +1,5 @@
 /**
- * The app icon: the duck from the panel (packages/library/src/ink/art.tsx), drawn with the same
+ * The app icon: the duck from the panel (packages/library/src/ink/art/duck.tsx), drawn with the same
  * rough.js strokes, on a square of graph paper. Writes build/icon.icns (macOS), build/icons/*.png
  * (Linux) and build/icon.png. Run from the repo root after changing the duck:
  *
