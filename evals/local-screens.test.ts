@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkProgram, type CheckName } from "./checks.ts";
 import { agentsProgram, asksAgents, asksRunsHere, asksWhatChanged, asksWhatIf, localProgram, runsProgram, whatChangedProgram, whatIfProgram } from "../packages/library/src/host/local.ts"; // by path: the host entry pulls in fonts and CSS
+import { PALETTE_COMMANDS } from "@wat/tools/palette";
 
 const CORE: CheckName[] = ["parse", "screen", "tools", "safety"];
 const failing = (r: ReturnType<typeof checkProgram>) => Object.fromEntries(CORE.filter((c) => !r.checks[c].ok).map((c) => [c, r.checks[c].problems]));
@@ -237,6 +238,21 @@ describe("wat what changed: what an agent changed that deserves a look, drawn wi
       const r = checkProgram(base.replace(from, to), { screen: "WhatChanged" });
       expect(r.checks.safety.ok, to).toBe(false);
       expect(r.checks.safety.problems.join("\n"), to).toMatch(why);
+    }
+  });
+});
+
+describe("the terminal's palette: its lines for these screens ask what the screens know", () => {
+  const ask = (id: string) => PALETTE_COMMANDS.find((c) => c.id === id)!.ask;
+  it("what runs here, my agents and wat if are drawn here with no model, as when typed", () => {
+    expect(asksRunsHere(ask("runs"))).toBe(true);
+    expect(asksAgents(ask("agents"))).toBe(true);
+    expect(asksWhatIf(`${ask("if")} git push --force`)).toBe("git push --force");
+  });
+  it("no other line is taken for one of them by mistake", () => {
+    for (const c of PALETTE_COMMANDS.filter((x) => x.ask && !["runs", "agents"].includes(x.id))) {
+      expect(asksRunsHere(c.ask), c.id).toBe(false);
+      expect(asksAgents(c.ask), c.id).toBe(false);
     }
   });
 });

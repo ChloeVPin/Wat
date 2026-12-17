@@ -20,6 +20,7 @@
     "./changes": "./src/changes.ts",
     "./claude-hook": "./src/claude-hook.ts",
     "./services": "./src/services.ts",
+    "./palette": "./src/palette.ts",
     "./runthis": "./src/runthis.ts",
     "./sharecard": "./src/sharecard.ts"
   },

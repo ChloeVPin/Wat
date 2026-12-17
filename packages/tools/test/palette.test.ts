@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest";
+import { guideProgram } from "../src/guide.ts";
+import { filterPalette, MAX_RECENT, PALETTE_COMMANDS, paletteItems, pickPalette, remember, type PaletteItem } from "../src/palette.ts";
+
+const items = (recent: string[] = [], mac = false) => paletteItems({ mac, recent });
+const names = (list: PaletteItem[]) => list.map((i) => i.name);
+const find = (query: string, recent: string[] = []) => names(filterPalette(items(recent), query));
+
+describe("the palette's lines: wat's own commands, as typed in the terminal", () => {
+  it("lists each command once, with the words typing it would take", () => {
+    const list = items();
+    expect(list.map((i) => i.id)).toEqual(PALETTE_COMMANDS.map((c) => c.id));
+    expect(new Set(list.map((i) => i.id)).size).toBe(list.length);
+    const note = (id: string) => list.find((i) => i.id === id)?.note;
+    expect(note("last")).toBe("wat");
+    expect(note("runs")).toBe("wat what runs here");
+    expect(note("agents")).toBe("wat show me my agents");
+    expect(note("git")).toBe("wat show me my git");
+    expect(note("if")).toBe("wat if <command>");
+    expect(note("runthis")).toBe("wat run this");
+    expect(note("guide")).toBe("wat open my field guide");
+  });
+
+  it("asks exactly what the terminal would: the words after wat, and nothing for wat on its own", () => {
+    const run = (id: string) => items().find((i) => i.id === id)?.run;
+    expect(run("last")).toEqual({ ask: null });
+    expect(run("runs")).toEqual({ ask: "what runs here" });
+    expect(run("disk")).toEqual({ ask: "why is my disk full" });
+    expect(run("settings")).toEqual({ settings: true });
+  });
+
+  it("the field guide's line is the one guide.ts draws with no model", () => {
+    expect(guideProgram(PALETTE_COMMANDS.find((c) => c.id === "guide")!.ask)).not.toBeNull();
+  });
+
+  it("no question has an apostrophe or a shell character, so it can be typed as shown", () => {
+    for (const c of PALETTE_COMMANDS) if (c.ask) expect(c.ask, c.id).toMatch(/^[a-z ]+$/i);
+  });
+
+  it("Settings says where its key is, for a Mac and elsewhere", () => {
+    expect(items([], true).find((i) => i.id === "settings")?.note).toBe("in the panel, ⌘,");
+    expect(items([], false).find((i) => i.id === "settings")?.note).toBe("in the panel, Ctrl+,");
+  });
+});
+
+describe("questions asked lately", () => {
+  it("remember: newest first, once each whatever the case or spacing, at most six", () => {
+    let list: string[] = [];
+    for (const q of ["why does npm test fail", "how big is ~/Downloads", "Why does  npm test fail ", "", null, "a\u0007bell"]) list = remember(list, q);
+    expect(list).toEqual(["Why does npm test fail", "how big is ~/Downloads"]);
+    for (let i = 0; i < 10; i++) list = remember(list, `question ${i}`);
+    expect(list).toHaveLength(MAX_RECENT);
+    expect(list[0]).toBe("question 9");
+    expect(remember([], "x".repeat(501))).toEqual([]);
+  });
+
+  it("come after wat's own lines, say they were asked before, and ask themselves again", () => {
+    const list = items(["why does npm test fail"]);
+    const last = list.at(-1)!;
+    expect(last).toMatchObject({ name: "why does npm test fail", note: "asked before", run: { ask: "why does npm test fail" }, recent: true });
+  });
+
+  it("a question that is one of the commands is not listed twice", () => {
+    const list = items(["What runs here", "show me my agents?", "why is the build slow"]);
+    expect(list.filter((i) => i.recent).map((i) => i.name)).toEqual(["show me my agents?", "why is the build slow"]);
+    expect(list.filter((i) => /what runs here/i.test(i.name))).toHaveLength(1);
+  });
+});
+
+describe("typing finds lines: several words, any order, any case", () => {
+  it("nothing typed, or only wat: every line, in order", () => {
+    expect(find("")).toEqual(names(items()));
+    expect(find("  wat  ")).toEqual(names(items()));
+  });
+
+  it("by name, by its wat words, or by the words it goes by", () => {
+    expect(find("runs")[0]).toBe("What runs here");
+    expect(find("AGENTS")[0]).toBe("My agents at work");
+    expect(find("standup")).toEqual(["What I did yesterday"]);
+    expect(find("ports")[0]).toBe("Dev servers and ports");
+    expect(find("settings")).toEqual(["Settings"]);
+    expect(find("field")).toEqual(["My field guide"]);
+    expect(find("wat which branches")).toEqual(["Branches I can delete"]);
+  });
+
+  it("every word has to be there, in any order", () => {
+    expect(find("git drawn")).toEqual(["My git, drawn"]);
+    expect(find("drawn git")).toEqual(["My git, drawn"]);
+    expect(find("here what")).toEqual(["What runs here"]);
+    expect(find("git zebra")).toEqual([]);
+  });
+
+  it("a word that starts the name comes before one found only among the words it goes by", () => {
+    expect(find("git")).toEqual(["My git, drawn", "Branches I can delete", "Undo my last commit"]);
+  });
+
+  it("finds questions asked lately by their words, not by 'asked before'", () => {
+    expect(find("npm fail", ["why does npm test fail"])).toEqual(["why does npm test fail"]);
+    expect(find("asked", ["why does npm test fail"])).toEqual([]);
+  });
+
+  it("after wat if, the rest is the command: that line first, asking it", () => {
+    const got = filterPalette(items(), "if git push --force");
+    expect(got[0]).toMatchObject({ name: "What a command would do", note: "wat if git push --force", run: { ask: "if git push --force" } });
+    expect(got).toHaveLength(1);
+    expect(filterPalette(items(), "wat If  rm -rf  dist")[0]?.run).toEqual({ ask: "if rm -rf dist" });
+    expect(filterPalette(items(), "how big is ~/Downloads")[0]?.run).toEqual({ ask: "how big is ~/Downloads" });
+  });
+
+  it("wat if with nothing after it is still just that line", () => {
+    expect(find("if")).toEqual(["What a command would do"]);
+    expect(find("if ")).toEqual(["What a command would do"]);
+  });
+});
+
+describe("Enter on a line", () => {
+  it("runs it, or puts wat if in the field for the command to be typed", () => {
+    const list = items(["why is the build slow"]);
+    const at = (id: string) => list.find((i) => i.id === id)!;
+    expect(pickPalette(at("runs"))).toEqual({ run: { ask: "what runs here" } });
+    expect(pickPalette(at("last"))).toEqual({ run: { ask: null } });
+    expect(pickPalette(at("settings"))).toEqual({ run: { settings: true } });
+    expect(pickPalette(at("if"))).toEqual({ fill: "if " });
+    expect(pickPalette(at("size"))).toEqual({ fill: "how big is " });
+    expect(pickPalette(list.at(-1)!)).toEqual({ run: { ask: "why is the build slow" } });
+    expect(pickPalette(filterPalette(list, "if git push")[0]!)).toEqual({ run: { ask: "if git push" } });
+  });
+});
