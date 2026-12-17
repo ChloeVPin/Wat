@@ -1,5 +1,6 @@
 /**
- * The terminal's switches: catch failures, draw ahead, check clones, tell me when it finishes.
+ * The terminal's switches: catch failures, draw ahead, check clones, tell me when it finishes,
+ * and tell me when a new version is out.
  */
 import { useEffect, useState } from "react";
 import type { TerminalPrefs, SettingsBridge } from "./types";
@@ -56,8 +57,22 @@ export function TerminalSwitches({ get, set }: { get: NonNullable<SettingsBridge
             A share card (the picture of a fix, from "share card" under it) is saved to your Downloads folder and copied. On: wat asks where each time.
           </Switch>
         )}
+        {prefs.updateCheck !== undefined && (
+          <Switch name="updateCheck" on={prefs.updateCheck} onChange={(on) => change({ updateCheck: on })} title="Tell me when a new version is out">
+            Once a day wat asks api.github.com for the newest version number. Nothing about you or your machine is sent. When there is a newer one, a line at the top of
+            the terminal links to its page. <span data-update-asked="">{lastAsked(prefs.updateAsked ?? null)}</span>
+          </Switch>
+        )}
       </ul>
       {problem && <p className="text-label text-pen" role="alert">{problem}</p>}
     </section>
   );
+}
+
+/** "Last asked: 10:02." today, "Last asked: Dec 16, 10:02." on another day, or "Not asked yet." */
+function lastAsked(at: number | null, now = new Date()): string {
+  if (!at) return "Not asked yet.";
+  const d = new Date(at);
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === now.toDateString() ? `Last asked: ${time}.` : `Last asked: ${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}.`;
 }
