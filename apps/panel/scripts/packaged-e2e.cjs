@@ -92,8 +92,13 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
   const USER_PATH = `${MAC ? "/usr/bin:/bin:/usr/sbin:/sbin" : "/usr/bin:/bin"}:${userBin}`;
   let app, mock, squatter, cold = null, darkMode = false;
   let appLog = "";
+  // The packaged app would ask GitHub for its newest version (src/main/update.ts); a check never
+  // does. Every app started here is told so, and one started where that can't reach it (Launch
+  // Services, on a Mac, passes WAT_HOME alone) finds it asked a moment ago.
+  fs.mkdirSync(path.join(HOME, ".wat"), { mode: 0o700 });
+  fs.writeFileSync(path.join(HOME, ".wat", "update.json"), JSON.stringify({ asked: Date.now(), latest: null, dismissed: null }), { mode: 0o600 });
   const tmuxEnv = {
-    HOME, PATH: USER_PATH, TERM: "xterm-256color", LANG: "C.UTF-8", TMUX_TMPDIR: tmuxDir, SHELL: ZSH,
+    HOME, PATH: USER_PATH, TERM: "xterm-256color", LANG: "C.UTF-8", TMUX_TMPDIR: tmuxDir, SHELL: ZSH, WAT_UPDATE_CHECK: "0",
     // A desktop session's terminal: the app the packaged `wat` starts needs the display.
     ...(MAC ? {} : { DISPLAY: process.env.DISPLAY || "", XAUTHORITY: process.env.XAUTHORITY || "" }),
   };
@@ -179,7 +184,7 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
 
     // ── Opened by hand, the first time ──
     const appEnv = {
-      HOME, PATH: USER_PATH, LANG: "C.UTF-8", SHELL: ZSH, EDITOR: "code",
+      HOME, PATH: USER_PATH, LANG: "C.UTF-8", SHELL: ZSH, EDITOR: "code", WAT_UPDATE_CHECK: "0",
       // (macOS names the signed-in user's Downloads whatever $HOME says: share cards go to the scratch one)
       WAT_DOWNLOADS: path.join(HOME, "Downloads"),
       ...(MAC ? { USER: os.userInfo().username, TMPDIR: os.tmpdir() } : { DISPLAY: process.env.DISPLAY, XAUTHORITY: process.env.XAUTHORITY || "" }),

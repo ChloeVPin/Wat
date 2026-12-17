@@ -107,6 +107,8 @@ const portOpen = (port) =>
     WAT_HOME, WAT_ROOTS: DEMO, WAT_DEMO_DIR: DEMO, WAT_DEMO_PORT: String(demoPort),
     ...(live ? {} : { WAT_BASE_URL: `http://127.0.0.1:${mockPort}/v1`, WAT_API_KEY: "mock", WAT_MODEL: "mock" }),
     GIT_AUTHOR_NAME: "wat demo", GIT_AUTHOR_EMAIL: "demo@example.invalid", GIT_COMMITTER_NAME: "wat demo", GIT_COMMITTER_EMAIL: "demo@example.invalid",
+    // No app here asks for a new version (main/update.ts), save 6v's, which asks a fake on 127.0.0.1.
+    WAT_UPDATE_CHECK: "0",
   };
   // The panel and its tools run with a sandboxed HOME, so the Trash and caches are the temp dir's.
   const appEnv = { ...env, HOME, XDG_DATA_HOME: path.join(HOME, ".local/share") };
@@ -1116,8 +1118,15 @@ const portOpen = (port) =>
     }
 
     // 6v. How the terminal looks (Settings, beside the terminal): a see-through background is the
-    //     terminal's alone, the panel beside it stays solid; a preset recolours xterm at once.
+    //     terminal's alone, the panel beside it stays solid; a preset recolours xterm at once. And a
+    //     new version is out: a fake release server on 127.0.0.1 answers the app's one ask.
     {
+      const releases = { seen: [] };
+      const fake = require("node:http").createServer((q, r) => {
+        releases.seen.push({ method: q.method, url: q.url, headers: q.headers });
+        r.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ tag_name: "v9.9.9", name: "v9.9.9", draft: false, prerelease: false, html_url: "https://example.invalid/not-this", body: "## What's new: the e2e's own release" }));
+      });
+      await new Promise((r) => fake.listen(0, "127.0.0.1", r));
       const vHome = path.join(tmp, "look-home"), vWat = path.join(tmp, "look-wathome");
       fs.mkdirSync(path.join(vHome, "code"), { recursive: true });
       fs.mkdirSync(vWat, { recursive: true });
@@ -1127,6 +1136,7 @@ const portOpen = (port) =>
       fs.writeFileSync(path.join(vWat, "terminal.json"), JSON.stringify({ bounds: { x: 40, y: 40, width: 760, height: 520 }, cwd: path.join(vHome, "code") }));
       fs.writeFileSync(path.join(vWat, "config.json"), JSON.stringify({ terminal: { opacity: 70 } }));
       const vEnv = { ...env, HOME: vHome, XDG_DATA_HOME: path.join(vHome, ".local/share"), XDG_CONFIG_HOME: path.join(vHome, ".config"), WAT_HOME: vWat, WAT_ROOTS: vHome, SHELL: "/bin/bash", WAT_NO_MOTION: "1", WAT_BASE_URL: `http://127.0.0.1:${mockPort}/v1`, WAT_API_KEY: "mock", WAT_MODEL: "mock" };
+      Object.assign(vEnv, { WAT_UPDATE_CHECK: "1", WAT_UPDATE_URL: `http://127.0.0.1:${fake.address().port}/repos/ChloeVPin/Wat/releases/latest` });
       delete vEnv.TMUX; delete vEnv.TMUX_PANE;
       app = await launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox", "--terminal", `--user-data-dir=${path.join(tmp, "look-userdata")}`], env: vEnv });
       try {
@@ -1162,6 +1172,8 @@ const portOpen = (port) =>
         const seen = await alpha();
         const look0 = await term.evaluate(() => window.__watTerm.look());
         check("a see-through background is the terminal's alone: its page lets the desktop through, the panel beside it stays solid", seen.term !== null && seen.term < 230 && seen.panel === 255 && look0.opacity === 0.7 && look0.options.allowTransparency && /^#[0-9a-f]{6}00$/.test(look0.options.theme.background), JSON.stringify({ ...seen, opacity: look0.opacity, background: look0.options.theme.background }));
+        // (the update check asks a few seconds after start: Settings, opened next, then says when)
+        await term.locator(".wat-update .go").waitFor({ timeout: 15000 }).catch(() => {});
         await dock.locator('button[aria-label^="Settings"]').first().click().catch(() => {});
         const nord = dock.locator('[data-terminal-theme="nord"]');
         await nord.waitFor({ timeout: 8000 }).catch(() => {});
@@ -1175,8 +1187,35 @@ const portOpen = (port) =>
         await sleep(400);
         await term.screenshot({ path: path.join(SHOTS, "electron-t3-look.png") }).catch(() => {});
         await dock.screenshot({ path: path.join(SHOTS, "electron-t3-look-settings.png") }).catch(() => {});
+
+        // A new version is out (main/update.ts): the app asked once, a few seconds after it started.
+        // The note is a line in the band along the top, so the terminal's text stays where it was; a
+        // click opens the release's page (a stub stands in for the browser); Settings says what is
+        // sent and when; × puts that version away for good.
+        const go = term.locator(".wat-update .go");
+        const placed = await term.evaluate(() => {
+          const n = document.querySelector(".wat-update"), r = n?.getBoundingClientRect(), bar = document.getElementById("bar").getBoundingClientRect();
+          return n && { text: n.innerText.replace(/\s+/g, " ").trim(), shown: !n.hidden && r.width > 0, inBand: r.top >= bar.top - 0.5 && r.bottom <= bar.bottom + 0.5, first: document.getElementById("terminal").getBoundingClientRect().top, bar: bar.height };
+        });
+        const version = await evaluate(({ app }) => app.getVersion());
+        const q = releases.seen;
+        check("a newer release is out: one ask, with wat's version and nothing of yours; a line in the top band says so, and the terminal's text stays put", !!placed?.shown && placed.text === "wat 9.9.9 is out · What's new ×" && placed.inBand && placed.first === placed.bar && q.length === 1 && q[0].method === "GET" && q[0].headers["user-agent"] === `wat/${version}` && !q[0].headers.cookie && !q[0].headers.authorization, JSON.stringify({ placed, asked: q.map((x) => ({ url: x.url, headers: Object.keys(x.headers) })) }));
+        await term.screenshot({ path: path.join(SHOTS, "electron-t3-update.png") }).catch(() => {});
+        await evaluate(({ shell }) => { globalThis.__opened = []; shell.openExternal = async (u) => void globalThis.__opened.push(u); });
+        await go.click().catch(() => {});
+        let opened = [];
+        for (let i = 0; i < 30 && !opened.length; i++) { opened = await evaluate(() => globalThis.__opened); if (!opened.length) await sleep(100); }
+        const row = dock.locator('[data-terminal-pref="updateCheck"]');
+        await row.scrollIntoViewIfNeeded().catch(() => {});
+        const says = (await row.innerText().catch(() => "")).replace(/\s+/g, " ");
+        await term.locator(".wat-update .x").click().catch(() => {});
+        await term.locator(".wat-update").waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
+        let remembered = {};
+        for (let i = 0; i < 30 && remembered.dismissed !== "9.9.9"; i++) { try { remembered = JSON.parse(fs.readFileSync(path.join(vWat, "update.json"), "utf8")); } catch {} if (remembered.dismissed !== "9.9.9") await sleep(100); }
+        check("its link opens the release's page, built from the version; Settings says what is sent and when; × keeps that version quiet", opened.length === 1 && opened[0] === "https://github.com/ChloeVPin/Wat/releases/tag/v9.9.9" && /Tell me when a new version is out/.test(says) && /api\.github\.com/.test(says) && /Nothing about you or your machine is sent/.test(says) && /Last asked: \d/.test(says) && !(await term.locator(".wat-update").isVisible()) && remembered.dismissed === "9.9.9" && q.length === 1, JSON.stringify({ opened, says: says.slice(0, 260), remembered }));
       } finally {
         await app.close().catch(() => {});
+        fake.close();
       }
     }
 
