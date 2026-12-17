@@ -27,6 +27,7 @@ require("./flows/plans.cjs");
 require("./flows/demo.cjs");
 require("./flows/agents.cjs");
 require("./flows/runs.cjs");
+require("./flows/changed.cjs");
 
 const OUT = path.join(__dirname, "out/flows");
 const words = process.argv.slice(2).filter((a) => !a.startsWith("--"));
@@ -96,8 +97,10 @@ const JOBS = Math.max(1, Number(process.env.WAT_FLOW_JOBS) || Math.min(8, os.cpu
             els.filter((e) => e.offsetParent !== null).map((e) => e.getAttribute("aria-label") || e.textContent.replace("↵", "").trim()),
           );
           // (the field guide only reads: its pages have entries to unfold, no action buttons; so does a
-          // `wat if` with nothing safer to offer, and what runs here in a folder that runs nothing)
-          const reading = (await g.screen.locator("[data-wat-guide]").count()) > 0 || ((await g.screen.locator("[data-wat-if]").count()) > 0 && !(await g.screen.locator("[data-wat-if-safe]").count())) || ((await g.screen.locator("[data-runs-here]").count()) > 0 && !(await g.screen.locator("[data-run]").count()));
+          // `wat if` with nothing safer to offer, what runs here in a folder that runs nothing, and what
+          // changed when nothing stood out)
+          const none = async (page, item) => (await g.screen.locator(`[${page}]`).count()) > 0 && !(await g.screen.locator(`[${item}]`).count());
+          const reading = (await g.screen.locator("[data-wat-guide]").count()) > 0 || (await none("data-wat-if", "data-wat-if-safe")) || (await none("data-runs-here", "data-run")) || (await none("data-what-changed", "data-changed"));
           await g.close();
           seen += new Set(labels).size;
           if (!labels.length && !reading) missing.push(`${id}: no action buttons found at all (has the markup changed?)`);
