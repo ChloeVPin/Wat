@@ -1015,7 +1015,9 @@ const portOpen = (port) =>
 
         // ── the palette: every command of wat's over the terminal; a line asks the panel what typing its wat would, and types nothing ──
         await atPrompt();
-        const typedBefore = (await state()).sessions[0].entries.length, screenBefore = await screen();
+        // (the text with wrapped rows joined back: the panel narrows the terminal on a small screen, and when it re-wraps is not this check's business)
+        const written = () => term.evaluate(() => { const b = window.__watTerm.term.buffer.active, out = []; for (let i = 0; i < b.length; i++) { const l = b.getLine(i); if (l?.isWrapped && out.length) out[out.length - 1] += l.translateToString(false); else if (l) out.push(l.translateToString(false)); } return out.map((l) => l.trimEnd()).join("\n").replace(/\n+$/, ""); });
+        const typedBefore = (await state()).sessions[0].entries.length, screenBefore = await written();
         await term.evaluate(() => window.__watTerm.term.focus());
         await term.keyboard.press(KEYS.palette);
         const listed = await until(async () => { const v = await term.evaluate(() => window.__watTerm.palette()); return v.open && v.lines.length ? v : null; }, 3000);
@@ -1026,7 +1028,9 @@ const portOpen = (port) =>
         await until(async () => (await state()).dock.open, 5000);
         const agentsAsked = await until(async () => /show me my agents/.test(await dockText()), 8000);
         const palBack = await term.evaluate(() => ({ open: window.__watTerm.palette().open, keys: document.activeElement === window.__watTerm.term.textarea }));
-        check(`${mac ? "Cmd+P" : "Ctrl+Shift+P"} opens the palette with every command; Enter on a line asks the panel as typing its wat would, types nothing, and the keys go back to the terminal`, listed?.lines.length === 18 && listed.lines.includes("Split right") && found.lines[0] === "My agents at work" && !!agentsAsked && !palBack.open && palBack.keys && (await state()).sessions[0].entries.length === typedBefore && (await screen()) === screenBefore, `${listed?.lines.length ?? 0} lines, found ${JSON.stringify(found.lines)}, panel ${agentsAsked ? "asked" : "not asked"}, palette ${palBack.open ? "open" : "closed"}, keys ${palBack.keys ? "in the terminal" : "elsewhere"}`);
+        const typedAfter = (await state()).sessions[0].entries.length, screenAfter = await written(), was = screenBefore.split("\n"), now = screenAfter.split("\n"), differs = was.findIndex((l, i) => l !== now[i]), from = differs < 0 ? was.length : differs;
+        const changed = screenAfter === screenBefore ? "screen as it was" : `screen changed from line ${from}: ${JSON.stringify(was.slice(from, from + 3))} -> ${JSON.stringify(now.slice(from, from + 3))}`;
+        check(`${mac ? "Cmd+P" : "Ctrl+Shift+P"} opens the palette with every command; Enter on a line asks the panel as typing its wat would, types nothing, and the keys go back to the terminal`, listed?.lines.length === 18 && listed.lines.includes("Split right") && found.lines[0] === "My agents at work" && !!agentsAsked && !palBack.open && palBack.keys && typedAfter === typedBefore && screenAfter === screenBefore, `${listed?.lines.length ?? 0} lines, found ${JSON.stringify(found.lines)}, panel ${agentsAsked ? "asked" : "not asked"}, palette ${palBack.open ? "open" : "closed"}, keys ${palBack.keys ? "in the terminal" : "elsewhere"}, commands ${typedBefore} -> ${typedAfter}, ${changed}`);
         await closeDock();
 
         // ── a clone whose folder runs things on its own: the duck stands beside it and squeaks; its key opens the page ──

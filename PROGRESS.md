@@ -1,5 +1,29 @@
 # Progress
 
+## Dec 18, 2026: the 0.1.6 terminal in the demo, and a fix for the Mac check
+
+- The demo has four more 0.1.6 chips (shown with `?next` until the release): "Drop a screenshot on
+  it" types an escaped path at the prompt, and a file of yours dropped on the demo terminal (or a
+  picture pasted) types its name the same way, with nothing uploaded; "Split a tab" splits the docs
+  tab with its dev server still running in the left half; "Close a tab by mistake" closes the api
+  tab, and the palette's Reopen closed tab brings it back with its lines dimmed; "wat's first run"
+  opens the welcome, where a colour or "Use my kitty settings" changes the demo terminal and the
+  guard's Add the hook is in memory only. The kitty config the demo reads is checked against wat's
+  real reader (`looks/demo.test.ts`).
+- Fixed: Settings picked in the palette while the panel was closed did not open. The panel's
+  "new session" reset ran a second time in development and closed it; it now runs only when the
+  session really changes.
+- The welcome's copy reads right with two agents ("Claude Code or Codex") and two terminals
+  ("each have a config").
+- The Mac check on 71e5658 stopped at its 10-minute limit: the new welcome checks opened the app
+  with a home of their own, and on a Mac that home needs the keychains folder lent to it (the
+  older checks did this; `e2e-open.cjs` now does it too). Its palette check also failed there: the
+  panel opening narrows the terminal on the runner's small screen, and the check compared screen
+  rows from before and after, which re-wrap at a different moment since panes. It now compares
+  the lines as written (wrapped rows joined) and says which lines differ when they do.
+- Checked: flows (`flows/terminal.cjs`, 6 flows), visual baselines for the split and the welcome;
+  demo check 1654/1654; panel tests 396; Linux e2e for drop, reopen, panes and welcome 28/28.
+
 ## Dec 18, 2026: the first run's welcome (for 0.1.6)
 
 - The first time the installed app opens, the panel beside the terminal starts with a few steps

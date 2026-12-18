@@ -9,10 +9,10 @@ const path = require("node:path");
 const { opener, until, sleep } = require("./e2e-open.cjs");
 
 module.exports = async function tier3(ctx) {
-  const { launch, check, tmp, env, mockPort, SHOTS, only = null } = ctx;
+  const { launch, check, tmp, env, mockPort, SHOTS, lendKeychains, only = null } = ctx;
   const wants = (name) => !only || only.includes(name);
   const scale = Number(process.env.WAT_E2E_SCALE) || 1;
-  const open = opener({ launch, tmp, env, mockPort, scale });
+  const open = opener({ launch, tmp, env, mockPort, scale, lendKeychains });
   const shot = async (page, name) => page?.screenshot({ path: path.join(SHOTS, `${name}.png`) }).catch(() => {});
   const mac = process.platform === "darwin";
   const pasteKey = mac ? "Meta+V" : "Control+Shift+V";

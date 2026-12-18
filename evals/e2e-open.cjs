@@ -15,10 +15,12 @@ const until = async (f, ms = 8000, every = 100) => {
   }
 };
 
-function opener({ launch, tmp, env, mockPort, scale = 1 }) {
+function opener({ launch, tmp, env, mockPort, scale = 1, lendKeychains = null }) {
   /** One app with wat's terminal open in `cwd`, and the handles the checks need. */
   return async function open(name, { cwd, home, config = {}, extraEnv = {}, width = 760, height = 560, args = [] }) {
     const watHome = path.join(tmp, `${name}-wathome`), userData = path.join(tmp, `${name}-userdata`);
+    // (macOS: a home of its own has no keychains, and the app would wait on them; the runner's are lent, once)
+    if (lendKeychains && !fs.existsSync(path.join(home, "Library/Keychains"))) lendKeychains(home);
     fs.mkdirSync(watHome, { recursive: true });
     fs.writeFileSync(path.join(watHome, "terminal.json"), JSON.stringify({ bounds: { x: 20, y: 20, width, height }, cwd }));
     fs.writeFileSync(path.join(watHome, "config.json"), JSON.stringify({ terminal: { ...config } }));
