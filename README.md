@@ -90,6 +90,15 @@ What wat's terminal does on top of that:
   `✓ npm test finished in 1m 12s` or `✗ npm test failed (exit 1)`. Clicking it brings that tab
   forward, and opens the fix if the command failed. Never for full-screen programs (vim, less, htop,
   ssh and the like). The switch and the seconds are in Settings.
+- **An agent waiting on you taps its tab.** When Claude Code asks to go on, or has a question, in a
+  tab you aren't looking at, a small duck stands on that tab and its tooltip says what it asked. One
+  notification goes out too, with the switch above. A yellow dot marks a tab whose agent is done and a
+  red one an agent that stopped with an error; both go when you look at the tab. Claude Code 2.1.295
+  and later says all this through OSC 7501, the program status protocol from
+  [Rex](https://www.superlogical.com/rex/docs/build/program-status), with nothing to set up. Codex
+  taps through OSC 9 or the bell, and any program can ask for a notification with OSC 9 or OSC 777.
+  The only thing wat writes into the tab is the protocol's answer when a program asks what it
+  understands.
 - **Everything wat can do, in one list.** `Cmd+P` on a Mac, `Ctrl+Shift+P` elsewhere (plain `Ctrl+P`
   stays your shell's), opens it over the terminal: one line per command, then the questions you asked
   lately. Type a few words in any order to find a line, `↑`/`↓` to move, `Enter` to run it, `Esc` to

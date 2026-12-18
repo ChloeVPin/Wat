@@ -37,9 +37,10 @@ command; `capture.ts` the scrollback; `client.ts` the bridge to the app.
 | Folder | What's in it |
 | --- | --- |
 | `src/main/index.ts` | The main process: windows, tray, the 127.0.0.1 bridge, IPC. It shares state across all of that, so it stays one file (capped) |
-| `src/main/terminal/` | wat's terminal, one module per job, most with a test beside it: tabs, marks (OSC 133/7), the command log, alerts, links, keys, themes, fonts, the window and its frame |
+| `src/main/agent-taps.ts` | An agent waiting on you in a tab: each tab's status records, the protocol's one answer, the notification |
+| `src/main/terminal/` | wat's terminal, one module per job, most with a test beside it: tabs, marks (OSC 133/7, and OSC 7501/9/777 and the bell), what a program says about itself (`status.ts`), the command log, alerts, links, keys, themes, fonts, the window and its frame |
 | `src/main/ai/` | Who draws the screens: providers, ACP agents, keys, the harness (see its README) |
-| `src/renderer/` | The pages: `terminal.ts` (xterm.js and the tab strip), `palette.ts` (the list of commands over it), `main.tsx` (the panel) |
+| `src/renderer/` | The pages: `terminal.ts` (xterm.js and the tab strip), `palette.ts` (the list of commands over it), `term-status.ts` (a tab's duck when its agent waits on you), `main.tsx` (the panel) |
 | `src/preload/` | What each page may ask the main process for, and nothing more |
 | `src/shell/` | The scripts wat's terminal starts your shell with (its marks) |
 

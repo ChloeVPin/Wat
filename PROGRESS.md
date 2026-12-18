@@ -1,5 +1,27 @@
 # Progress
 
+## Dec 17, 2026: agents tap you (for 0.1.6)
+
+- A coding agent in a tab you aren't looking at that is waiting on you (asking to go on, a question, a
+  sign-in) puts a small duck on that tab; the tab's tooltip and label say what it asked ("Claude Code
+  has a question: ..."). A yellow dot marks a tab whose agent is done, a red one an agent that stopped
+  with an error; both go when the tab is looked at (it comes to the front with the window focused).
+  One system notification per change when you aren't looking, at most one per tab every 10 s, under
+  the existing "Tell me when it finishes" switch; clicking it brings the tab forward. No new setting.
+- How wat hears it: OSC 7501, the program status protocol (Rex's, rev 0.4), read in
+  `terminal/status.ts` with every rule of the spec (keys, ids, base64 title and msg, limits, records
+  replaced whole, `clear` by id and children, working and blocked dropped at the next prompt). wat
+  answers its query (`OSC 7501 ; ?`) with the states and kinds it knows; that answer is the only thing
+  it writes into a tab. Claude Code 2.1.295 and later speaks it once it is answered. OSC 9 and
+  OSC 777 `notify` are a notification asked for (`9;<number>;` progress forms are left alone); the
+  bell counts only while a known coding agent runs in the tab, so tab completion's bell does nothing.
+  A tab whose program spoke 7501 once is told by 7501 alone from then on.
+- Main keeps each tab's records (`agent-taps.ts`); the page draws the mark (`renderer/term-status.ts`).
+- Checked: panel 327/327 (`status.test.ts` new; marks and log tests for the new events); typecheck;
+  sizes; electron e2e on Linux: a program's 7501 query gets the answer, a blocked report in a tab
+  behind gives that tab the duck, its tooltip and one notification, and the next prompt takes it off.
+  Not checked against a real Claude Code or Codex session (none runs in this container).
+
 ## Dec 17, 2026: the palette (for 0.1.6)
 
 - `Cmd+P` on a Mac, `Ctrl+Shift+P` elsewhere, opens a list over wat's terminal: one line per command
