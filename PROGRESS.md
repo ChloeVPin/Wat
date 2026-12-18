@@ -1,5 +1,26 @@
 # Progress
 
+## Dec 18, 2026: the first run's welcome (for 0.1.6)
+
+- The first time the installed app opens, the panel beside the terminal starts with a few steps
+  before Settings (`host/Welcome.tsx`): how the terminal looks (the colour swatches, applied as you
+  pick); "Bring your settings over?" with a "Use my … settings" button for each other terminal whose
+  config is here (only when there is one); and "Guard your coding agents?" with the guard's own rows
+  for the agents that have run on this machine (their folder, `~/.claude` and so on, is in your
+  home; `agentHome`), only when there is one. When wat isn't in the terminal yet, the guard step
+  offers that first, since the hook runs the `wat` command.
+- Every step is the same component Settings uses, and changes nothing until its own click: a
+  swatch, "Use my … settings" (reads that one config), "Add the hook" under the JSON it writes.
+  "Next" and "Skip the rest" change nothing; Esc leaves the welcome for Settings. The last "Next"
+  opens Settings as the first run did before.
+- Shown once: the first run is still the `~/.wat/opened` marker, so people who already have wat
+  never see it. `--terminal --welcome` opens it for the checks.
+- Checked: e2e (8): the steps, a swatch saved and the terminal's colour changed, a button for kitty
+  and Alacritty and none for Ghostty, kitty's font, colours and cursor brought over with its file
+  unchanged, only Claude Code in the guard step, its JSON shown before the click and written after,
+  the last Next to Settings; a bare home has no guard step and Skip changes nothing. The packaged
+  check (`packaged-e2e.cjs`) passes the welcome before Settings.
+
 ## Dec 18, 2026: split panes (for 0.1.6)
 
 - A tab splits into panes: `Cmd+D` right and `Cmd+Shift+D` down on a Mac, `Ctrl+Shift+O` and
@@ -59,9 +80,10 @@
 - Settings' "Use my Ghostty settings" now has a button for each terminal whose config is on this
   machine: "Use my iTerm2 settings" (macOS), "Use my kitty settings", "Use my Alacritty settings",
   "Use my WezTerm settings". One row of small buttons under the colours; none when nothing is found.
-  A click reads that config again, applies what it found and shows it, with what it couldn't use and
-  why, and "Put back how it was". The configs are looked for when Settings opens (that is how the
-  row knows which buttons to show); before, Ghostty's was read only on the click.
+  A click reads that config, applies what it found and shows it, with what it couldn't use and
+  why, and "Put back how it was". When Settings opens, wat only asks whether each config file is
+  there (`looksHere`, by name; nothing is opened, plutil isn't run); the config is read on the click
+  (`readLook`, `wat:terminal:look-from`), as Ghostty's always was.
 - Same rules for every terminal (`terminal/looks/`, one reader each, Ghostty's moved there): only
   read, never written; only what the config says (colours, the 16 palette colours, font and size,
   background opacity and blur, cursor shape and blink); includes followed relative to their file,
@@ -82,13 +104,15 @@
 - Colours brought in keep the name of the terminal they came from: the swatch says kitty, not
   Ghostty (`colors.from` in config.json; an older config's are Ghostty's, as before).
 - `index.ts` grows by nothing (1256 to 1252 lines): the handler is `looks/ipc.ts`'s
-  `startLooks`. The bridge's `ghosttyLook` is now `terminalLooks` (nothing else used it).
+  `startLooks`. The bridge's `ghosttyLook` is now `terminalLooks` (which are here) and
+  `terminalLookFrom` (one read now); nothing else used it.
 - Checked: panel 362/362 (35 new: kitty, TOML, Alacritty, WezTerm and Lua, iTerm2 and plist,
   `readLooks`; Ghostty's 9 unchanged but for their imports); typecheck 6/6; sizes; visual host
   34/34; flows `settings` 4/4; the panel bundle builds; `readLooks` on a temporary home with real
   files; the new row previewed in a browser, light and dark, with sample data. Not checked: a real
   Mac (plutil and an iTerm2 plist made by iTerm2), real kitty, Alacritty and WezTerm installs (the
-  fixtures are written after their docs), the Electron e2e.
+  fixtures are written after their docs). The Electron e2e reads kitty's config through the
+  first run's welcome (below).
 
 ## Dec 17, 2026: agents tap you (for 0.1.6)
 

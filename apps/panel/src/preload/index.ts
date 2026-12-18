@@ -62,6 +62,11 @@ contextBridge.exposeInMainWorld("wat", {
     ipcRenderer.on("wat:settings", f);
     return () => ipcRenderer.removeListener("wat:settings", f);
   },
+  onWelcome: (cb: () => void) => {
+    const f = () => cb();
+    ipcRenderer.on("wat:welcome", f);
+    return () => ipcRenderer.removeListener("wat:welcome", f);
+  },
   stream: (id: string, question: string | null, cb: (ev: StreamEvent) => void) => {
     const ch = `wat:stream:${id}`;
     const f = (_e: unknown, ev: StreamEvent) => {
@@ -86,9 +91,10 @@ contextBridge.exposeInMainWorld("wat", {
   // wat's terminal: its settings (src/main/terminal/prefs.ts). Switches only; the shell is not reachable from here.
   terminalPrefs: () => ipcRenderer.invoke("wat:terminal:prefs"),
   setTerminalPrefs: (patch: unknown) => ipcRenderer.invoke("wat:terminal:set-prefs", patch),
-  // How the terminal looks (its presets, what the window can show at once), and other terminals' configs, read when asked.
+  // How the terminal looks (its presets, what the window can show at once); which other terminals have a config here (by name), and one read when asked.
   terminalLook: () => ipcRenderer.invoke("wat:terminal:look"),
   terminalLooks: () => ipcRenderer.invoke("wat:terminal:looks"),
+  terminalLookFrom: (id: string) => ipcRenderer.invoke("wat:terminal:look-from", id),
   // The agent guard (src/main/guard.ts): a risky command an agent wants to run, and the click that answers it.
   guard: {
     current: () => ipcRenderer.invoke("wat:guard:current"),

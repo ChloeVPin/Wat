@@ -1,6 +1,8 @@
 /**
- * Settings asks "wat:terminal:looks": every other terminal's config found here (only read), with
- * what wat would take from each, to be shown and then saved through set-prefs like any other change.
+ * Settings asks "wat:terminal:looks": which other terminals have a config here, by the files' names
+ * only (nothing is opened). "wat:terminal:look-from", on a click: that one terminal's config, read
+ * now (only read), with what wat would take from it, to be shown and then saved through set-prefs
+ * like any other change.
  */
 import { ipcMain, type IpcMainInvokeEvent } from "electron";
 import { execFile } from "node:child_process";
@@ -8,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import type { TerminalPrefs } from "../prefs";
 import { lookPatch } from "./found";
-import { readLooks } from "./index";
+import { looksHere, readLook } from "./index";
 
 const PLIST_MAX = 8 * 1024 * 1024;
 
@@ -26,6 +28,14 @@ function plutilXml(file: string): Promise<string | null> {
   });
 }
 
+const isFile = (file: string) => {
+  try {
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+};
+
 export function startLooks(host: {
   /** throws unless the ask came from one of wat's panels */
   fromPanel: (e: IpcMainInvokeEvent) => unknown;
@@ -34,10 +44,15 @@ export function startLooks(host: {
   prefs: () => TerminalPrefs;
   dark: () => boolean;
 }) {
-  ipcMain.handle("wat:terminal:looks", async (e) => {
+  const where = () => ({ home: os.homedir(), platform: process.platform, env: process.env });
+  ipcMain.handle("wat:terminal:looks", (e) => {
     host.fromPanel(e);
-    const looks = await readLooks({ home: os.homedir(), platform: process.platform, env: process.env, read: host.read, plist: plutilXml }, { dark: host.dark() });
-    const now = host.prefs();
-    return looks.map((l) => ({ ...l, patch: lookPatch(l.found, now) }));
+    return looksHere({ ...where(), has: isFile });
+  });
+  ipcMain.handle("wat:terminal:look-from", async (e, id: unknown) => {
+    host.fromPanel(e);
+    if (typeof id !== "string") return null;
+    const look = await readLook(id, { ...where(), read: host.read, plist: plutilXml }, { dark: host.dark() });
+    return look ? { ...look, patch: lookPatch(look.found, host.prefs()) } : null;
   });
 }

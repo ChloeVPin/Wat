@@ -9,7 +9,7 @@ A folder-by-folder map of the repo. No source file is over 800 lines except the 
 | --- | --- |
 | `src/components/` | One file per screen component the model can write (FixCard, DiskMap, PortMap, AgentsMap, RunsHere, ...), and `shared.tsx` for what they share |
 | `src/ink/` | The drawn look. `ink.tsx` has the pens, boxes and motion; `art/` has the duck (`duck.tsx`), the failure scenes (`scenes.tsx`), the panel's small duck (`mascot.tsx`) and row icons (`icons.tsx`). `art.tsx` gathers them |
-| `src/host/` | The panel around a screen. `PanelView.tsx` is the panel, with its parts in `panel/`: how one screen hands over to the next (`Body.tsx`), the duck, the ready screen, buttons. `Settings.tsx` is the settings page, with its parts in `settings/`: the bridge's types, the key field, the model picker, the guard and terminal setup |
+| `src/host/` | The panel around a screen. `PanelView.tsx` is the panel, with its parts in `panel/`: how one screen hands over to the next (`Body.tsx`), the duck, the ready screen, buttons. `Settings.tsx` is the settings page, with its parts in `settings/`: the bridge's types, the key field, the model picker, the guard and terminal setup. `TerminalLook.tsx` is how the terminal looks, and `Welcome.tsx` the first run's few steps before Settings |
 | `src/guard.ts` | The program guard: every screen a model writes is checked here before any of it runs. Its parts are in `guard/`: dangerous commands, reading values, which props hold commands, the streaming gate, the fallback screen |
 | `src/prompt.ts`, `model.ts` | What the model is told, and the model client |
 

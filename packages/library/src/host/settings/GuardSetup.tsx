@@ -15,12 +15,16 @@ import { msg, Btn, Link, Seconds, bringIntoView } from "./bits";
  * Nothing is written until that agent's file has been named and the exact JSON shown, and then
  * only on the button under it. Removing takes out what was added and nothing else.
  */
-export function GuardSetup({ plan: getPlan, install, uninstall, prefs: getPrefs, setPrefs }: {
+export function GuardSetup({ plan: getPlan, install, uninstall, prefs: getPrefs, setPrefs, only, brief }: {
   plan: NonNullable<SettingsBridge["guardPlan"]>;
   install: NonNullable<SettingsBridge["installGuard"]>;
   uninstall: NonNullable<SettingsBridge["uninstallGuard"]>;
   prefs?: SettingsBridge["terminalPrefs"];
   setPrefs?: SettingsBridge["setTerminalPrefs"];
+  /** only these agents' rows (the first run's welcome: the agents found on this machine) */
+  only?: readonly string[];
+  /** the rows alone: no heading, no choice of files, no seconds (the welcome says the rest) */
+  brief?: boolean;
 }) {
   const [scope, setScope] = useState<GuardScope>("user");
   const [plans, setPlans] = useState<Partial<Record<GuardAgent, GuardSetupPlan>> | null>(null);
@@ -57,7 +61,7 @@ export function GuardSetup({ plan: getPlan, install, uninstall, prefs: getPrefs,
     else row?.querySelector<HTMLElement>("[data-guard-remove],[data-guard-open]")?.focus();
   }, [asking]);
   useEffect(() => void getPrefs?.().then((p) => setWait(p.guardTimeoutSec ?? null), () => {}), [getPrefs]);
-  const shown = AGENT_IDS.filter((id) => plans?.[id]);
+  const shown = AGENT_IDS.filter((id) => plans?.[id] && (!only || only.includes(id)));
   if (!plans || !shown.length) return null;
 
   const go = async () => {
@@ -106,11 +110,15 @@ export function GuardSetup({ plan: getPlan, install, uninstall, prefs: getPrefs,
     </span>
   );
   return (
-    <section className="flex flex-col gap-3 border-t border-dashed border-current/15 pt-4" aria-label="Guard coding agents" data-guard-scope-now={scope}>
-      <h2 className="text-body font-semibold">Guard coding agents</h2>
-      <p className="text-label leading-snug text-muted-foreground text-pretty">
-        Before a coding agent runs something risky (a force push, <code className="font-mono text-note">rm -rf</code>, a script piped into a shell), wat shows what it would do and waits for your answer. Everything else runs as it always did.
-      </p>
+    <section className={cn("flex flex-col gap-3", !brief && "border-t border-dashed border-current/15 pt-4")} aria-label="Guard coding agents" data-guard-scope-now={scope}>
+      {!brief && (
+        <>
+          <h2 className="text-body font-semibold">Guard coding agents</h2>
+          <p className="text-label leading-snug text-muted-foreground text-pretty">
+            Before a coding agent runs something risky (a force push, <code className="font-mono text-note">rm -rf</code>, a script piped into a shell), wat shows what it would do and waits for your answer. Everything else runs as it always did.
+          </p>
+        </>
+      )}
       {common ? (
         <p className="text-label leading-snug text-pen" role="alert" data-guard-problem="">
           {common}
@@ -132,8 +140,8 @@ export function GuardSetup({ plan: getPlan, install, uninstall, prefs: getPrefs,
           ))}
         </div>
       )}
-      {scopes}
-      {wait !== null && setPrefs && (
+      {!brief && scopes}
+      {!brief && wait !== null && setPrefs && (
         <p className="text-label leading-snug text-muted-foreground text-pretty">
           No answer in{" "}
           <Seconds value={wait} min={5} max={300} name="guard" label="Seconds wat waits for your answer about a risky command" onChange={(n) => (setWait(n), void setPrefs({ guardTimeoutSec: n }).then((p) => setWait(p.guardTimeoutSec ?? n), () => {}))} />{" "}

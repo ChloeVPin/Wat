@@ -17,7 +17,7 @@ const until = async (f, ms = 8000, every = 100) => {
 
 function opener({ launch, tmp, env, mockPort, scale = 1 }) {
   /** One app with wat's terminal open in `cwd`, and the handles the checks need. */
-  return async function open(name, { cwd, home, config = {}, extraEnv = {}, width = 760, height = 560 }) {
+  return async function open(name, { cwd, home, config = {}, extraEnv = {}, width = 760, height = 560, args = [] }) {
     const watHome = path.join(tmp, `${name}-wathome`), userData = path.join(tmp, `${name}-userdata`);
     fs.mkdirSync(watHome, { recursive: true });
     fs.writeFileSync(path.join(watHome, "terminal.json"), JSON.stringify({ bounds: { x: 20, y: 20, width, height }, cwd }));
@@ -28,7 +28,7 @@ function opener({ launch, tmp, env, mockPort, scale = 1 }) {
     }
     const appEnv = { ...env, HOME: home, XDG_DATA_HOME: path.join(home, ".local/share"), XDG_CONFIG_HOME: path.join(home, ".config"), WAT_HOME: watHome, WAT_ROOTS: home, WAT_DOWNLOADS: path.join(home, "Downloads"), SHELL: "/bin/bash", WAT_NO_MOTION: "1", WAT_BASE_URL: `http://127.0.0.1:${mockPort}/v1`, WAT_API_KEY: "mock", WAT_MODEL: "mock", GIT_CONFIG_GLOBAL: "/dev/null", ...extraEnv };
     for (const k of ["TMUX", "TMUX_PANE", "VISUAL", "WAT_TERMINAL_SESSION", "CLAUDE_CONFIG_DIR"]) delete appEnv[k];
-    const app = await launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox", "--terminal", `--user-data-dir=${userData}`, ...(scale !== 1 ? [`--force-device-scale-factor=${scale}`] : [])], env: appEnv });
+    const app = await launch({ executablePath: require(path.join(PANEL, "node_modules/electron")), args: [PANEL, "--no-sandbox", "--terminal", ...args, `--user-data-dir=${userData}`, ...(scale !== 1 ? [`--force-device-scale-factor=${scale}`] : [])], env: appEnv });
     // WAT_DEBUG=1: the app's own log (each screen's outcome, each tool call) beside the checks.
     if (process.env.WAT_DEBUG) app.process().stdout?.on("data", (d) => process.stdout.write(String(d).split("\n").filter((l) => l.startsWith("[wat]")).map((l) => `  ${l.slice(0, 700)}\n`).join("")));
     const term = await until(() => app.windows().find((w) => w.url().endsWith("terminal.html")), 15000);

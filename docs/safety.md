@@ -161,6 +161,13 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
   its path; no file there is ever written over. Pictures older than a week are deleted the next time
   one is saved, and only files named the way wat names them. A dropped file is not read or copied:
   its path is typed, and nothing runs until you press Enter.
+- **Another terminal's settings are only read, and only on your click.** Settings and the first
+  run's welcome look for Ghostty, iTerm2, kitty, Alacritty and WezTerm configs by their file names,
+  without opening them. "Use my … settings" reads that one config and the files it includes (12 at
+  most), writes nothing to them, and runs nothing they name: WezTerm's Lua is read as text, kitty's
+  `geninclude` is never followed. On a Mac, iTerm2's preferences are turned into text by the
+  system's own `/usr/bin/plutil` to be read. What comes over is saved in wat's own config, and "Put
+  back how it was" undoes it.
 - **The shell's marks can't be forged by a program's output.** The shell reports prompts and exit
   codes with escape sequences (OSC 133, OSC 7) that carry a random number made for that window. The
   integration script takes it out of the environment before the first prompt (your own rc files run

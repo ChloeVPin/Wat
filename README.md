@@ -142,7 +142,11 @@ committed `.env`, stale build folders, merged branches); `scripts/demo-reset.sh`
 If Electron exits at start because its sandbox can't run (as root, or some Linux setups), start it
 with `pnpm --filter @wat/panel start --no-sandbox`.
 
-The first time you open the app, Settings offers **wat in your terminal**. It shows exactly what it
+The first time you open the app, a short welcome comes first, beside the terminal: pick how the
+terminal looks, bring your settings over from Ghostty, iTerm2, kitty, Alacritty or WezTerm (a button
+for each one whose config is on this machine; a click reads that file and never writes to it), and
+set up the agent guard for the coding agents that have run here. Every step can be skipped, and all
+of it is in Settings too. Then Settings offers **wat in your terminal**. It shows exactly what it
 would do (`~/.local/bin/wat`, a link to the app's own `wat` command, and the lines it adds to
 `~/.zshrc`, `~/.bashrc` (`~/.bash_profile` on macOS) or fish's config, with a backup), and changes
 nothing until you click. No Node needed: the command runs on the app's own runtime, which is what

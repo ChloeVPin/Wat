@@ -7,7 +7,7 @@
 //           node apps/panel/scripts/packaged-e2e.cjs --from <wat.app|zip> [--shots <dir>]
 //
 // A scratch HOME and PATH (/usr/bin:/bin: no node there), the app started by hand the way a launcher
-// would: its terminal, with the first-run settings beside it, "wat in your terminal" clicked (link +
+// would: its terminal, with the first-run welcome and then settings beside it, "wat in your terminal" clicked (link +
 // zsh hook), then a real port conflict in a real zsh in tmux and the packaged `wat` typed after it:
 // the screen the floating panel draws, in light and dark. Then the same in wat's own terminal: its
 // shell answers, the failed command is logged with its exit code, and `wat` typed there opens the
@@ -235,9 +235,21 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
     let page = first.page;
     check("the app starts and its bridge is up (runtime.json, mode 600)", fs.existsSync(runtime) && (fs.statSync(runtime).mode & 0o777) === 0o600, `${first.bridgeMs} ms${ROOT_USER ? ", as root: --no-sandbox" : ", Chromium sandbox on"}`);
     if (!page) throw new Error(`no panel page to look at\n${appLog.slice(-2000)}`);
+    // The first run's welcome (Welcome.tsx) comes first: its look step at least, then Settings.
+    await page.locator("[data-welcome]").waitFor({ timeout: 20000 });
+    const welcomeMs = Date.now() - first.t0;
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: path.join(SHOTS, "packaged-0-welcome.png") });
+    const welcomeSteps = await page.locator('ol[aria-label="Steps"] li').allInnerTexts().catch(() => []);
+    check("first open shows the welcome beside the terminal", (await page.locator('[data-welcome="look"]').count()) === 1, `drawn ${welcomeMs} ms after launch; steps ${JSON.stringify(welcomeSteps)}`);
+    for (let i = 0; i < 4 && (await page.locator("[data-welcome]").count()); i++) {
+      const skip = page.locator("[data-welcome-skip]");
+      await ((await skip.count()) ? skip : page.locator("[data-welcome-next]")).click();
+      await page.waitForTimeout(300);
+    }
     await page.getByText("Who draws your screens?").waitFor({ timeout: 20000 });
     const settingsMs = Date.now() - first.t0;
-    check("first open shows settings", true, `drawn ${settingsMs} ms after launch`);
+    check("and then settings", true, `drawn ${settingsMs} ms after launch`);
     const term = await findPage(first.browser, "terminal");
     const termData = (k) => term.evaluate((key) => document.documentElement.dataset[key] ?? "", k).catch(() => "");
     const termText = () => term.evaluate(() => window.__watTerm.text()).catch(() => "");

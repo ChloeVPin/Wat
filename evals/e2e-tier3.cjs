@@ -1,9 +1,9 @@
 // End-to-end for what wat's terminal gained in 0.1.6: a file dropped or a picture pasted is typed as
-// its path; a closed tab opens again; a tab splits into panes. The real Electron app with wat's
-// terminal open, real shells. e2e-tier2.cjs runs these
+// its path; a closed tab opens again; a tab splits into panes; the first run's welcome. The real
+// Electron app with wat's terminal open, real shells. e2e-tier2.cjs runs these
 // after its own; alone (to work on one of them):
 //
-//   pnpm --filter @wat/cli build && pnpm --filter @wat/panel build && xvfb-run -a node evals/e2e-tier2.cjs --only=drop,reopen,panes
+//   pnpm --filter @wat/cli build && pnpm --filter @wat/panel build && xvfb-run -a node evals/e2e-tier2.cjs --only=drop,reopen,panes,welcome
 const fs = require("node:fs");
 const path = require("node:path");
 const { opener, until, sleep } = require("./e2e-open.cjs");
@@ -270,6 +270,89 @@ module.exports = async function tier3(ctx) {
       check("panes: and at the next launch the tab opens split the same way, each pane in its folder", !!p && p[1].y > p[0].y + p[0].h - 2 && p.every((x) => x.cwd === web), JSON.stringify(p?.map((x) => [x.x, x.y, x.w, x.h, x.cwd])));
     } finally {
       await h.close();
+    }
+  }
+
+  // ── 8d. The first run's welcome ──────────────────────────────────────────────────────────────
+  // Beside the terminal, before Settings: the look, the settings of another terminal whose config is
+  // here (read on the click, never written), and the guard for the agents that have run here. Each
+  // step changes nothing until its own click; the last one leads to Settings as the first run did.
+  if (wants("welcome")) {
+    const home = path.join(tmp, "welcome-home");
+    const kitty = path.join(home, ".config", "kitty", "kitty.conf");
+    const alacritty = path.join(home, ".config", "alacritty", "alacritty.toml");
+    fs.mkdirSync(path.dirname(kitty), { recursive: true });
+    fs.mkdirSync(path.dirname(alacritty), { recursive: true });
+    fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
+    const kittyText = "font_size 15\nbackground #101418\nforeground #d0d0d0\ncursor_shape beam\nmap ctrl+t new_tab\n";
+    fs.writeFileSync(kitty, kittyText);
+    fs.writeFileSync(alacritty, "[font]\nsize = 13\n");
+    const kittyBefore = fs.statSync(kitty).mtimeMs;
+    const claudeFile = path.join(home, ".claude", "settings.json");
+    const h = await open("welcome", { cwd: home, home, args: ["--welcome"] });
+    const cfg = () => JSON.parse(fs.readFileSync(path.join(h.watHome, "config.json"), "utf8")).terminal ?? {};
+    try {
+      const dock = await h.dock();
+      const at = () => dock?.evaluate(() => document.querySelector("[data-welcome]")?.getAttribute("data-welcome") ?? (document.querySelector('[data-screen="settings"]') ? "settings" : null)).catch(() => null);
+      const first = await until(async () => ((await at()) === "look" ? true : null), 10000);
+      const steps = first ? await dock.locator('ol[aria-label="Steps"] li').allInnerTexts() : [];
+      await sleep(600);
+      await shot(dock, "welcome-look");
+      check("welcome: the first run opens it beside the terminal: the look, your settings, the agent guard", !!first && steps.join("|") === "1. Look|2. Your settings|3. Agent guard" && (await h.state()).dock.open, JSON.stringify(steps));
+
+      const bgBefore = await h.term.evaluate(() => window.__watTerm.term.options.theme?.background);
+      await dock.locator('[data-terminal-theme="nord"]').click();
+      const nord = await until(async () => (cfg().theme === "nord" ? true : null), 5000);
+      const bgAfter = await until(async () => { const b = await h.term.evaluate(() => window.__watTerm.term.options.theme?.background); return b !== bgBefore ? b : null; }, 5000);
+      check("welcome: a colour picked is the terminal's at once, and saved", !!nord && !!bgAfter, `${bgBefore} -> ${bgAfter}`);
+
+      await dock.locator("[data-welcome-next]").click();
+      await until(async () => ((await at()) === "bring" ? true : null), 5000);
+      const offered = await until(async () => { const o = await dock.locator("[data-terminal-from-read]").evaluateAll((els) => els.map((e) => e.textContent)); return o.length ? o : null; }, 5000);
+      await shot(dock, "welcome-bring");
+      check("welcome: a button for each terminal whose config is here, and none for one that isn't", JSON.stringify(offered) === JSON.stringify(["Use my kitty settings", "Use my Alacritty settings"]), JSON.stringify(offered));
+      await dock.locator('[data-terminal-from-read="kitty"]').click();
+      await dock.locator('[data-terminal-from-found="kitty"]').waitFor({ timeout: 5000 }).catch(() => {});
+      const told = await dock.locator('[data-terminal-from-found="kitty"]').innerText().catch(() => "");
+      const t = await until(async () => { const c = cfg(); return c.fontSize === 15 && c.colors?.from === "kitty" ? c : null; }, 5000);
+      check("welcome: a click reads kitty's config and brings its font, colours and cursor over; the file is left as it was", !!t && t.colors.background === "#101418" && t.cursorStyle === "bar" && fs.readFileSync(kitty, "utf8") === kittyText && fs.statSync(kitty).mtimeMs === kittyBefore && /kitty\.conf/.test(told), `${JSON.stringify(t && { fontSize: t.fontSize, cursor: t.cursorStyle, bg: t.colors?.background })} ${told.replace(/\s+/g, " ").slice(0, 160)}`);
+
+      await dock.locator("[data-welcome-next]").click();
+      await until(async () => ((await at()) === "guard" ? true : null), 5000);
+      const rows = await until(async () => { const r = await dock.locator("[data-guard-agent]").evaluateAll((els) => els.map((e) => e.getAttribute("data-guard-agent"))); return r.length ? r : null; }, 8000);
+      await shot(dock, "welcome-guard");
+      check("welcome: the guard step names only the agents that have run here, and nothing is written yet", JSON.stringify(rows) === JSON.stringify(["claude"]) && !fs.existsSync(claudeFile) && (await dock.locator("[data-welcome-skip]").count()) === 0, JSON.stringify(rows));
+      await dock.locator("[data-guard-open]").click();
+      await dock.locator("[data-guard-snippet]").waitFor({ timeout: 5000 }).catch(() => {});
+      const snippet = await dock.locator("[data-guard-snippet]").innerText().catch(() => "");
+      const shownFirst = !fs.existsSync(claudeFile) && /PreToolUse/.test(snippet);
+      await dock.locator("[data-guard-go]").click();
+      const written = await until(async () => (fs.existsSync(claudeFile) && /wat/.test(fs.readFileSync(claudeFile, "utf8")) ? true : null), 5000);
+      check("welcome: its file and JSON are shown first, and the hook goes in only on the click", shownFirst && !!written, snippet.replace(/\s+/g, " ").slice(0, 120));
+
+      await dock.locator("[data-welcome-next]").click();
+      const settings = await until(async () => ((await at()) === "settings" ? true : null), 5000);
+      const title = await dock.locator('[data-screen="settings"] h1').first().innerText().catch(() => "");
+      check("welcome: the last Next leads to Settings, as the first run did before", !!settings && /Who draws your screens/.test(title), title);
+    } finally {
+      await h.close();
+    }
+
+    // Skipped: nothing changes, and Settings is there
+    const bare = path.join(tmp, "welcome-bare");
+    fs.mkdirSync(path.join(bare, ".config", "kitty"), { recursive: true });
+    fs.writeFileSync(path.join(bare, ".config", "kitty", "kitty.conf"), "font_size 9\n");
+    const b = await open("welcome-bare", { cwd: bare, home: bare, args: ["--welcome"] });
+    try {
+      const dock = await b.dock();
+      await dock?.locator("[data-welcome]").waitFor({ timeout: 10000 }).catch(() => {});
+      const steps = await dock.locator('ol[aria-label="Steps"] li').allInnerTexts().catch(() => []);
+      await dock.locator("[data-welcome-skip]").click();
+      await dock.locator('[data-screen="settings"]').waitFor({ timeout: 5000 }).catch(() => {});
+      const t = JSON.parse(fs.readFileSync(path.join(b.watHome, "config.json"), "utf8")).terminal ?? {};
+      check("welcome: with no agent here there is no guard step; Skip the rest leads to Settings and changes nothing", steps.join("|") === "1. Look|2. Your settings" && (await dock.locator('[data-screen="settings"]').count()) === 1 && Object.keys(t).length === 0, `${JSON.stringify(steps)} ${JSON.stringify(t)}`);
+    } finally {
+      await b.close();
     }
   }
 };

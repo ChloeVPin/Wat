@@ -61,6 +61,12 @@ export function hookFile(agent: AgentId, scope: Scope, o: Where = {}): string | 
   return FILES[agent].user(o.home ?? os.homedir(), o.env ?? {});
 }
 
+/** The agent's own folder in your home (~/.claude, ~/.codex, ~/.copilot, ~/.gemini, ~/.cursor): there once the agent has run on this machine. */
+export function agentHome(agent: AgentId, o: Where = {}): string {
+  const file = FILES[agent].user(o.home ?? os.homedir(), o.env ?? {});
+  return agent === "copilot" ? path.dirname(path.dirname(file)) : path.dirname(file);
+}
+
 function read(file: string): string | null {
   try {
     const st = fs.statSync(file);

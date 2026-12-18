@@ -16,6 +16,7 @@ type Bridge = SettingsBridge & {
   onDrop?: (cb: () => void) => () => void;
   /** the tray menu's "Settings…" */
   onSettings?: (cb: () => void) => () => void;
+  onWelcome?: (cb: () => void) => () => void;
   stream: (id: string, question: string | null, cb: (ev: AskEvent | { type: "end" }) => void) => () => void;
   /** macOS only (src/main/fda-helper.ts) */
   openFullDiskAccess?: () => Promise<{ ok: boolean; message: string }>;
@@ -51,6 +52,7 @@ const settings: SettingsBridge = {
   setTerminalPrefs: (patch) => bridge.setTerminalPrefs!(patch),
   terminalLook: () => bridge.terminalLook!(),
   terminalLooks: () => bridge.terminalLooks!(),
+  terminalLookFrom: (id) => bridge.terminalLookFrom!(id),
   guardPlan: (scope, agent) => bridge.guardPlan!(scope, agent),
   installGuard: (scope, token, agent) => bridge.installGuard!(scope, token, agent),
   uninstallGuard: (scope, token, agent) => bridge.uninstallGuard!(scope, token, agent),
@@ -129,6 +131,7 @@ function Panel() {
     [startLocal, closeRunThis],
   );
   useEffect(() => bridge.onSettings?.(() => window.dispatchEvent(new CustomEvent("wat:settings"))), []);
+  useEffect(() => bridge.onWelcome?.(() => window.dispatchEvent(new CustomEvent("wat:welcome"))), []);
   const top: TopScreen | null = runThis.state
     ? { id: `runthis:${runThis.state.view.id}`, label: "run this", node: <RunThisScreen state={runThis.state} onRun={(s) => void runThis.run(s)} onSet={runThis.set} onFix={(s) => void runThis.fix(s)} />, onClose: closeRunThis }
     : null;

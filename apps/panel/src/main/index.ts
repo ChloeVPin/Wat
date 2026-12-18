@@ -22,7 +22,7 @@ import { giveBackRoom, makeRoom } from "./room";
 import { clearNotice, nudgeRoute, watchTray } from "./nudge";
 import { commandPlan, installCommand } from "./command";
 import { GuardDesk, readGuardAsk } from "./guard";
-import { agentStarted, allRiskFacts, folderAutoruns, guardPlan, hookFile, installGuard, noPlan, recordGuard, repoRoot, runThisPlan, shellQuote, uninstallGuard, whatChanged, type GuardScope } from "@wat/tools/node";
+import { agentHome, agentStarted, allRiskFacts, folderAutoruns, guardPlan, hookFile, installGuard, noPlan, recordGuard, repoRoot, runThisPlan, shellQuote, uninstallGuard, whatChanged, type GuardScope } from "@wat/tools/node";
 import { isAgentId, type AgentId } from "@wat/tools/agent-hooks";
 import { cloneSays, runsLoud } from "@wat/tools/autoruns";
 import { clonedFolder } from "./terminal/clone";
@@ -295,6 +295,12 @@ function createTray() {
   if (mac) tray.on("right-click", () => tray?.popUpContextMenu(menu));
   // Some Linux trays only ever open a menu, never send a click.
   else tray.setContextMenu(Menu.buildFromTemplate([{ label: "Show or hide wat", click: toggle }, { label: "Settings…", click: () => openSettings() }, { type: "separator" }, { label: "Quit wat", role: "quit" }]));
+}
+
+/** The first run: the welcome's few steps beside the terminal, then Settings in their place (Welcome.tsx). */
+function openWelcome() {
+  openDock();
+  sendToDock("wat:welcome");
 }
 
 /** Settings (choosing the model): beside the terminal when that is what is open, else in the floating panel. */
@@ -1130,9 +1136,11 @@ const guardFile = (scope: unknown, agent: unknown): { agent: AgentId; scope: Gua
 };
 const guardSetup = (scope: unknown, agent: unknown) => {
   const { agent: id, scope: sc, file } = guardFile(scope, agent);
-  if (!file) return noPlan(id, sc, "Open a tab of wat's terminal in the project first.");
+  // (whether the agent has run here: its own folder in your home. The first run's welcome lists only those.)
+  const here = fs.existsSync(agentHome(id, { home: os.homedir(), env: process.env }));
+  if (!file) return { ...noPlan(id, sc, "Open a tab of wat's terminal in the project first."), here };
   const wat = watCommand();
-  const plan = guardPlan(id, file, sc, wat, os.homedir());
+  const plan = { ...guardPlan(id, file, sc, wat, os.homedir()), here };
   return !wat && !plan.problem ? { ...plan, problem: "Put wat in your terminal first (above): the hook needs a wat command that stays where it is." } : plan;
 };
 ipcMain.handle("wat:guard:plan", (e, scope: unknown, agent: unknown) => (fromPanel(e), guardSetup(scope, agent)));
@@ -1155,15 +1163,16 @@ ipcMain.handle("wat:command:install", (e, shell: unknown, token: unknown, parts:
 
 /**
  * The installed app, opened by hand (not by `wat` from another terminal, which passes --from-cli
- * and wants the keys left where they are): wat's terminal. The first time, with settings open
- * beside it: who draws the screens, and putting `wat` in your other terminals.
+ * and wants the keys left where they are): wat's terminal. The first time, with the welcome beside
+ * it (the look, your other terminal's settings, the agent guard), then Settings: who draws the
+ * screens, and putting `wat` in your other terminals.
  */
 function openedByHand() {
   const seen = path.join(WAT_HOME, "opened");
   if (fs.existsSync(seen)) return showByHand();
   replaceOffer = false; // the first time is Settings anyway
   showTerminal();
-  openSettings("dock");
+  openWelcome();
   try {
     writePrivate(seen, "");
   } catch {
@@ -1215,7 +1224,11 @@ else {
       clearMarker(WAT_HOME);
       askTrashAgain();
     } else if (process.argv.includes("--show")) show();
-    else if (process.argv.includes("--terminal")) showByHand();
+    else if (process.argv.includes("--terminal")) {
+      showByHand();
+      // (the first run's welcome, asked for by the checks: e2e-tier3.cjs)
+      if (process.argv.includes("--welcome")) openWelcome();
+    }
     else if (app.isPackaged && !process.argv.includes("--from-cli")) openedByHand();
     // The panel is already loading, hidden. Once it has, build what the first ask would otherwise
     // build on its critical path (~40 ms): the screen guard, and Node's fetch (loaded lazily on first

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { AGENT_IDS, type AgentId } from "../src/agent-hooks.ts";
-import { guardPlan, hookFile, installGuard, noPlan, uninstallGuard } from "../src/node/agent-settings.ts";
+import { agentHome, guardPlan, hookFile, installGuard, noPlan, uninstallGuard } from "../src/node/agent-settings.ts";
 import { sandbox, type Sandbox } from "./helpers.ts";
 
 let box: Sandbox;
@@ -37,6 +37,13 @@ describe("hookFile", () => {
       expect(hookFile(a, "project", { project: null })).toBeNull();
       expect(hookFile(a, "project", { project: "relative" })).toBeNull();
     }
+  });
+
+  it("knows each agent's own folder in your home, the one that is there once it has run", () => {
+    const home = "/home/me";
+    expect(AGENT_IDS.map((a) => agentHome(a, { home }))).toEqual(["/home/me/.claude", "/home/me/.codex", "/home/me/.copilot", "/home/me/.gemini", "/home/me/.cursor"]);
+    const env = { CLAUDE_CONFIG_DIR: "/c", CODEX_HOME: "/x", COPILOT_HOME: "/p", GEMINI_CLI_HOME: "/g" };
+    expect(AGENT_IDS.map((a) => agentHome(a, { home, env }))).toEqual(["/c", "/x", "/p", "/g/.gemini", "/home/me/.cursor"]);
   });
 });
 

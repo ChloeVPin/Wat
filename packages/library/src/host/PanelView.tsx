@@ -11,6 +11,7 @@ import { ActionTools, Lede, MachineHome, MachineOS, onToolEvent, Page, ReadScope
 import { ShareCardScreen, useShare, type ShareBridge } from "./ShareCard";
 import { ReadingDuck, useElapsed, waitWords } from "./FirstFrame";
 import { Settings, type SettingsBridge } from "./Settings";
+import { Welcome } from "./Welcome";
 import { AskAgain, LookUp } from "../components/FixCard";
 import { Practice, type PracticeHost } from "../components/YourTurn";
 import { FullDiskAccess, type OpenFullDiskAccess } from "../components/Files";
@@ -137,6 +138,8 @@ export function PanelView(p: PanelProps) {
   // Settings sit on top of the screen, which stays mounted underneath and comes back as it was.
   // A new screen arriving (wat typed in a terminal) takes over from them.
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // The first run: the welcome's few steps (Welcome.tsx) come first, then Settings in its place.
+  const [welcome, setWelcome] = useState(false);
   const [ready, setReady] = useState<boolean | null>(null);
   const gearRef = useRef<HTMLButtonElement>(null);
   const screenScroll = useRef(0);
@@ -148,12 +151,13 @@ export function PanelView(p: PanelProps) {
   };
   const closeSettings = (focusGear = true) => {
     setSettingsOpen(false);
+    setWelcome(false);
     requestAnimationFrame(() => {
       if (mainRef.current) mainRef.current.scrollTop = screenScroll.current;
       if (focusGear) gearRef.current?.focus({ preventScroll: true });
     });
   };
-  useEffect(() => setSettingsOpen(false), [session?.id]);
+  useEffect(() => (setSettingsOpen(false), setWelcome(false)), [session?.id]);
 
   // The keys sheet ("?") sits on top like settings; the ask field ("/") replaces the footer.
   // Each remembers what had focus, to hand it back when it closes.
@@ -238,8 +242,10 @@ export function PanelView(p: PanelProps) {
   useEffect(() => putUndoAway.current(), [asked]);
   useEffect(() => {
     const on = () => openSettings();
+    const first = () => (setWelcome(true), openSettings());
     window.addEventListener("wat:settings", on);
-    return () => window.removeEventListener("wat:settings", on);
+    window.addEventListener("wat:welcome", first);
+    return () => (window.removeEventListener("wat:settings", on), window.removeEventListener("wat:welcome", first));
   });
   useEffect(() => {
     if (!p.settings || settingsOpen) return;
@@ -464,7 +470,7 @@ export function PanelView(p: PanelProps) {
           return;
         }
         if (undo.open) return closeUndo();
-        if (settingsOpen) closeSettings();
+        if (settingsOpen) welcome ? setWelcome(false) : closeSettings();
         else if (showSent) setShowSent(false);
         else {
           // A Your turn card waiting: "not now" first (the fix is then the yellow one again).
@@ -780,7 +786,7 @@ export function PanelView(p: PanelProps) {
         {over ? (
           <span className="flex min-w-0 flex-1 items-center gap-2 font-mono text-note">
             <span className="text-muted-foreground select-none">wat</span>
-            <span>{top ? top.label : sheetOpen ? "keys" : undo.open ? "undo" : "settings"}</span>
+            <span>{top ? top.label : sheetOpen ? "keys" : undo.open ? "undo" : welcome ? "welcome" : "settings"}</span>
           </span>
         ) : (
           <Trigger session={session} fixed={fixed} />
@@ -838,8 +844,8 @@ export function PanelView(p: PanelProps) {
           </div>
         )}
         {settingsOpen && p.settings && (
-          <div data-current={(!sheetOpen && !undo.open && !top) || undefined} data-screen="settings" className="animate-[wat-row-open_240ms_both]" hidden={sheetOpen || undo.open || !!top} inert={sheetOpen || undo.open || !!top || undefined}>
-            <Settings bridge={p.settings} readOnly={p.settingsReadOnly} copy={copy} onDone={settingsDone} doneLabel={waiting ? "Try again" : "Back to it"} />
+          <div data-current={(!sheetOpen && !undo.open && !top) || undefined} data-screen={welcome ? "welcome" : "settings"} className="animate-[wat-row-open_240ms_both]" hidden={sheetOpen || undo.open || !!top} inert={sheetOpen || undo.open || !!top || undefined}>
+            {welcome ? <Welcome key="welcome" bridge={p.settings} onDone={() => setWelcome(false)} /> : <Settings bridge={p.settings} readOnly={p.settingsReadOnly} copy={copy} onDone={settingsDone} doneLabel={waiting ? "Try again" : "Back to it"} />}
           </div>
         )}
         {/* The screen stays mounted under the settings, so it comes back exactly as it was. */}

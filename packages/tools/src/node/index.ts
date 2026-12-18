@@ -166,6 +166,6 @@ export { captureTerminal, copyToClipboard, sendToTerminal } from "./terminal.ts"
 export { satisfiesNode } from "./toolchain.ts";
 export { inRun, listActions, passUndo, planUndo, runUndo, undoLast, type Action, type Inverse, type UndoDone, type UndoPlan, type UndoStep } from "./undo.ts";
 export { allRiskFacts, repoRoot, riskFacts } from "./risk-facts.ts";
-export { guardPlan, hookFile, installGuard, noPlan, shellQuote, uninstallGuard, type GuardPlan, type GuardResult, type Scope as GuardScope } from "./agent-settings.ts";
+export { agentHome, guardPlan, hookFile, installGuard, noPlan, shellQuote, uninstallGuard, type GuardPlan, type GuardResult, type Scope as GuardScope } from "./agent-settings.ts";
 export { dockerRows, probeServices } from "./services.ts";
 export { installedPrograms, readManifests, runThisPlan } from "./runthis.ts";

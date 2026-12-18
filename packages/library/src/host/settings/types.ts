@@ -75,6 +75,8 @@ export type GuardSetupPlan = {
   own: boolean;
   /** what to do in the agent once the hook is in (Codex: trust it in /hooks) */
   after: string | null;
+  /** the agent's own folder is in your home: it has run on this machine */
+  here?: boolean;
 };
 export type GuardSetupResult = { ok: true; did: string; plan: GuardSetupPlan } | { ok: false; message: string; plan: GuardSetupPlan };
 export type SettingsBridge = TerminalLookBridge & {

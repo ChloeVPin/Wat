@@ -5,8 +5,8 @@
  * Every change is saved the moment it is made and the terminal takes it at once (the host's
  * apps/panel/src/main/terminal/prefs.ts checks every value). "Use my Ghostty settings", and the
  * same for iTerm2, kitty, Alacritty and WezTerm, is offered for each of those whose config is on
- * this machine. A click reads that config again, applies what it found, and shows what it found and
- * what it couldn't use, with a way back to what was there before.
+ * this machine (asked by the files' names; none is opened). A click reads that config, applies what
+ * it found, and shows what it found and what it couldn't use, with a way back to what was there before.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "../cn";
@@ -60,12 +60,15 @@ export type LookFound = {
   cursorBlink?: boolean;
   skipped: string[];
 };
-/** Another terminal whose config was found: what it said, and what wat would change for it. */
-export type LookResult = { id: string; name: string; found: LookFound; patch: LookPrefs };
+/** Another terminal whose config is on this machine (found by the file's name; not read yet). */
+export type LookHere = { id: string; name: string };
+/** Its config, read on the click: what it said, and what wat would change for it. */
+export type LookResult = LookHere & { found: LookFound; patch: LookPrefs };
 export type TerminalLookBridge = {
   /** Only the desktop app has these: the terminal's presets and what its window can show, and other terminals' configs, read when asked. */
   terminalLook?(): Promise<TerminalLookInfo>;
-  terminalLooks?(): Promise<LookResult[]>;
+  terminalLooks?(): Promise<LookHere[]>;
+  terminalLookFrom?(id: string): Promise<LookResult | null>;
 };
 
 const OPACITY = { min: 30, max: 100 };
@@ -94,11 +97,12 @@ function installed(name: string): boolean {
 /** wat's own font comes with the terminal: it is there whether or not the system has it. */
 const bundled = (name: string) => /^jetbrains ?mono$/i.test(name.trim());
 
-export function TerminalLook({ get, set, info: getInfo, looks }: {
+export function TerminalLook({ get, set, info: getInfo, looks, lookFrom }: {
   get: () => Promise<object>;
   set: (patch: LookPrefs) => Promise<unknown>;
   info: () => Promise<TerminalLookInfo>;
-  looks?: () => Promise<LookResult[]>;
+  looks?: () => Promise<LookHere[]>;
+  lookFrom?: (id: string) => Promise<LookResult | null>;
 }) {
   const [prefs, setPrefs] = useState<LookPrefs | null>(null);
   const [info, setInfo] = useState<TerminalLookInfo | null>(null);
@@ -154,7 +158,7 @@ export function TerminalLook({ get, set, info: getInfo, looks }: {
             <Swatch key={t.id} preset={t} on={prefs.theme === t.id} onClick={() => void change({ theme: t.id })} />
           ))}
         </div>
-        {looks && <FromTerminals read={looks} prefs={prefs} apply={(patch) => change(patch).then(() => reload())} />}
+        {looks && lookFrom && <FromTerminals here={looks} read={lookFrom} prefs={prefs} apply={(patch) => change(patch).then(() => reload())} />}
       </Row>
 
       <Row label="Background" id="wat-look-background">
@@ -234,7 +238,7 @@ function Row({ label, id, children }: { label: string; id: string; children: Rea
 }
 
 /** A theme to pick: its background with a few of its colours on it, and its name. */
-function Swatch({ preset: t, on, onClick }: { preset: LookPreset; on: boolean; onClick: () => void }) {
+export function Swatch({ preset: t, on, onClick }: { preset: LookPreset; on: boolean; onClick: () => void }) {
   return (
     <InkBox
       as="button"
@@ -348,21 +352,21 @@ function Num({ value, min, max, step, label, name, onChange }: { value: number; 
 
 /**
  * "Use my Ghostty settings", "Use my kitty settings"…: one small button for each terminal whose
- * config is here (none: nothing at all). A click reads it again, applies it, shows what it found,
+ * config is here (none: nothing at all). A click reads it, applies it, shows what it found,
  * and offers to put back what it changed.
  */
-function FromTerminals({ read, prefs, apply }: { read: () => Promise<LookResult[]>; prefs: LookPrefs; apply: (p: LookPrefs) => Promise<unknown> }) {
-  const [here, setHere] = useState<{ id: string; name: string }[]>([]);
+export function FromTerminals({ here: whichHere, read, prefs, apply }: { here: () => Promise<LookHere[]>; read: (id: string) => Promise<LookResult | null>; prefs: LookPrefs; apply: (p: LookPrefs) => Promise<unknown> }) {
+  const [here, setHere] = useState<LookHere[]>([]);
   const [state, setState] = useState<{ phase: "idle" } | { phase: "reading"; id: string } | { phase: "none"; name: string } | { phase: "done"; found: LookFound; before: LookPrefs; applied: boolean } | { phase: "failed"; message: string }>({ phase: "idle" });
   useEffect(() => {
     let live = true;
-    read().then((list) => live && setHere(list.map(({ id, name }) => ({ id, name }))), () => {});
+    whichHere().then((list) => live && setHere(list.map(({ id, name }) => ({ id, name }))), () => {});
     return () => void (live = false);
-  }, [read]);
+  }, [whichHere]);
   const go = async (id: string, name: string) => {
     setState({ phase: "reading", id });
     try {
-      const r = (await read()).find((l) => l.id === id);
+      const r = await read(id);
       if (!r) return setState({ phase: "none", name });
       const keys = Object.keys(r.patch) as (keyof LookPrefs)[];
       // what to put back: the settings it changes, as they were

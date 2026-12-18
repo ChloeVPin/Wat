@@ -12,7 +12,7 @@ import { msg, Btn, Link, bringIntoView } from "./bits";
  * it will touch before anything happens, each part can be left out, and only "Make these changes"
  * changes anything. Already done: one line that says so.
  */
-export function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: NonNullable<SettingsBridge["commandPlan"]>; install: NonNullable<SettingsBridge["installCommand"]>; onlyIfNeeded?: boolean }) {
+export function TerminalSetup({ plan: getPlan, install, onlyIfNeeded, onDone }: { plan: NonNullable<SettingsBridge["commandPlan"]>; install: NonNullable<SettingsBridge["installCommand"]>; onlyIfNeeded?: boolean; onDone?: () => void }) {
   const [plan, setPlan] = useState<CommandPlan | null>(null);
   const [open, setOpen] = useState(false);
   const [want, setWant] = useState({ link: true, hook: true });
@@ -58,7 +58,7 @@ export function TerminalSetup({ plan: getPlan, install, onlyIfNeeded }: { plan: 
       const r = await install(shell, plan.token, { link: doLink, hook: doHook });
       setResult(r);
       setPlan(r.plan);
-      if (r.ok) setOpen(false);
+      if (r.ok) (setOpen(false), onDone?.());
     } catch (e) {
       setResult({ ok: false, message: msg(e), plan, did: [] });
     } finally {

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { DEFAULT_PREFS, termColors, terminalPrefs, withTerminalPrefs } from "../prefs";
 import { themeOf } from "../themes";
 import { emptyFound, lookPatch } from "./found";
-import { readLooks } from "./index";
+import { looksHere, readLook, readLooks } from "./index";
 
 const HOME = "/Users/ana";
 const CONFIGS: Record<string, string> = {
@@ -21,6 +21,20 @@ test("every terminal whose config is here, Ghostty first; iTerm2 on a Mac only",
   const linux = await readLooks({ ...files, platform: "linux" });
   assert.deepEqual(linux.map((l) => l.id), ["ghostty", "kitty", "alacritty", "wezterm"]);
   assert.deepEqual(await readLooks({ ...files, platform: "linux", read: () => null }), []);
+});
+
+test("which terminals are here is asked by the files' names only, and one is read when asked for", async () => {
+  const asked: string[] = [];
+  const has = (f: string) => (asked.push(f), f in CONFIGS);
+  assert.deepEqual(looksHere({ home: HOME, env: {}, platform: "darwin", has: (f) => has(f) || f.endsWith("com.googlecode.iterm2.plist") }).map((l) => l.id), ["ghostty", "iterm2", "kitty", "alacritty", "wezterm"]);
+  assert.deepEqual(looksHere({ home: HOME, env: {}, platform: "linux", has }).map((l) => [l.id, l.name]), [["ghostty", "Ghostty"], ["kitty", "kitty"], ["alacritty", "Alacritty"], ["wezterm", "WezTerm"]]);
+  assert.ok(asked.every((f) => f.startsWith(HOME + "/")), "only places under home were asked about");
+  const read: string[] = [];
+  const files = { home: HOME, env: {}, platform: "linux", read: (f: string) => (read.push(f), CONFIGS[f] ?? null) };
+  assert.equal((await readLook("kitty", files))?.found.fontSize, 13);
+  assert.ok(read.every((f) => f.includes("kitty")), "only kitty's files were read");
+  assert.equal(await readLook("toString", files), null);
+  assert.equal(await readLook("iterm2", files), null);
 });
 
 test("a reader that fails is left out, the others still listed", async () => {
