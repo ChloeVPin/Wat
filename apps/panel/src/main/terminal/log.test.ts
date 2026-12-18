@@ -30,7 +30,8 @@ test("a command that fails: its line, folder, times, exit code and output", () =
     id: "t_s1_1", command: "npm run dev", cwd: "/home/sam/code/site", startedAt: 1010, endedAt: 1020, exitCode: 1,
     output: "Error: listen EADDRINUSE: address already in use :::3000", running: false, altScreen: false,
   });
-  assert.deepEqual(events.map((x) => x.type), ["cwd", "start", "end"]);
+  // (each prompt is an event too: what a program said about itself is settled there, status.ts)
+  assert.deepEqual(events.map((x) => x.type), ["cwd", "prompt", "start", "end", "prompt"]);
   assert.equal(l.busy, false);
   assert.equal(l.last()?.id, "t_s1_1");
 });
@@ -57,7 +58,7 @@ test("a command the shell never closed (killed, exec) ends at the next prompt, e
   assert.equal(e?.running, false);
   assert.equal(e?.output, "some output");
   assert.equal(typeof e?.endedAt, "number");
-  assert.deepEqual(events.map((x) => x.type), ["end"]);
+  assert.deepEqual(events.map((x) => x.type), ["end", "prompt"]);
 });
 
 test("Ctrl+C on a running command: the shell's 130", () => {
@@ -190,4 +191,15 @@ test("plain text: what a person would have read", () => {
   assert.equal(plainText("a\x1b[1mb\x1b[0m\x1b]8;;http://x\x1b\\c\x1b]8;;\x1b\\\r\nd\x00\x7f"), "abc\nd");
   assert.equal(plainText("abc\b\b\bxyz"), "xyz");
   assert.equal(plainText("one\rtwo\n"), "two\n");
+});
+
+test("what a program says about itself passes through, for agent-taps.ts", () => {
+  const l = log();
+  l.push(prompt() + "claude\r\n" + C("claude"));
+  const said = l.push("\x1b]7501;?\x07working\x1b]9;Codex wants you\x07\x07");
+  assert.deepEqual(
+    said.filter((x) => x.type !== "cwd"),
+    [{ type: "status", body: "?" }, { type: "notify", code: "9", body: "Codex wants you" }, { type: "bell" }],
+  );
+  assert.equal(l.current()?.output, "working");
 });

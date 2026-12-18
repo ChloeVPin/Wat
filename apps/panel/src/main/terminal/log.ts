@@ -28,7 +28,9 @@ export type CommandEntry = {
   altScreen: boolean;
 };
 
-export type LogEvent = { type: "start"; entry: CommandEntry } | { type: "end"; entry: CommandEntry } | { type: "cwd"; cwd: string };
+export type LogEvent = { type: "start"; entry: CommandEntry } | { type: "end"; entry: CommandEntry } | { type: "cwd"; cwd: string } | SaidEvent;
+/** What a program in the tab said about itself (marks.ts, status.ts); `prompt`: a new shell prompt began. */
+export type SaidEvent = { type: "status"; body: string } | { type: "notify"; code: "9" | "777"; body: string } | { type: "bell" } | { type: "prompt" };
 
 const MAX_ENTRIES = 200;
 /** Raw output kept while a command runs (its tail). */
@@ -173,6 +175,12 @@ export class CommandLog {
         if (this.running) this.end(null, out);
         this.state = "prompt";
         this.typed = "";
+        out.push({ type: "prompt" });
+        return;
+      case "status":
+      case "notify":
+      case "bell":
+        out.push(m);
         return;
       case "input":
         if (!this.mine(m.aid) || this.state === "running") return;

@@ -103,3 +103,32 @@ test("OSC 7: a file URL's path, decoded; anything else is not a folder", () => {
   assert.equal(cwdFromOsc7("/tmp"), null);
   assert.equal(cwdFromOsc7("file:///tmp/%00x"), null);
 });
+
+test("what a program says about itself: OSC 7501, OSC 9, OSC 777, ended by BEL or ST", () => {
+  const s = "\x1b]7501;?\x1b\\out\x1b]7501;state=done:app=codex\x07\x1b]9;Codex wants you\x07\x1b]777;notify;Build;done\x1b\\";
+  const want: Mark[] = [
+    { type: "status", body: "?" },
+    { type: "text", text: "out" },
+    { type: "status", body: "state=done:app=codex" },
+    { type: "notify", code: "9", body: "Codex wants you" },
+    { type: "notify", code: "777", body: "notify;Build;done" },
+  ];
+  assert.deepEqual(joined(all([s])), want);
+  for (let i = 1; i < s.length; i++) assert.deepEqual(joined(all([s.slice(0, i), s.slice(i)])), want, `cut at ${i}`);
+});
+
+test("a bell in plain output is a bell, once per chunk; one that ends an escape sequence is not", () => {
+  assert.deepEqual(
+    all(["ding\x07dong\x07"]).filter((m) => m.type === "bell"),
+    [{ type: "bell" }],
+  );
+  assert.deepEqual(
+    all(["\x1b]0;title\x07\x1b]2;x\x07$ "]).filter((m) => m.type === "bell"),
+    [],
+  );
+  // the sequence's BEL arrives in the next chunk: still its terminator, not a bell
+  assert.deepEqual(
+    all(["\x1b]0;tit", "le\x07$ "]).filter((m) => m.type === "bell"),
+    [],
+  );
+});

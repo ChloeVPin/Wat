@@ -6,6 +6,10 @@
  * C: the command starts running, D: it ended, with its exit code) and OSC 7 (the working
  * directory). This reads them out of the stream as it arrives, in whatever pieces the pty hands
  * over. Everything else, other escape sequences included, comes through as text, in order.
+ *
+ * It also reads what a program says about itself (status.ts): OSC 7501 (program status), OSC 9 and
+ * OSC 777 (a notification asked for), and the bell rung in plain output. Those are marks for main
+ * to hear; the window still gets every byte as it came.
  */
 
 export type Mark =
@@ -14,7 +18,13 @@ export type Mark =
   | { type: "input"; aid: string | null }
   | { type: "run"; aid: string | null; command: string | null }
   | { type: "done"; aid: string | null; exit: number | null }
-  | { type: "cwd"; path: string };
+  | { type: "cwd"; path: string }
+  /** OSC 7501, the body after `7501;` */
+  | { type: "status"; body: string }
+  /** OSC 9 or OSC 777, the body after the number */
+  | { type: "notify"; code: "9" | "777"; body: string }
+  /** BEL in plain output (not one that ends an escape sequence) */
+  | { type: "bell" };
 
 const ESC = "\x1b";
 const BEL = "\x07";
@@ -44,6 +54,9 @@ export function parseOsc(body: string): Mark | null {
     const p = cwdFromOsc7(body.slice(2));
     return p ? { type: "cwd", path: p } : null;
   }
+  if (body.startsWith("7501;")) return { type: "status", body: body.slice(5) };
+  if (body.startsWith("9;")) return { type: "notify", code: "9", body: body.slice(2) };
+  if (body.startsWith("777;")) return { type: "notify", code: "777", body: body.slice(4) };
   if (!body.startsWith("133;")) return null;
   const [kind, ...rest] = body.slice(4).split(";");
   const opts = new Map<string, string>();
@@ -81,18 +94,24 @@ export class MarkParser {
     const data = this.held + chunk;
     this.held = "";
     let text = "";
+    let bell = false;
     const flush = () => {
       if (text) out.push({ type: "text", text });
       text = "";
+    };
+    /** plain output, outside any escape sequence: where a bell is a bell */
+    const plain = (s: string) => {
+      if (s.includes(BEL)) bell = true;
+      text += s;
     };
     let i = 0;
     while (i < data.length) {
       const esc = data.indexOf(ESC, i);
       if (esc < 0) {
-        text += data.slice(i);
+        plain(data.slice(i));
         break;
       }
-      text += data.slice(i, esc);
+      plain(data.slice(i, esc));
       if (esc + 1 >= data.length) {
         // a lone ESC at the end: the next chunk says what it starts
         this.held = ESC;
@@ -175,6 +194,7 @@ export class MarkParser {
       break;
     }
     flush();
+    if (bell) out.push({ type: "bell" });
     return out;
   }
 }
