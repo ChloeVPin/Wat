@@ -12,27 +12,25 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { barHeight, dockTop, type ChromeKind } from "../main/terminal/chrome";
 import { keyNames, terminalKey } from "../main/terminal/keys";
-import { errorSpan, findLinks, pathCandidates, type TermLink } from "../main/terminal/links";
 import { cwdFromOsc7 } from "../main/terminal/marks";
 import { remembered as rememberClosed, replayText, screenLines, type ClosedTab } from "../main/terminal/closed";
 import { cycleTab, moveTab, tabForKey, tabTitle } from "../main/terminal/tabs";
 import { lookOf, mix, WAT_THEME, type TermLook } from "../main/terminal/themes";
 import { DEFAULT_PREFS } from "../main/terminal/prefs";
-import { ruleInk, stroke, svg, tabInk } from "./term-ink";
+import { ruleInk, tabInk } from "./term-ink";
 import { mountServices, type Chip, type ChipAction } from "./term-services";
 import { mountUpdateNote } from "./term-update";
 import { mountStatus, statusWords, tabSeen } from "./term-status";
 import { mountPalette } from "./palette";
 import { mountDrop, pasteInto } from "./term-drop";
+import { makeDucks, type CloneRead, type DuckState, type Failure, type Heard, type Spot } from "./term-ducks";
+import { makeLinks } from "./term-links";
 
 type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string; cwd: string };
 /** The window's frame (chrome.ts): whose buttons are where, full screen or not, how far the traffic lights reach. */
 type Chrome = { kind: ChromeKind; fullscreen: boolean; lights: number };
 type Init = { platform: string; home: string; restore: { titles: string[]; active: number } | null; maxTabs: number; chrome: Chrome; look: TermLook };
 type CommandEvent = { type: "start" | "end"; id: string; exit: number | null; command: string; caught?: boolean; errorLine?: string };
-type DuckState = "drawing" | "ready" | "idle";
-/** A clone that ended well, read: what the duck beside it says, and whether it squeaked. */
-type CloneRead = { id: string; says: string; loud: boolean; n: number };
 type Bridge = {
   platform: string;
   init: () => Promise<Init>;
@@ -75,6 +73,8 @@ type Bridge = {
 const api = (window as unknown as { watTerm: Bridge }).watTerm;
 const mac = api.platform === "darwin";
 const keys = keyNames(mac);
+const { linksAt, hint } = makeLinks(api);
+const { dress, claim, early, standByClone, squeaks } = makeDucks({ api, keys, front: (t) => t === active });
 
 // ── how it looks (themes.ts, prefs.ts): wat's ink by default, the person's theme, font and cursor once main says ──
 /** wat's own font, and what stands in for a font that isn't installed */
@@ -107,18 +107,6 @@ const stage = document.getElementById("stage")!;
 const host = document.getElementById("terminal")!;
 const strip = document.getElementById("tabs")!;
 
-/**
- * A failed command's mark in the gutter: the stroke of red pen beside its prompt and, when wat
- * caught it, the duck. The shell's own mark (in the output) says where; the main process says,
- * a moment before or after, whether it was caught and which command of the log it is.
- */
-type Failure = {
-  code: number; spots: Spot[]; entry?: string; caught?: boolean; state: DuckState;
-  /** its output, from its prompt to where it ended, and the line of it that says what went wrong (a link) */
-  from?: IMarker; to?: IMarker; line?: string;
-};
-/** One place a failure is marked: beside its prompt, and, when that has scrolled away by the time it ends, where its output ended. */
-type Spot = { deco: IDecoration; el?: HTMLElement; duck?: HTMLButtonElement; tail: boolean };
 
 // ── tabs: each its own shell, its own screen ──
 type Tab = {
@@ -384,254 +372,6 @@ function makeTab(remembered = ""): Tab {
   return t;
 }
 let dragging: Tab | null = null;
-
-// ── links in the output (links.ts): a port, a pid, a file with a line, a failed command's error line ──
-type Cell = { x: number; row: number };
-/** The whole line a row belongs to (a long line wraps over several rows), and the cell of each of its characters. */
-function lineAt(term: Terminal, row: number): { text: string; cells: Cell[]; first: number; last: number } | null {
-  const b = term.buffer.active;
-  let first = row;
-  while (first > 0 && b.getLine(first)?.isWrapped) first--;
-  let last = row;
-  while (last + 1 < b.length && b.getLine(last + 1)?.isWrapped) last++;
-  if (last - first > 40) return null;
-  let text = "";
-  const cells: Cell[] = [];
-  for (let r = first; r <= last; r++) {
-    const line = b.getLine(r);
-    if (!line) return null;
-    for (let x = 0; x < term.cols; x++) {
-      const cell = line.getCell(x);
-      if (!cell || cell.getWidth() === 0) continue;
-      const chars = cell.getChars() || " ";
-      text += chars;
-      for (let i = 0; i < chars.length; i++) cells.push({ x, row: r });
-    }
-  }
-  return { text, cells, first, last };
-}
-const SAYS = {
-  port: (l: Extract<TermLink, { kind: "port" }>) => `port ${l.port}: click to see who holds it`,
-  pid: (l: Extract<TermLink, { kind: "pid" }>) => `pid ${l.pid}: click to see what it is`,
-  path: (l: Extract<TermLink, { kind: "path" }>) => `click to open at line ${l.line} in your editor`,
-};
-async function linksAt(t: Tab, y: number) {
-  const { term } = t;
-  // a full-screen program that reads the mouse keeps its clicks
-  if (!t.session || term.modes.mouseTrackingMode !== "none") return undefined;
-  const at = lineAt(term, y - 1);
-  if (!at || !at.text.trim()) return undefined;
-  const cwd = [...t.regions].reverse().find((r) => !r.marker.isDisposed && r.marker.line >= 0 && r.marker.line <= at.first)?.cwd ?? (t.dir || t.cwd);
-  // Files: only the ones that are there, from the folder the command ran in.
-  const now = Date.now();
-  const key = (p: string) => `${cwd}\n${p}`;
-  const unknown = pathCandidates(at.text).filter((p) => (t.files.get(key(p))?.at ?? 0) < now - 5000).slice(0, 32);
-  if (unknown.length && cwd) {
-    const there = await api.linksExist(cwd, unknown).catch(() => [] as boolean[]);
-    unknown.forEach((p, i) => t.files.set(key(p), { ok: !!there[i], at: now }));
-    if (t.files.size > 400) for (const k of [...t.files.keys()].slice(0, 200)) t.files.delete(k);
-  }
-  type Found = { start: number; end: number; text: string; says: string; go: () => void };
-  const found: Found[] = findLinks(at.text, (p) => !!t.files.get(key(p))?.ok).map((l) => ({
-    start: l.start, end: l.end, text: l.text,
-    says: l.kind === "port" ? SAYS.port(l) : l.kind === "pid" ? SAYS.pid(l) : SAYS.path(l),
-    go: () => api.link(t.session!.id, l.kind === "port" ? { kind: "port", port: l.port } : l.kind === "pid" ? { kind: "pid", pid: l.pid } : { kind: "path", cwd, path: l.path, line: l.line, col: l.col }),
-  }));
-  // The line of a failed command that says what went wrong: wat's fix for it.
-  const failed = t.failures.find((f) => f.entry && f.line && f.from && f.to && !f.from.isDisposed && !f.to.isDisposed && f.from.line <= at.first && at.last <= f.to.line);
-  const span = failed ? errorSpan(at.text, failed.line!) : null;
-  if (failed && span) {
-    // (a port or a file inside that line keeps its own link; the rest of the line is the fix's)
-    const free = found.every((l) => l.end <= span.start || l.start >= span.end);
-    if (free) found.push({ ...span, text: at.text.slice(span.start, span.end), says: "click for wat's fix", go: () => api.openCaught(failed.entry!) });
-  }
-  return found
-    .filter((l) => at.cells[l.start] && at.cells[l.end - 1] && at.cells[l.start]!.row <= y - 1 && at.cells[l.end - 1]!.row >= y - 1)
-    .map((l) => {
-      const a = at.cells[l.start]!;
-      const z = at.cells[l.end - 1]!;
-      const range = { start: { x: a.x + 1, y: a.row + 1 }, end: { x: z.x + 1, y: z.row + 1 } };
-      const top = () => term.buffer.active.viewportY;
-      return {
-        range, text: l.text,
-        decorations: { pointerCursor: true, underline: false },
-        // (a click, not the end of a drag that selected text)
-        activate: (e: MouseEvent) => e.button === 0 && !term.hasSelection() && (hint(term, null), l.go()),
-        hover: () => hint(term, { x: range.start.x, y: range.start.y - top() }, { x: range.end.x, y: range.end.y - top() }, l.says),
-        leave: () => hint(term, null),
-      };
-    });
-}
-
-/**
- * What a link under the pointer looks like: a stroke of the duck's yellow drawn under it by hand,
- * and a line above saying what a click does. `from` and `to` are cells of the visible screen
- * (1-based, inclusive); null takes it away.
- */
-let hinted: HTMLElement | null = null;
-function hint(term: Terminal, from: { x: number; y: number } | null, to?: { x: number; y: number }, says?: string) {
-  hinted?.remove();
-  hinted = null;
-  const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
-  if (!from || !to || !screen) return;
-  const w = screen.clientWidth / term.cols;
-  const h = screen.clientHeight / term.rows;
-  const box = document.createElement("div");
-  box.className = "wat-link";
-  for (let y = from.y; y <= to.y; y++) {
-    const x0 = y === from.y ? from.x : 1;
-    const x1 = y === to.y ? to.x : term.cols;
-    const width = Math.max(4, (x1 - x0 + 1) * w);
-    const points: [number, number][] = [];
-    const steps = Math.max(2, Math.round(width / 28));
-    for (let i = 0; i <= steps; i++) points.push([(i / steps) * width, 3]);
-    const line = svg("under", `0 0 ${width.toFixed(1)} 6`, [{ d: stroke(points, x0 * 31 + y * 7 + Math.round(width), 0.7) }]);
-    line.style.cssText = `left:${((x0 - 1) * w).toFixed(1)}px;top:${(y * h - 4).toFixed(1)}px;width:${width.toFixed(1)}px`;
-    box.append(line);
-  }
-  if (says) {
-    const tip = document.createElement("div");
-    tip.className = "tip";
-    tip.textContent = says;
-    const above = from.y > 2;
-    tip.style.cssText = `left:${Math.max(0, Math.min((from.x - 1) * w, screen.clientWidth - 280)).toFixed(1)}px;${above ? `bottom:${(screen.clientHeight - (from.y - 1) * h + 3).toFixed(1)}px` : `top:${(to.y * h + 6).toFixed(1)}px`}`;
-    box.append(tip);
-  }
-  screen.append(box);
-  hinted = box;
-}
-
-// ── the duck beside a failed command wat caught ──
-const DUCK =
-  '<svg viewBox="-34 -53 81 57" aria-hidden="true"><path class="body" d="M-31 -25C-25 -21 -15 -18 -5 -19C0 -19.5 2 -21 2 -25C-1 -37 5 -50 17 -50C28 -50 33 -42 32 -34C31.5 -29 29 -26 26 -24C33 -19 33 -6 24 -2C16 1.5 -12 1.5 -20 -1.5C-28 -5 -33 -14 -31 -25Z"/><path class="beak" d="M30.5 -38.5C35 -41.5 42 -40.5 44.5 -36C42.5 -31.5 36 -30.5 30.5 -31.5Z"/><path class="wing" d="M8 -13C3 -18.5 -9 -18.5 -17 -12C-9 -5.5 2 -6 8 -13Z"/><circle class="eye" cx="22" cy="-39" r="3.4"/></svg>';
-const duckSays = (f: Failure) =>
-  f.state === "ready" ? `wat has the fix drawn. Click, or ${keys.fix}` : f.state === "drawing" ? `wat is drawing the fix. Click, or ${keys.fix}` : `wat caught this (exit ${f.code}). Click, or ${keys.fix}`;
-/** Put the duck on a caught failure's mark, once the mark is on the page. */
-function dress(f: Failure) {
-  if (!f.entry || !f.caught) return;
-  for (const spot of f.spots) {
-    if (!spot.el) continue;
-    if (!spot.duck) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "wat-duck";
-      b.tabIndex = -1;
-      b.innerHTML = DUCK;
-      // (a press on the duck is not a press in the terminal: the keys stay where they are until it opens)
-      b.addEventListener("mousedown", (e) => (e.preventDefault(), e.stopPropagation()));
-      b.addEventListener("click", (e) => (e.stopPropagation(), f.entry && api.openCaught(f.entry)));
-      spot.duck = b;
-    }
-    if (spot.duck.parentElement !== spot.el) spot.el.append(spot.duck);
-    spot.el.classList.add("wat-caught");
-    spot.el.dataset.watEntry = f.entry;
-    spot.duck.dataset.state = f.state;
-    spot.duck.title = duckSays(f);
-    spot.duck.setAttribute("aria-label", duckSays(f));
-  }
-}
-/** A mark and the news of its command, matched. */
-type Heard = { id: string; exit: number; caught: boolean; line?: string };
-function claim(t: Tab, f: Failure, h: Heard) {
-  if (!h.caught && !h.line) return;
-  f.entry = h.id;
-  f.line = h.line;
-  f.caught = h.caught;
-  if (!h.caught) return;
-  const told = early.get(h.id);
-  if (told) (f.state = told), early.delete(h.id);
-  t.ducks.set(h.id, f);
-  t.lastCaught = h.id;
-  t.lastDuck = "caught";
-  if (t.ducks.size > 60) t.ducks.delete(t.ducks.keys().next().value!);
-  dress(f);
-  if (t === active) root.dataset.watCaught = h.id;
-}
-/** how far wat is with a screen, heard before the duck it belongs to was there */
-const early = new Map<string, DuckState>();
-
-// ── the duck beside a clone whose new folder runs things on its own, or an agent that changed things ──
-/**
- * A clone ended well and wat read the new folder (index.ts): the duck stands beside the clone's
- * prompt, wide-eyed and squeaking when something there starts as soon as the folder is opened or
- * an agent starts in it, calm otherwise. Clicking it, or the fix key, opens what it found.
- * The same duck stands beside a coding agent that stopped, when something it changed deserves a
- * look (wide-eyed for a new script that runs on its own or a key in a file).
- */
-function standByClone(t: Tab, read: CloneRead) {
-  if (t.clones.has(read.id)) return;
-  // (the shell's mark and the log's news of the same command, paired by how many ended well before it)
-  const k = t.okIds.find((o) => o.id === read.id)?.k;
-  const marker = t.okMarks.find((o) => o.k === k)?.marker;
-  if (!marker || marker.isDisposed) return;
-  const deco = t.term.registerDecoration({ marker, x: 0, width: 1 });
-  if (!deco) return;
-  const says = `${read.says} Click, or ${keys.fix}, to see ${read.n === 1 ? "it" : "them"}.`;
-  const c: { read: CloneRead; deco: IDecoration; duck?: HTMLButtonElement } = { read, deco };
-  t.clones.set(read.id, c);
-  if (t.clones.size > 20) {
-    const [old] = t.clones.keys();
-    t.clones.get(old!)?.deco.dispose();
-    t.clones.delete(old!);
-  }
-  t.lastClone = read.id;
-  t.lastDuck = "clone";
-  deco.onRender((el) => {
-    el.classList.add("wat-cloned");
-    el.dataset.watEntry = read.id;
-    if (!c.duck) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "wat-duck";
-      b.tabIndex = -1;
-      b.innerHTML = DUCK;
-      b.dataset.state = read.loud ? "alert" : "calm";
-      b.title = says;
-      b.setAttribute("aria-label", says);
-      b.addEventListener("mousedown", (e) => (e.preventDefault(), e.stopPropagation()));
-      b.addEventListener("click", (e) => (e.stopPropagation(), api.openClone(read.id)));
-      c.duck = b;
-    }
-    if (c.duck.parentElement !== el) el.append(c.duck);
-  });
-  deco.onDispose(() => {
-    if (t.clones.get(read.id) === c) t.clones.delete(read.id);
-    if (t.lastClone === read.id) t.lastClone = null;
-  });
-  if (read.loud) squeak();
-  if (t === active) root.dataset.watCloned = read.id;
-}
-
-/** A rubber duck's squeak, made here (no sound file): two short chirps that rise and fall. */
-let squeaks = 0;
-let audio: AudioContext | null = null;
-function squeak() {
-  squeaks++;
-  try {
-    audio ??= new AudioContext();
-    void audio.resume();
-    const now = audio.currentTime + 0.02;
-    for (const [at, low, high] of [[0, 820, 1480], [0.17, 900, 1620]] as const) {
-      const o = audio.createOscillator();
-      const tone = audio.createBiquadFilter();
-      const g = audio.createGain();
-      o.type = "square";
-      tone.type = "lowpass";
-      tone.frequency.value = 3200;
-      o.frequency.setValueAtTime(low, now + at);
-      o.frequency.exponentialRampToValueAtTime(high, now + at + 0.06);
-      o.frequency.exponentialRampToValueAtTime(low * 0.92, now + at + 0.13);
-      g.gain.setValueAtTime(0.0001, now + at);
-      g.gain.exponentialRampToValueAtTime(0.07, now + at + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + at + 0.14);
-      o.connect(tone).connect(g).connect(audio.destination);
-      o.start(now + at);
-      o.stop(now + at + 0.15);
-    }
-  } catch {
-    // no sound on this machine: the duck still stands there
-  }
-}
 
 /**
  * xterm's WebGL renderer, or its DOM one. WebGL draws a solid box behind dim, italic and
@@ -984,7 +724,7 @@ const text = (t: Tab | null = active) => {
   text: () => text(),
   textOf: (i: number) => text(tabs[i] ?? null),
   tabs: () => tabs.map((t) => ({ id: t.session?.id ?? null, title: titleOf(t), cwd: t.cwd, state: t.button.dataset.state, agent: t.button.dataset.agent ?? null, tip: t.button.title, active: t === active, caught: t.lastCaught, ducks: [...t.ducks].map(([id, f]) => ({ id, state: f.state, shown: f.spots.some((x) => !!x.duck?.isConnected) })), clones: [...t.clones].map(([id, c]) => ({ id, says: c.read.says, loud: c.read.loud, shown: !!c.duck?.isConnected })) })),
-  squeaks: () => squeaks,
+  squeaks,
   look: () => {
     const o = active?.term.options;
     return { theme: look.theme.id, opacity: look.opacity, font: look.fontFamily, options: o ? { theme: { ...o.theme }, fontFamily: o.fontFamily, fontSize: o.fontSize, lineHeight: o.lineHeight, cursorStyle: o.cursorStyle, cursorBlink: o.cursorBlink, allowTransparency: o.allowTransparency } : null };
