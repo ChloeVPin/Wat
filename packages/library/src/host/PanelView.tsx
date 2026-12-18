@@ -157,7 +157,14 @@ export function PanelView(p: PanelProps) {
       if (focusGear) gearRef.current?.focus({ preventScroll: true });
     });
   };
-  useEffect(() => (setSettingsOpen(false), setWelcome(false)), [session?.id]);
+  // (only when the session changes: the panel opened right onto Settings or the welcome keeps them)
+  const sessionWas = useRef(session?.id);
+  useEffect(() => {
+    if (sessionWas.current === session?.id) return;
+    sessionWas.current = session?.id;
+    setSettingsOpen(false);
+    setWelcome(false);
+  }, [session?.id]);
 
   // The keys sheet ("?") sits on top like settings; the ask field ("/") replaces the footer.
   // Each remembers what had focus, to hand it back when it closes.

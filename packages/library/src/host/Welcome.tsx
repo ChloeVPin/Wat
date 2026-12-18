@@ -18,8 +18,8 @@ import type { SettingsBridge, TerminalPrefs } from "./settings/types";
 type Step = "look" | "bring" | "guard";
 const NAMES: Record<Step, string> = { look: "Look", bring: "Your settings", guard: "Agent guard" };
 
-/** "Ghostty", "Ghostty and kitty", "Ghostty, kitty and WezTerm". */
-const listed = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+/** "Ghostty", "Ghostty and kitty", "Ghostty, kitty and WezTerm" (or "Claude Code or Codex"). */
+const listed = (names: string[], and = "and") => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${and} ${names.at(-1)}`);
 
 export function Welcome({ bridge, onDone }: { bridge: SettingsBridge; onDone: () => void }) {
   const [steps, setSteps] = useState<Step[] | null>(null);
@@ -99,7 +99,7 @@ export function Welcome({ bridge, onDone }: { bridge: SettingsBridge; onDone: ()
       {step === "bring" && prefs && (
         <div className="flex flex-col gap-3">
           <Lede>
-            {listed(here.map((h) => h.name))} {here.length > 1 ? "have" : "has"} a config on this machine. A click reads that one file and never writes to it. The font and size, the colours, the background and the cursor come over; your key bindings stay as they are.
+            {listed(here.map((h) => h.name))} {here.length > 1 ? "each have" : "has"} a config on this machine. A click reads that one file and never writes to it. The font and size, the colours, the background and the cursor come over; your key bindings stay as they are.
           </Lede>
           <FromTerminals here={bridge.terminalLooks!} read={bridge.terminalLookFrom!} prefs={prefs} apply={set} />
         </div>
@@ -107,7 +107,7 @@ export function Welcome({ bridge, onDone }: { bridge: SettingsBridge; onDone: ()
       {step === "guard" && (
         <div className="flex flex-col gap-3">
           <Lede>
-            Before {listed(agents.map((a) => a.name))} runs something risky (a force push, <code className="font-mono text-note">rm -rf</code>, a script piped into a shell), wat shows what it would do and waits for your answer. Each hook goes in the file named here, and only on your click.
+            Before {listed(agents.map((a) => a.name), "or")} runs something risky (a force push, <code className="font-mono text-note">rm -rf</code>, a script piped into a shell), wat shows what it would do and waits for your answer. Each hook goes in the file named here, and only on your click.
           </Lede>
           {bridge.commandPlan && bridge.installCommand && <TerminalSetup plan={bridge.commandPlan} install={bridge.installCommand} onlyIfNeeded onDone={() => setAsked((n) => n + 1)} />}
           <GuardSetup key={asked} plan={bridge.guardPlan!} install={bridge.installGuard!} uninstall={bridge.uninstallGuard!} only={agents.map((a) => a.id)} brief />
