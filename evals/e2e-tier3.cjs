@@ -108,9 +108,13 @@ module.exports = async function tier3(ctx) {
         !!saved && fs.readFileSync(file).subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")) && (fs.statSync(file).mode & 0o777) === 0o600 && (fs.statSync(pastes).mode & 0o777) === 0o700,
         saved ?? "(none)",
       );
-      check("paste: its path is typed at the cursor, and nothing ran", !!typed2 && typed2.endsWith(`printf '[%s]' ${file}`) && (await commands(h)) === before2, typed2 ?? "(nothing typed)");
+      // (what bash reads back after Enter, as for the drop: the line's echo can lose letters where it
+      // wraps, when the prompt starts partway along a row, as it does here after printf's output)
+      const ran2 = (await commands(h)) !== before2;
       await h.term.keyboard.press("Enter");
       await h.atPrompt();
+      const read2 = !!file && (await lines(h)).some((l) => l.includes(`[${file}]`));
+      check("paste: its path is typed at the cursor, nothing ran, and bash reads it back exactly", !!typed2 && typed2.includes(`printf '[%s]' `) && !ran2 && read2, typed2 ?? "(nothing typed)");
       await shot(h.term, "paste-picture");
 
       // Text on the clipboard: pasted as it always was, and no picture is saved.
@@ -214,6 +218,7 @@ module.exports = async function tier3(ctx) {
     const panes = (h) => h.term.evaluate(() => window.__watTerm.panes());
     const keyOf = { right: mac ? "Meta+D" : "Control+Shift+O", down: mac ? "Meta+Shift+D" : "Control+Shift+E", close: mac ? "Meta+W" : "Control+Shift+W", left: mac ? "Meta+Alt+ArrowLeft" : "Control+Alt+ArrowLeft" };
     const settled = (h, n) => until(async () => { const p = await panes(h); return p.length === n && p.every((x) => x.id) && (await h.term.evaluate(() => document.documentElement.dataset.watPrompt === "1")) ? p : null; }, 10000);
+    let tabsAt = null;
     let h = await open("panes", { cwd: api, home, width: 900, height: 600 });
     try {
       await h.atPrompt();
@@ -256,12 +261,14 @@ module.exports = async function tier3(ctx) {
       await h.term.keyboard.press(keyOf.close);
       p = await until(async () => { const x = await panes(h); return x.length === 2 ? x : null; }, 8000);
       check("panes: ⌘W / Ctrl+Shift+W closes the pane in front, the one beside it takes its place and the keys", !!p && p.some((x) => x.focused) && p[0].x < 30 && p[0].w > 600 && (await h.state()).sessions.length === 2, JSON.stringify(p?.map((x) => [x.x, x.y, x.w, x.h, x.focused])));
+      // (where the app keeps it: on macOS the launcher gives each app the data folder its HOME would)
+      tabsAt = await h.app.evaluate(() => globalThis.__watTerminal.tabsFile());
     } finally {
       await h.close();
     }
 
     // the next launch: the same panes, each in its folder
-    const saved = JSON.parse(fs.readFileSync(path.join(tmp, "panes-userdata", "terminal-tabs.json"), "utf8"));
+    const saved = JSON.parse(fs.existsSync(tabsAt ?? "") ? fs.readFileSync(tabsAt, "utf8") : "{}");
     const kept = saved.windows?.[0]?.tabs?.[0]?.panes;
     check("panes: the layout is written down with each pane's folder and nothing else", kept?.split === "down" && kept.a?.pane?.cwd === web && kept.b?.pane?.cwd === web && !JSON.stringify(saved).includes("on the right"), JSON.stringify(saved).slice(0, 300));
     h = await open("panes", { cwd: api, home, width: 900, height: 600 });

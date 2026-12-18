@@ -21,6 +21,11 @@
   panel opening narrows the terminal on the runner's small screen, and the check compared screen
   rows from before and after, which re-wrap at a different moment since panes. It now compares
   the lines as written (wrapped rows joined) and says which lines differ when they do.
+- The next Mac run (3480035) got through tier3 and missed two of its checks, both in the checks:
+  the pasted path's echo lost 3 letters where the line wrapped (macOS's bash 3.2 miscounts a prompt
+  that starts partway along a row; bash itself read the path whole), so the check now reads back
+  what bash prints; and the panes layout was saved where the app keeps its data on a Mac (the
+  launcher gives each app the folder its HOME would), so the check asks the app where that is.
 - Checked: flows (`flows/terminal.cjs`, 6 flows), visual baselines for the split and the welcome;
   demo check 1654/1654; panel tests 396; Linux e2e for drop, reopen, panes and welcome 28/28.
 
