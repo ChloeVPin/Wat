@@ -2,7 +2,7 @@
 const { flow } = require("./harness.cjs");
 const { onDemo, settled } = require("./demo.cjs");
 
-const trySix = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.6" }).getByRole("button", { name }).click();
+const { tryChip: trySix } = require("../demo-chips.cjs");
 const tabOf = (page, name) => page.locator(".demo-tab").filter({ has: page.getByRole("tab", { name: new RegExp(`^${name}\\b`) }) });
 
 flow("demo: Claude Code has a question in a tab behind: a duck on that tab says what it asked; in front, the tab shows the question and no duck", [], async (t, g) => {

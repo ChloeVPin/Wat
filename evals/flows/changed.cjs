@@ -73,12 +73,12 @@ flow("changed-none: nothing changed: the title says nothing stood out, with no b
   t.ok(!/\b(?:safe|looks good)\b/i.test(await g.text()), "nothing says safe");
 });
 
-const trySix = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.6" }).getByRole("button", { name }).click();
+const { tryChip: trySix, shelfChips } = require("../demo-chips.cjs");
 flow("demo: Claude Code finishes a job: the duck beside claude squeaks once and says 3 are worth a look; Ctrl+. opens what it changed, with no model", [], async (t, g) => {
   await onDemo(
     g,
     async (page, side) => {
-      t.eq(await page.locator("nav.demo-chips").first().getAttribute("aria-label"), "New in wat 0.1.6", "0.1.6's row comes first with ?next");
+      t.eq((await shelfChips(page)).filter((c) => c.isNew).map((c) => c.name), ["Claude Code finishes a job"], "with ?next it is the shelf's new one");
       await page.evaluate(() => {
         window.__squeaks = 0;
         const Real = window.AudioContext;

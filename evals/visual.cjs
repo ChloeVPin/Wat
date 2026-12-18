@@ -335,10 +335,10 @@ const HOST = ["guard-push", "guard-reset", "guard-rm", "guard-pipe", "guard-prun
 // The demo page itself as wat 0.1.2's terminal (apps/web-demo/src/App.tsx): the window at a desktop
 // width (the terminal, and the panel docked on its right), and the whole page at a phone's (the
 // terminal on top, the panel a sheet under it). Each state is reached the way a visitor reaches
-// it, by its chip. None holds a clock that runs (a chip's "up 3s"): the run stops before the server.
+// it, by its scenario (one of the five under the window, or from All). None holds a clock that runs (a chip's "up 3s"): the run stops before the server.
 const DESK = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
-const tryChip = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.2" }).getByRole("button", { name }).click();
+const { tryChip } = require("./demo-chips.cjs");
 const duckReady = (page) => page.waitForFunction(() => document.querySelector(".demo-line .term-duck")?.dataset.state === "ready", null, { timeout: 5000 });
 const DEMO = {
   idle: async (page) => duckReady(page),
@@ -385,23 +385,33 @@ const DEMO = {
   },
   // a tab split in two: docs' dev server beside a new shell in its folder, with the keys
   split: async (page) => {
-    await page.getByRole("navigation", { name: "New in wat 0.1.6" }).getByRole("button", { name: "Split a tab" }).click();
+    await tryChip(page, "Split a tab");
     await page.locator(".demo-pane-was").waitFor({ timeout: 3000 });
   },
   // the first run's welcome beside the terminal, its first step, Nord picked: the terminal in its colours
   welcome: async (page) => {
-    await page.getByRole("navigation", { name: "New in wat 0.1.6" }).getByRole("button", { name: "wat's first run" }).click();
+    await tryChip(page, "wat's first run");
     await page.locator("#demo-side [data-welcome=look]").waitFor({ timeout: 4000 });
     await page.locator("#demo-side").getByRole("button", { name: /Nord/ }).click();
   },
   // agents tap you: Claude Code waits on you in the api tab, behind the one in front
+  // every scenario, grouped, in the sheet over the page (the whole page: the sheet is bigger than the window)
+  sheet: async (page) => {
+    await duckReady(page);
+    await page.getByRole("button", { name: /^All \d+/ }).click();
+    await page.getByRole("dialog", { name: "Everything to try" }).waitFor({ timeout: 3000 });
+    // (the pointer off the sheet, or the button under where All was would show its hover)
+    await page.mouse.move(1, 1);
+  },
   tap: async (page) => {
-    await page.getByRole("navigation", { name: "New in wat 0.1.6" }).getByRole("button", { name: "Claude Code has a question" }).click();
+    await tryChip(page, "Claude Code has a question");
     await page.locator(".demo-tab[data-agent=blocked] .tap").waitFor({ timeout: 4000 });
     await page.waitForTimeout(700);
   },
 };
-const DEMO_PHONE = ["idle", "fix", "guard"];
+const DEMO_PHONE = ["idle", "fix", "guard", "sheet"];
+// (desk states of the whole page, not just the window)
+const DEMO_PAGE = ["sheet"];
 // (demo states of what the site shows with ?next until 0.1.6 is out)
 const NEXT = ["palette", "tap", "split", "welcome"];
 
@@ -413,7 +423,7 @@ function statesFor(ids) {
     out.push({ name: `idle.${theme}`, query: `?gallery&still&idle&theme=${theme}` });
     for (const id of HOST) out.push({ name: `host.${id}.${theme}`, query: `?gallery&still&host=${id}&theme=${theme}`, host: id });
     for (const [name, id, extra = ""] of ACTED) out.push({ name: `${name}.${theme}`, query: `?gallery&still&log&id=${id}&theme=${theme}${extra}`, act: name.replace(".", "-") });
-    for (const id of Object.keys(DEMO)) out.push({ name: `demo.${id}.desk.${theme}`, query: `?recorded&still&theme=${theme}${NEXT.includes(id) ? "&next" : ""}`, demo: id, view: DESK, target: ".demo-win" });
+    for (const id of Object.keys(DEMO)) out.push({ name: `demo.${id}.desk.${theme}`, query: `?recorded&still&theme=${theme}${NEXT.includes(id) ? "&next" : ""}`, demo: id, view: DESK, target: DEMO_PAGE.includes(id) ? "page" : ".demo-win" });
     for (const id of DEMO_PHONE) out.push({ name: `demo.${id}.phone.${theme}`, query: `?recorded&still&theme=${theme}`, demo: id, view: PHONE, target: "page" });
     out.push({ name: `art.before.${theme}`, query: `?gallery&still&art&theme=${theme}`, full: true });
     out.push({ name: `art.fixed.${theme}`, query: `?gallery&still&art&fixed&theme=${theme}`, full: true });

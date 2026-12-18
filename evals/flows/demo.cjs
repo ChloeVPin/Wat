@@ -1,5 +1,6 @@
 // The demo page as wat 0.1.2: a terminal window, and what it does.
 const { flow, busyKeys } = require("./harness.cjs");
+const { tryChip, shelfChips, sheetGroups, shelf, sheet } = require("../demo-chips.cjs");
 
 /* ───────────── the demo page as wat 0.1.2: a terminal window, and what it does ─────────────
  * All of it simulated on the page (apps/web-demo/src/features.ts): nothing here runs a command. */
@@ -22,10 +23,10 @@ const termText = (page) => page.locator("#demo-term-body").innerText();
 const chips = (page) => page.locator(".demo-services .chip").evaluateAll((els) => els.map((e) => ({ id: e.dataset.id, status: e.dataset.status, says: e.getAttribute("aria-label"), buttons: [...e.querySelectorAll(".act")].map((b) => b.textContent), duck: !!e.querySelector(".term-duck") })));
 const tabsNow = (page) => page.locator(".demo-tab").evaluateAll((els) => els.map((e) => ({ name: e.querySelector(".name").textContent, state: e.dataset.state, front: e.querySelector("[role=tab]").getAttribute("aria-selected") === "true" })));
 const errorsShown = async (page) => ((await termText(page)).match(/EADDRINUSE: address already in use/g) ?? []).length;
-const tryIt = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.2" }).getByRole("button", { name }).click();
+const tryIt = tryChip;
 // 0.1.3's chips: RELEASE_0_1_3 is on (apps/web-demo/src/landing/release.ts); ?next, the preview before it was, still shows them
 const onNext = (g, fn, size) => onDemo(g, fn, size, "?next&recorded&theme=light");
-const tryNew = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.3" }).getByRole("button", { name }).click();
+const tryNew = tryChip;
 const settled = (page, re, ms = 6000) => page.waitForFunction((src) => new RegExp(src).test(document.getElementById("demo-term-body").innerText), re.source, { timeout: ms }).then(() => true, () => false);
 
 flow("demo: wat's terminal on arrival has tabs, a services chip and a caught failure; the duck opens the fix already drawn, and so does Ctrl+.", [], async (t, g) => {
@@ -239,14 +240,14 @@ flow("demo: the failure on arrival is written once, at any width, after a resize
       t.eq(await errorsShown(page), 1, `${at}: the chip for that same failure shows it once, not again under itself`);
       t.eq(await page.locator(".demo-line.wat-failed").count(), 1, `${at}: one failed command, with one duck`);
       t.eq(await page.locator(".demo-line .term-duck").count(), 1, `${at}: (the duck)`);
-      await page.getByRole("navigation", { name: "Bad moments to try" }).getByRole("button", { name: "Port 3000 is taken" }).click();
+      await tryChip(page, "Port 3000 is taken");
       await page.waitForTimeout(1500);
       t.eq(await errorsShown(page), 1, `${at}: and so does the Port 3000 chip`);
     }, size);
   }
 });
 
-flow("demo: on a phone the terminal is on top and the panel is a sheet under it; the chips scroll sideways", [], async (t, g) => {
+flow("demo: on a phone the terminal is on top and the panel is a sheet under it; the scenarios wrap inside the screen", [], async (t, g) => {
   await onDemo(g, async (page, side) => {
     await page.locator(".demo-line .term-duck").click();
     await side.getByRole("button", { name: /^Stop it and rerun/ }).first().waitFor({ timeout: 5000 });
@@ -256,16 +257,28 @@ flow("demo: on a phone the terminal is on top and the panel is a sheet under it;
     t.ok(sheet.y >= term.y + term.height && sheet.height > term.height && Math.abs(sheet.width - term.width) < 2, `the sheet is under the terminal, as wide, and taller (${JSON.stringify([term, sheet])})`);
     t.ok(term.height >= 130, "the terminal keeps its tabs and last lines");
     t.eq(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "nothing overflows the page sideways");
-    t.eq(await page.locator(".demo-chips").evaluateAll((ns) => ns.every((n) => getComputedStyle(n).overflowX === "auto")), true, "each row of chips is one row that can scroll");
-    t.eq(await page.getByRole("navigation", { name: "New in wat 0.1.3" }).evaluate((n) => n.scrollWidth > n.clientWidth), true, "and a row too long for the phone does (0.1.3's five)");
+    t.eq(await shelf(page).locator("button").evaluateAll((bs) => bs.every((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })), true, "the five and All wrap inside the screen");
+    await tryChip(page, "Which branches can I delete");
+    t.eq(await page.getByRole("dialog").count(), 0, "a scenario picked in the sheet closes it");
   }, { width: 390, height: 844 });
 });
 
-flow("demo: 0.1.3 stays: its chips are the third row, and the landing page lists it", [], async (t, g) => {
+flow("demo: under the window, five to start and All N; the sheet holds every scenario once, grouped; Esc closes it, and the landing page lists 0.1.3", [], async (t, g) => {
   await onDemo(g, async (page) => {
-    const rows = await page.locator("nav.demo-chips").evaluateAll((ns) => ns.map((n) => n.getAttribute("aria-label")));
-    t.eq(rows, ["New in wat 0.1.5", "New in wat 0.1.4", "New in wat 0.1.3", "New in wat 0.1.2", "Bad moments to try"], "0.1.3's row comes after 0.1.5's and 0.1.4's, and the others stay");
-    t.eq(await page.getByRole("navigation", { name: "New in wat 0.1.3" }).getByRole("button").allInnerTexts(), ["Draw my git", "wat if git push --force", "Codex resets your work", "How wat knows", "A screen that updates itself"], "five chips");
+    t.eq((await shelfChips(page)).map((c) => c.name), ["A dev server fails", "Claude Code force-pushes", "Clone a stranger's repo", "Draw my git", "Disk is full"], "the five: an error, an agent, the newest release's, git, the disk");
+    t.eq((await shelfChips(page)).filter((c) => c.isNew).map((c) => c.name), ["Clone a stranger's repo"], "only 0.1.5's is tagged new");
+    const all = await shelf(page).getByRole("button", { name: /^All \d+/ }).innerText();
+    const groups = await sheetGroups(page);
+    const names = groups.flatMap((x) => x.chips.map((c) => c.name));
+    t.eq(groups.map((x) => x.title), ["Your coding agents", "Git", "Something broke", "Your machine", "The terminal"], "five groups, by what's happening");
+    t.eq(`All ${names.length} →`, all, "the sheet holds as many as All says (a scenario in no group would be missing)");
+    t.eq(new Set(names).size, names.length, "each of them once");
+    t.ok(["Draw my git", "wat if git push --force", "Codex resets your work", "How wat knows", "A screen that updates itself"].every((n) => names.includes(n)), "0.1.3's five are there");
+    t.ok(!["Claude Code finishes a job", "Split a tab", "wat's first run"].some((n) => names.includes(n)), "0.1.6's stay out until it is released (or ?next)");
+    t.eq(await page.evaluate(() => document.activeElement?.textContent), `${all}`, "Esc gives the keys back to All");
+    await page.getByRole("button", { name: /^All \d+/ }).click();
+    await page.mouse.click(4, 4);
+    t.eq(await sheet(page).count(), 0, "a click outside the sheet closes it");
   });
   const back = g.page.url();
   try {
@@ -384,13 +397,12 @@ flow("demo: a screen that updates itself: old-landing is stopped in its own tab,
 });
 
 // 0.1.4's chips: RELEASE_0_1_4 is on (apps/web-demo/src/landing/release.ts); ?next, the preview before it was, still shows them
-const tryNext = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.4" }).getByRole("button", { name }).click();
+const tryNext = tryChip;
 
-flow("demo: 0.1.4 stays: its chips are the second row, and the landing page lists it second", [], async (t, g) => {
+flow("demo: 0.1.4 stays: its two are with the agents in the sheet, and the landing page lists it second", [], async (t, g) => {
   await onDemo(g, async (page) => {
-    const rows = await page.locator("nav.demo-chips").evaluateAll((ns) => ns.map((n) => n.getAttribute("aria-label")));
-    t.eq(rows, ["New in wat 0.1.5", "New in wat 0.1.4", "New in wat 0.1.3", "New in wat 0.1.2", "Bad moments to try"], "0.1.4's row comes after 0.1.5's and the others stay");
-    t.eq(await page.getByRole("navigation", { name: "New in wat 0.1.4" }).getByRole("button").allInnerTexts(), ["Show me my agents", "A key in an agent's settings"], "two chips");
+    const agents = (await sheetGroups(page)).find((x) => x.title === "Your coding agents").chips.map((c) => c.name);
+    t.ok(["Show me my agents", "A key in an agent's settings"].every((n) => agents.includes(n)), `under Your coding agents (${agents})`);
   });
   const back = g.page.url();
   try {

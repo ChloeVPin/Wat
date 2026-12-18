@@ -13,7 +13,7 @@ import { cloneSays, runsLoud } from "@wat/tools/autoruns";
 import { agentSays } from "@wat/tools/changes";
 import { remember, type PaletteRun } from "@wat/tools/palette";
 import { Palette } from "./palette";
-import { ChipRows } from "./chips";
+import { Shelf } from "./chips";
 import { demoSettings, paintTerminal } from "./demo-settings";
 import { closedTab, dropped, pasted, reopenedLines, type ClosedTab } from "./term-more";
 import { reducedMotion, scrollWithin, systemTheme, type Theme } from "./page";
@@ -50,13 +50,11 @@ type Pane = { lines: Line[]; busy: string | null; dir: "right" | "down" };
 const MAIN = "t1";
 const MAX_TABS = 6;
 const tabName = (cwd: string) => cwd.split("/").filter(Boolean).pop() ?? "~";
-const DEFAULT_HINT = SHOW_0_1_5
-  ? "New in 0.1.5: wat looks inside what you clone, before anything in it runs. Pick something below, or type in it."
-  : SHOW_0_1_4
-  ? "New in 0.1.4: every coding agent at work on this machine, on one screen. Pick something below, or type in it."
-  : SHOW_0_1_3 ? "New in 0.1.3: your git, drawn, and screens that show where each part came from. Pick something below, or type in it." : "New in 0.1.2: wat is a terminal now. Pick something below, or type in it.";
+const DEFAULT_HINT = "Pick something below and see what wat does, or type in the terminal.";
 /** The chips' features: the newest release's first once it is out (or with ?next). */
 const ALL_FEATURES = [...(SHOW_0_1_6 ? FEATURES_0_1_6 : []), ...(SHOW_0_1_5 ? FEATURES_0_1_5 : []), ...(SHOW_0_1_4 ? FEATURES_0_1_4 : []), ...(SHOW_0_1_3 ? FEATURES_0_1_3 : []), ...FEATURES];
+/** The newest release's features (with ?next, 0.1.6's before it is out): their chips are tagged "new". */
+const NEWEST = SHOW_0_1_6 ? FEATURES_0_1_6 : SHOW_0_1_5 ? FEATURES_0_1_5 : SHOW_0_1_4 ? FEATURES_0_1_4 : FEATURES_0_1_3;
 /** The agents' own tabs (0.1.4's chips): never a shell to play a scenario in. */
 const AGENT_TAB_IDS = AGENT_TABS.map((a) => a.id);
 /** Servers the demo page starts itself (a fresh clone's, a restarted api) get pids from here. */
@@ -1073,18 +1071,12 @@ export function App() {
         </div>
       </div>
 
-      <p className="demo-hint" role="status">
-        {hint}
-      </p>
-      <ChipRows
+      <Shelf
         active={active}
-        rows={[
-          ...(SHOW_0_1_6 ? ([["New in wat 0.1.6", "new in 0.1.6", FEATURES_0_1_6.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))]] as const) : []),
-          ...(SHOW_0_1_5 ? ([["New in wat 0.1.5", "new in 0.1.5", FEATURES_0_1_5.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))]] as const) : []),
-          ...(SHOW_0_1_4 ? ([["New in wat 0.1.4", "new in 0.1.4", FEATURES_0_1_4.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))]] as const) : []),
-          ...(SHOW_0_1_3 ? ([["New in wat 0.1.3", "new in 0.1.3", FEATURES_0_1_3.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))]] as const) : []),
-          ["New in wat 0.1.2", "new in 0.1.2", FEATURES.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))],
-          ["Bad moments to try", "or a bad moment", SCENARIOS.filter((s) => !s.hidden).map((s) => ({ id: s.id, chip: s.chip, go: () => play(s) }))],
+        hint={hint}
+        chips={[
+          ...ALL_FEATURES.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f), isNew: NEWEST.includes(f) })),
+          ...SCENARIOS.filter((s) => !s.hidden).map((s) => ({ id: s.id, chip: s.chip, go: () => play(s) })),
         ]}
       />
     </div>

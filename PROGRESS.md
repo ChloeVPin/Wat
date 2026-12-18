@@ -1,5 +1,22 @@
 # Progress
 
+## Dec 18, 2026: the demo page, calmer
+
+- Under the demo window there are now five scenarios to start with and an "All N" button. It
+  opens one sheet with every scenario, in five groups: your coding agents, git, something broke,
+  your machine and the terminal. The five are a dev server failing, Claude Code force-pushing,
+  the newest release's first scenario (tagged "new"), drawing git and a full disk. The newest
+  release's other scenarios are tagged "new" in the sheet.
+- The sheet is a native dialog: Esc, a click outside or a pick closes it, and focus goes back to
+  where it was. On a phone it rises from the bottom.
+- The line above the scenarios starts as "Pick something below and see what wat does, or type in
+  the terminal." It no longer names a version. It wraps at about 80 characters and keeps room for
+  two lines, so the window stays put when it changes.
+- The evals pick scenarios through `evals/demo-chips.cjs`, which clicks the one under the window
+  or finds it in the sheet.
+- Checked: flows 231/231, visual 492/492 (30 demo baselines redrawn for the taller window, 4 new
+  for the sheet).
+
 ## Dec 18, 2026: the 0.1.6 terminal in the demo, and a fix for the Mac check
 
 - The demo has four more 0.1.6 chips (shown with `?next` until the release): "Drop a screenshot on

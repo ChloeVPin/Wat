@@ -1,5 +1,6 @@
 // The panel: the first frame, data truth, the demo terminal's keys, and a second ask cutting the first off.
 const { flow, beat } = require("./harness.cjs");
+const { tryChip } = require("../demo-chips.cjs");
 
 /* Panel states: every way out asks again; What wat sent shows what the model saw. */
 for (const [error, label] of [["nokey", "Try again"], ["fail", "Try again"], ["cut", "Try again"]])
@@ -409,9 +410,19 @@ flow("app: an ask cut off by a second one is not kept to go back to; picking chi
   const side = g.page.locator("#demo-side");
   const writing = () => side.locator("main [data-current] [data-streaming], main [data-current] [data-wat-first]").count();
   // fast: two chips inside the first one's pause, so only the second asks
-  await g.page.getByRole("button", { name: "Disk is full" }).click();
-  await g.page.waitForTimeout(80);
-  await g.page.getByRole("button", { name: "Which branches can I delete" }).click();
+  // (in the page: the second is in the sheet, and All, then the pick as soon as it is drawn, must
+  // land inside the first one's pause even on a busy machine)
+  await g.page.evaluate(() => new Promise((done) => {
+    [...document.querySelectorAll(".demo-shelf .demo-chip")].find((b) => b.textContent.startsWith("Disk is full")).click();
+    setTimeout(() => {
+      document.querySelector(".demo-all").click();
+      const pick = () => {
+        const b = [...document.querySelectorAll("dialog .demo-chip")].find((x) => x.textContent.includes("Which branches"));
+        return b ? (b.click(), done()) : requestAnimationFrame(pick);
+      };
+      pick();
+    }, 80);
+  }));
   const settle = () => g.page.waitForFunction(() => {
     const s = document.querySelector("#demo-side main [data-current]");
     return !!s && !s.querySelector("[data-streaming], [data-wat-first]");
@@ -423,13 +434,18 @@ flow("app: an ask cut off by a second one is not kept to go back to; picking chi
   t.eq(await side.locator('button[aria-label^="Back ("]').count(), 0, "nothing to go back to yet");
   // slow: the second ask comes while the first is being written (picked in the same frame its
   // words start to come, as a recorded screen takes only a second to write)
-  await g.page.getByRole("button", { name: "Disk is full" }).click();
+  await tryChip(g.page, "Disk is full");
   t.ok(await g.page.evaluate(() => new Promise((done) => {
     const until = performance.now() + 10_000;
+    // (the second is in the sheet: All opens it, and it is picked as soon as it is drawn)
+    const pick = () => {
+      const b = [...document.querySelectorAll("dialog .demo-chip")].find((x) => x.textContent.includes("Which branches"));
+      return b ? (b.click(), done(true)) : requestAnimationFrame(pick);
+    };
     const tick = () => {
       if (document.querySelector("#demo-side main [data-current] [data-streaming]")) {
-        [...document.querySelectorAll(".demo-chip")].find((b) => b.textContent.includes("Which branches"))?.click();
-        return done(true);
+        document.querySelector(".demo-all").click();
+        return pick();
       }
       if (performance.now() > until) return done(false);
       requestAnimationFrame(tick);

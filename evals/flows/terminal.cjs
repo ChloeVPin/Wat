@@ -5,7 +5,7 @@ const { flow } = require("./harness.cjs");
 const { onDemo } = require("./demo.cjs");
 
 const onNext = (g, fn) => onDemo(g, fn, undefined, "?next&recorded&theme=light");
-const trySix = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.6" }).getByRole("button", { name }).click();
+const { tryChip: trySix } = require("../demo-chips.cjs");
 const termText = (page) => page.locator("#demo-term-body").innerText();
 const typed = (page) => page.locator("#demo-input").inputValue();
 const tabNames = (page) => page.locator(".demo-tab .name").allInnerTexts();

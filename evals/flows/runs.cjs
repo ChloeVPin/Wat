@@ -95,10 +95,10 @@ flow("runs-empty: a folder that runs nothing says what was read, and never that 
   t.ok(!/\bsafe\b/i.test(await g.text()), "nothing says safe");
 });
 
-const tryFive = (page, name) => page.getByRole("navigation", { name: "New in wat 0.1.5" }).getByRole("button", { name }).click();
+const { tryChip: tryFive, shelfChips } = require("../demo-chips.cjs");
 flow("demo: Clone a stranger's repo: the clone ends, the duck beside it squeaks once; Ctrl+. opens what it runs, with no model, and Turn this off asks", [], async (t, g) => {
   await onDemo(g, async (page, side) => {
-    t.eq(await page.locator("nav.demo-chips").first().getAttribute("aria-label"), "New in wat 0.1.5", "0.1.5's row comes first");
+    t.ok((await shelfChips(page)).some((c) => c.name === "Clone a stranger's repo" && c.isNew), "it is on the shelf, tagged new");
     await page.evaluate(() => {
       window.__squeaks = 0;
       const Real = window.AudioContext;
@@ -122,11 +122,10 @@ flow("demo: Clone a stranger's repo: the clone ends, the duck beside it squeaks 
   });
 });
 
-flow("demo: 0.1.5 is out: its chips come first, and the landing page lists it first, plays its film and downloads v0.1.5", [], async (t, g) => {
+flow("demo: 0.1.5 is out: its scenario is tagged new, and the landing page lists it first, plays its film and downloads v0.1.5", [], async (t, g) => {
   await onDemo(g, async (page) => {
-    const rows = await page.locator("nav.demo-chips").evaluateAll((ns) => ns.map((n) => n.getAttribute("aria-label")));
-    t.eq(rows[0], "New in wat 0.1.5", "0.1.5's row comes first");
-    t.ok(/^New in 0\.1\.5/.test(await page.locator(".demo-hint").innerText()), "the hint is 0.1.5's");
+    t.eq((await shelfChips(page)).filter((c) => c.isNew).map((c) => c.name), ["Clone a stranger's repo"], "its scenario is the one tagged new");
+    t.ok(!/\b0\.1\.\d/.test(await page.locator(".demo-hint").innerText()), "the line under the window names no version");
   });
   const back = g.page.url();
   try {

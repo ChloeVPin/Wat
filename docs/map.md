@@ -52,8 +52,9 @@ command; `capture.ts` the scrollback; `client.ts` the bridge to the app.
 The demo's terminal and panel have a few helpers beside `App.tsx`: `demo-settings.ts` (the panel's
 Settings and guard on the demo machine, kept in memory, and the terminal's colours), `demo-looks.ts`
 (the demo machine's kitty config and what wat's real reader makes of it; `looks/demo.test.ts` in the
-panel checks they agree), `term-more.ts` (a dropped or pasted path, a closed tab), `chips.tsx` (the
-rows of chips) and `page.ts` (light or dark, reduced motion, scrolling).
+panel checks they agree), `term-more.ts` (a dropped or pasted path, a closed tab), `chips.tsx` (what
+to try under the window: five scenarios, and "All N" with every one, grouped, in a sheet; the
+evals pick them through `evals/demo-chips.cjs`) and `page.ts` (light or dark, reduced motion, scrolling).
 
 ## evals: the checks
 
