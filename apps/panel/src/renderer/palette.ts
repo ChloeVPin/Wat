@@ -25,6 +25,8 @@ export function mountPalette(o: {
   run: (r: PaletteRun) => void;
   /** the title of the tab closed last, while there is one (its line reopens it) */
   reopen: () => string | null;
+  /** the window splits into panes: its lines for that are listed */
+  panes?: boolean;
   /** it closed by itself (Esc, a line run, a click outside): the keys go back to the terminal */
   closed: () => void;
 }) {
@@ -67,7 +69,7 @@ export function mountPalette(o: {
   el.append(box);
 
   let recent: string[] = [];
-  let items: PaletteItem[] = paletteItems({ mac: o.mac });
+  let items: PaletteItem[] = paletteItems({ mac: o.mac, panes: o.panes });
   let shown: PaletteItem[] = items;
   let at = 0;
   let asked = 0;
@@ -129,7 +131,7 @@ export function mountPalette(o: {
     if (!el.hidden) return void field.focus();
     field.value = "";
     at = 0;
-    items = paletteItems({ mac: o.mac, recent, reopen: o.reopen() });
+    items = paletteItems({ mac: o.mac, recent, reopen: o.reopen(), panes: o.panes });
     draw();
     el.hidden = false;
     document.documentElement.dataset.watPalette = "open";
@@ -140,7 +142,7 @@ export function mountPalette(o: {
       (list) => {
         if (n !== asked || el.hidden) return;
         recent = list;
-        items = paletteItems({ mac: o.mac, recent, reopen: o.reopen() });
+        items = paletteItems({ mac: o.mac, recent, reopen: o.reopen(), panes: o.panes });
         draw(shown[at]?.id);
       },
       () => {},

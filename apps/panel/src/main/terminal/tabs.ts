@@ -1,18 +1,22 @@
 /**
  * The tabs of wat's terminal window, as they are remembered between launches: for each tab the
- * folder its shell was in (the shell says so itself, OSC 7) and the title on its tab. Nothing
- * else: no command, no output, no environment. Read back, every field is checked again, and a
- * folder that is gone is left out.
+ * folder its shell was in (the shell says so itself, OSC 7) and the title on its tab, and for a tab
+ * split into panes (panes.ts) how it was split and each pane's folder. Nothing else: no command, no
+ * output, no environment. Read back, every field is checked again, and a folder that is gone is
+ * left out (a pane whose folder is gone gives its half to the pane beside it).
  */
+import { mapTree, panesIn, parseTree, type PaneTree } from "./panes";
 
 /** (no Node here: the terminal's page uses this file too) */
 const isAbsolute = (p: string) => p.startsWith("/");
 const basename = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
-export type SavedTab = { cwd: string; title: string };
+export type SavedPane = { cwd: string };
+/** `cwd`: the folder of the pane that was in front (what a version without panes opens) */
+export type SavedTab = { cwd: string; title: string; panes?: PaneTree<SavedPane> };
 export type SavedWindow = { tabs: SavedTab[]; active: number };
 
-/** More tabs than this are not opened (each is a shell and a drawing surface). */
+/** More shells than this are not opened, in tabs and panes together (each is a shell and a drawing surface). */
 export const MAX_TABS = 12;
 const MAX_TITLE = 80;
 const MAX_PATH = 4096;
@@ -29,14 +33,35 @@ export function tabTitle(cwd: string, home: string): string {
   return basename(dir) || "/";
 }
 
-/** The file's text for these windows. Only `cwd` and `title` of each tab are written, whatever else it carries. */
-export function serializeTabs(windows: { tabs: { cwd: string; title?: string }[]; active?: number }[]): string {
+const okPath = (p: unknown): p is string => typeof p === "string" && isAbsolute(p) && !p.includes("\0") && p.length <= MAX_PATH;
+/** A pane's folder, if it is one (and, read back, still there). */
+const paneOf = (isDir?: (p: string) => boolean) => (x: unknown): SavedPane | null => {
+  const cwd = x && typeof x === "object" ? (x as { cwd?: unknown }).cwd : undefined;
+  if (!okPath(cwd)) return null;
+  try {
+    return !isDir || isDir(cwd) ? { cwd } : null;
+  } catch {
+    return null;
+  }
+};
+/** A tab's panes, checked, within `room` shells: only a real split is kept. */
+const splitOf = (panes: unknown, room: number, isDir?: (p: string) => boolean) => {
+  const t = panes === undefined ? null : parseTree(panes, paneOf(isDir), room);
+  return t && "split" in t ? t : null;
+};
+
+/** The file's text for these windows. Only each tab's `cwd`, `title` and panes (each pane's `cwd`) are written, whatever else it carries. */
+export function serializeTabs(windows: { tabs: { cwd: string; title?: string; panes?: PaneTree<SavedPane> }[]; active?: number }[]): string {
   const out = windows
     .map((w) => {
-      const tabs = w.tabs
-        .filter((t) => typeof t.cwd === "string" && isAbsolute(t.cwd) && !t.cwd.includes("\0") && t.cwd.length <= MAX_PATH)
-        .slice(0, MAX_TABS)
-        .map((t) => ({ cwd: t.cwd, title: clean(typeof t.title === "string" ? t.title : "", MAX_TITLE) }));
+      let room = MAX_TABS;
+      const tabs: SavedTab[] = [];
+      for (const t of w.tabs.filter((t) => okPath(t.cwd))) {
+        if (room <= 0) break;
+        const panes = splitOf(t.panes, room);
+        room -= panes ? panesIn(panes).length : 1;
+        tabs.push({ cwd: t.cwd, title: clean(typeof t.title === "string" ? t.title : "", MAX_TITLE), ...(panes ? { panes: mapTree(panes, (p) => ({ cwd: p.cwd })) } : {}) });
+      }
       const active = Number.isInteger(w.active) ? Math.min(Math.max(0, w.active!), Math.max(0, tabs.length - 1)) : 0;
       return { tabs, active };
     })
@@ -64,10 +89,11 @@ export function parseTabs(text: string, isDir: (p: string) => boolean): SavedWin
     const saved = ((w as { tabs: unknown[] }).tabs).slice(0, MAX_TABS * 2);
     const wanted = (w as { active?: unknown }).active;
     let active = 0;
+    let room = MAX_TABS;
     const tabs: SavedTab[] = [];
     saved.forEach((t, i) => {
-      if (tabs.length >= MAX_TABS || !t || typeof t !== "object") return;
-      const { cwd, title } = t as { cwd?: unknown; title?: unknown };
+      if (room <= 0 || !t || typeof t !== "object") return;
+      const { cwd, title, panes } = t as { cwd?: unknown; title?: unknown; panes?: unknown };
       if (typeof cwd !== "string" || !isAbsolute(cwd) || cwd.includes("\0") || cwd.length > MAX_PATH) return;
       let there = false;
       try {
@@ -78,7 +104,9 @@ export function parseTabs(text: string, isDir: (p: string) => boolean): SavedWin
       if (!there) return;
       // the tab that was in front stays in front; if its folder is gone, the one before it
       if (typeof wanted === "number" && i <= wanted) active = tabs.length;
-      tabs.push({ cwd, title: typeof title === "string" ? clean(title, MAX_TITLE) : "" });
+      const split = splitOf(panes, room, isDir);
+      room -= split ? panesIn(split).length : 1;
+      tabs.push({ cwd, title: typeof title === "string" ? clean(title, MAX_TITLE) : "", ...(split ? { panes: split } : {}) });
     });
     if (tabs.length) out.push({ tabs, active: Math.min(active, tabs.length - 1) });
   }
@@ -101,3 +129,40 @@ export function tabForKey(count: number, digit: number): number | null {
   return digit <= count ? digit - 1 : null;
 }
 export const cycleTab = (count: number, at: number, by: 1 | -1): number => (count <= 0 ? 0 : (at + by + count) % count);
+
+/** A tab as the page lists it: its shell in front, and, when it is split, its panes as shells' ids. */
+export type StripTab = { id: string; title: string | null; panes: PaneTree<string> | null };
+
+/** The page's list of its tabs, checked: only open shells, each in one place, at most MAX_TABS in all. */
+export function readStrip(list: unknown, isOpen: (id: string) => boolean): StripTab[] {
+  const seen = new Set<string>();
+  const take = (x: unknown) => (typeof x === "string" && isOpen(x) && !seen.has(x) ? (seen.add(x), x) : null);
+  const out: StripTab[] = [];
+  for (const t of Array.isArray(list) ? list.slice(0, MAX_TABS) : []) {
+    const o = (t && typeof t === "object" ? t : {}) as { id?: unknown; title?: unknown; panes?: unknown };
+    const title = typeof o.title === "string" ? o.title.slice(0, MAX_TITLE) : null;
+    if (o.panes === undefined) {
+      const id = take(o.id);
+      if (id) out.push({ id, title, panes: null });
+      continue;
+    }
+    const tree = parseTree(o.panes, take, MAX_TABS);
+    if (!tree) continue;
+    const ids = panesIn(tree);
+    out.push({ id: typeof o.id === "string" && ids.includes(o.id) ? o.id : ids[0]!, title, panes: "split" in tree ? tree : null });
+  }
+  return out;
+}
+
+/**
+ * What is written down for these tabs (then serializeTabs): each one's folder (its shell in front's),
+ * its title and its panes' folders; shells the page hasn't listed yet go last as tabs of their own.
+ * `active` is the tab holding the shell in front.
+ */
+export function savedStrip(strip: readonly StripTab[], open: readonly string[], cwdOf: (id: string) => string, titleOf: (id: string) => string, shown: string | null) {
+  const listed = new Set(strip.flatMap((t) => (t.panes ? panesIn(t.panes) : [t.id])));
+  const all = [...strip.filter((t) => open.includes(t.id)), ...open.filter((id) => !listed.has(id)).map((id): StripTab => ({ id, title: null, panes: null }))];
+  const tabs = all.map((t) => ({ cwd: cwdOf(t.id), title: titleOf(t.id), ...(t.panes ? { panes: mapTree(t.panes, (id) => ({ cwd: cwdOf(id) })) } : {}) }));
+  const active = Math.max(0, all.findIndex((t) => t.id === shown || (!!t.panes && !!shown && panesIn(t.panes).includes(shown))));
+  return { tabs, active };
+}

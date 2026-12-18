@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cycleTab, MAX_TABS, moveTab, parseTabs, serializeTabs, tabForKey, tabTitle } from "./tabs";
+import { cycleTab, MAX_TABS, moveTab, parseTabs, readStrip, savedStrip, serializeTabs, tabForKey, tabTitle } from "./tabs";
 
 const all = () => true;
 
@@ -78,4 +78,61 @@ test("number keys pick a tab (9 is the last), and cycling wraps", () => {
   assert.equal(cycleTab(3, 2, 1), 0);
   assert.equal(cycleTab(3, 0, -1), 2);
   assert.equal(cycleTab(1, 0, 1), 0);
+});
+
+test("a split tab is written with each pane's folder; a version without panes still opens it as one tab", () => {
+  const panes = { split: "right" as const, ratio: 0.6, a: { pane: { cwd: "/code/api", secret: "x" } }, b: { split: "down" as const, ratio: 0.5, a: { pane: { cwd: "/code/web" } }, b: { pane: { cwd: "/tmp" } } } };
+  const text = serializeTabs([{ tabs: [{ cwd: "/code/api", title: "api", panes }], active: 0 }]);
+  const w = JSON.parse(text).windows[0];
+  assert.deepEqual(w.tabs[0], { cwd: "/code/api", title: "api", panes: { split: "right", ratio: 0.6, a: { pane: { cwd: "/code/api" } }, b: { split: "down", ratio: 0.5, a: { pane: { cwd: "/code/web" } }, b: { pane: { cwd: "/tmp" } } } } });
+  assert.ok(!text.includes("secret"));
+  // read back: a pane whose folder is gone gives its half to the one beside it
+  const back = parseTabs(text, (p) => p !== "/code/web");
+  assert.deepEqual(back[0]!.tabs[0]!.panes, { split: "right", ratio: 0.6, a: { pane: { cwd: "/code/api" } }, b: { pane: { cwd: "/tmp" } } });
+  // and when only one pane is left, the tab is a tab of one
+  const lone = parseTabs(text, (p) => p === "/code/api");
+  assert.deepEqual(lone[0]!.tabs[0], { cwd: "/code/api", title: "api" });
+});
+
+test("shells in panes count toward the most a window opens", () => {
+  const four = { split: "right" as const, ratio: 0.5, a: { split: "down" as const, ratio: 0.5, a: { pane: { cwd: "/a" } }, b: { pane: { cwd: "/b" } } }, b: { split: "down" as const, ratio: 0.5, a: { pane: { cwd: "/c" } }, b: { pane: { cwd: "/d" } } } };
+  const tabs = Array.from({ length: 5 }, () => ({ cwd: "/a", title: "a", panes: four }));
+  const w = JSON.parse(serializeTabs([{ tabs }])).windows[0];
+  const count = (t: { panes?: unknown }) => (t.panes ? JSON.stringify(t.panes).split('"cwd"').length - 1 : 1);
+  assert.equal(w.tabs.reduce((n: number, t: { panes?: unknown }) => n + count(t), 0), MAX_TABS);
+  const back = parseTabs(serializeTabs([{ tabs }]), () => true)[0]!;
+  assert.equal(back.tabs.reduce((n, t) => n + count(t), 0), MAX_TABS);
+});
+
+test("the page's list of tabs: open shells only, each in one place", () => {
+  const open = new Set(["s1", "s2", "s3", "s4"]);
+  const isOpen = (id: string) => open.has(id);
+  const list = [
+    { id: "s1", title: "api" },
+    { id: "s3", title: "web", panes: { split: "right", ratio: 0.5, a: { pane: "s2" }, b: { pane: "s3" } } },
+    { id: "s2", title: "again" },
+    { id: "gone", title: "x" },
+    { id: "s4", title: "solo", panes: { split: "down", ratio: 0.5, a: { pane: "s4" }, b: { pane: "s1" } } },
+  ];
+  assert.deepEqual(readStrip(list, isOpen), [
+    { id: "s1", title: "api", panes: null },
+    { id: "s3", title: "web", panes: { split: "right", ratio: 0.5, a: { pane: "s2" }, b: { pane: "s3" } } },
+    { id: "s4", title: "solo", panes: null },
+  ]);
+  assert.deepEqual(readStrip("nope", isOpen), []);
+});
+
+test("what is saved for the page's tabs: each pane's folder, the tab in front, shells not listed yet last", () => {
+  const strip = readStrip([{ id: "s1", title: "api" }, { id: "s3", title: "web", panes: { split: "right", ratio: 0.4, a: { pane: "s2" }, b: { pane: "s3" } } }], () => true);
+  const cwd: Record<string, string> = { s1: "/code/api", s2: "/code/web", s3: "/code/web/src", s4: "/tmp" };
+  const saved = savedStrip(strip, ["s1", "s2", "s3", "s4"], (id) => cwd[id]!, (id) => `t-${id}`, "s2");
+  assert.deepEqual(saved, {
+    tabs: [
+      { cwd: "/code/api", title: "t-s1" },
+      { cwd: "/code/web/src", title: "t-s3", panes: { split: "right", ratio: 0.4, a: { pane: { cwd: "/code/web" } }, b: { pane: { cwd: "/code/web/src" } } } },
+      { cwd: "/tmp", title: "t-s4" },
+    ],
+    active: 1,
+  });
+  assert.equal(savedStrip(strip, ["s1"], (id) => cwd[id]!, () => "", null).tabs.length, 1);
 });

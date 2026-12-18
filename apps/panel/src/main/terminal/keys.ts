@@ -11,10 +11,17 @@
  * Cmd+Shift+T reopens the tab closed last on a Mac; elsewhere Ctrl+Shift+T is already the new tab,
  * so reopening is the palette's line there.
  *
+ * Panes (panes.ts) take Ghostty's keys: Cmd+D splits right and Cmd+Shift+D down on a Mac, Ctrl+Shift+O
+ * and Ctrl+Shift+E elsewhere; Cmd+Option (Ctrl+Alt elsewhere) with an arrow moves to the pane that
+ * way. Cmd+W (Ctrl+Shift+W) closes the pane in front, and the tab with its last pane.
+ *
  * (No Node and no DOM here: the terminal's page uses this file, and so do its tests.)
  */
 export type KeyLike = { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean };
-export type TerminalKey = { do: "fix" } | { do: "palette" } | { do: "new-tab" } | { do: "reopen" } | { do: "close-tab" } | { do: "tab"; digit: number } | { do: "cycle"; by: 1 | -1 };
+export type TerminalKey =
+  | { do: "fix" } | { do: "palette" } | { do: "new-tab" } | { do: "reopen" } | { do: "close-tab" } | { do: "tab"; digit: number } | { do: "cycle"; by: 1 | -1 }
+  | { do: "split"; dir: "right" | "down" } | { do: "pane"; dir: "left" | "right" | "up" | "down" };
+const ARROWS: Record<string, "left" | "right" | "up" | "down"> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 
 const digitOf = (e: KeyLike): number | null => {
   const m = /^Digit([1-9])$/.exec(e.code ?? "") ?? /^([1-9])$/.exec(e.key);
@@ -25,9 +32,13 @@ export function terminalKey(e: KeyLike, mac: boolean): TerminalKey | null {
   const key = e.key.toLowerCase();
   // the same on both: Ctrl+Tab to the next tab, with Shift to the one before
   if (e.key === "Tab" && e.ctrlKey && !e.metaKey && !e.altKey) return { do: "cycle", by: e.shiftKey ? -1 : 1 };
+  // to the pane that way: Cmd+Option+arrow on a Mac, Ctrl+Alt+arrow elsewhere
+  const arrow = ARROWS[e.key];
+  if (arrow && e.altKey && !e.shiftKey && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return { do: "pane", dir: arrow };
   if (mac) {
     if (!e.metaKey || e.ctrlKey || e.altKey) return null;
-    if (e.shiftKey) return key === "]" || key === "}" ? { do: "cycle", by: 1 } : key === "[" || key === "{" ? { do: "cycle", by: -1 } : key === "t" ? { do: "reopen" } : null;
+    if (e.shiftKey) return key === "]" || key === "}" ? { do: "cycle", by: 1 } : key === "[" || key === "{" ? { do: "cycle", by: -1 } : key === "t" ? { do: "reopen" } : key === "d" ? { do: "split", dir: "down" } : null;
+    if (key === "d") return { do: "split", dir: "right" };
     if (key === ".") return { do: "fix" };
     if (key === "p") return { do: "palette" };
     if (key === "t") return { do: "new-tab" };
@@ -36,7 +47,7 @@ export function terminalKey(e: KeyLike, mac: boolean): TerminalKey | null {
     return d ? { do: "tab", digit: d } : null;
   }
   if (!e.ctrlKey || e.metaKey || e.altKey) return null;
-  if (e.shiftKey) return key === "t" ? { do: "new-tab" } : key === "w" ? { do: "close-tab" } : key === "p" ? { do: "palette" } : null;
+  if (e.shiftKey) return key === "t" ? { do: "new-tab" } : key === "w" ? { do: "close-tab" } : key === "p" ? { do: "palette" } : key === "o" ? { do: "split", dir: "right" } : key === "e" ? { do: "split", dir: "down" } : null;
   if (key === ".") return { do: "fix" };
   if (e.key === "PageDown") return { do: "cycle", by: 1 };
   if (e.key === "PageUp") return { do: "cycle", by: -1 };
@@ -51,6 +62,9 @@ export const keyNames = (mac: boolean) => ({
   newTab: mac ? "⌘T" : "Ctrl+Shift+T",
   /** (the palette's line elsewhere) */
   reopen: mac ? "⌘⇧T" : null,
+  splitRight: mac ? "⌘D" : "Ctrl+Shift+O",
+  splitDown: mac ? "⌘⇧D" : "Ctrl+Shift+E",
+  pane: mac ? "⌘⌥ and an arrow" : "Ctrl+Alt and an arrow",
   closeTab: mac ? "⌘W" : "Ctrl+Shift+W",
   tab: mac ? "⌘1–9" : "Ctrl+1–9",
   cycle: "Ctrl+Tab",

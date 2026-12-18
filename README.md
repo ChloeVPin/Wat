@@ -114,8 +114,13 @@ What wat's terminal does on top of that:
   elsewhere (plain `Ctrl+T` and `Ctrl+W` stay your shell's), `Ctrl+Tab` to cycle, drag to reorder.
   Each tab is its own shell with its own log, and `wat` typed in a tab is about that tab. The strip
   shows each tab's folder and a dot when its last command failed or one is running; closing a tab
-  with something running asks first. On quit wat writes down each tab's folder and title (no
-  commands, no output) and opens them again next time; "Fresh start" in Settings turns that off.
+  with something running asks first. On quit wat writes down each tab's folder and title, and how
+  its panes are split (no commands, no output), and opens them again next time; "Fresh start" in
+  Settings turns that off.
+- **Split a tab.** `Cmd+D` splits right and `Cmd+Shift+D` splits down on a Mac; `Ctrl+Shift+O` and
+  `Ctrl+Shift+E` elsewhere, or "Split right" / "Split down" in the palette. The new pane is its own
+  shell in the folder you were in. `Cmd+Option+arrow` (`Ctrl+Alt+arrow` elsewhere) moves between
+  panes, the line between two panes drags, and `Cmd+W` / `Ctrl+Shift+W` closes the pane in front.
 - **Closed a tab by mistake?** `Cmd+Shift+T` on a Mac, or "Reopen closed tab" in the palette
   elsewhere, opens it again: a new shell in the same folder, with its last lines shown dimmed above
   the prompt. A program that was running there is not started again, and the tab says so. wat keeps

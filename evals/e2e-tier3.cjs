@@ -1,8 +1,9 @@
 // End-to-end for what wat's terminal gained in 0.1.6: a file dropped or a picture pasted is typed as
-// its path; a closed tab opens again. The real Electron app with wat's terminal open, real shells. e2e-tier2.cjs runs these
+// its path; a closed tab opens again; a tab splits into panes. The real Electron app with wat's
+// terminal open, real shells. e2e-tier2.cjs runs these
 // after its own; alone (to work on one of them):
 //
-//   pnpm --filter @wat/cli build && pnpm --filter @wat/panel build && xvfb-run -a node evals/e2e-tier2.cjs --only=drop,reopen
+//   pnpm --filter @wat/cli build && pnpm --filter @wat/panel build && xvfb-run -a node evals/e2e-tier2.cjs --only=drop,reopen,panes
 const fs = require("node:fs");
 const path = require("node:path");
 const { opener, until, sleep } = require("./e2e-open.cjs");
@@ -196,6 +197,77 @@ module.exports = async function tier3(ctx) {
       const said = await until(() => shown(h, "sleep 30 was running when the tab closed. It was not started again."), 5000);
       const again = (await h.state()).sessions.find((x) => x.cwd === web);
       check("reopen: a tab closed while a program ran says it was not started again, and it wasn't", !!said && again?.entries.length === 0 && !(await h.screen()).match(/\$ sleep 30\s*$/), `${again?.entries.length} command(s)`);
+    } finally {
+      await h.close();
+    }
+  }
+
+  // ── 8c. Split panes ────────────────────────────────────────────────────────────────────────
+  // A tab splits right and down, each pane its own shell in the folder of the pane it came from;
+  // keys move between them, the line between two halves drags, closing one gives its half back,
+  // and the layout with each pane's folder is there again at the next launch.
+  if (wants("panes")) {
+    const home = path.join(tmp, "panes-home");
+    const api = path.join(home, "code", "api"), web = path.join(home, "code", "web");
+    fs.mkdirSync(api, { recursive: true });
+    fs.mkdirSync(web, { recursive: true });
+    const panes = (h) => h.term.evaluate(() => window.__watTerm.panes());
+    const keyOf = { right: mac ? "Meta+D" : "Control+Shift+O", down: mac ? "Meta+Shift+D" : "Control+Shift+E", close: mac ? "Meta+W" : "Control+Shift+W", left: mac ? "Meta+Alt+ArrowLeft" : "Control+Alt+ArrowLeft" };
+    const settled = (h, n) => until(async () => { const p = await panes(h); return p.length === n && p.every((x) => x.id) && (await h.term.evaluate(() => document.documentElement.dataset.watPrompt === "1")) ? p : null; }, 10000);
+    let h = await open("panes", { cwd: api, home, width: 900, height: 600 });
+    try {
+      await h.atPrompt();
+      await h.term.keyboard.press(keyOf.right);
+      let p = await settled(h, 2);
+      check("panes: split right: a second shell beside the first, in its folder, with the keys", !!p && p[1].focused && p[1].x > p[0].x + p[0].w - 2 && Math.abs(p[1].y - p[0].y) < 2 && p[1].cwd === api && (await h.state()).sessions.length === 2, JSON.stringify(p?.map((x) => [x.x, x.y, x.w, x.h, x.cols, x.focused])));
+      await h.atPrompt();
+      await h.key(`cd ${web} && echo on the right`);
+      await until(async () => (await panes(h))[1]?.text.includes("on the right"), 8000);
+      p = await panes(h);
+      check("panes: what is typed goes to the pane in front only", p[1].text.includes("on the right") && !p[0].text.includes("on the right"));
+
+      await h.term.keyboard.press(keyOf.down);
+      p = await settled(h, 3);
+      check("panes: split down: the right half splits, the new shell below, in the folder it was in", !!p && p[2].focused && p[2].y > p[1].y + p[1].h - 2 && Math.abs(p[2].x - p[1].x) < 2 && p[2].cwd === web, JSON.stringify(p?.map((x) => [x.x, x.y, x.w, x.h, x.cwd.slice(-3)])));
+      await h.term.keyboard.press(keyOf.left);
+      await sleep(200);
+      p = await panes(h);
+      const strip = await h.term.evaluate(() => window.__watTerm.tabs());
+      check("panes: Ctrl+Alt+Left (⌘⌥← on a Mac) moves to the pane that way; the strip still has one tab", p[0].focused && strip.length === 1 && strip[0].panes === 3, JSON.stringify(strip.map((t) => [t.title, t.panes])));
+      await h.atPrompt();
+      await shot(h.term, "panes-three");
+
+      // the line between the halves drags, and the shells hear their new size
+      const line = h.term.locator(".tab-panes:not([hidden]) > .split > .divider").first();
+      const box = await line.boundingBox();
+      const before = (await panes(h))[0];
+      if (box) {
+        await h.term.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await h.term.mouse.down();
+        await h.term.mouse.move(box.x - 150, box.y + box.height / 2, { steps: 6 });
+        await h.term.mouse.up();
+      }
+      const after = await until(async () => { const x = (await panes(h))[0]; return x.cols < before.cols - 8 ? x : null; }, 4000);
+      await h.key("tput cols");
+      const told = await until(async () => { const x = (await panes(h))[0]; return x.text.includes(`\n${x.cols}\n`) || x.text.endsWith(`\n${x.cols}`) ? x : null; }, 6000);
+      check("panes: dragging the line gives the left pane fewer columns, and its shell is told", !!after && !!told, `${before.cols} -> ${after?.cols}`);
+
+      // closing the pane in front gives its half back; the window and the other shells stay
+      await h.term.keyboard.press(keyOf.close);
+      p = await until(async () => { const x = await panes(h); return x.length === 2 ? x : null; }, 8000);
+      check("panes: ⌘W / Ctrl+Shift+W closes the pane in front, the one beside it takes its place and the keys", !!p && p.some((x) => x.focused) && p[0].x < 30 && p[0].w > 600 && (await h.state()).sessions.length === 2, JSON.stringify(p?.map((x) => [x.x, x.y, x.w, x.h, x.focused])));
+    } finally {
+      await h.close();
+    }
+
+    // the next launch: the same panes, each in its folder
+    const saved = JSON.parse(fs.readFileSync(path.join(tmp, "panes-userdata", "terminal-tabs.json"), "utf8"));
+    const kept = saved.windows?.[0]?.tabs?.[0]?.panes;
+    check("panes: the layout is written down with each pane's folder and nothing else", kept?.split === "down" && kept.a?.pane?.cwd === web && kept.b?.pane?.cwd === web && !JSON.stringify(saved).includes("on the right"), JSON.stringify(saved).slice(0, 300));
+    h = await open("panes", { cwd: api, home, width: 900, height: 600 });
+    try {
+      const p = await settled(h, 2);
+      check("panes: and at the next launch the tab opens split the same way, each pane in its folder", !!p && p[1].y > p[0].y + p[0].h - 2 && p.every((x) => x.cwd === web), JSON.stringify(p?.map((x) => [x.x, x.y, x.w, x.h, x.cwd])));
     } finally {
       await h.close();
     }

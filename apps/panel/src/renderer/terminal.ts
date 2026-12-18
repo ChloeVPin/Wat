@@ -14,6 +14,8 @@ import { barHeight, dockTop, type ChromeKind } from "../main/terminal/chrome";
 import { keyNames, terminalKey } from "../main/terminal/keys";
 import { cwdFromOsc7 } from "../main/terminal/marks";
 import { remembered as rememberClosed, replayText, screenLines, type ClosedTab } from "../main/terminal/closed";
+import { canSplit, clampRatio, closePane, mapTree, nextPane, panesIn, rectsOf, splitPane, type Direction, type PaneTree, type Split } from "../main/terminal/panes";
+import type { SavedPane } from "../main/terminal/tabs";
 import { cycleTab, moveTab, tabForKey, tabTitle } from "../main/terminal/tabs";
 import { lookOf, mix, WAT_THEME, type TermLook } from "../main/terminal/themes";
 import { DEFAULT_PREFS } from "../main/terminal/prefs";
@@ -29,7 +31,7 @@ import { makeLinks } from "./term-links";
 type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string; cwd: string };
 /** The window's frame (chrome.ts): whose buttons are where, full screen or not, how far the traffic lights reach. */
 type Chrome = { kind: ChromeKind; fullscreen: boolean; lights: number };
-type Init = { platform: string; home: string; restore: { titles: string[]; active: number } | null; maxTabs: number; chrome: Chrome; look: TermLook };
+type Init = { platform: string; home: string; restore: { titles: string[]; active: number; panes?: (PaneTree<SavedPane> | null)[] } | null; maxTabs: number; chrome: Chrome; look: TermLook };
 type CommandEvent = { type: "start" | "end"; id: string; exit: number | null; command: string; caught?: boolean; errorLine?: string };
 type Bridge = {
   platform: string;
@@ -37,7 +39,7 @@ type Bridge = {
   start: (size: { cols: number; rows: number }, opts?: { restore?: number; like?: string; cwd?: string }) => Promise<Started>;
   close: (id: string) => void;
   active: (id: string) => void;
-  tabs: (list: { id: string; title: string }[]) => void;
+  tabs: (list: { id: string; title: string; panes?: PaneTree<string> }[]) => void;
   write: (id: string, data: string) => void;
   resize: (id: string, cols: number, rows: number) => void;
   ack: (id: string, chars: number) => void;
@@ -108,11 +110,13 @@ const host = document.getElementById("terminal")!;
 const strip = document.getElementById("tabs")!;
 
 
-// ── tabs: each its own shell, its own screen ──
-type Tab = {
-  /** this page's own number for the tab (its shell's id comes later) */
+// ── tabs and their panes (panes.ts): each pane its own shell, its own screen; a tab is one pane or several ──
+type Pane = {
+  /** this page's own number for the pane (its shell's id comes later) */
   key: number;
-  pane: HTMLDivElement;
+  /** the pane, and the box in it that xterm draws in (the pane's padding is a gutter for the duck) */
+  el: HTMLDivElement;
+  box: HTMLDivElement;
   term: Terminal;
   fit: FitAddon;
   /** xterm's WebGL renderer, while it draws this tab (else its DOM one) */
@@ -153,21 +157,32 @@ type Tab = {
   lastClone: string | null;
   /** which duck the fix key opens: the last one to appear */
   lastDuck: "caught" | "clone" | null;
+  tab: Tab;
+};
+type Tab = {
+  key: number;
+  /** where its panes are laid out (in #terminal; hidden while another tab is in front) */
+  el: HTMLDivElement;
+  root: PaneTree<Pane>;
+  /** the pane in front in this tab: what its button says, where the keys go when it comes forward */
+  focus: Pane;
   button: HTMLDivElement;
   label: HTMLSpanElement;
 };
 let tabs: Tab[] = [];
-let active: Tab | null = null;
+/** the pane in front, in the tab in front */
+let active: Pane | null = null;
+const allPanes = () => tabs.flatMap((t) => panesIn(t.root));
 let home = "";
 let maxTabs = 12;
 let nextKey = 1;
-const bySession = new Map<string, Tab>();
+const bySession = new Map<string, Pane>();
 /** the size the settings say, and the size now (the zoom keys change it for this window only) */
 let baseSize = look.fontSize;
 let fontSize = baseSize;
 
-const titleOf = (t: Tab) => (t.cwd ? tabTitle(t.cwd, home) : t.remembered || t.said || "shell");
-const where = (t: Tab) => (home && (t.cwd === home || t.cwd.startsWith(home + "/")) ? "~" + t.cwd.slice(home.length) : t.cwd);
+const titleOf = (t: Pane) => (t.cwd ? tabTitle(t.cwd, home) : t.remembered || t.said || "shell");
+const where = (t: Pane) => (home && (t.cwd === home || t.cwd.startsWith(home + "/")) ? "~" + t.cwd.slice(home.length) : t.cwd);
 
 /** The window's title, and what the checks read: all about the tab in front. */
 function reflect() {
@@ -175,6 +190,7 @@ function reflect() {
   document.title = t ? t.said || (t.cwd ? `${where(t)} — wat` : "wat") : "wat";
   const d = root.dataset;
   d.watTabs = String(tabs.length);
+  d.watPanes = String(t ? panesIn(t.tab.root).length : 0);
   if (!t) return;
   if (t.session) d.watShell = t.session.shell;
   if (t.running === null) delete d.watRunning;
@@ -191,28 +207,34 @@ function drawStrip() {
   const many = tabs.length > 1;
   strip.hidden = !many;
   layoutBar();
-  for (const [i, t] of tabs.entries()) {
+  for (const [i, tab] of tabs.entries()) {
+    const t = tab.focus;
+    // (the tab says what its pane in front says; it is running while any of its panes is)
+    const busy = panesIn(tab.root).find((o) => o.running !== null)?.running ?? null;
     const title = titleOf(t);
-    t.label.textContent = title;
-    t.button.setAttribute("aria-selected", String(t === active));
-    t.button.tabIndex = t === active ? 0 : -1;
-    t.button.dataset.state = t.running !== null ? "running" : t.failed ? "failed" : "idle";
-    const state = statusWords(t.button) || (t.running !== null ? `running ${t.running}` : t.failed ? `last command failed (exit ${t.lastExit})` : "");
-    t.button.title = [t.cwd ? where(t) : title, state, i < 8 ? keys.tab.replace("1–9", String(i + 1)) : ""].filter(Boolean).join(" · ");
-    t.button.setAttribute("aria-label", [title, state].filter(Boolean).join(", "));
-    if (strip.children[i] !== t.button) strip.insertBefore(t.button, strip.children[i] ?? null);
+    tab.label.textContent = title;
+    tab.button.setAttribute("aria-selected", String(tab === active?.tab));
+    tab.button.tabIndex = tab === active?.tab ? 0 : -1;
+    tab.button.dataset.state = busy !== null ? "running" : t.failed ? "failed" : "idle";
+    const state = statusWords(tab.button) || (busy !== null ? `running ${busy}` : t.failed ? `last command failed (exit ${t.lastExit})` : "");
+    tab.button.title = [t.cwd ? where(t) : title, state, i < 8 ? keys.tab.replace("1–9", String(i + 1)) : ""].filter(Boolean).join(" · ");
+    tab.button.setAttribute("aria-label", [title, state].filter(Boolean).join(", "));
+    if (strip.children[i] !== tab.button) strip.insertBefore(tab.button, strip.children[i] ?? null);
   }
-  api.tabs(tabs.filter((t) => t.session).map((t) => ({ id: t.session!.id, title: titleOf(t) })));
+  api.tabs(tabs.filter((t) => t.focus.session).map((t) => ({ id: t.focus.session!.id, title: titleOf(t.focus), ...("split" in t.root ? { panes: mapTree(t.root, (p) => p.session?.id ?? "") } : {}) })));
   reflect();
   refitSoon();
 }
 
-function activate(t: Tab, focus = true) {
-  if (!tabs.includes(t)) return;
+/** Bring a pane forward: its tab in front, the keys to it. */
+function activate(t: Pane, focus = true) {
+  if (!tabs.includes(t.tab) || !panesIn(t.tab.root).includes(t)) return;
   if (active !== t) {
-    askClose(null);
+    if (asking && asking.p !== t) askClose(null);
     active = t;
-    for (const o of tabs) o.pane.hidden = o !== t;
+    t.tab.focus = t;
+    for (const o of tabs) o.el.hidden = o !== t.tab;
+    for (const o of panesIn(t.tab.root)) o.el.classList.toggle("focused", o === t);
     if (t.session) api.active(t.session.id);
     drawStrip();
     refit();
@@ -222,33 +244,9 @@ function activate(t: Tab, focus = true) {
 }
 
 function makeTab(remembered = ""): Tab {
-  const pane = document.createElement("div");
-  pane.className = "pane";
-  host.append(pane);
-  const term = new Terminal({
-    allowProposedApi: true,
-    fontSize,
-    fontWeight: "400",
-    fontWeightBold: "700",
-    cursorInactiveStyle: "outline",
-    scrollback: 10_000,
-    macOptionClickForcesSelection: true,
-    drawBoldTextInBrightColors: false,
-    ...termOptions(look),
-  });
-  const fit = new FitAddon();
-  term.loadAddon(fit);
-  term.loadAddon(new Unicode11Addon());
-  term.unicode.activeVersion = "11";
-  // A link in the output opens on Ctrl+click (Cmd+click on a Mac), in the browser: a plain click
-  // stays a click in the terminal.
-  term.loadAddon(
-    new WebLinksAddon((e, url) => (mac ? e.metaKey : e.ctrlKey) && api.open(url), {
-      hover: (_e, _text, at) => hint(term, { x: at.start.x, y: at.start.y }, { x: at.end.x, y: at.end.y }, `${mac ? "⌘" : "Ctrl+"}click to open in your browser`),
-      leave: () => hint(term, null),
-    }),
-  );
-
+  const el = document.createElement("div");
+  el.className = "tab-panes";
+  host.append(el);
   const button = document.createElement("div");
   button.className = "tab";
   button.setAttribute("role", "tab");
@@ -266,15 +264,17 @@ function makeTab(remembered = ""): Tab {
   x.title = `Close tab (${keys.closeTab})`;
   button.append(tabInk(nextKey * 13), dot, label, x);
 
-  const t: Tab = { key: nextKey++, pane, term, fit, gl: null, session: null, cwd: "", said: "", remembered, running: null, failed: false, commands: 0, lastCommand: "", lastExit: null, marked: [], heard: [], failures: [], regions: [], dir: "", files: new Map(), ducks: new Map(), lastCaught: null, okMarks: [], okIds: [], okSeen: 0, okHeard: 0, clones: new Map(), lastClone: null, lastDuck: null, button, label };
+  const t = { key: nextKey++, el, button, label } as Tab;
+  t.focus = makePane(t, remembered);
+  t.root = { pane: t.focus };
   button.dataset.key = String(t.key);
-  button.addEventListener("click", (e) => (e.target === x ? closeTab(t) : activate(t)));
+  button.addEventListener("click", (e) => (e.target === x ? closeTab(t) : activate(t.focus)));
   button.addEventListener("auxclick", (e) => e.button === 1 && closeTab(t));
   button.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") activate(t);
+    if (e.key === "Enter" || e.key === " ") activate(t.focus);
     else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       const to = tabs[cycleTab(tabs.length, tabs.indexOf(t), e.key === "ArrowRight" ? 1 : -1)]!;
-      activate(to, false);
+      activate(to.focus, false);
       to.button.focus();
     } else return;
     e.preventDefault();
@@ -300,7 +300,40 @@ function makeTab(remembered = ""): Tab {
     drawStrip();
   });
   button.addEventListener("drop", (e) => e.preventDefault());
+  return t;
+}
 
+function makePane(tab: Tab, remembered = ""): Pane {
+  const el = document.createElement("div");
+  el.className = "pane";
+  const box = document.createElement("div");
+  box.className = "pane-box";
+  el.append(box);
+  const term = new Terminal({
+    allowProposedApi: true,
+    fontSize,
+    fontWeight: "400",
+    fontWeightBold: "700",
+    cursorInactiveStyle: "outline",
+    scrollback: 10_000,
+    macOptionClickForcesSelection: true,
+    drawBoldTextInBrightColors: false,
+    ...termOptions(look),
+  });
+  const fit = new FitAddon();
+  term.loadAddon(fit);
+  term.loadAddon(new Unicode11Addon());
+  term.unicode.activeVersion = "11";
+  // A link in the output opens on Ctrl+click (Cmd+click on a Mac), in the browser: a plain click
+  // stays a click in the terminal.
+  term.loadAddon(
+    new WebLinksAddon((e, url) => (mac ? e.metaKey : e.ctrlKey) && api.open(url), {
+      hover: (_e, _text, at) => hint(term, { x: at.start.x, y: at.start.y }, { x: at.end.x, y: at.end.y }, `${mac ? "⌘" : "Ctrl+"}click to open in your browser`),
+      leave: () => hint(term, null),
+    }),
+  );
+
+  const t: Pane = { key: nextKey++, el, box, term, fit, gl: null, session: null, cwd: "", said: "", remembered, running: null, failed: false, commands: 0, lastCommand: "", lastExit: null, marked: [], heard: [], failures: [], regions: [], dir: "", files: new Map(), ducks: new Map(), lastCaught: null, okMarks: [], okIds: [], okSeen: 0, okHeard: 0, clones: new Map(), lastClone: null, lastDuck: null, tab };
   term.attachCustomKeyEventHandler((e) => termKey(t, e));
   // X11's own way: what is selected can be pasted with the middle button.
   let selecting: number | undefined;
@@ -377,7 +410,7 @@ let dragging: Tab | null = null;
  * xterm's WebGL renderer, or its DOM one. WebGL draws a solid box behind dim, italic and
  * overlined text whatever the theme's background, so a see-through background is drawn by the DOM.
  */
-function renderWith(t: Tab, l: TermLook) {
+function renderWith(t: Pane, l: TermLook) {
   const want = l.opacity >= 1;
   if (want && !t.gl) {
     try {
@@ -397,15 +430,52 @@ function renderWith(t: Tab, l: TermLook) {
   }
 }
 
-/** Open one more tab and its shell (at `at` in the strip, else last). The pane is in front while it is measured. */
-async function addTab(opts: { restore?: number; like?: string; remembered?: string; cwd?: string; replay?: string; at?: number } = {}): Promise<Tab | null> {
-  if (tabs.length >= maxTabs) return null;
-  const t = makeTab(opts.remembered);
-  tabs.splice(Math.min(opts.at ?? tabs.length, tabs.length), 0, t);
-  active = t;
-  for (const o of tabs) o.pane.hidden = o !== t;
-  drawStrip();
-  t.term.open(t.pane);
+// ── laying a tab's panes out: nested rows and columns, a line between two halves that drags ──
+const MIN_PANE = { right: 220, down: 90 };
+function layout(t: Tab) {
+  const rects = rectsOf(t.root);
+  const build = (n: PaneTree<Pane>): HTMLElement => {
+    if ("pane" in n) {
+      const r = rects.get(n.pane)!;
+      n.pane.el.classList.toggle("inner-x", r.x > 0);
+      n.pane.el.classList.toggle("inner-y", r.y > 0);
+      return n.pane.el;
+    }
+    const box = document.createElement("div");
+    box.className = "split";
+    box.dataset.dir = n.split;
+    const a = build(n.a);
+    const b = build(n.b);
+    const size = () => ((a.style.flex = `${n.ratio} 1 0`), (b.style.flex = `${1 - n.ratio} 1 0`));
+    size();
+    const line = document.createElement("div");
+    line.className = "divider";
+    line.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      const r = box.getBoundingClientRect();
+      const move = (ev: PointerEvent) => {
+        n.ratio = clampRatio(n.split === "right" ? (ev.clientX - r.left) / r.width : (ev.clientY - r.top) / r.height);
+        size();
+        refitSoon();
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", () => (window.removeEventListener("pointermove", move), drawStrip()), { once: true });
+    });
+    box.append(a, line, b);
+    return box;
+  };
+  const top = build(t.root);
+  top.style.flex = "";
+  t.el.replaceChildren(top);
+  t.el.dataset.split = "split" in t.root ? "1" : "";
+  for (const o of panesIn(t.root)) o.el.classList.toggle("focused", o === t.focus);
+}
+
+/** A pane's shell: started (in a remembered tab's folder, the folder of the pane `like`, or `cwd`), drawn, told its size. */
+async function startPane(t: Pane, opts: { restore?: number; like?: string; cwd?: string; replay?: string }): Promise<boolean> {
+  t.term.open(t.box);
+  // (clicked, or a file dropped on it: this pane is in front)
+  t.term.textarea?.addEventListener("focus", () => active !== t && activate(t, false));
   // (a tab reopened: its old lines, dimmed, before anything its new shell says)
   if (opts.replay) t.term.write(opts.replay);
   renderWith(t, look);
@@ -414,8 +484,8 @@ async function addTab(opts: { restore?: number; like?: string; remembered?: stri
   try {
     s = await api.start({ cols: t.term.cols, rows: t.term.rows }, { restore: opts.restore, like: opts.like, cwd: opts.cwd });
   } catch {
-    dropTab(t);
-    return null;
+    dropPane(t);
+    return false;
   }
   t.session = s;
   t.cwd = s.cwd;
@@ -425,55 +495,128 @@ async function addTab(opts: { restore?: number; like?: string; remembered?: stri
   if (active === t) api.active(s.id);
   drawStrip();
   if (active === t && root.dataset.watPanel !== "open") t.term.focus();
-  return t;
+  return true;
+}
+
+/** Open one more tab and its shell (at `at` in the strip, else last); a remembered split tab with its panes. */
+async function addTab(opts: { restore?: number; like?: string; remembered?: string; cwd?: string; replay?: string; at?: number; panes?: PaneTree<SavedPane> } = {}): Promise<Tab | null> {
+  const n = opts.panes ? panesIn(opts.panes).length : 1;
+  if (allPanes().length + n > maxTabs) return null;
+  const t = makeTab(opts.remembered);
+  tabs.splice(Math.min(opts.at ?? tabs.length, tabs.length), 0, t);
+  // (a split tab: a pane for each saved one, each in its folder; the one in the tab's folder in front)
+  const saved = opts.panes ? panesIn(opts.panes) : [];
+  if (opts.panes) {
+    const made = new Map(saved.map((p, i) => [p, i === 0 ? t.focus : makePane(t, opts.remembered)] as const));
+    t.root = mapTree(opts.panes, (p) => made.get(p)!);
+    t.focus = made.get(saved.find((p) => p.cwd === opts.cwd) ?? saved[0]!)!;
+  }
+  active = t.focus;
+  for (const o of tabs) o.el.hidden = o !== t;
+  layout(t);
+  drawStrip();
+  if (!opts.panes) return (await startPane(t.focus, opts)) ? t : null;
+  const panes = panesIn(t.root);
+  for (let i = 0; i < panes.length; i++) await startPane(panes[i]!, { cwd: saved[i]!.cwd });
+  return tabs.includes(t) ? t : null;
 }
 const newTab = () => void addTab({ like: active?.session?.id });
+
+/** ⌘D / ⌘⇧D (Ctrl+Shift+O / Ctrl+Shift+E elsewhere): the pane in front split in two, the new half a shell in its folder. */
+async function split(dir: Split) {
+  const p = active;
+  if (!p || allPanes().length >= maxTabs || !canSplit(p.tab.root, p)) return;
+  // (each half keeps room for a terminal worth having)
+  if ((dir === "right" ? p.el.clientWidth : p.el.clientHeight) < 2 * MIN_PANE[dir]) return;
+  const t = p.tab;
+  const q = makePane(t);
+  t.root = splitPane(t.root, p, dir, q);
+  active = t.focus = q;
+  layout(t);
+  drawStrip();
+  await startPane(q, { like: p.session?.id });
+}
+/** To the pane that way, in the tab in front. */
+function toPane(dir: Direction) {
+  const q = active && nextPane(active.tab.root, active, dir);
+  if (q) activate(q);
+}
 
 // Tabs closed lately (closed.ts), newest first, in this page's memory only.
 let closed: ClosedTab[] = [];
 /** ⌘⇧T, or the palette's line: the tab closed last, again: a new shell in its folder, its old lines dimmed above. */
 function reopen() {
   const c = closed[0];
-  if (!c || tabs.length >= maxTabs) return;
+  if (!c || allPanes().length >= maxTabs) return;
   closed = closed.slice(1);
   void addTab({ cwd: c.cwd, remembered: c.title, replay: replayText(c), at: c.at });
 }
 
-/** Take a tab off the page (its shell has ended, or never started). */
+/** Take a pane off the page (its shell has ended, or never started): the other half of its split takes its place. */
+function dropPane(p: Pane) {
+  const t = p.tab;
+  // (the pane beside it comes forward)
+  const near = (["left", "up", "right", "down"] as const).map((d) => nextPane(t.root, p, d)).find(Boolean) ?? null;
+  const rest = closePane(t.root, p);
+  if (p.session) bySession.delete(p.session.id);
+  p.term.dispose();
+  p.el.remove();
+  if (asking?.p === p) askClose(null);
+  if (!rest) return dropTab(t);
+  t.root = rest;
+  if (t.focus === p) t.focus = near ?? panesIn(rest)[0]!;
+  layout(t);
+  if (active === p) {
+    active = null;
+    activate(t.focus);
+  } else drawStrip();
+}
+
+/** Take a tab off the page, once its last pane is gone. */
 function dropTab(t: Tab) {
   const at = tabs.indexOf(t);
   if (at < 0) return;
   tabs.splice(at, 1);
-  if (t.session) bySession.delete(t.session.id);
   t.button.remove();
-  t.term.dispose();
-  t.pane.remove();
-  if (active === t) {
+  t.el.remove();
+  if (active?.tab === t) {
     active = null;
     askClose(null);
     const next = tabs[Math.min(at, tabs.length - 1)];
-    if (next) activate(next);
+    if (next) activate(next.focus);
   }
   drawStrip();
 }
 
-/** Close a tab: at once when its shell is idle, after asking when something is still running there. */
+/** Close a tab and every pane in it: at once when they are idle, after asking when something is still running in one. */
 function closeTab(t: Tab, sure = false) {
-  if (t.running !== null && !sure) return askClose(t);
+  const panes = panesIn(t.root);
+  const busy = panes.find((o) => o.running !== null);
+  if (busy && !sure) return askClose(busy, "tab");
   askClose(null);
-  if (!t.session) return dropTab(t);
+  const f = t.focus;
   // (what was typed at the prompt was never run: the prompt's line is not kept)
-  const lines = screenLines(t.term.buffer.normal);
-  closed = rememberClosed(closed, { cwd: t.cwd, title: titleOf(t), lines: t.running === null ? lines.slice(0, -1) : lines, running: t.running, at: tabs.indexOf(t) });
-  api.close(t.session.id);
+  const lines = screenLines(f.term.buffer.normal);
+  if (f.session) closed = rememberClosed(closed, { cwd: f.cwd, title: titleOf(f), lines: f.running === null ? lines.slice(0, -1) : lines, running: f.running, at: tabs.indexOf(t) });
+  for (const p of panes) p.session ? api.close(p.session.id) : dropPane(p);
+}
+/** ⌘W (Ctrl+Shift+W): the pane in front, and its tab with it when it is the last one. */
+function closeFront(sure = false) {
+  const p = active;
+  if (!p) return;
+  if (panesIn(p.tab.root).length === 1) return closeTab(p.tab, sure);
+  if (p.running !== null && !sure) return askClose(p, "pane");
+  askClose(null);
+  if (p.session) api.close(p.session.id);
+  else dropPane(p);
 }
 
-// The question before a tab with something running is closed: a line under the strip, two buttons.
-let asking: Tab | null = null;
+// The question before a pane or a tab with something running is closed: a line under the strip, two buttons.
+let asking: { p: Pane; what: "tab" | "pane" } | null = null;
 const ask = document.getElementById("ask")!;
-function askClose(t: Tab | null) {
+function askClose(t: Pane | null, what: "tab" | "pane" = "tab") {
   const was = !ask.hidden;
-  asking = t;
+  asking = t && { p: t, what };
   ask.hidden = !t;
   ask.replaceChildren();
   if (!t) {
@@ -484,18 +627,17 @@ function askClose(t: Tab | null) {
     return void (active && root.dataset.watPanel !== "open" && active.term.focus());
   }
   activate(t, false);
-  asking = t;
   ask.hidden = false;
   const said = document.createElement("span");
   said.className = "said";
   const cmd = document.createElement("code");
   cmd.textContent = t.running!.length > 48 ? t.running!.slice(0, 47) + "…" : t.running || "A command";
-  said.append(cmd, " is still running here. Closing the tab ends it.");
+  said.append(cmd, ` is still running here. Closing the ${what} ends it.`);
   const yes = document.createElement("button");
   yes.type = "button";
   yes.className = "yes";
-  yes.textContent = "Close the tab";
-  yes.addEventListener("click", () => closeTab(t, true));
+  yes.textContent = `Close the ${what}`;
+  yes.addEventListener("click", () => (what === "tab" ? closeTab(t.tab, true) : closeFront(true)));
   const no = document.createElement("button");
   no.type = "button";
   no.className = "no";
@@ -525,20 +667,22 @@ function windowKey(e: KeyboardEvent) {
   }
   else if (k.do === "new-tab") newTab();
   else if (k.do === "reopen") reopen();
-  else if (k.do === "close-tab") active && closeTab(active);
+  else if (k.do === "close-tab") closeFront();
+  else if (k.do === "split") void split(k.dir);
+  else if (k.do === "pane") toPane(k.dir);
   else if (k.do === "tab") {
     const at = tabForKey(tabs.length, k.digit);
-    if (at !== null) activate(tabs[at]!);
-  } else if (active && tabs.length > 1) activate(tabs[cycleTab(tabs.length, tabs.indexOf(active), k.by)]!);
+    if (at !== null) activate(tabs[at]!.focus);
+  } else if (active && tabs.length > 1) activate(tabs[cycleTab(tabs.length, tabs.indexOf(active.tab), k.by)]!.focus);
 }
 window.addEventListener("keydown", windowKey, true);
-api.onKey((key) => key === "close-tab" && active && closeTab(active));
+api.onKey((key) => key === "close-tab" && closeFront());
 api.onAlert((_id, alert) => {
   root.dataset.watAlerts = String((Number(root.dataset.watAlerts) || 0) + 1);
   root.dataset.watLastAlert = String(alert?.title ?? "").slice(0, 200);
 });
 api.onFront((id) => {
-  const t = tabs.find((o) => o.session?.id === id);
+  const t = bySession.get(id);
   if (t) activate(t);
 });
 document.getElementById("new-tab")!.addEventListener("click", newTab);
@@ -551,13 +695,17 @@ const copy = (term: Terminal) => {
   if (text) api.writeClipboard(text);
 };
 const paste = (term: Terminal) => pasteInto(api, term);
-mountDrop(api, host, () => (active ? { pane: active.pane, term: active.term } : null));
+mountDrop(api, host, (at) => {
+  const el = at instanceof Element ? at.closest(".pane") : null;
+  const p = (el && allPanes().find((o) => o.el === el && !o.tab.el.hidden)) || active;
+  return p ? { pane: p.el, term: p.term } : null;
+});
 const zoom = (to: number) => {
   fontSize = Math.max(8, Math.min(32, to));
-  for (const t of tabs) t.term.options.fontSize = fontSize;
+  for (const t of allPanes()) t.term.options.fontSize = fontSize;
   refit();
 };
-function termKey(t: Tab, e: KeyboardEvent): boolean {
+function termKey(t: Pane, e: KeyboardEvent): boolean {
   if (e.type !== "keydown") return true;
   const { term } = t;
   const key = e.key.toLowerCase();
@@ -590,14 +738,12 @@ function termKey(t: Tab, e: KeyboardEvent): boolean {
   return true;
 }
 
-// ── size: the tab in front fits its pane; the others fit when they come forward ──
+// ── size: the panes of the tab in front fit their places; the other tabs' fit when they come forward ──
 let fitting: number | undefined;
 const refit = () => {
   window.clearTimeout(fitting);
   fitting = undefined;
-  const t = active;
-  if (!t || !t.term.element || t.pane.clientWidth < 20 || t.pane.clientHeight < 20) return;
-  t.fit.fit();
+  for (const t of active ? panesIn(active.tab.root) : []) if (t.term.element && t.box.clientWidth >= 20 && t.box.clientHeight >= 20) t.fit.fit();
 };
 // (after a pause: a window being dragged, or wat's panel sliding in, settles first)
 const refitSoon = () => {
@@ -675,7 +821,7 @@ function applyLook(l: TermLook) {
   paint(l);
   band();
   if (sized) baseSize = fontSize = l.fontSize;
-  for (const t of tabs) {
+  for (const t of allPanes()) {
     Object.assign(t.term.options, termOptions(l));
     t.term.options.fontSize = fontSize;
     renderWith(t, l);
@@ -700,20 +846,21 @@ api.onServices((chips) => services.set(chips));
 // ── "wat 0.1.7 is out" (term-update.ts): one quiet line at the right of the band along the top ──
 mountUpdateNote(stage);
 // ── agents tap you (term-status.ts): a duck on a tab whose agent waits on you, a dot on one that is done ──
-mountStatus({ tabOf: (id) => bySession.get(id) ?? null, activeId: () => active?.session?.id ?? null, redraw: drawStrip });
+mountStatus({ tabOf: (id) => bySession.get(id)?.tab ?? null, activeId: () => active?.session?.id ?? null, redraw: drawStrip });
 
 // ── the palette (palette.ts): everything wat can do; a line asks what `wat ...` typed in this tab would ──
 const palette = mountPalette({
   el: document.getElementById("palette")!,
   mac,
   recent: () => api.recent(),
-  run: (r) => ("window" in r ? reopen() : "settings" in r ? api.settings() : active?.session && api.ask(active.session.id, r.ask)),
+  panes: true,
+  run: (r) => ("window" in r ? (r.window === "reopen" ? reopen() : void split(r.window === "split-right" ? "right" : "down")) : "settings" in r ? api.settings() : active?.session && api.ask(active.session.id, r.ask)),
   reopen: () => closed[0]?.title ?? null,
   closed: () => active?.term.focus(),
 });
 
 /** For the checks (evals, packaged-e2e): what is on a terminal's screen, as text. */
-const text = (t: Tab | null = active) => {
+const text = (t: Pane | null = active) => {
   if (!t) return "";
   const b = t.term.buffer.active;
   const lines: string[] = [];
@@ -722,8 +869,10 @@ const text = (t: Tab | null = active) => {
 };
 (window as unknown as { __watTerm: unknown }).__watTerm = {
   text: () => text(),
-  textOf: (i: number) => text(tabs[i] ?? null),
-  tabs: () => tabs.map((t) => ({ id: t.session?.id ?? null, title: titleOf(t), cwd: t.cwd, state: t.button.dataset.state, agent: t.button.dataset.agent ?? null, tip: t.button.title, active: t === active, caught: t.lastCaught, ducks: [...t.ducks].map(([id, f]) => ({ id, state: f.state, shown: f.spots.some((x) => !!x.duck?.isConnected) })), clones: [...t.clones].map(([id, c]) => ({ id, says: c.read.says, loud: c.read.loud, shown: !!c.duck?.isConnected })) })),
+  textOf: (i: number) => text(tabs[i]?.focus ?? null),
+  tabs: () => tabs.map(({ focus: t, button, root: r }) => ({ id: t.session?.id ?? null, title: titleOf(t), cwd: t.cwd, state: button.dataset.state, agent: button.dataset.agent ?? null, tip: button.title, active: t.tab === active?.tab, panes: panesIn(r).length, caught: t.lastCaught, ducks: [...t.ducks].map(([id, f]) => ({ id, state: f.state, shown: f.spots.some((x) => !!x.duck?.isConnected) })), clones: [...t.clones].map(([id, c]) => ({ id, says: c.read.says, loud: c.read.loud, shown: !!c.duck?.isConnected })) })),
+  /** the panes of the tab in front: where each is on the page, and its screen */
+  panes: () => (active ? panesIn(active.tab.root) : []).map((t) => { const r = t.el.getBoundingClientRect(); return { id: t.session?.id ?? null, cwd: t.cwd, focused: t === active, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), cols: t.term.cols, rows: t.term.rows, text: text(t) }; }),
   squeaks,
   look: () => {
     const o = active?.term.options;
@@ -777,7 +926,7 @@ async function main() {
       t.lastExit = ev.exit;
       t.failed = ev.exit !== null && ev.exit !== 0 && ev.exit !== 130;
       if (ev.exit === 0 && t.okIds.push({ k: ++t.okHeard, id: ev.id }) > 12) t.okIds.shift();
-      if (asking === t) askClose(null);
+      if (asking?.p === t) askClose(null);
       if (t.failed) {
         const h: Heard = { id: ev.id, exit: ev.exit!, caught: !!ev.caught, line: ev.errorLine };
         const at = t.marked.findIndex((f) => f.code === h.exit);
@@ -802,8 +951,8 @@ async function main() {
   api.onExit((id, code) => {
     const t = bySession.get(id);
     if (!t) return;
-    const last = tabs.length === 1;
-    dropTab(t);
+    const last = allPanes().length === 1;
+    dropPane(t);
     if (!last) return;
     // (the window closes with its last shell; this shows only if it can't)
     const p = document.createElement("p");
@@ -814,9 +963,12 @@ async function main() {
   // Last launch's tabs, each in its folder; else one.
   const again = init.restore;
   if (again && again.titles.length) {
-    for (let i = 0; i < again.titles.length; i++) await addTab({ restore: i, remembered: again.titles[i] });
+    for (let i = 0; i < again.titles.length; i++) {
+      const panes = again.panes?.[i];
+      await addTab(panes ? { panes, remembered: again.titles[i], cwd: undefined } : { restore: i, remembered: again.titles[i] });
+    }
     const front = tabs[Math.min(again.active, tabs.length - 1)];
-    if (front) activate(front);
+    if (front) activate(front.focus);
   }
   if (!tabs.length) await addTab();
   window.addEventListener("focus", () => root.dataset.watPanel !== "open" && !asking && !palette.isOpen() && active?.term.focus());

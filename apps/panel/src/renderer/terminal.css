@@ -55,8 +55,26 @@ html, body { height: 100%; margin: 0; background: transparent; overflow: hidden;
    the terminal ends where the panel begins. The left padding is the gutter a failed command is
    marked in: a stroke of red pen, and wat's duck when wat caught it. */
 #terminal { position: absolute; inset: calc(var(--strip) + var(--ask, 0px)) var(--panel) var(--services, 0px) 0; box-sizing: border-box; padding: 10px 4px 8px 26px; }
-.pane { width: 100%; height: 100%; }
-.pane[hidden] { display: none; }
+/* A tab's panes (panes.ts): one fills the terminal; split, they sit in rows and columns with a
+   thin line between two halves that drags. A pane away from the left edge keeps a gutter of its
+   own for the duck. In a split tab the panes not in front are dimmed a little. */
+.tab-panes { width: 100%; height: 100%; display: flex; }
+.tab-panes[hidden] { display: none; }
+.tab-panes > * { flex: 1 1 0; }
+.split { display: flex; min-width: 0; min-height: 0; }
+.split[data-dir="down"] { flex-direction: column; }
+.pane { position: relative; display: flex; box-sizing: border-box; min-width: 0; min-height: 0; }
+.pane-box { flex: 1 1 0; min-width: 0; min-height: 0; }
+.pane.inner-x { padding-left: 22px; }
+.pane.inner-y { padding-top: 6px; }
+.divider { flex: 0 0 9px; position: relative; z-index: 2; }
+.split[data-dir="right"] > .divider { cursor: col-resize; }
+.split[data-dir="down"] > .divider { cursor: row-resize; }
+.divider::after { content: ""; position: absolute; background: color-mix(in srgb, var(--term-chalk) 16%, transparent); transition: background-color 120ms; }
+.split[data-dir="right"] > .divider::after { top: 2px; bottom: 2px; left: 4px; width: 1px; }
+.split[data-dir="down"] > .divider::after { left: 2px; right: 2px; top: 4px; height: 1px; }
+.divider:hover::after { background: color-mix(in srgb, var(--term-hl) 70%, transparent); }
+.tab-panes[data-split="1"] .pane:not(.focused) .xterm-screen { opacity: 0.6; transition: opacity 120ms; }
 
 /* The tabs (two or more): names in chalk on the ink, the one in front outlined by hand with a
    stroke of the duck's yellow under it. A dot says a command is running there, or that the last

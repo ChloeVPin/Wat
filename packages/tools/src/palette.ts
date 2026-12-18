@@ -4,7 +4,7 @@
  * for word what `wat <question>` typed in the terminal asks (the README's sections, the panel's own
  * screens); picking it asks the same, the same way, and types nothing into the shell. Settings is
  * not a question: it opens what the panel's own key opens. Nor are the window's own lines, which do
- * what its keys do (reopen the tab closed last, while there is one).
+ * what its keys do (split the pane in front, reopen the tab closed last while there is one).
  *
  * Typed words find a line by its name, its `wat ...` words, or a few more words it goes by, in any
  * order and any case. `wat if` and `wat how big is` need one more thing typed after them.
@@ -13,7 +13,7 @@
  */
 
 /** What the window does for a line of its own: what its key would do. */
-export type WindowAction = "reopen";
+export type WindowAction = "reopen" | "split-right" | "split-down";
 /** What a line does: ask the panel (the words after `wat`; null is `wat` on its own), open Settings, or what one of the window's keys does. */
 export type PaletteRun = { ask: string | null } | { settings: true } | { window: WindowAction };
 
@@ -75,18 +75,25 @@ export function remember(list: readonly string[], question: string | null | unde
 
 /**
  * Every line, for a Mac or not (the keys it names), with the questions asked lately after wat's own.
- * `reopen`: the title of the tab closed last, when there is one; its line comes before Settings.
+ * `panes`: the window can split (wat's terminal; the demo can't), its two lines come before Settings.
+ * `reopen`: the title of the tab closed last, when there is one; its line comes before Settings too.
  */
-export function paletteItems(o: { mac: boolean; recent?: readonly string[]; reopen?: string | null }): PaletteItem[] {
+export function paletteItems(o: { mac: boolean; recent?: readonly string[]; reopen?: string | null; panes?: boolean }): PaletteItem[] {
   const items: PaletteItem[] = PALETTE_COMMANDS.map((c) =>
     c.id === "settings"
       ? { id: c.id, name: c.name, note: `${o.mac ? "⌘," : "Ctrl+,"} in the panel`, run: { settings: true }, also: c.also }
       : { id: c.id, name: c.name, note: c.ask === null ? "wat" : `wat ${c.ask}${c.takes ? ` <${c.takes}>` : ""}`, run: { ask: c.ask }, ...(c.takes ? { takes: c.takes } : {}), also: c.also },
   );
+  const own: PaletteItem[] = [];
+  if (o.panes) {
+    own.push({ id: "split-right", name: "Split right", note: o.mac ? "⌘D" : "Ctrl+Shift+O", run: { window: "split-right" }, also: "pane side vertical new shell" });
+    own.push({ id: "split-down", name: "Split down", note: o.mac ? "⌘⇧D" : "Ctrl+Shift+E", run: { window: "split-down" }, also: "pane below horizontal new shell" });
+  }
   if (o.reopen) {
     const title = norm(o.reopen).replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 40);
-    items.splice(items.length - 1, 0, { id: "reopen", name: "Reopen closed tab", note: o.mac ? `${title} · ⌘⇧T` : title, run: { window: "reopen" }, also: "undo close tab restore again back" });
+    own.push({ id: "reopen", name: "Reopen closed tab", note: o.mac ? `${title} · ⌘⇧T` : title, run: { window: "reopen" }, also: "undo close tab restore again back" });
   }
+  items.splice(items.length - 1, 0, ...own);
   // (a question that is one of the commands is that command's line already)
   const asks = PALETTE_COMMANDS.filter((c) => c.id !== "settings" && c.ask !== null && !c.takes).map((c) => c.ask!);
   const recent = (o.recent ?? []).map(norm).filter((q) => q && !asks.some((a) => same(a, q)));

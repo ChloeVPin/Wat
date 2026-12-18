@@ -63,6 +63,21 @@ describe("the window's own line: reopen the tab closed last", () => {
   });
 });
 
+describe("the window's lines for panes", () => {
+  it("are there only in wat's terminal, before Settings, each with its key", () => {
+    expect(items().some((i) => i.id.startsWith("split"))).toBe(false);
+    const mac = paletteItems({ mac: true, panes: true, reopen: "api" });
+    expect(mac.slice(-4).map((i) => i.id)).toEqual(["split-right", "split-down", "reopen", "settings"]);
+    expect(mac.find((i) => i.id === "split-right")).toMatchObject({ name: "Split right", note: "⌘D", run: { window: "split-right" } });
+    expect(paletteItems({ mac: false, panes: true }).find((i) => i.id === "split-down")?.note).toBe("Ctrl+Shift+E");
+  });
+  it("are found by what you would call them", () => {
+    const list = paletteItems({ mac: false, panes: true });
+    expect(names(filterPalette(list, "split"))).toEqual(["Split right", "Split down"]);
+    expect(names(filterPalette(list, "pane below"))[0]).toBe("Split down");
+  });
+});
+
 describe("questions asked lately", () => {
   it("remember: newest first, once each whatever the case or spacing, at most six", () => {
     let list: string[] = [];

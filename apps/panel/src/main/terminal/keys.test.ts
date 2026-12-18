@@ -100,3 +100,26 @@ test("plain typing, and the shell's own keys, are nobody's but the shell's", () 
     assert.equal(terminalKey(k("1", "a"), mac), null);
   }
 });
+
+test("panes: Cmd+D right and Cmd+Shift+D down on a Mac; Ctrl+Shift+O and Ctrl+Shift+E elsewhere, so Ctrl+O and Ctrl+E stay the shell's", () => {
+  assert.deepEqual(terminalKey(k("d", "m"), true), { do: "split", dir: "right" });
+  assert.deepEqual(terminalKey(k("D", "ms"), true), { do: "split", dir: "down" });
+  assert.equal(terminalKey(k("d", "c"), true), null);
+  assert.deepEqual(terminalKey(k("O", "cs"), false), { do: "split", dir: "right" });
+  assert.deepEqual(terminalKey(k("E", "cs"), false), { do: "split", dir: "down" });
+  for (const key of ["o", "e", "d"]) assert.equal(terminalKey(k(key, "c"), false), null, key);
+  assert.equal(terminalKey(k("D", "cs"), false), null);
+});
+
+test("moving between panes: Cmd+Option+arrow on a Mac, Ctrl+Alt+arrow elsewhere; a plain arrow is the shell's", () => {
+  assert.deepEqual(terminalKey(k("ArrowRight", "ma"), true), { do: "pane", dir: "right" });
+  assert.deepEqual(terminalKey(k("ArrowUp", "ma"), true), { do: "pane", dir: "up" });
+  assert.deepEqual(terminalKey(k("ArrowLeft", "ca"), false), { do: "pane", dir: "left" });
+  assert.deepEqual(terminalKey(k("ArrowDown", "ca"), false), { do: "pane", dir: "down" });
+  for (const mods of ["", "a", "c", "m", "s", "mas", "cas"]) {
+    assert.equal(terminalKey(k("ArrowLeft", mods), true)?.do === "pane" && !(mods === "ma"), false, `mac ${mods}`);
+    assert.equal(terminalKey(k("ArrowLeft", mods), false)?.do === "pane" && !(mods === "ca"), false, `other ${mods}`);
+  }
+  assert.equal(terminalKey(k("ArrowLeft", "ca"), true), null);
+  assert.equal(terminalKey(k("ArrowLeft", "ma"), false), null);
+});

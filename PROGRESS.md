@@ -1,5 +1,27 @@
 # Progress
 
+## Dec 18, 2026: split panes (for 0.1.6)
+
+- A tab splits into panes: `Cmd+D` right and `Cmd+Shift+D` down on a Mac, `Ctrl+Shift+O` and
+  `Ctrl+Shift+E` elsewhere (Ghostty's and Terminator's keys), and two palette lines. Each pane is
+  its own shell, with its own log and duck, started in the folder of the pane it split from.
+  `Cmd+Option+arrow` / `Ctrl+Alt+arrow` moves to the pane that way; the line between two panes
+  drags (no pane under 15%); a pane too small to split again is not split. The panes that are not
+  in front are dimmed a little.
+- `Cmd+W` / `Ctrl+Shift+W` closes the pane in front, and the pane beside it takes its room; the last
+  pane closes the tab. Closing a tab with a program running in any of its panes asks first.
+- The layout is a small tree (`terminal/panes.ts`: split, ratio, two halves, at most 4 deep) kept by
+  the page; main keeps the strip with each tab's tree of shell ids. On quit each pane's folder and
+  the tree's shape are written in `terminal-tabs.json`, and the tab opens split the same way.
+  Panes count toward the 12 shells a window keeps.
+- The page's tab became a tab of panes: dropping a file, links, the duck, zoom, looks and the
+  status marks all follow the pane.
+- Checked: panel tests (`panes.test.ts`, `tabs.test.ts`, keys), tools palette tests; e2e: split
+  right and down with their places and folders, typing reaches the pane in front only, the arrow key
+  moves, dragging the line resizes the shell, closing a pane gives its room back, the layout is saved
+  with folders only and comes back at the next launch. The Mac keys are checked by the key tests,
+  not by the e2e on Linux.
+
 ## Dec 18, 2026: reopen a closed tab (for 0.1.6)
 
 - `Cmd+Shift+T` on a Mac, and a palette line "Reopen closed tab" (shown only while there is one;

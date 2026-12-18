@@ -36,7 +36,8 @@ import { serviceKeeper, type ServiceAction } from "./services";
 import { savePaste } from "./pastes";
 import { startSession, type TermSession } from "./session";
 import { isProgram, startDir, terminalEnv, userShell } from "./shells";
-import { MAX_TABS, parseTabs, serializeTabs, type SavedWindow } from "./tabs";
+import { panesIn } from "./panes";
+import { MAX_TABS, parseTabs, readStrip, savedStrip, serializeTabs, type SavedWindow, type StripTab } from "./tabs";
 
 const MIN = { width: 420, height: 240 };
 const DEFAULT = { width: 900, height: 580 };
@@ -97,8 +98,8 @@ let slide: NodeJS.Timeout | null = null;
 const sessions = new Map<string, TermSession>();
 /** the session of the tab in front */
 let shown: TermSession | null = null;
-/** the tabs, left to right, as the page last said, and what each is titled */
-let order: string[] = [];
+/** the tabs, left to right, as the page last said (each one's shell in front, and its panes), and what each shell is titled */
+let strip: StripTab[] = [];
 const titles = new Map<string, string>();
 /** shells ended by wat itself (their page loaded again, their window closed): their end closes nothing */
 const retired = new Set<string>();
@@ -156,8 +157,9 @@ function readTabs(): SavedWindow | null {
     return null;
   }
 }
-/** The open tabs in the page's order (a shell the page hasn't listed yet goes last). */
+/** The open shells in the page's order, tab by tab and pane by pane (a shell the page hasn't listed yet goes last). */
 function openTabs(): TermSession[] {
+  const order = strip.flatMap((t) => (t.panes ? panesIn(t.panes) : [t.id]));
   const listed = order.map((id) => sessions.get(id)).filter((s): s is TermSession => !!s);
   return [...listed, ...[...sessions.values()].filter((s) => !order.includes(s.id))];
 }
@@ -173,8 +175,8 @@ function saveTabs(now = false) {
     try {
       // (a fresh start remembers nothing)
       if (host.prefs().freshStart) return fs.rmSync(tabsFile(), { force: true });
-      const tabs = openTabs();
-      writePrivate(tabsFile(), serializeTabs([{ tabs: tabs.map((s) => ({ cwd: s.log.cwd, title: titles.get(s.id) ?? "" })), active: shown ? tabs.indexOf(shown) : 0 }]));
+      const saved = savedStrip(strip, openTabs().map((s) => s.id), (id) => sessions.get(id)?.log.cwd ?? "", (id) => titles.get(id) ?? "", shown?.id ?? null);
+      writePrivate(tabsFile(), serializeTabs([saved]));
     } catch {
       /* remembered next time */
     }
@@ -267,7 +269,7 @@ function createWindow(): BrowserWindow {
     savingTabs = null;
     for (const s of sessions.values()) (retired.add(s.id), s.kill());
     sessions.clear();
-    order = [];
+    strip = [];
     titles.clear();
     shown = null;
     win = null;
@@ -650,12 +652,12 @@ function init() {
   keeper?.reset();
   for (const s of sessions.values()) (retired.add(s.id), s.kill());
   sessions.clear();
-  order = [];
+  strip = [];
   titles.clear();
   shown = null;
   restoring = pendingRestore;
   pendingRestore = null;
-  return { platform: process.platform, home: os.homedir(), restore: restoring ? { titles: restoring.tabs.map((t) => t.title), active: restoring.active } : null, maxTabs: MAX_TABS, chrome: chromeState(terminalWindow()), look: currentLook() };
+  return { platform: process.platform, home: os.homedir(), restore: restoring ? { titles: restoring.tabs.map((t) => t.title), active: restoring.active, panes: restoring.tabs.map((t) => t.panes ?? null) } : null, maxTabs: MAX_TABS, chrome: chromeState(terminalWindow()), look: currentLook() };
 }
 
 /**
@@ -690,7 +692,7 @@ function start(wc: WebContents, size: { cols?: unknown; rows?: unknown }, opts: 
         if (retired.delete(s.id)) return;
         sessions.delete(s.id);
         titles.delete(s.id);
-        order = order.filter((id) => id !== s.id);
+        strip = strip.filter((t) => t.id !== s.id);
         if (shown === s) {
           saveCwd();
           shown = null;
@@ -813,17 +815,11 @@ export function initTerminal(h: Host) {
   ipcMain.on("term:palette:settings", (e) => {
     if (fromTerminal(e)) host?.openSettings?.();
   });
-  // The tabs, left to right, and their titles (remembered for the next launch; see tabs.ts).
+  // The tabs, left to right, their panes and their titles (remembered for the next launch; see tabs.ts).
   ipcMain.on("term:tabs", (e, list: unknown) => {
-    if (!fromTerminal(e) || !Array.isArray(list)) return;
-    const next: string[] = [];
-    for (const t of list.slice(0, MAX_TABS)) {
-      const { id, title } = record(t);
-      if (typeof id !== "string" || !sessions.has(id) || next.includes(id)) continue;
-      next.push(id);
-      if (typeof title === "string") titles.set(id, title.slice(0, 80));
-    }
-    order = next;
+    if (!fromTerminal(e)) return;
+    strip = readStrip(list, (id) => sessions.has(id));
+    for (const t of strip) if (t.title !== null) titles.set(t.id, t.title);
     saveTabs();
   });
   ipcMain.on("term:write", (e, id: unknown, data: unknown) => {
