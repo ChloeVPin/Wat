@@ -38,6 +38,10 @@ contextBridge.exposeInMainWorld("watTerm", {
   onClone: (cb: (id: string, ev: { id: string; says: string; loud: boolean; n: number }) => void) => on("term:clone", cb),
   /** a notification was sent for a command of this terminal that finished while you were elsewhere */
   onAlert: (cb: (id: string, alert: { title: string }) => void) => on("term:alert", cb),
+  /** what a program in this tab said about itself (main/agent-taps.ts): waiting on you, done, failed, or null */
+  onStatus: (cb: (id: string, status: unknown) => void) => on("term:status", cb),
+  /** the tab in front was looked at: what its program finished has been seen */
+  statusSeen: (id: string) => ipcRenderer.send("term:status:seen", id),
   /** bring this tab to the front (its finished command's notification was clicked) */
   onFront: (cb: (id: string) => void) => on("term:front", cb),
   /** what the tabs have running (dev servers, watchers, containers), whenever that changes */

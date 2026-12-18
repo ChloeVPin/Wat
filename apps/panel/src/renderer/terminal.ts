@@ -20,6 +20,7 @@ import { DEFAULT_PREFS } from "../main/terminal/prefs";
 import { ruleInk, stroke, svg, tabInk } from "./term-ink";
 import { mountServices, type Chip, type ChipAction } from "./term-services";
 import { mountUpdateNote } from "./term-update";
+import { mountStatus, statusWords, tabSeen } from "./term-status";
 import { mountPalette } from "./palette";
 
 type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string; cwd: string };
@@ -204,7 +205,7 @@ function drawStrip() {
     t.button.setAttribute("aria-selected", String(t === active));
     t.button.tabIndex = t === active ? 0 : -1;
     t.button.dataset.state = t.running !== null ? "running" : t.failed ? "failed" : "idle";
-    const state = t.running !== null ? `running ${t.running}` : t.failed ? `last command failed (exit ${t.lastExit})` : "";
+    const state = statusWords(t.button) || (t.running !== null ? `running ${t.running}` : t.failed ? `last command failed (exit ${t.lastExit})` : "");
     t.button.title = [t.cwd ? where(t) : title, state, i < 8 ? keys.tab.replace("1–9", String(i + 1)) : ""].filter(Boolean).join(" · ");
     t.button.setAttribute("aria-label", [title, state].filter(Boolean).join(", "));
     if (strip.children[i] !== t.button) strip.insertBefore(t.button, strip.children[i] ?? null);
@@ -224,6 +225,7 @@ function activate(t: Tab, focus = true) {
     drawStrip();
     refit();
   }
+  tabSeen(t.session?.id ?? null);
   if (focus && root.dataset.watPanel !== "open") t.term.focus();
 }
 
@@ -939,6 +941,8 @@ api.onServices((chips) => services.set(chips));
 
 // ── "wat 0.1.7 is out" (term-update.ts): one quiet line at the right of the band along the top ──
 mountUpdateNote(stage);
+// ── agents tap you (term-status.ts): a duck on a tab whose agent waits on you, a dot on one that is done ──
+mountStatus({ tabOf: (id) => bySession.get(id) ?? null, activeId: () => active?.session?.id ?? null, redraw: drawStrip });
 
 // ── the palette (palette.ts): everything wat can do; a line asks what `wat ...` typed in this tab would ──
 const palette = mountPalette({
@@ -960,7 +964,7 @@ const text = (t: Tab | null = active) => {
 (window as unknown as { __watTerm: unknown }).__watTerm = {
   text: () => text(),
   textOf: (i: number) => text(tabs[i] ?? null),
-  tabs: () => tabs.map((t) => ({ id: t.session?.id ?? null, title: titleOf(t), cwd: t.cwd, state: t.button.dataset.state, active: t === active, caught: t.lastCaught, ducks: [...t.ducks].map(([id, f]) => ({ id, state: f.state, shown: f.spots.some((x) => !!x.duck?.isConnected) })), clones: [...t.clones].map(([id, c]) => ({ id, says: c.read.says, loud: c.read.loud, shown: !!c.duck?.isConnected })) })),
+  tabs: () => tabs.map((t) => ({ id: t.session?.id ?? null, title: titleOf(t), cwd: t.cwd, state: t.button.dataset.state, agent: t.button.dataset.agent ?? null, tip: t.button.title, active: t === active, caught: t.lastCaught, ducks: [...t.ducks].map(([id, f]) => ({ id, state: f.state, shown: f.spots.some((x) => !!x.duck?.isConnected) })), clones: [...t.clones].map(([id, c]) => ({ id, says: c.read.says, loud: c.read.loud, shown: !!c.duck?.isConnected })) })),
   squeaks: () => squeaks,
   look: () => {
     const o = active?.term.options;

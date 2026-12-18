@@ -26,7 +26,7 @@ import path from "node:path";
 import { writePrivate } from "../private-file";
 import { editorStart, resolveShown } from "./editor";
 import { collapse, expand, onScreen, panelWidth, type Expansion } from "./geometry";
-import type { CommandEntry, LogEvent } from "./log";
+import type { CommandEntry, LogEvent, SaidEvent } from "./log";
 import { barHeight, chromeKind, dockOverlay, dockTop, lightsAt, LIGHTS_WIDTH, overlayOf, seeThrough, windowChrome } from "./chrome";
 import { monospaceFonts } from "./fonts";
 import type { TerminalPrefs } from "./prefs";
@@ -51,7 +51,9 @@ type Host = {
   userData: string;
   prefs: () => TerminalPrefs;
   /** a command started or ended in a tab; what this returns is told to the terminal's page with it */
-  onCommand?: (s: TermSession, ev: Exclude<LogEvent, { type: "cwd" }>) => Record<string, unknown>;
+  onCommand?: (s: TermSession, ev: Extract<LogEvent, { type: "start" | "end" }>) => Record<string, unknown>;
+  /** a program in a tab said what it is doing (status.ts), or the tab's shell came back to its prompt; `null`: the tab's shell ended */
+  onSaid?: (s: TermSession, ev: SaidEvent | null) => void;
   /** a port or a pid in the output was clicked: the panel shows who that is (reads only) */
   showLocal?: (show: { kind: "port"; port: number } | { kind: "process"; pid: number }) => void;
   /** the duck beside a failed command was clicked, or its key pressed */
@@ -673,6 +675,7 @@ function start(wc: WebContents, size: { cols?: unknown; rows?: unknown }, opts: 
       data: (chunk) => send("term:data", s.id, chunk),
       event: (ev: LogEvent) => {
         if (ev.type === "cwd") return saveTabs(), send("term:cwd", s.id, ev.cwd);
+        if (ev.type !== "start" && ev.type !== "end") return host?.onSaid?.(s, ev);
         // the window marks a failed command; the command line itself is already on its screen
         const more = host?.onCommand?.(s, ev) ?? {};
         keeper?.changed(s, ev.type === "end" ? ev.entry : undefined);
@@ -680,6 +683,7 @@ function start(wc: WebContents, size: { cols?: unknown; rows?: unknown }, opts: 
       },
       exit: (code) => {
         living.delete(s);
+        host?.onSaid?.(s, null);
         if (retired.delete(s.id)) return;
         sessions.delete(s.id);
         titles.delete(s.id);

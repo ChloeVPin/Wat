@@ -41,6 +41,7 @@ import { isWatLine, pipedInto, type CommandEntry, type CommandLog, type LogEvent
 import { ghosttyPatch, readGhostty } from "./terminal/ghostty";
 import { LOOK_KEYS, terminalPrefs, withTerminalPrefs } from "./terminal/prefs";
 import { startUpdateCheck, updateAsked, updateSwitched } from "./update-run";
+import { gone as tabGone, heard as tabSaid, startAgentTaps } from "./agent-taps";
 import { sameTty, type TermSession } from "./terminal/session";
 import { applyLook, cliPath, closeDock, dockContents, dockFocused, dockOpen, endTerminals, hideTerminal, initTerminal, openDock, sendToDock, sendToTerminal, serviceKilled, terminalShells, sessionOfCommand, showTerminal, shownSession, terminalFocused, terminalSession, terminalVisible, terminalWindow, terminalsLiving, terminalLookInfo } from "./terminal/window";
 
@@ -536,7 +537,7 @@ function cancelDrawing() {
   if (d.entry) tellDuck(d.entry, "idle");
 }
 /** A command started or ended in one of wat's terminals. What it returns goes to that terminal's page with the event. */
-function onTerminalCommand(s: TermSession, ev: Exclude<LogEvent, { type: "cwd" }>): Record<string, unknown> {
+function onTerminalCommand(s: TermSession, ev: Extract<LogEvent, { type: "start" | "end" }>): Record<string, unknown> {
   const entry = ev.entry;
   // (a step of `wat run this` typed into this tab: its screen hears how it went)
   const stepped = runThisDesk.onCommand(s.id, ev);
@@ -1187,6 +1188,7 @@ else {
       userData: app.getPath("userData"),
       prefs: () => terminalPrefs(readConfig()),
       onCommand: onTerminalCommand,
+      onSaid: (s, ev) => (ev ? tabSaid(s, ev) : tabGone(s.id)),
       openCaught,
       openClone,
       showLocal,
@@ -1206,6 +1208,8 @@ else {
     startBridge();
     checkCommand();
     // "wat 0.1.7 is out" (update.ts): once a day while Settings' switch is on, one ask of GitHub; the note is in the terminal's top band.
+    // Agents tap you (agent-taps.ts): a tab says when its program waits on you or is done.
+    startAgentTaps({ looking: (s) => terminalFocused() && terminalVisible() && shownSession() === s, notify: () => terminalPrefs(readConfig()).notify, tell: (id, st) => sendToTerminal("term:status", id, st), front: (id) => (showTerminal(), sendToTerminal("term:front", id)), fromTerminal: (e) => e.sender === terminalWindow()?.webContents, session: (id) => terminalSession(id) });
     startUpdateCheck({ home: WAT_HOME, version: app.getVersion(), packaged: app.isPackaged, env: process.env, on: () => terminalPrefs(readConfig()).updateCheck, tell: (note) => sendToTerminal("term:update", note), fromTerminal: (e) => e.sender === terminalWindow()?.webContents });
     const hotkey = readConfig().hotkey || "Alt+Space";
     if (!globalShortcut.register(hotkey, summon)) console.warn(`wat: could not register ${hotkey}`);
