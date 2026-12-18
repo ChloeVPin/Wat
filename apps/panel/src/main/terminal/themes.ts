@@ -1,13 +1,13 @@
 /**
  * The terminal's colours: wat's own ink, a few well-known open-source themes, or the colours
- * "Use my Ghostty settings" brought (prefs.ts keeps which). The main process reads these for the
+ * "Use my … settings" brought from another terminal (prefs.ts keeps which). The main process reads these for the
  * window's own colour and its window buttons; the terminal's page for xterm and its tab strip.
  *
  * The presets are the themes' own published terminal palettes (all MIT licensed): Dracula
  * (draculatheme.com), Nord (nordtheme.com), Gruvbox (morhetz/gruvbox), Catppuccin Mocha
  * (catppuccin), Tokyo Night (folke/tokyonight.nvim), Solarized Light (Ethan Schoonover).
  */
-import { DEFAULT_PREFS, THEME_IDS, type CursorStyle, type TerminalPrefs } from "./prefs";
+import { DEFAULT_PREFS, LOOK_NAMES, THEME_IDS, type CursorStyle, type TerminalPrefs } from "./prefs";
 
 export type TermTheme = {
   id: string;
@@ -78,11 +78,11 @@ export function mix(a: string, b: string, amount: number): string {
   return "#" + x.map((c, i) => Math.round(c * amount + y[i]! * (1 - amount)).toString(16).padStart(2, "0")).join("");
 }
 
-/** The colours the terminal is in now: its preset, or the ones Ghostty brought. */
+/** The colours the terminal is in now: its preset, or the ones another terminal brought (named after it). */
 export function themeOf(prefs: Pick<TerminalPrefs, "theme" | "colors">): TermTheme {
   if (prefs.theme === "custom" && prefs.colors) {
     const c = prefs.colors;
-    return { id: "custom", name: "Ghostty", background: c.background, foreground: c.foreground, cursor: c.cursor ?? c.foreground, cursorAccent: c.background, selection: c.selection ?? mix(c.foreground, c.background, 0.28), palette: [...c.palette], light: luminance(c.background) > 0.4 };
+    return { id: "custom", name: LOOK_NAMES[c.from ?? "ghostty"], background: c.background, foreground: c.foreground, cursor: c.cursor ?? c.foreground, cursorAccent: c.background, selection: c.selection ?? mix(c.foreground, c.background, 0.28), palette: [...c.palette], light: luminance(c.background) > 0.4 };
   }
   return THEMES.find((t) => t.id === prefs.theme) ?? WAT_THEME;
 }

@@ -560,7 +560,7 @@ export function terminalLookInfo() {
       const p = host?.prefs();
       if (!p?.colors) return null;
       const t = themeOf({ theme: "custom", colors: p.colors });
-      return { id: "custom", name: "Ghostty", background: t.background, foreground: t.foreground, cursor: t.cursor, palette: t.palette, light: t.light };
+      return { id: "custom", name: t.name, background: t.background, foreground: t.foreground, cursor: t.cursor, palette: t.palette, light: t.light };
     })(),
     seeThroughNow: { blur: live(true), solid: live(false) },
     /** blur behind a see-through background is a setting on macOS only (Windows always blurs) */

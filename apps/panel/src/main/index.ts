@@ -38,7 +38,8 @@ import { redactCommand } from "@wat/tools/redact";
 import { alertText, shouldNotify } from "./terminal/alerts";
 import { worthCatching } from "./terminal/catch";
 import { isWatLine, pipedInto, type CommandEntry, type CommandLog, type LogEvent } from "./terminal/log";
-import { ghosttyPatch, readGhostty } from "./terminal/ghostty";
+import { lookPatch } from "./terminal/looks/found";
+import { readGhostty } from "./terminal/looks/ghostty";
 import { LOOK_KEYS, terminalPrefs, withTerminalPrefs } from "./terminal/prefs";
 import { startUpdateCheck, updateAsked, updateSwitched } from "./update-run";
 import { gone as tabGone, heard as tabSaid, startAgentTaps } from "./agent-taps";
@@ -1120,7 +1121,7 @@ const readSmallFile = (file: string): string | null => {
 ipcMain.handle("wat:terminal:ghostty", (e) => {
   fromPanel(e);
   const found = readGhostty({ home: os.homedir(), platform: process.platform, env: process.env, read: readSmallFile }, { dark: nativeTheme.shouldUseDarkColors });
-  return found ? { found, patch: ghosttyPatch(found, terminalPrefs(readConfig())) } : null;
+  return found ? { found, patch: lookPatch(found, terminalPrefs(readConfig())) } : null;
 });
 
 // ── The agent guard: the panel's answer, and the hook in each agent's own config file (Settings shows the file and the JSON first) ──

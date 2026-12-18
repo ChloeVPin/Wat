@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import { configFiles, ghosttyColor, ghosttyPatch, parseGhostty, readGhostty, themeFiles, themeName } from "./ghostty";
-import { DEFAULT_PREFS, terminalPrefs, withTerminalPrefs } from "./prefs";
-import { WAT_THEME } from "./themes";
+import { lookPatch } from "./found";
+import { configFiles, ghosttyColor, parseGhostty, readGhostty, themeFiles, themeName } from "./ghostty";
+import { DEFAULT_PREFS, terminalPrefs, withTerminalPrefs } from "../prefs";
+import { WAT_THEME } from "../themes";
 
 const HOME = "/home/ana";
 const fake = (files: Record<string, string>, platform = "linux", env: Record<string, string> = {}) => {
@@ -58,7 +59,7 @@ test("what wat takes from a config: colours, palette, cursor, font, size, opacit
   assert.equal(f.cursorBlink, true);
   assert.deepEqual(f.skipped, ["palette = 3=mauve (not a colour)"]);
   // and what it changes: those, and nothing else; the palette's other 14 are what the terminal had
-  const patch = ghosttyPatch(f);
+  const patch = lookPatch(f);
   assert.equal(patch.theme, "custom");
   assert.equal(patch.colors?.palette[9], "#cc6666");
   assert.equal(patch.colors?.palette[1], WAT_THEME.palette[1]);
@@ -89,8 +90,8 @@ test("a theme's colours, under the config's own; light:/dark: picks one; a missi
   assert.equal(themeName("Builtin Dark", true), "Builtin Dark");
   const gone = readGhostty(fake({ [`${HOME}/.config/ghostty/config`]: "theme = Nowhere\nfont-size = 12" }).files)!;
   assert.deepEqual(gone.theme, { name: "Nowhere", found: false });
-  assert.equal(ghosttyPatch(gone).theme, undefined);
-  assert.equal(ghosttyPatch(gone).fontSize, 12);
+  assert.equal(lookPatch(gone).theme, undefined);
+  assert.equal(lookPatch(gone).fontSize, 12);
 });
 
 test("theme files are looked for in the themes folders only: a name can't climb out of them", () => {
@@ -135,8 +136,8 @@ test("values wat can't use are said, not taken: an X11 colour name, an odd font 
   assert.equal(f.cursorStyle, undefined);
   assert.deepEqual(f.skipped.sort(), ["background = navy (wat reads hex colours only)", "cursor-style = beam (not a cursor wat has)", "font-family = Bad, Font (a name wat can't use)", "font-size = big (not a size)"].sort());
   // 10 percent is less than wat goes: the least it takes
-  assert.equal(ghosttyPatch(f).opacity, 30);
-  assert.equal(terminalPrefs({ terminal: ghosttyPatch(f) }).opacity, 30);
-  assert.deepEqual(ghosttyPatch({ files: [], theme: null, palette: {}, skipped: [] }), {});
-  assert.equal(ghosttyPatch(f, DEFAULT_PREFS).colors, undefined);
+  assert.equal(lookPatch(f).opacity, 30);
+  assert.equal(terminalPrefs({ terminal: lookPatch(f) }).opacity, 30);
+  assert.deepEqual(lookPatch({ from: "ghostty", files: [], theme: null, palette: {}, skipped: [] }), {});
+  assert.equal(lookPatch(f, DEFAULT_PREFS).colors, undefined);
 });

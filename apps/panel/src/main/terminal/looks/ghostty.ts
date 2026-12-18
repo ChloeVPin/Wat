@@ -1,8 +1,7 @@
 /**
- * "Use my Ghostty settings" (Settings, only when clicked): the person's Ghostty config, read, for
- * the few things wat's terminal has too: background, foreground, palette, cursor colour, font
- * family and size, background opacity and blur, cursor style. Ghostty's files are only ever
- * read here, never written.
+ * "Use my Ghostty settings": the person's Ghostty config, read, for the few things wat's terminal
+ * has too: background, foreground, palette, cursor colour, font family and size, background
+ * opacity and blur, cursor style. Ghostty's files are only ever read here, never written.
  *
  * Read the way Ghostty reads them: ~/.config/ghostty/config (or $XDG_CONFIG_HOME's), then on macOS
  * ~/Library/Application Support/com.mitchellh.ghostty/config, each also as `config.ghostty`; later
@@ -10,8 +9,8 @@
  * config's own colour lines override.
  */
 import path from "node:path";
-import { CURSOR_STYLES, DEFAULT_PREFS, fontName, hexColor, OPACITY, type CursorStyle, type TerminalPrefs } from "./prefs";
-import { themeOf } from "./themes";
+import { CURSOR_STYLES, fontName, hexColor, type CursorStyle } from "../prefs";
+import { emptyFound, MAX_DEPTH, MAX_FILES, MAX_SKIPPED, shownPath, xdgConfig, type LookFiles, type LookFound } from "./found";
 
 /** One `key = value` line, in order. */
 export type Entry = { key: string; value: string; line: number };
@@ -37,54 +36,19 @@ export function ghosttyColor(v: string): string | null {
   return hexColor(/^[0-9a-f]+$/i.test(v.trim()) ? "#" + v.trim() : v);
 }
 
-/** What was found, and where. Every field is only there when the config said it. */
-export type GhosttyFound = {
-  /** the files read, as shown (~ for home) */
-  files: string[];
-  /** the theme it names, and whether its file was found */
-  theme: { name: string; found: boolean } | null;
-  background?: string;
-  foreground?: string;
-  cursor?: string;
-  selection?: string;
-  /** palette entries 0 to 15 that were set */
-  palette: Record<number, string>;
-  fontFamily?: string;
-  fontSize?: number;
-  /** background-opacity, as a percent */
-  opacity?: number;
-  blur?: boolean;
-  cursorStyle?: CursorStyle;
-  cursorBlink?: boolean;
-  /** lines read but not taken, and why, as `key = value (why)` */
-  skipped: string[];
-};
-
-type Files = {
-  home: string;
-  platform: string;
-  env: Record<string, string | undefined>;
-  /** a file's text, or null when it isn't there or can't be read */
-  read: (file: string) => string | null;
-};
-
-const MAX_FILES = 12;
-
 /** Where Ghostty looks for its config, in the order it reads them. */
-export function configFiles({ home, platform, env }: Omit<Files, "read">): string[] {
-  const xdg = env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path.join(home, ".config");
-  const dirs = [path.join(xdg, "ghostty")];
+export function configFiles({ home, platform, env }: Pick<LookFiles, "home" | "platform" | "env">): string[] {
+  const dirs = [path.join(xdgConfig({ home, env }), "ghostty")];
   if (platform === "darwin") dirs.push(path.join(home, "Library", "Application Support", "com.mitchellh.ghostty"));
   return dirs.flatMap((d) => [path.join(d, "config"), path.join(d, "config.ghostty")]);
 }
 
 /** Where a theme named this may be: the user's themes folders first, then Ghostty's own. */
-export function themeFiles(name: string, { home, platform, env }: Omit<Files, "read">): string[] {
+export function themeFiles(name: string, { home, platform, env }: Pick<LookFiles, "home" | "platform" | "env">): string[] {
   if (path.isAbsolute(name)) return [name];
   // (a name, not a path: nothing that climbs out of the themes folder)
   if (!name || name.includes("/") || name.includes("\\") || name.startsWith(".")) return [];
-  const xdg = env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path.join(home, ".config");
-  const dirs = [path.join(xdg, "ghostty", "themes")];
+  const dirs = [path.join(xdgConfig({ home, env }), "ghostty", "themes")];
   if (platform === "darwin") dirs.push(path.join(home, "Library", "Application Support", "com.mitchellh.ghostty", "themes"));
   if (env.GHOSTTY_RESOURCES_DIR && path.isAbsolute(env.GHOSTTY_RESOURCES_DIR)) dirs.push(path.join(env.GHOSTTY_RESOURCES_DIR, "themes"));
   if (platform === "darwin") dirs.push("/Applications/Ghostty.app/Contents/Resources/ghostty/themes", path.join(home, "Applications/Ghostty.app/Contents/Resources/ghostty/themes"));
@@ -103,13 +67,13 @@ export function themeName(value: string, dark: boolean): string {
 }
 
 /** Read the person's Ghostty config, and what it sets that wat's terminal has too. Null: no config file at all. */
-export function readGhostty(files: Files, { dark = true } = {}): GhosttyFound | null {
-  const shown = (f: string) => (f === files.home || f.startsWith(files.home + path.sep) ? "~" + f.slice(files.home.length) : f);
-  const found: GhosttyFound = { files: [], theme: null, palette: {}, skipped: [] };
+export function readGhostty(files: LookFiles, { dark = true } = {}): LookFound | null {
+  const shown = (f: string) => shownPath(files.home, f);
+  const found = emptyFound("ghostty");
   const config: Entry[] = [];
   const seen = new Set<string>();
   const load = (file: string, optional: boolean, depth: number) => {
-    if (seen.has(file) || seen.size >= MAX_FILES || depth > 4) return;
+    if (seen.has(file) || seen.size >= MAX_FILES || depth > MAX_DEPTH) return;
     seen.add(file);
     const text = files.read(file);
     if (text === null) {
@@ -141,7 +105,7 @@ export function readGhostty(files: Files, { dark = true } = {}): GhosttyFound | 
     if (text !== null) lines = [...parseGhostty(text).filter((e) => e.key !== "config-file" && e.key !== "theme"), ...config];
   }
 
-  const skip = (e: Entry, why: string) => found.skipped.length < 20 && found.skipped.push(`${e.key} = ${e.value.slice(0, 60)} (${why})`);
+  const skip = (e: Entry, why: string) => found.skipped.length < MAX_SKIPPED && found.skipped.push(`${e.key} = ${e.value.slice(0, 60)} (${why})`);
   let families: string[] = [];
   for (const e of lines) {
     const v = e.value;
@@ -202,29 +166,4 @@ export function readGhostty(files: Files, { dark = true } = {}): GhosttyFound | 
     else found.skipped.push(`font-family = ${family.slice(0, 60)} (a name wat can't use)`);
   }
   return found;
-}
-
-/** What "Use my Ghostty settings" changes in wat's settings: only what Ghostty's config said. */
-export function ghosttyPatch(found: GhosttyFound, now: TerminalPrefs = DEFAULT_PREFS): Partial<TerminalPrefs> {
-  const patch: Partial<TerminalPrefs> = {};
-  const set = Object.keys(found.palette).length;
-  if (found.background || found.foreground || set || found.cursor || found.selection) {
-    // A palette entry the config left alone keeps the colour the terminal has now.
-    const base = themeOf(now);
-    patch.colors = {
-      background: found.background ?? base.background,
-      foreground: found.foreground ?? base.foreground,
-      cursor: found.cursor ?? null,
-      selection: found.selection ?? null,
-      palette: base.palette.map((c, i) => found.palette[i] ?? (/^#[0-9a-f]{6}$/.test(c) ? c : "#808080")),
-    };
-    patch.theme = "custom";
-  }
-  if (found.fontFamily) patch.fontFamily = found.fontFamily;
-  if (found.fontSize !== undefined) patch.fontSize = found.fontSize;
-  if (found.opacity !== undefined) patch.opacity = Math.max(OPACITY.min, found.opacity);
-  if (found.blur !== undefined) patch.blur = found.blur;
-  if (found.cursorStyle) patch.cursorStyle = found.cursorStyle;
-  if (found.cursorBlink !== undefined) patch.cursorBlink = found.cursorBlink;
-  return patch;
 }

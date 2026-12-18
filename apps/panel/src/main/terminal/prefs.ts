@@ -3,7 +3,10 @@
  * Read with every field checked, so a hand-edited file can't hand the app anything odd.
  */
 export type CursorStyle = "block" | "bar" | "underline";
-/** Colours of the terminal's own (from "Use my Ghostty settings"): every one a `#rrggbb`. */
+/** The terminals whose settings wat can take ("Use my … settings", terminal/looks/), by the name each goes by. */
+export const LOOK_NAMES = { ghostty: "Ghostty", iterm2: "iTerm2", kitty: "kitty", alacritty: "Alacritty", wezterm: "WezTerm" } as const;
+export type LookFrom = keyof typeof LOOK_NAMES;
+/** Colours of the terminal's own (from "Use my … settings"): every one a `#rrggbb`. */
 export type TermColors = {
   background: string;
   foreground: string;
@@ -13,6 +16,8 @@ export type TermColors = {
   selection: string | null;
   /** the 16 colours programs print in: black, red, green, yellow, blue, magenta, cyan, white, then the bright ones */
   palette: string[];
+  /** the terminal they came from; none: Ghostty (the only one there was at first) */
+  from?: LookFrom;
 };
 export type TerminalPrefs = {
   /** a failed command gets a duck beside its prompt, and a key that opens its fix */
@@ -51,7 +56,7 @@ export type TerminalPrefs = {
   cursorBlink: boolean;
   /** the colours: a preset's id (themes.ts), or "custom" for `colors` */
   theme: string;
-  /** the colours "Use my Ghostty settings" brought; kept when another preset is picked, so they can be picked again */
+  /** the colours "Use my … settings" brought; kept when another preset is picked, so they can be picked again */
   colors: TermColors | null;
 };
 
@@ -114,7 +119,8 @@ export function termColors(v: unknown): TermColors | null {
   if (!background || !foreground || !Array.isArray(o.palette) || o.palette.length !== 16) return null;
   const palette = o.palette.map(hexColor);
   if (palette.some((c) => !c)) return null;
-  return { background, foreground, cursor: hexColor(o.cursor), selection: hexColor(o.selection), palette: palette as string[] };
+  const from = typeof o.from === "string" && Object.hasOwn(LOOK_NAMES, o.from) ? (o.from as LookFrom) : null;
+  return { background, foreground, cursor: hexColor(o.cursor), selection: hexColor(o.selection), palette: palette as string[], ...(from ? { from } : {}) };
 }
 
 /** The terminal's settings out of the whole config (anything missing or of the wrong type is the default). */
