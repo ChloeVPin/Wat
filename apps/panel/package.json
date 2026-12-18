@@ -17,7 +17,7 @@
     "build": "node build.mjs",
     "start": "node build.mjs && electron . --terminal",
     "dev": "node build.mjs && electron .",
-    "test": "tsx --test src/main/*.test.ts src/main/ai/*.test.ts src/main/terminal/*.test.ts",
+    "test": "tsx --test src/main/*.test.ts src/main/ai/*.test.ts src/main/terminal/*.test.ts src/main/terminal/looks/*.test.ts",
     "package": "pnpm --filter @wat/cli build && node build.mjs && electron-builder --linux --publish never -c.electronDist=node_modules/electron/dist",
     "package:mac": "pnpm --filter @wat/cli build && node build.mjs && electron-builder --mac --publish never",
     "icons": "tsx scripts/icons.tsx"
