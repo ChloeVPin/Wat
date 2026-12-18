@@ -116,6 +116,10 @@ What wat's terminal does on top of that:
   shows each tab's folder and a dot when its last command failed or one is running; closing a tab
   with something running asks first. On quit wat writes down each tab's folder and title (no
   commands, no output) and opens them again next time; "Fresh start" in Settings turns that off.
+- **Closed a tab by mistake?** `Cmd+Shift+T` on a Mac, or "Reopen closed tab" in the palette
+  elsewhere, opens it again: a new shell in the same folder, with its last lines shown dimmed above
+  the prompt. A program that was running there is not started again, and the tab says so. wat keeps
+  the last 10 closed tabs in the window's memory and writes none of them to disk.
 - **It says when a new version is out.** Once a day wat asks api.github.com for the newest version
   number. The request carries `User-Agent: wat/<version>` and nothing about you or your machine.
   When there is a newer one, a quiet line at the right of the window's top band says

@@ -1,5 +1,20 @@
 # Progress
 
+## Dec 18, 2026: reopen a closed tab (for 0.1.6)
+
+- `Cmd+Shift+T` on a Mac, and a palette line "Reopen closed tab" (shown only while there is one;
+  `Ctrl+Shift+T` stays the new tab elsewhere), opens the tab closed last again: back where it was in
+  the strip, a new shell in its folder, its last lines dimmed above the new prompt. The line typed at
+  the prompt but never run is left out. A program running when it closed is not started again; one
+  dim line says so.
+- The page keeps the last 10 tabs closed by hand (`terminal/closed.ts`: folder, title, last 200
+  lines with wrapped rows joined, what was running) in memory only. A tab whose shell ended on its
+  own (`exit`) is not kept. Old lines are written back with every control character taken out.
+- Main's `term:start` takes a `cwd` (checked to be a folder, else home).
+- Checked: panel tests (`closed.test.ts`, keys), tools palette tests; e2e: a closed tab comes back by
+  the palette in its place and folder, its lines dim, nothing run; a tab closed while `sleep 30` ran
+  says so and nothing ran. `Cmd+Shift+T` itself is checked by the key tests, not by the e2e on Linux.
+
 ## Dec 18, 2026: drop a file, paste a picture (for 0.1.6)
 
 - Files dropped on wat's terminal are typed at the cursor as their paths, in the pane they land on:

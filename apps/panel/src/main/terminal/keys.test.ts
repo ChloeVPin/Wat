@@ -18,7 +18,16 @@ test("on a Mac the shell keeps every Ctrl key", () => {
   for (const key of ["t", "w", "1", "c", "d", "r", "a", "e"]) assert.equal(terminalKey(k(key, "c"), true), null, key);
   assert.equal(terminalKey(k("t", "mc"), true), null);
   assert.equal(terminalKey(k("t", "ma"), true), null);
-  assert.equal(terminalKey(k("T", "ms"), true), null);
+});
+
+test("Cmd+Shift+T reopens the tab closed last on a Mac; elsewhere Ctrl+Shift+T stays the new tab", () => {
+  assert.deepEqual(terminalKey(k("T", "ms"), true), { do: "reopen" });
+  assert.deepEqual(terminalKey(k("t", "ms"), true), { do: "reopen" });
+  assert.equal(terminalKey(k("T", "mcs"), true), null);
+  assert.equal(terminalKey(k("T", "mas"), true), null);
+  assert.deepEqual(terminalKey(k("T", "cs"), false), { do: "new-tab" });
+  assert.equal(keyNames(true).reopen, "⌘⇧T");
+  assert.equal(keyNames(false).reopen, null);
 });
 
 test("elsewhere a new tab and closing one take Ctrl+Shift, so Ctrl+T and Ctrl+W stay the shell's", () => {

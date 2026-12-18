@@ -21,8 +21,10 @@ export function mountPalette(o: {
   mac: boolean;
   /** the questions asked lately, newest first */
   recent: () => Promise<string[]>;
-  /** a line was picked: ask it, or open Settings */
+  /** a line was picked: ask it, open Settings, or do what a key of the window does */
   run: (r: PaletteRun) => void;
+  /** the title of the tab closed last, while there is one (its line reopens it) */
+  reopen: () => string | null;
   /** it closed by itself (Esc, a line run, a click outside): the keys go back to the terminal */
   closed: () => void;
 }) {
@@ -64,6 +66,7 @@ export function mountPalette(o: {
   box.append(boxInk(), ask, rule, list, none);
   el.append(box);
 
+  let recent: string[] = [];
   let items: PaletteItem[] = paletteItems({ mac: o.mac });
   let shown: PaletteItem[] = items;
   let at = 0;
@@ -126,6 +129,7 @@ export function mountPalette(o: {
     if (!el.hidden) return void field.focus();
     field.value = "";
     at = 0;
+    items = paletteItems({ mac: o.mac, recent, reopen: o.reopen() });
     draw();
     el.hidden = false;
     document.documentElement.dataset.watPalette = "open";
@@ -133,9 +137,10 @@ export function mountPalette(o: {
     // (the questions asked lately come from the main process: the list grows by them when they're in)
     const n = ++asked;
     void o.recent().then(
-      (recent) => {
+      (list) => {
         if (n !== asked || el.hidden) return;
-        items = paletteItems({ mac: o.mac, recent });
+        recent = list;
+        items = paletteItems({ mac: o.mac, recent, reopen: o.reopen() });
         draw(shown[at]?.id);
       },
       () => {},

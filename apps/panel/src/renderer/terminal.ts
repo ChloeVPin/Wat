@@ -14,6 +14,7 @@ import { barHeight, dockTop, type ChromeKind } from "../main/terminal/chrome";
 import { keyNames, terminalKey } from "../main/terminal/keys";
 import { errorSpan, findLinks, pathCandidates, type TermLink } from "../main/terminal/links";
 import { cwdFromOsc7 } from "../main/terminal/marks";
+import { remembered as rememberClosed, replayText, screenLines, type ClosedTab } from "../main/terminal/closed";
 import { cycleTab, moveTab, tabForKey, tabTitle } from "../main/terminal/tabs";
 import { lookOf, mix, WAT_THEME, type TermLook } from "../main/terminal/themes";
 import { DEFAULT_PREFS } from "../main/terminal/prefs";
@@ -35,7 +36,7 @@ type CloneRead = { id: string; says: string; loud: boolean; n: number };
 type Bridge = {
   platform: string;
   init: () => Promise<Init>;
-  start: (size: { cols: number; rows: number }, opts?: { restore?: number; like?: string }) => Promise<Started>;
+  start: (size: { cols: number; rows: number }, opts?: { restore?: number; like?: string; cwd?: string }) => Promise<Started>;
   close: (id: string) => void;
   active: (id: string) => void;
   tabs: (list: { id: string; title: string }[]) => void;
@@ -656,20 +657,22 @@ function renderWith(t: Tab, l: TermLook) {
   }
 }
 
-/** Open one more tab and its shell. The pane is in front while it is measured. */
-async function addTab(opts: { restore?: number; like?: string; remembered?: string } = {}): Promise<Tab | null> {
+/** Open one more tab and its shell (at `at` in the strip, else last). The pane is in front while it is measured. */
+async function addTab(opts: { restore?: number; like?: string; remembered?: string; cwd?: string; replay?: string; at?: number } = {}): Promise<Tab | null> {
   if (tabs.length >= maxTabs) return null;
   const t = makeTab(opts.remembered);
-  tabs.push(t);
+  tabs.splice(Math.min(opts.at ?? tabs.length, tabs.length), 0, t);
   active = t;
   for (const o of tabs) o.pane.hidden = o !== t;
   drawStrip();
   t.term.open(t.pane);
+  // (a tab reopened: its old lines, dimmed, before anything its new shell says)
+  if (opts.replay) t.term.write(opts.replay);
   renderWith(t, look);
   refit();
   let s: Started;
   try {
-    s = await api.start({ cols: t.term.cols, rows: t.term.rows }, { restore: opts.restore, like: opts.like });
+    s = await api.start({ cols: t.term.cols, rows: t.term.rows }, { restore: opts.restore, like: opts.like, cwd: opts.cwd });
   } catch {
     dropTab(t);
     return null;
@@ -685,6 +688,16 @@ async function addTab(opts: { restore?: number; like?: string; remembered?: stri
   return t;
 }
 const newTab = () => void addTab({ like: active?.session?.id });
+
+// Tabs closed lately (closed.ts), newest first, in this page's memory only.
+let closed: ClosedTab[] = [];
+/** ⌘⇧T, or the palette's line: the tab closed last, again: a new shell in its folder, its old lines dimmed above. */
+function reopen() {
+  const c = closed[0];
+  if (!c || tabs.length >= maxTabs) return;
+  closed = closed.slice(1);
+  void addTab({ cwd: c.cwd, remembered: c.title, replay: replayText(c), at: c.at });
+}
 
 /** Take a tab off the page (its shell has ended, or never started). */
 function dropTab(t: Tab) {
@@ -708,8 +721,11 @@ function dropTab(t: Tab) {
 function closeTab(t: Tab, sure = false) {
   if (t.running !== null && !sure) return askClose(t);
   askClose(null);
-  if (t.session) api.close(t.session.id);
-  else dropTab(t);
+  if (!t.session) return dropTab(t);
+  // (what was typed at the prompt was never run: the prompt's line is not kept)
+  const lines = screenLines(t.term.buffer.normal);
+  closed = rememberClosed(closed, { cwd: t.cwd, title: titleOf(t), lines: t.running === null ? lines.slice(0, -1) : lines, running: t.running, at: tabs.indexOf(t) });
+  api.close(t.session.id);
 }
 
 // The question before a tab with something running is closed: a line under the strip, two buttons.
@@ -768,6 +784,7 @@ function windowKey(e: KeyboardEvent) {
     else if (active?.lastCaught) api.openCaught(active.lastCaught);
   }
   else if (k.do === "new-tab") newTab();
+  else if (k.do === "reopen") reopen();
   else if (k.do === "close-tab") active && closeTab(active);
   else if (k.do === "tab") {
     const at = tabForKey(tabs.length, k.digit);
@@ -950,7 +967,8 @@ const palette = mountPalette({
   el: document.getElementById("palette")!,
   mac,
   recent: () => api.recent(),
-  run: (r) => ("settings" in r ? api.settings() : active?.session && api.ask(active.session.id, r.ask)),
+  run: (r) => ("window" in r ? reopen() : "settings" in r ? api.settings() : active?.session && api.ask(active.session.id, r.ask)),
+  reopen: () => closed[0]?.title ?? null,
   closed: () => active?.term.focus(),
 });
 
@@ -973,6 +991,7 @@ const text = (t: Tab | null = active) => {
   },
   services: () => services.list(),
   palette: () => palette.view(),
+  closed: () => closed.map((c) => ({ cwd: c.cwd, title: c.title, lines: c.lines.length, running: c.running, at: c.at })),
   get term() { return active?.term; },
   get session() { return active?.session ?? null; },
 };

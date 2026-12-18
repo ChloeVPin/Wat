@@ -2,8 +2,9 @@
  * The palette of wat's terminal (Cmd+P on a Mac, Ctrl+Shift+P elsewhere): everything wat can do, one
  * line each, and the questions asked lately. A command here is a question wat already answers, word
  * for word what `wat <question>` typed in the terminal asks (the README's sections, the panel's own
- * screens); picking it asks the same, the same way, and types nothing into the shell. Settings is the
- * one line that isn't a question: it opens what the panel's own key opens.
+ * screens); picking it asks the same, the same way, and types nothing into the shell. Settings is
+ * not a question: it opens what the panel's own key opens. Nor are the window's own lines, which do
+ * what its keys do (reopen the tab closed last, while there is one).
  *
  * Typed words find a line by its name, its `wat ...` words, or a few more words it goes by, in any
  * order and any case. `wat if` and `wat how big is` need one more thing typed after them.
@@ -11,8 +12,10 @@
  * (No Node and no DOM here: the terminal's page, the main process and the demo page all use it.)
  */
 
-/** What a line does: ask the panel (the words after `wat`; null is `wat` on its own), or open Settings. */
-export type PaletteRun = { ask: string | null } | { settings: true };
+/** What the window does for a line of its own: what its key would do. */
+export type WindowAction = "reopen";
+/** What a line does: ask the panel (the words after `wat`; null is `wat` on its own), open Settings, or what one of the window's keys does. */
+export type PaletteRun = { ask: string | null } | { settings: true } | { window: WindowAction };
 
 export type PaletteItem = {
   id: string;
@@ -70,13 +73,20 @@ export function remember(list: readonly string[], question: string | null | unde
   return [q, ...list.filter((x) => !same(x, q))].slice(0, max);
 }
 
-/** Every line, for a Mac or not (Settings' key), with the questions asked lately after wat's own. */
-export function paletteItems(o: { mac: boolean; recent?: readonly string[] }): PaletteItem[] {
+/**
+ * Every line, for a Mac or not (the keys it names), with the questions asked lately after wat's own.
+ * `reopen`: the title of the tab closed last, when there is one; its line comes before Settings.
+ */
+export function paletteItems(o: { mac: boolean; recent?: readonly string[]; reopen?: string | null }): PaletteItem[] {
   const items: PaletteItem[] = PALETTE_COMMANDS.map((c) =>
     c.id === "settings"
       ? { id: c.id, name: c.name, note: `${o.mac ? "⌘," : "Ctrl+,"} in the panel`, run: { settings: true }, also: c.also }
       : { id: c.id, name: c.name, note: c.ask === null ? "wat" : `wat ${c.ask}${c.takes ? ` <${c.takes}>` : ""}`, run: { ask: c.ask }, ...(c.takes ? { takes: c.takes } : {}), also: c.also },
   );
+  if (o.reopen) {
+    const title = norm(o.reopen).replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 40);
+    items.splice(items.length - 1, 0, { id: "reopen", name: "Reopen closed tab", note: o.mac ? `${title} · ⌘⇧T` : title, run: { window: "reopen" }, also: "undo close tab restore again back" });
+  }
   // (a question that is one of the commands is that command's line already)
   const asks = PALETTE_COMMANDS.filter((c) => c.id !== "settings" && c.ask !== null && !c.takes).map((c) => c.ask!);
   const recent = (o.recent ?? []).map(norm).filter((q) => q && !asks.some((a) => same(a, q)));

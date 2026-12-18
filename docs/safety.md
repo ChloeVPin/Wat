@@ -152,6 +152,10 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
   commands, per window, gone when the window closes; nothing is written to disk but the window's
   place and the last folder (`~/.wat/terminal.json`). The model sees one entry, cut down the same
   way as any failure, when you type `wat`.
+- **A closed tab is kept in memory only.** The window keeps the last 10 tabs you closed (each one's
+  folder, title and last 200 lines, as they were on screen) so one can be opened again. Nothing of
+  them is written to disk, and they go when the window closes. Reopening starts a new shell in that
+  folder and shows the old lines; it runs nothing, not even what was running when the tab closed.
 - **A pasted picture is kept for a week.** With no text on the clipboard, `Cmd+V` / `Ctrl+Shift+V`
   saves the clipboard's picture as a new PNG in `~/.wat/pastes` (mode 600, the folder 700) and types
   its path; no file there is ever written over. Pictures older than a week are deleted the next time

@@ -43,6 +43,26 @@ describe("the palette's lines: wat's own commands, as typed in the terminal", ()
   });
 });
 
+describe("the window's own line: reopen the tab closed last", () => {
+  it("is there only while a tab was closed, before Settings, naming that tab and, on a Mac, its key", () => {
+    expect(items().some((i) => i.id === "reopen")).toBe(false);
+    expect(paletteItems({ mac: false, reopen: null }).some((i) => i.id === "reopen")).toBe(false);
+    const mac = paletteItems({ mac: true, reopen: "api" });
+    const at = mac.findIndex((i) => i.id === "reopen");
+    expect(mac[at + 1]?.id).toBe("settings");
+    expect(mac[at]).toMatchObject({ name: "Reopen closed tab", note: "api · ⌘⇧T", run: { window: "reopen" } });
+    expect(paletteItems({ mac: false, reopen: "api" }).find((i) => i.id === "reopen")?.note).toBe("api");
+  });
+  it("is found by what you would call it, and asks the panel nothing", () => {
+    const list = paletteItems({ mac: false, reopen: "web\x1b[31m" });
+    expect(names(filterPalette(list, "reopen"))[0]).toBe("Reopen closed tab");
+    expect(names(filterPalette(list, "undo close"))[0]).toBe("Reopen closed tab");
+    const line = list.find((i) => i.id === "reopen")!;
+    expect(line.note).not.toMatch(/\x1b/);
+    expect(pickPalette(line)).toEqual({ run: { window: "reopen" } });
+  });
+});
+
 describe("questions asked lately", () => {
   it("remember: newest first, once each whatever the case or spacing, at most six", () => {
     let list: string[] = [];

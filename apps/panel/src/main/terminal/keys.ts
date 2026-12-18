@@ -8,11 +8,13 @@
  *
  * The palette (everything wat can do) is Cmd+P on a Mac and Ctrl+Shift+P elsewhere, where Ctrl+P is
  * the shell's (the line before). Cmd+K is left alone: other terminals clear with it, and so does wat's.
+ * Cmd+Shift+T reopens the tab closed last on a Mac; elsewhere Ctrl+Shift+T is already the new tab,
+ * so reopening is the palette's line there.
  *
  * (No Node and no DOM here: the terminal's page uses this file, and so do its tests.)
  */
 export type KeyLike = { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean };
-export type TerminalKey = { do: "fix" } | { do: "palette" } | { do: "new-tab" } | { do: "close-tab" } | { do: "tab"; digit: number } | { do: "cycle"; by: 1 | -1 };
+export type TerminalKey = { do: "fix" } | { do: "palette" } | { do: "new-tab" } | { do: "reopen" } | { do: "close-tab" } | { do: "tab"; digit: number } | { do: "cycle"; by: 1 | -1 };
 
 const digitOf = (e: KeyLike): number | null => {
   const m = /^Digit([1-9])$/.exec(e.code ?? "") ?? /^([1-9])$/.exec(e.key);
@@ -25,7 +27,7 @@ export function terminalKey(e: KeyLike, mac: boolean): TerminalKey | null {
   if (e.key === "Tab" && e.ctrlKey && !e.metaKey && !e.altKey) return { do: "cycle", by: e.shiftKey ? -1 : 1 };
   if (mac) {
     if (!e.metaKey || e.ctrlKey || e.altKey) return null;
-    if (e.shiftKey) return key === "]" || key === "}" ? { do: "cycle", by: 1 } : key === "[" || key === "{" ? { do: "cycle", by: -1 } : null;
+    if (e.shiftKey) return key === "]" || key === "}" ? { do: "cycle", by: 1 } : key === "[" || key === "{" ? { do: "cycle", by: -1 } : key === "t" ? { do: "reopen" } : null;
     if (key === ".") return { do: "fix" };
     if (key === "p") return { do: "palette" };
     if (key === "t") return { do: "new-tab" };
@@ -47,6 +49,8 @@ export const keyNames = (mac: boolean) => ({
   fix: mac ? "⌘." : "Ctrl+.",
   palette: mac ? "⌘P" : "Ctrl+Shift+P",
   newTab: mac ? "⌘T" : "Ctrl+Shift+T",
+  /** (the palette's line elsewhere) */
+  reopen: mac ? "⌘⇧T" : null,
   closeTab: mac ? "⌘W" : "Ctrl+Shift+W",
   tab: mac ? "⌘1–9" : "Ctrl+1–9",
   cycle: "Ctrl+Tab",

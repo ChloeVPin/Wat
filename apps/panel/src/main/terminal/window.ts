@@ -663,11 +663,13 @@ function init() {
  * place in what `init` returned), else the folder of the tab it was opened from (`like`), else
  * where the last terminal was (home on a fresh start).
  */
-function start(wc: WebContents, size: { cols?: unknown; rows?: unknown }, opts: { restore?: unknown; like?: unknown }) {
+function start(wc: WebContents, size: { cols?: unknown; rows?: unknown }, opts: { restore?: unknown; like?: unknown; cwd?: unknown }) {
   if (sessions.size >= MAX_TABS) throw new Error("too many tabs");
   const remembered = typeof opts.restore === "number" ? restoring?.tabs[opts.restore] : undefined;
   const from = typeof opts.like === "string" ? sessions.get(opts.like)?.log.cwd : undefined;
-  const cwd = startDir(remembered?.cwd ?? from ?? (host!.prefs().freshStart ? null : readState().cwd));
+  // (a tab reopened: the folder it was in, if that is still a folder)
+  const asked = typeof opts.cwd === "string" && opts.cwd.length < 4096 ? opts.cwd : undefined;
+  const cwd = startDir(remembered?.cwd ?? asked ?? from ?? (host!.prefs().freshStart ? null : readState().cwd));
   const send = (channel: string, ...args: unknown[]) => !wc.isDestroyed() && wc.send(channel, ...args);
   const s = startSession({
     shell: userShell(), scripts: scriptsDir(), cli: cliPath(), cwd, env: process.env,

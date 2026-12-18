@@ -17,8 +17,8 @@ contextBridge.exposeInMainWorld("watTerm", {
   platform: process.platform,
   /** this page loaded: what it starts with (last launch's tabs, when they are to be reopened) */
   init: (): Promise<Init> => ipcRenderer.invoke("term:init"),
-  /** one more shell, for a new tab: a remembered tab (`restore`), or in the folder of the tab `like` */
-  start: (size: { cols: number; rows: number }, opts?: { restore?: number; like?: string }): Promise<Started> => ipcRenderer.invoke("term:start", size, opts ?? {}),
+  /** one more shell, for a new tab: a remembered tab (`restore`), in the folder of the tab `like`, or in `cwd` (a tab reopened) */
+  start: (size: { cols: number; rows: number }, opts?: { restore?: number; like?: string; cwd?: string }): Promise<Started> => ipcRenderer.invoke("term:start", size, opts ?? {}),
   /** a tab was closed: its shell ends */
   close: (id: string) => ipcRenderer.send("term:close", id),
   /** which tab is in front */

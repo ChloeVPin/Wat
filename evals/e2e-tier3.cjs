@@ -1,8 +1,8 @@
 // End-to-end for what wat's terminal gained in 0.1.6: a file dropped or a picture pasted is typed as
-// its path. The real Electron app with wat's terminal open, real shells. e2e-tier2.cjs runs these
+// its path; a closed tab opens again. The real Electron app with wat's terminal open, real shells. e2e-tier2.cjs runs these
 // after its own; alone (to work on one of them):
 //
-//   pnpm --filter @wat/cli build && pnpm --filter @wat/panel build && xvfb-run -a node evals/e2e-tier2.cjs --only=drop
+//   pnpm --filter @wat/cli build && pnpm --filter @wat/panel build && xvfb-run -a node evals/e2e-tier2.cjs --only=drop,reopen
 const fs = require("node:fs");
 const path = require("node:path");
 const { opener, until, sleep } = require("./e2e-open.cjs");
@@ -120,6 +120,82 @@ module.exports = async function tier3(ctx) {
       check("paste: text is pasted as it always was, and no picture is saved", !!typed3 && fs.readdirSync(pastes).length === 1, typed3 ?? "(nothing typed)");
       await h.term.keyboard.press("Enter");
       await h.atPrompt();
+    } finally {
+      await h.close();
+    }
+  }
+
+  // ── 8b. Reopen a closed tab ────────────────────────────────────────────────────────────────
+  // Closed tabs are kept in the page's memory: the palette's line (⌘⇧T on a Mac) opens the last
+  // one again in its folder, its old lines dimmed above a new shell. What was running is not.
+  if (wants("reopen")) {
+    const home = path.join(tmp, "reopen-home");
+    const api = path.join(home, "code", "api"), web = path.join(home, "code", "web");
+    fs.mkdirSync(api, { recursive: true });
+    fs.mkdirSync(web, { recursive: true });
+    const h = await open("reopen", { cwd: api, home });
+    const tabs = () => h.term.evaluate(() => window.__watTerm.tabs());
+    const closed = () => h.term.evaluate(() => window.__watTerm.closed());
+    const newTab = () => h.term.keyboard.press(mac ? "Meta+T" : "Control+Shift+T");
+    const closeKey = () => h.term.keyboard.press(mac ? "Meta+W" : "Control+Shift+W");
+    const reopenByPalette = async () => {
+      await h.term.keyboard.press(mac ? "Meta+P" : "Control+Shift+P");
+      await h.term.locator(".palette-field").waitFor({ timeout: 3000 }).catch(() => {});
+      await h.term.keyboard.type("reopen", { delay: 10 });
+      const first = await h.term.evaluate(() => window.__watTerm.palette().selected);
+      await h.term.keyboard.press("Enter");
+      return first;
+    };
+    /** Whether the line holding `text` is drawn dim. */
+    const dim = (text) =>
+      h.term.evaluate((text) => {
+        const b = window.__watTerm.term.buffer.active;
+        for (let i = 0; i < b.length; i++) {
+          const row = b.getLine(i);
+          const at = row.translateToString(true).indexOf(text);
+          if (at >= 0) return !!row.getCell(at)?.isDim();
+        }
+        return null;
+      }, text);
+    const sessionIn = async (cwd) => (await h.state()).sessions.find((s) => s.cwd === cwd);
+    try {
+      await h.atPrompt();
+      await h.key("echo first tab");
+      await h.atPrompt();
+      // a second tab, in web, with something on its screen; then closed
+      await newTab();
+      await until(async () => (await tabs()).length === 2 && (await h.term.evaluate(() => document.documentElement.dataset.watPrompt === "1")), 10000);
+      await h.key(`cd ${web} && echo hello from web`);
+      await until(() => shown(h, "hello from web"), 8000);
+      await h.atPrompt();
+      await h.term.keyboard.type("typed but never run", { delay: 3 });
+      await closeKey();
+      await until(async () => (await tabs()).length === 1, 8000);
+      const kept = await closed();
+      check("reopen: a closed tab is remembered with its folder and its lines, in the page only", kept.length === 1 && kept[0].cwd === web && kept[0].title === "web" && kept[0].lines > 0 && kept[0].running === null && kept[0].at === 1, JSON.stringify(kept));
+
+      const picked = await reopenByPalette();
+      const back = await until(async () => ((await tabs()).length === 2 && (await sessionIn(web)) ? tabs() : null), 10000);
+      await h.atPrompt();
+      await until(() => shown(h, "hello from web"), 5000);
+      const s = await sessionIn(web);
+      check("reopen: the palette's line opens it again, where it was in the strip, in its folder", picked === "Reopen closed tab" && !!back && back[1]?.cwd === web && back[1]?.active, JSON.stringify(back?.map((t) => [t.title, t.cwd, t.active])));
+      check("reopen: its old lines are there, dimmed, and the line typed but never run is not", (await dim("hello from web")) === true && !(await shown(h, "typed but never run")), String(await dim("hello from web")));
+      check("reopen: nothing ran in the new shell, and the palette has no tab to reopen now", s && s.entries.length === 0 && (await closed()).length === 0, `${s?.entries.length} command(s)`);
+      await shot(h.term, "reopen-tab");
+
+      // A tab closed while something ran: reopened, it says so, and nothing is started again.
+      await h.key("sleep 30");
+      await until(async () => (await tabs())[1]?.state === "running", 8000);
+      await closeKey();
+      await h.term.locator("#ask .yes").click({ timeout: 4000 }).catch(() => {});
+      await until(async () => (await tabs()).length === 1, 8000);
+      await reopenByPalette();
+      await until(async () => (await tabs()).length === 2, 10000);
+      await h.atPrompt();
+      const said = await until(() => shown(h, "sleep 30 was running when the tab closed. It was not started again."), 5000);
+      const again = (await h.state()).sessions.find((x) => x.cwd === web);
+      check("reopen: a tab closed while a program ran says it was not started again, and it wasn't", !!said && again?.entries.length === 0 && !(await h.screen()).match(/\$ sleep 30\s*$/), `${again?.entries.length} command(s)`);
     } finally {
       await h.close();
     }
