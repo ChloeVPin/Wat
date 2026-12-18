@@ -1106,6 +1106,31 @@ const portOpen = (port) =>
         await (await dockPage())?.screenshot({ path: path.join(SHOTS, "electron-t2-tabs-panel.png") }).catch(() => {});
         await closeDock();
 
+        // ── agents tap you: a program asks what the terminal understands (OSC 7501) and gets the protocol's answer;
+        //    one that waits on you in a tab behind puts a duck on its tab and sends one notification; the prompt takes it off ──
+        fs.writeFileSync(path.join(api, "ask.js"), 'const i = process.stdin; let got = ""; i.setRawMode(true); setTimeout(() => (console.log("reply none"), process.exit(0)), 4000);\ni.on("data", (d) => { got += d; if (got.endsWith("\\x1b\\\\")) { i.setRawMode(false); console.log("reply " + got.slice(7, -2).split("=").join(" ")); process.exit(0); } });\nprocess.stdout.write("\\x1b]7501;?\\x1b\\\\");\n');
+        fs.writeFileSync(path.join(api, "wait.js"), 'const fs = require("fs"); const on = (f, then) => { const t = setInterval(() => fs.existsSync(f) && (clearInterval(t), then()), 100); };\non("go", () => { process.stdout.write(`\\x1b]7501;state=blocked:kind=question:app=codex:msg=${Buffer.from("Run the tests?").toString("base64")}\\x1b\\\\`); on("end", () => process.exit(0)); });\nsetTimeout(() => process.exit(1), 30000);\n');
+        await atPrompt();
+        await key("node ask.js");
+        const asked = await until(async () => (await state()).sessions[1].entries.find((e) => e.command === "node ask.js" && e.exitCode !== null), 8000);
+        check("a program that asks the terminal what it understands (OSC 7501) gets the protocol's answer (printed without its = signs: the log hides key=value)", /reply \?:states idle,working,done,blocked,error:kinds permission,question,auth\s*$/.test(asked?.output ?? ""), JSON.stringify(asked?.output));
+        await atPrompt();
+        await key("node wait.js");
+        await sleep(400);
+        await term.keyboard.press(KEYS.tab(1));
+        await until(async () => (await state()).sessions[0].active, 5000);
+        fs.writeFileSync(path.join(api, "go"), "");
+        const tapped = await until(async () => { const t = (await tabs())[1]; return t.agent === "blocked" ? t : null; }, 8000);
+        const tapSent = await app.evaluate(() => globalThis.__watTaps.sent());
+        check("an agent waiting on you in a tab behind puts a duck on that tab, says what it asked in its tooltip, and sends one notification", !!tapped && tapped.tip.includes("Codex has a question: Run the tests?") && tapSent.length === 1 && tapSent[0].title === "Codex has a question" && tapSent[0].body === "Run the tests?", JSON.stringify({ tip: tapped?.tip, tapSent }));
+        await sleep(600);
+        await term.screenshot({ path: path.join(SHOTS, "electron-t2-tap.png") }).catch(() => {});
+        await term.keyboard.press(KEYS.tab(2));
+        await until(async () => (await state()).sessions[1].active, 5000);
+        fs.writeFileSync(path.join(api, "end"), "");
+        await atPrompt();
+        check("back at the prompt, the duck on that tab is gone", !!(await until(async () => !(await tabs())[1].agent, 5000)));
+
         // ── quit with both shells open, and open again ──
         const tabsFile = await app.evaluate(() => globalThis.__watTerminal.tabsFile());
         const how = await quit(run, st.sessions.map((x) => x.pid).filter(Boolean));
