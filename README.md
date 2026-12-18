@@ -99,6 +99,11 @@ What wat's terminal does on top of that:
   taps through OSC 9 or the bell, and any program can ask for a notification with OSC 9 or OSC 777.
   The only thing wat writes into the tab is the protocol's answer when a program asks what it
   understands.
+- **Drop a file on the terminal to type its path.** Each file you drop from Finder or your file
+  manager is typed at the cursor as its path, quoted for the shell, with a space after it. Paste a
+  screenshot (`Cmd+V` on a Mac, `Ctrl+Shift+V` elsewhere) and wat saves it in `~/.wat/pastes` and
+  types that path, ready for an agent that reads pictures, like Claude Code. Nothing runs until you
+  press Enter.
 - **Everything wat can do, in one list.** `Cmd+P` on a Mac, `Ctrl+Shift+P` elsewhere (plain `Ctrl+P`
   stays your shell's), opens it over the terminal: one line per command, then the questions you asked
   lately. Type a few words in any order to find a line, `↑`/`↓` to move, `Enter` to run it, `Esc` to

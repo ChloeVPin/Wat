@@ -152,6 +152,11 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
   commands, per window, gone when the window closes; nothing is written to disk but the window's
   place and the last folder (`~/.wat/terminal.json`). The model sees one entry, cut down the same
   way as any failure, when you type `wat`.
+- **A pasted picture is kept for a week.** With no text on the clipboard, `Cmd+V` / `Ctrl+Shift+V`
+  saves the clipboard's picture as a new PNG in `~/.wat/pastes` (mode 600, the folder 700) and types
+  its path; no file there is ever written over. Pictures older than a week are deleted the next time
+  one is saved, and only files named the way wat names them. A dropped file is not read or copied:
+  its path is typed, and nothing runs until you press Enter.
 - **The shell's marks can't be forged by a program's output.** The shell reports prompts and exit
   codes with escape sequences (OSC 133, OSC 7) that carry a random number made for that window. The
   integration script takes it out of the environment before the first prompt (your own rc files run

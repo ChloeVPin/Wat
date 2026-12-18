@@ -1,5 +1,22 @@
 # Progress
 
+## Dec 18, 2026: drop a file, paste a picture (for 0.1.6)
+
+- Files dropped on wat's terminal are typed at the cursor as their paths, in the pane they land on:
+  backslashes before what the shell would read otherwise (as Terminal, iTerm2 and Ghostty type
+  them), `$'…'` for a name with a newline in it, a space after each, never a newline
+  (`terminal/drop.ts`). A thin yellow ring shows the pane while a file is carried over it.
+- `Cmd+V` / `Ctrl+Shift+V` with a picture and no text on the clipboard saves it as a new PNG in
+  `~/.wat/pastes` (mode 600, folder 700) and types its path (`terminal/pastes.ts`). Pictures over a
+  week old go the next time one is saved, and only wat's own names. Text paste is unchanged.
+- The page gets a dropped file's path from Electron's `webUtils.getPathForFile` in the preload; it
+  reads no files itself.
+- Checked: panel tests for quoting (bash, zsh and fish each read 13 odd names back exactly) and for
+  saving and pruning; e2e (new `e2e-tier3.cjs`): two real files dropped are typed and read back by
+  bash exactly, nothing runs before Enter, a picture is saved 600 and its path typed, text paste is
+  as before. Not checked: a drag from a real Finder or Files window (the e2e hands Chromium real files
+  through a file input), and whether Codex picks up a typed picture path.
+
 ## Dec 17, 2026: agents tap you (for 0.1.6)
 
 - A coding agent in a tab you aren't looking at that is waiting on you (asking to go on, a question, a

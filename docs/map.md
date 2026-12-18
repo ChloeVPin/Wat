@@ -38,9 +38,9 @@ command; `capture.ts` the scrollback; `client.ts` the bridge to the app.
 | --- | --- |
 | `src/main/index.ts` | The main process: windows, tray, the 127.0.0.1 bridge, IPC. It shares state across all of that, so it stays one file (capped) |
 | `src/main/agent-taps.ts` | An agent waiting on you in a tab: each tab's status records, the protocol's one answer, the notification |
-| `src/main/terminal/` | wat's terminal, one module per job, most with a test beside it: tabs, marks (OSC 133/7, and OSC 7501/9/777 and the bell), what a program says about itself (`status.ts`), the command log, alerts, links, keys, themes, fonts, the window and its frame |
+| `src/main/terminal/` | wat's terminal, one module per job, most with a test beside it: tabs, marks (OSC 133/7, and OSC 7501/9/777 and the bell), what a program says about itself (`status.ts`), a dropped file's path (`drop.ts`) and a pasted picture (`pastes.ts`), the command log, alerts, links, keys, themes, fonts, the window and its frame |
 | `src/main/ai/` | Who draws the screens: providers, ACP agents, keys, the harness (see its README) |
-| `src/renderer/` | The pages: `terminal.ts` (xterm.js and the tab strip), `palette.ts` (the list of commands over it), `term-status.ts` (a tab's duck when its agent waits on you), `main.tsx` (the panel) |
+| `src/renderer/` | The pages: `terminal.ts` (xterm.js and the tab strip), `palette.ts` (the list of commands over it), `term-status.ts` (a tab's duck when its agent waits on you), `term-drop.ts` (files dropped, pictures pasted), `main.tsx` (the panel) |
 | `src/preload/` | What each page may ask the main process for, and nothing more |
 | `src/shell/` | The scripts wat's terminal starts your shell with (its marks) |
 
@@ -56,7 +56,7 @@ command; `capture.ts` the scrollback; `client.ts` the bridge to the app.
 | --- | --- |
 | `flows.cjs` | Every action on every screen, clicked through. The harness and the flows are in `flows/`, one file per area; `node evals/flows.cjs disk port` runs only the flows whose names have those words |
 | `visual.cjs` | Every gallery state against its baseline in `visual-baseline/` |
-| `electron-e2e.cjs`, `e2e-tier2.cjs` | The real app in a real terminal |
+| `electron-e2e.cjs`, `e2e-tier2.cjs`, `e2e-tier3.cjs` | The real app in a real terminal (`e2e-open.cjs` opens it for the second and third) |
 | `run.ts`, `gate.ts` | The mock model through the real harness, and its gate |
 
 `pnpm check` runs all of it the way CI does (`scripts/check.mjs`).

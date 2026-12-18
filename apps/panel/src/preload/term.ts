@@ -1,8 +1,9 @@
 // The terminal page's bridge (src/main/terminal/window.ts): its own shell, the clipboard for copy
-// and paste, and opening a web link. Nothing of the panel's: no tools, no model, no settings to read
-// or change. Its palette can hand the panel a question, as `wat` typed in the tab would, and bring
-// up the panel's Settings page, where nothing changes without a click.
-import { contextBridge, ipcRenderer } from "electron";
+// and paste, the paths of files dropped on it, and opening a web link. Nothing of the panel's: no
+// tools, no model, no settings to read or change. Its palette can hand the panel a question, as
+// `wat` typed in the tab would, and bring up the panel's Settings page, where nothing changes
+// without a click.
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string; cwd: string };
 type Init = { platform: string; home: string; restore: { titles: string[]; active: number } | null; maxTabs: number; chrome: unknown; look: unknown };
@@ -80,6 +81,10 @@ contextBridge.exposeInMainWorld("watTerm", {
   bar: (height: number) => ipcRenderer.send("term:bar", height),
   readClipboard: (): Promise<string> => ipcRenderer.invoke("term:clipboard:read"),
   writeClipboard: (text: string) => ipcRenderer.send("term:clipboard:write", text),
+  /** the clipboard holds a picture and no text: it is saved under ~/.wat/pastes and this is its path (null: no picture) */
+  pastePicture: (): Promise<string | null> => ipcRenderer.invoke("term:clipboard:picture"),
+  /** where a file dropped on the terminal is on disk ("" for one that is not a file, such as a picture dragged out of a web page) */
+  pathOf: (file: File): string => webUtils.getPathForFile(file),
   /** X11's selection (middle-click paste); nothing elsewhere */
   writeSelection: (text: string) => ipcRenderer.send("term:selection:write", text),
   open: (url: string) => ipcRenderer.send("term:open", url),

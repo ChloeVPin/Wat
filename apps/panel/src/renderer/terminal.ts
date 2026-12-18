@@ -22,6 +22,7 @@ import { mountServices, type Chip, type ChipAction } from "./term-services";
 import { mountUpdateNote } from "./term-update";
 import { mountStatus, statusWords, tabSeen } from "./term-status";
 import { mountPalette } from "./palette";
+import { mountDrop, pasteInto } from "./term-drop";
 
 type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string; cwd: string };
 /** The window's frame (chrome.ts): whose buttons are where, full screen or not, how far the traffic lights reach. */
@@ -64,6 +65,8 @@ type Bridge = {
   ask: (id: string, question: string | null) => void;
   settings: () => void;
   readClipboard: () => Promise<string>;
+  pastePicture: () => Promise<string | null>;
+  pathOf: (file: File) => string;
   writeClipboard: (text: string) => void;
   writeSelection: (text: string) => void;
   open: (url: string) => void;
@@ -790,10 +793,8 @@ const copy = (term: Terminal) => {
   const text = term.getSelection();
   if (text) api.writeClipboard(text);
 };
-const paste = async (term: Terminal) => {
-  const text = await api.readClipboard();
-  if (text) term.paste(text);
-};
+const paste = (term: Terminal) => pasteInto(api, term);
+mountDrop(api, host, () => (active ? { pane: active.pane, term: active.term } : null));
 const zoom = (to: number) => {
   fontSize = Math.max(8, Math.min(32, to));
   for (const t of tabs) t.term.options.fontSize = fontSize;

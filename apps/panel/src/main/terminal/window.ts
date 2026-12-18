@@ -33,6 +33,7 @@ import type { TerminalPrefs } from "./prefs";
 import { lookOf, THEMES, themeOf, WAT_THEME, type TermLook } from "./themes";
 import { redactCommand } from "@wat/tools/redact";
 import { serviceKeeper, type ServiceAction } from "./services";
+import { savePaste } from "./pastes";
 import { startSession, type TermSession } from "./session";
 import { isProgram, startDir, terminalEnv, userShell } from "./shells";
 import { MAX_TABS, parseTabs, serializeTabs, type SavedWindow } from "./tabs";
@@ -835,6 +836,11 @@ export function initTerminal(h: Host) {
   ipcMain.handle("term:clipboard:read", (e) => {
     if (!fromTerminal(e)) throw new Error("unknown sender");
     return clipboard.readText();
+  });
+  // ⌘V / Ctrl+Shift+V with a picture and no text on the clipboard: saved (pastes.ts), its path typed.
+  ipcMain.handle("term:clipboard:picture", (e) => {
+    if (!fromTerminal(e) || !host) throw new Error("unknown sender");
+    return savePaste(path.join(host.watHome, "pastes"), clipboard.readImage());
   });
   ipcMain.on("term:clipboard:write", (e, text: unknown) => {
     if (fromTerminal(e) && typeof text === "string" && text.length <= 5_000_000) clipboard.writeText(text);
