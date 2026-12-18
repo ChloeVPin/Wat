@@ -54,6 +54,42 @@
   as before. Not checked: a drag from a real Finder or Files window (the e2e hands Chromium real files
   through a file input), and whether Codex picks up a typed picture path.
 
+## Dec 18, 2026: your settings from iTerm2, kitty, Alacritty and WezTerm too (for 0.1.6)
+
+- Settings' "Use my Ghostty settings" now has a button for each terminal whose config is on this
+  machine: "Use my iTerm2 settings" (macOS), "Use my kitty settings", "Use my Alacritty settings",
+  "Use my WezTerm settings". One row of small buttons under the colours; none when nothing is found.
+  A click reads that config again, applies what it found and shows it, with what it couldn't use and
+  why, and "Put back how it was". The configs are looked for when Settings opens (that is how the
+  row knows which buttons to show); before, Ghostty's was read only on the click.
+- Same rules for every terminal (`terminal/looks/`, one reader each, Ghostty's moved there): only
+  read, never written; only what the config says (colours, the 16 palette colours, font and size,
+  background opacity and blur, cursor shape and blink); includes followed relative to their file,
+  12 files and 4 deep at most; anything it can't use is listed with a reason, never thrown.
+  - kitty: kitty.conf and its `include`s. `geninclude` would run a program and is never followed;
+    `globinclude` and `envinclude` are passed over.
+  - Alacritty: alacritty.toml through a small TOML reader of its own (`toml.ts`); `general.import`
+    files first, the main file wins. The old YAML config isn't read.
+  - WezTerm: wezterm.lua is split into Lua's words (`lua.ts`) and never run. Only plain literal
+    assignments are taken; a variable, a call (other than `wezterm.font` and
+    `font_with_fallback`), anything in an `if`, a loop or a function is listed as not read. A
+    `color_scheme` is taken when it is one of wat's own themes by name (Tokyo Night, GruvboxDark,
+    "Solarized (light) (terminal.sexy)"…); another is listed as not a theme wat has.
+  - iTerm2: the default profile in ~/Library/Preferences/com.googlecode.iterm2.plist, turned into
+    XML by macOS's own `/usr/bin/plutil` (no shell, 5 s, 8 MB at most) and read by `plist.ts`. A
+    font's PostScript name becomes its family as well as it can (JetBrainsMono-Regular is
+    "JetBrains Mono").
+- Colours brought in keep the name of the terminal they came from: the swatch says kitty, not
+  Ghostty (`colors.from` in config.json; an older config's are Ghostty's, as before).
+- `index.ts` grows by nothing (1256 to 1252 lines): the handler is `looks/ipc.ts`'s
+  `startLooks`. The bridge's `ghosttyLook` is now `terminalLooks` (nothing else used it).
+- Checked: panel 362/362 (35 new: kitty, TOML, Alacritty, WezTerm and Lua, iTerm2 and plist,
+  `readLooks`; Ghostty's 9 unchanged but for their imports); typecheck 6/6; sizes; visual host
+  34/34; flows `settings` 4/4; the panel bundle builds; `readLooks` on a temporary home with real
+  files; the new row previewed in a browser, light and dark, with sample data. Not checked: a real
+  Mac (plutil and an iTerm2 plist made by iTerm2), real kitty, Alacritty and WezTerm installs (the
+  fixtures are written after their docs), the Electron e2e.
+
 ## Dec 17, 2026: agents tap you (for 0.1.6)
 
 - A coding agent in a tab you aren't looking at that is waiting on you (asking to go on, a question, a
