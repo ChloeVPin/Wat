@@ -38,8 +38,7 @@ import { redactCommand } from "@wat/tools/redact";
 import { alertText, shouldNotify } from "./terminal/alerts";
 import { worthCatching } from "./terminal/catch";
 import { isWatLine, pipedInto, type CommandEntry, type CommandLog, type LogEvent } from "./terminal/log";
-import { lookPatch } from "./terminal/looks/found";
-import { readGhostty } from "./terminal/looks/ghostty";
+import { startLooks } from "./terminal/looks/ipc";
 import { LOOK_KEYS, terminalPrefs, withTerminalPrefs } from "./terminal/prefs";
 import { startUpdateCheck, updateAsked, updateSwitched } from "./update-run";
 import { gone as tabGone, heard as tabSaid, startAgentTaps } from "./agent-taps";
@@ -1108,8 +1107,8 @@ ipcMain.handle("wat:terminal:set-prefs", (e, patch: unknown) => {
 });
 // How the terminal looks: the presets, and what this window can show at once.
 ipcMain.handle("wat:terminal:look", (e) => (fromPanel(e), terminalLookInfo()));
-// "Use my Ghostty settings", clicked: Ghostty's config is read (only read), and what wat would
-// take from it is handed back to be shown and saved through set-prefs like any other change.
+// "Use my … settings" (terminal/looks/): other terminals' configs are read (only read), and what wat
+// would take from each is handed back to be shown and saved through set-prefs like any other change.
 const readSmallFile = (file: string): string | null => {
   try {
     const st = fs.statSync(file);
@@ -1118,11 +1117,7 @@ const readSmallFile = (file: string): string | null => {
     return null;
   }
 };
-ipcMain.handle("wat:terminal:ghostty", (e) => {
-  fromPanel(e);
-  const found = readGhostty({ home: os.homedir(), platform: process.platform, env: process.env, read: readSmallFile }, { dark: nativeTheme.shouldUseDarkColors });
-  return found ? { found, patch: lookPatch(found, terminalPrefs(readConfig())) } : null;
-});
+startLooks({ fromPanel, read: readSmallFile, prefs: () => terminalPrefs(readConfig()), dark: () => nativeTheme.shouldUseDarkColors });
 
 // ── The agent guard: the panel's answer, and the hook in each agent's own config file (Settings shows the file and the JSON first) ──
 ipcMain.handle("wat:guard:current", (e) => guardDesk.current(fromPanel(e)));

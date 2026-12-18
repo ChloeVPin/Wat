@@ -86,9 +86,9 @@ contextBridge.exposeInMainWorld("wat", {
   // wat's terminal: its settings (src/main/terminal/prefs.ts). Switches only; the shell is not reachable from here.
   terminalPrefs: () => ipcRenderer.invoke("wat:terminal:prefs"),
   setTerminalPrefs: (patch: unknown) => ipcRenderer.invoke("wat:terminal:set-prefs", patch),
-  // How the terminal looks (its presets, what the window can show at once), and Ghostty's config, read when asked.
+  // How the terminal looks (its presets, what the window can show at once), and other terminals' configs, read when asked.
   terminalLook: () => ipcRenderer.invoke("wat:terminal:look"),
-  ghosttyLook: () => ipcRenderer.invoke("wat:terminal:ghostty"),
+  terminalLooks: () => ipcRenderer.invoke("wat:terminal:looks"),
   // The agent guard (src/main/guard.ts): a risky command an agent wants to run, and the click that answers it.
   guard: {
     current: () => ipcRenderer.invoke("wat:guard:current"),

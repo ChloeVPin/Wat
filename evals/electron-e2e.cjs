@@ -645,8 +645,8 @@ const portOpen = (port) =>
     await ws.getByText("Key saved").waitFor({ timeout: 5000 }).catch(() => {});
     await ws.getByRole("option", { name: "mock", exact: true }).click({ timeout: 10000 }).catch(() => {});
     await ws.getByRole("button", { name: /^Try it/ }).click().catch(() => {});
-    // (the model's own Use button: the terminal's look has a "Use my Ghostty settings" of its own)
-    const useIt = ws.getByRole("button", { name: /^Use (?!my Ghostty)/ });
+    // (the model's own Use button: the terminal's look may have "Use my Ghostty settings" and the like)
+    const useIt = ws.getByRole("button", { name: /^Use (?!my \S+ settings)/ });
     await useIt.waitFor({ timeout: 20000 }).catch(() => {});
     const cfgFile = path.join(S, "config.json");
     const readCfg = () => (fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, "utf8")) : {});

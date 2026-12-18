@@ -607,7 +607,7 @@ export function Settings({ bridge, readOnly, copy, onDone, doneLabel = "Back to 
       {!readOnly && bridge.commandPlan && bridge.installCommand && <TerminalSetup plan={bridge.commandPlan} install={bridge.installCommand} />}
       {!readOnly && bridge.terminalPrefs && bridge.setTerminalPrefs && <TerminalSwitches get={bridge.terminalPrefs} set={bridge.setTerminalPrefs} />}
       {!readOnly && bridge.terminalPrefs && bridge.setTerminalPrefs && bridge.terminalLook && (
-        <TerminalLook get={bridge.terminalPrefs} set={(p) => bridge.setTerminalPrefs!(p as TerminalPrefs)} info={bridge.terminalLook} ghostty={bridge.ghosttyLook} />
+        <TerminalLook get={bridge.terminalPrefs} set={(p) => bridge.setTerminalPrefs!(p as TerminalPrefs)} info={bridge.terminalLook} looks={bridge.terminalLooks} />
       )}
       {!readOnly && bridge.guardPlan && bridge.installGuard && bridge.uninstallGuard && (
         <GuardSetup plan={bridge.guardPlan} install={bridge.installGuard} uninstall={bridge.uninstallGuard} prefs={bridge.terminalPrefs} setPrefs={bridge.setTerminalPrefs} />

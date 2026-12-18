@@ -3,22 +3,23 @@
  * is, its font and its cursor. The panel keeps its own look; this is the terminal's.
  *
  * Every change is saved the moment it is made and the terminal takes it at once (the host's
- * apps/panel/src/main/terminal/prefs.ts checks every value). "Use my Ghostty settings" reads the
- * person's Ghostty config only when it is clicked, shows what it found, and applies that, with a
- * way back to what was there before.
+ * apps/panel/src/main/terminal/prefs.ts checks every value). "Use my Ghostty settings", and the
+ * same for iTerm2, kitty, Alacritty and WezTerm, is offered for each of those whose config is on
+ * this machine. A click reads that config again, applies what it found, and shows what it found and
+ * what it couldn't use, with a way back to what was there before.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "../cn";
 import { InkBox, InkCheck, INK, PEN, FINE } from "../ink/ink";
 
-/* ---- The bridge (mirrors apps/panel/src/main/terminal/window.ts terminalLookInfo, ghostty.ts) ---- */
+/* ---- The bridge (mirrors apps/panel/src/main/terminal/window.ts terminalLookInfo, terminal/looks/) ---- */
 
 export type CursorStyle = "block" | "bar" | "underline";
 export type LookPreset = { id: string; name: string; background: string; foreground: string; cursor: string; palette: string[]; light: boolean };
 export type TerminalLookInfo = {
   platform: string;
   presets: LookPreset[];
-  /** the colours "Use my Ghostty settings" brought, when there are some */
+  /** the colours "Use my … settings" brought, when there are some (named after the terminal) */
   custom: LookPreset | null;
   /** whether a see-through background shows at once, with blur and without (else: the next time the window opens) */
   seeThroughNow: { blur: boolean; solid: boolean };
@@ -40,9 +41,12 @@ export type LookPrefs = {
   theme?: string;
   colors?: unknown;
 };
-export type GhosttyFound = {
+export type LookFound = {
+  from: string;
   files: string[];
   theme: { name: string; found: boolean } | null;
+  preset?: string;
+  profile?: string;
   background?: string;
   foreground?: string;
   cursor?: string;
@@ -56,11 +60,12 @@ export type GhosttyFound = {
   cursorBlink?: boolean;
   skipped: string[];
 };
-export type GhosttyResult = { found: GhosttyFound; patch: LookPrefs } | null;
+/** Another terminal whose config was found: what it said, and what wat would change for it. */
+export type LookResult = { id: string; name: string; found: LookFound; patch: LookPrefs };
 export type TerminalLookBridge = {
-  /** Only the desktop app has these: the terminal's presets and what its window can show, and the person's Ghostty config, read when asked. */
+  /** Only the desktop app has these: the terminal's presets and what its window can show, and other terminals' configs, read when asked. */
   terminalLook?(): Promise<TerminalLookInfo>;
-  ghosttyLook?(): Promise<GhosttyResult>;
+  terminalLooks?(): Promise<LookResult[]>;
 };
 
 const OPACITY = { min: 30, max: 100 };
@@ -89,11 +94,11 @@ function installed(name: string): boolean {
 /** wat's own font comes with the terminal: it is there whether or not the system has it. */
 const bundled = (name: string) => /^jetbrains ?mono$/i.test(name.trim());
 
-export function TerminalLook({ get, set, info: getInfo, ghostty }: {
+export function TerminalLook({ get, set, info: getInfo, looks }: {
   get: () => Promise<object>;
   set: (patch: LookPrefs) => Promise<unknown>;
   info: () => Promise<TerminalLookInfo>;
-  ghostty?: () => Promise<GhosttyResult>;
+  looks?: () => Promise<LookResult[]>;
 }) {
   const [prefs, setPrefs] = useState<LookPrefs | null>(null);
   const [info, setInfo] = useState<TerminalLookInfo | null>(null);
@@ -149,7 +154,7 @@ export function TerminalLook({ get, set, info: getInfo, ghostty }: {
             <Swatch key={t.id} preset={t} on={prefs.theme === t.id} onClick={() => void change({ theme: t.id })} />
           ))}
         </div>
-        {ghostty && <FromGhostty read={ghostty} prefs={prefs} apply={(patch) => change(patch).then(() => reload())} />}
+        {looks && <FromTerminals read={looks} prefs={prefs} apply={(patch) => change(patch).then(() => reload())} />}
       </Row>
 
       <Row label="Background" id="wat-look-background">
@@ -341,14 +346,24 @@ function Num({ value, min, max, step, label, name, onChange }: { value: number; 
   );
 }
 
-/** "Use my Ghostty settings": read on the click, applied, shown, and undone on another. */
-function FromGhostty({ read, prefs, apply }: { read: () => Promise<GhosttyResult>; prefs: LookPrefs; apply: (p: LookPrefs) => Promise<unknown> }) {
-  const [state, setState] = useState<{ phase: "idle" | "reading" } | { phase: "none" } | { phase: "done"; found: GhosttyFound; before: LookPrefs; applied: boolean } | { phase: "failed"; message: string }>({ phase: "idle" });
-  const go = async () => {
-    setState({ phase: "reading" });
+/**
+ * "Use my Ghostty settings", "Use my kitty settings"…: one small button for each terminal whose
+ * config is here (none: nothing at all). A click reads it again, applies it, shows what it found,
+ * and offers to put back what it changed.
+ */
+function FromTerminals({ read, prefs, apply }: { read: () => Promise<LookResult[]>; prefs: LookPrefs; apply: (p: LookPrefs) => Promise<unknown> }) {
+  const [here, setHere] = useState<{ id: string; name: string }[]>([]);
+  const [state, setState] = useState<{ phase: "idle" } | { phase: "reading"; id: string } | { phase: "none"; name: string } | { phase: "done"; found: LookFound; before: LookPrefs; applied: boolean } | { phase: "failed"; message: string }>({ phase: "idle" });
+  useEffect(() => {
+    let live = true;
+    read().then((list) => live && setHere(list.map(({ id, name }) => ({ id, name }))), () => {});
+    return () => void (live = false);
+  }, [read]);
+  const go = async (id: string, name: string) => {
+    setState({ phase: "reading", id });
     try {
-      const r = await read();
-      if (!r) return setState({ phase: "none" });
+      const r = (await read()).find((l) => l.id === id);
+      if (!r) return setState({ phase: "none", name });
       const keys = Object.keys(r.patch) as (keyof LookPrefs)[];
       // what to put back: the settings it changes, as they were
       const before = Object.fromEntries(keys.filter((k) => (LOOK_KEYS as readonly string[]).includes(k)).map((k) => [k, prefs[k]])) as LookPrefs;
@@ -363,37 +378,42 @@ function FromGhostty({ read, prefs, apply }: { read: () => Promise<GhosttyResult
     await apply(state.before);
     setState({ phase: "idle" });
   };
+  if (!here.length) return null;
+  const link = "text-label underline decoration-current/40 underline-offset-4 text-muted-foreground hover:text-foreground disabled:opacity-45";
   return (
-    <div className="flex flex-col gap-1.5" data-terminal-ghostty={state.phase}>
-      <div className="flex items-center gap-4">
-        <button type="button" className="text-label underline decoration-current/40 underline-offset-4 text-muted-foreground hover:text-foreground disabled:opacity-45" onClick={() => void go()} disabled={state.phase === "reading"} data-terminal-ghostty-read="">
-          {state.phase === "reading" ? "Reading Ghostty's config…" : "Use my Ghostty settings"}
-        </button>
+    <div className="flex flex-col gap-1.5" data-terminal-from={state.phase}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {here.map(({ id, name }) => (
+          <button key={id} type="button" className={link} onClick={() => void go(id, name)} disabled={state.phase === "reading"} data-terminal-from-read={id}>
+            {state.phase === "reading" && state.id === id ? `Reading ${name}'s config…` : `Use my ${name} settings`}
+          </button>
+        ))}
         {state.phase === "done" && state.applied && (
-          <button type="button" className="text-label underline decoration-current/40 underline-offset-4 text-muted-foreground hover:text-foreground" onClick={() => void undo()} data-terminal-ghostty-undo="">
+          <button type="button" className={link} onClick={() => void undo()} data-terminal-from-undo="">
             Put back how it was
           </button>
         )}
       </div>
-      {state.phase === "none" && <p className="text-label text-muted-foreground">No Ghostty config on this machine. Nothing changed.</p>}
+      {state.phase === "none" && <p className="text-label text-muted-foreground">No {state.name} config on this machine now. Nothing changed.</p>}
       {state.phase === "failed" && <p className="text-label text-pen" role="alert">{state.message}</p>}
       {state.phase === "done" && <Found found={state.found} applied={state.applied} />}
     </div>
   );
 }
 
-/** What Ghostty's config said, line by line, and what wat couldn't use. */
-function Found({ found: f, applied }: { found: GhosttyFound; applied: boolean }) {
+/** What the config said, line by line, and what wat couldn't use. */
+function Found({ found: f, applied }: { found: LookFound; applied: boolean }) {
   const set = Object.keys(f.palette).length;
   const colours = [f.background && `background ${f.background}`, f.foreground && `text ${f.foreground}`, set && `${set} of the 16 palette colours`, f.cursor && `cursor ${f.cursor}`, f.selection && `selection ${f.selection}`].filter(Boolean).join(", ");
   const lines: [string, string][] = [];
+  if (f.profile) lines.push(["Profile", f.profile]);
   if (f.theme) lines.push(["Theme", f.theme.found ? f.theme.name : `${f.theme.name} (its file wasn't found)`]);
   if (colours) lines.push(["Colours", colours]);
   if (f.fontFamily || f.fontSize) lines.push(["Font", [f.fontFamily, f.fontSize && `${f.fontSize}`].filter(Boolean).join(", ")]);
   if (f.opacity !== undefined) lines.push(["Background", `${f.opacity}%${f.opacity < OPACITY.min ? ` (wat goes down to ${OPACITY.min}%)` : ""}${f.blur ? ", blurred" : ""}`]);
   if (f.cursorStyle || f.cursorBlink !== undefined) lines.push(["Cursor", [f.cursorStyle, f.cursorBlink !== undefined && (f.cursorBlink ? "blinks" : "still")].filter(Boolean).join(", ")]);
   return (
-    <div className="flex flex-col gap-1 rounded-[8px] border border-dashed border-current/20 px-3 py-2 text-label leading-snug" data-terminal-ghostty-found="" role="status">
+    <div className="flex flex-col gap-1 rounded-[8px] border border-dashed border-current/20 px-3 py-2 text-label leading-snug" data-terminal-from-found={f.from} role="status">
       <span className="text-muted-foreground">
         {applied ? "Applied" : "Nothing to apply"} from <span className="font-mono text-note">{f.files.join(", ")}</span>
       </span>
