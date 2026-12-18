@@ -9,7 +9,7 @@ import { planRun } from "@wat/tools/runthis";
 import type { ShareInput } from "@wat/tools/sharecard";
 import type { TermLine } from "./sim";
 
-export type Feature = { id: "catch" | "link" | "guard" | "runthis" | "crash" | "share" | "draw-git" | "what-if" | "codex" | "knows" | "live" | "agents" | "agent-key" | "clone" | "changed" | "tap"; chip: string; hint: string };
+export type Feature = { id: "catch" | "link" | "guard" | "runthis" | "crash" | "share" | "draw-git" | "what-if" | "codex" | "knows" | "live" | "agents" | "agent-key" | "clone" | "changed" | "tap" | "drop" | "split" | "reopen" | "welcome"; chip: string; hint: string };
 export const FEATURES: Feature[] = [
   { id: "catch", chip: "A dev server fails", hint: "wat caught it: a red stroke and a duck beside npm run dev. Click the duck, or press {fix}, for the fix." },
   { id: "link", chip: "Click a port in the output", hint: "Ports, pids and file:line in the output are links. Click localhost:5173 to see who holds it." },
@@ -43,6 +43,10 @@ export const FEATURES_0_1_5: Feature[] = [
 export const FEATURES_0_1_6: Feature[] = [
   { id: "changed", chip: "Claude Code finishes a job", hint: "Claude Code says the flaky test is fixed. As it quit, the duck read the 6 files it changed: 3 are worth a look. Click it, or press {fix}." },
   { id: "tap", chip: "Claude Code has a question", hint: "Claude Code asked something in the api tab while you were here. The duck on that tab says so, and the app sends one notification. Click the tab to answer it." },
+  { id: "drop", chip: "Drop a screenshot on it", hint: "A screenshot dropped on the terminal is typed at the prompt as its path, one word with its spaces escaped, ready for an agent to read. Nothing runs until you press Enter. Drop a file of yours, or paste a picture: the page reads only the file's name and uploads nothing." },
+  { id: "split", chip: "Split a tab", hint: "The docs tab is in two halves now: its dev server on the left, and a new shell in the same folder on the right, with the keys. In the app that's {split}, or Split right in the palette." },
+  { id: "reopen", chip: "Close a tab by mistake", hint: "The api tab just closed. Open the palette ({palette}) and pick Reopen closed tab: it comes back in ~/code/api with its last lines dimmed above a new prompt." },
+  { id: "welcome", chip: "wat's first run", hint: "What you see the first time wat opens, before Settings: the terminal's colours, your kitty settings, and the guard for the coding agents on this machine. A click changes the terminal here and saves nothing." },
 ];
 
 /** What Claude Code asked in api (the tab's tooltip, as the app words it). */
@@ -86,6 +90,18 @@ export const LINK_LINES: TermLine[] = [
 
 /* ── the tab a docs server has been running in since the morning ── */
 export const DOCS_LINES: TermLine[] = [{ kind: "cmd", text: "pnpm dev" }, ...out("> docs@2.3.0 dev\n> vite", "dim"), { kind: "out", text: "" }, { kind: "ok", text: "  VITE v7.0.4  ready in 412 ms" }, { kind: "out", text: "  Local:   http://localhost:5173/" }];
+
+/* ── reopen a closed tab: what the api tab showed before it closed ── */
+export const REOPEN_LINES: TermLine[] = [
+  { kind: "cmd", text: "pnpm test" },
+  { kind: "out", text: " ✓ src/webhooks.test.ts (12 tests) 412ms" },
+  { kind: "out", text: " ✓ src/billing.test.ts (8 tests) 198ms" },
+  { kind: "ok", text: " Test Files  2 passed (2)" },
+  { kind: "out", text: "      Tests  20 passed (20)" },
+  { kind: "cmd", text: "git log --oneline -2" },
+  { kind: "out", text: "a41c9e2 Retry the webhook once before failing" },
+  { kind: "out", text: "7d03b11 Bill in the customer's currency" },
+];
 
 /* ── the agent guard: Claude Code, in a tab of its own, about to force-push ── */
 export const AGENT_LINES: TermLine[] = [

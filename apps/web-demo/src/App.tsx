@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Duck, InkBox } from "@wat/library";
-import { agentsProgram, asksAgents, asksRunsHere, asksToRunThis, asksWhatChanged, asksWhatIf, cachedTools, currentChain, localProgram, PanelView, ReadCache, runsProgram, RunThisScreen, whatChangedProgram, ShareCardScreen, useRunThis, useSessions, useShare, whatIfProgram, type AskFn, type DetectedAgent, type GuardBridge, type GuardChoice, type GuardOver, type GuardView, type RunThisBridge, type RunThisEvent, type SettingsBridge, type TopScreen, useWindowKey } from "@wat/library/host";
+import { agentsProgram, asksAgents, asksRunsHere, asksToRunThis, asksWhatChanged, asksWhatIf, cachedTools, currentChain, localProgram, PanelView, ReadCache, runsProgram, RunThisScreen, whatChangedProgram, ShareCardScreen, useRunThis, useSessions, useShare, whatIfProgram, type AskFn, type GuardBridge, type GuardChoice, type GuardOver, type GuardView, type RunThisBridge, type RunThisEvent, type TopScreen, useWindowKey } from "@wat/library/host";
 import { browserShare, guardExample } from "./hostScreens";
-import { PRESETS } from "@wat/library/model";
 import { createSim, type TermLine } from "./sim";
 import { makeAsk } from "./ask";
 import { SCENARIOS, type Scenario } from "./scenarios";
-import { AGENT_AFTER, AGENT_LINES, AGENT_TABS, CHANGED_LINES, CLONE_LINES, CODEX_AFTER, CODEX_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DIVERGED_LINES, DIVERGED_OUT, DOCS_LINES, FEATURES, FEATURES_0_1_3, FEATURES_0_1_4, FEATURES_0_1_5, FEATURES_0_1_6, LANDING_LINES, LINK_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, TAP_LINES, TAP_SAYS, type Feature } from "./features";
+import { AGENT_AFTER, AGENT_LINES, AGENT_TABS, CHANGED_LINES, CLONE_LINES, CODEX_AFTER, CODEX_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DIVERGED_LINES, DIVERGED_OUT, DOCS_LINES, FEATURES, FEATURES_0_1_3, FEATURES_0_1_4, FEATURES_0_1_5, FEATURES_0_1_6, LANDING_LINES, LINK_LINES, REOPEN_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, TAP_LINES, TAP_SAYS, type Feature } from "./features";
 import { SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5, SHOW_0_1_6 } from "./landing/release";
 import { Lines, Services, squeak, TabStrip, type Line, type Svc, type SvcAction, type TermLink } from "./term";
 import { STRANGER } from "./runs-sim";
@@ -14,20 +13,11 @@ import { cloneSays, runsLoud } from "@wat/tools/autoruns";
 import { agentSays } from "@wat/tools/changes";
 import { remember, type PaletteRun } from "@wat/tools/palette";
 import { Palette } from "./palette";
+import { ChipRows } from "./chips";
+import { demoSettings, paintTerminal } from "./demo-settings";
+import { closedTab, dropped, pasted, reopenedLines, type ClosedTab } from "./term-more";
+import { reducedMotion, scrollWithin, systemTheme, type Theme } from "./page";
 
-type Theme = "light" | "dark";
-const systemTheme = (): Theme => (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-/** Scrolls the nearest scrolling box (the panel) so `el` is at its top: the page itself stays where it is. */
-function scrollWithin(el: HTMLElement) {
-  for (let box = el.parentElement; box; box = box.parentElement) {
-    const y = getComputedStyle(box).overflowY;
-    if ((y === "auto" || y === "scroll") && box.scrollHeight > box.clientHeight) {
-      box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 12, behavior: reducedMotion() ? "auto" : "smooth" });
-      return;
-    }
-  }
-}
 const params = new URLSearchParams(location.search);
 /** How long the panel takes to tuck away: --tuck in demo.css. It stays mounted until it's gone. */
 const CLOSE_MS = 300;
@@ -36,40 +26,13 @@ const HOTKEY = MAC ? "⌥Space" : "Alt+Space";
 /** The key that opens the fix wat drew for the last failure it caught, as in the app. */
 const FIX_KEY = MAC ? "⌘." : "Ctrl+.";
 const UNDO_KEY = MAC ? "⌘Z" : "Ctrl+Z";
+const KEYS = { "{fix}": FIX_KEY, "{undo}": UNDO_KEY, "{palette}": MAC ? "⌘P" : "Ctrl+Shift+P", "{split}": MAC ? "⌘D" : "Ctrl+Shift+O" };
 /** The palette's key, as the app's (keys.ts): Cmd+P on a Mac, Ctrl+Shift+P elsewhere, where Ctrl+P is the shell's. */
 const paletteKey = (e: KeyboardEvent) => e.key.toLowerCase() === "p" && !e.altKey && (MAC ? e.metaKey && !e.ctrlKey && !e.shiftKey : e.ctrlKey && e.shiftKey && !e.metaKey);
 const DAY_DUCK = { "--ink": "#262a33", "--hl": "#ffcf33", "--beak": "#f08a24" } as React.CSSProperties;
 
-/** A few agents as the demo machine would find them: what the real settings show, nothing more. */
-const DEMO_AGENTS: DetectedAgent[] = [
-  { id: "claude", name: "Claude Code", installed: true, path: null, login: "signed-in", signIn: "Run `claude auth login` in a terminal, then try again.", install: "npm i -g @agentclientprotocol/claude-agent-acp" },
-  { id: "codex", name: "Codex", installed: true, path: null, login: "unknown", signIn: "Run `codex login` in a terminal, then try again.", install: "npm i -g @agentclientprotocol/codex-acp" },
-  { id: "gemini", name: "Gemini CLI", installed: false, path: null, login: "unknown", signIn: "Run `gemini` in a terminal and sign in, then try again.", install: "npm i -g @google/gemini-cli" },
-  { id: "opencode", name: "OpenCode", installed: false, path: null, login: "unknown", signIn: "Run `opencode auth login` in a terminal, then try again.", install: "npm i -g opencode-ai" },
-  { id: "goose", name: "goose", installed: false, path: null, login: "unknown", signIn: "Run `goose configure` in a terminal, then try again.", install: "brew install block-goose-cli" },
-  { id: "qwen", name: "Qwen Code", installed: false, path: null, login: "unknown", signIn: "Run `qwen` in a terminal and sign in, then try again.", install: "npm i -g @qwen-code/qwen-code" },
-];
-const DEMO_ONLY = "The demo machine can't change who draws its screens.";
 // The public repo. Every "Install wat" link reads it.
 const REPO_URL = "https://github.com/ChloeVPin/Wat";
-
-/** Settings on the demo machine: everything can be looked at, nothing can be saved. */
-function demoSettings(model: () => string | null, recorded: () => boolean): SettingsBridge {
-  const state = () => ({
-    provider: null,
-    active: { kind: "api" as const, preset: null, label: recorded() ? "Recorded screens" : "The demo's hosted model", baseUrl: "", api: "chat" as const, model: recorded() ? "" : (model() ?? "") },
-    source: "none" as const, ready: true, problem: null, keySet: false, keySource: null, keyStorage: "keychain" as const,
-  });
-  return {
-    getProviderState: async () => state(),
-    listPresets: async () => PRESETS.map((p) => ({ id: p.id, label: p.label, baseUrl: p.baseUrl, api: p.api, needsKey: p.needsKey, editableUrl: p.editableUrl, keyUrl: p.keyUrl ?? null, keyEnv: [...p.keyEnv], keySet: false, keySource: null })),
-    listModels: async (t) => (t && "agent" in t ? { ok: true, models: [] } : { ok: false, message: "The demo machine has no keys, so it can't list models." }),
-    setProvider: async () => ({ ok: false, message: DEMO_ONLY }),
-    setKey: async () => ({ ok: false, message: DEMO_ONLY }),
-    testProvider: async () => ({ ok: false, ms: 0, message: DEMO_ONLY }),
-    detectAgents: async () => DEMO_AGENTS,
-  };
-}
 
 /**
  * &slow=<ms> (the demo machine's reads take that much longer, sim.ts): the model does too, before
@@ -81,7 +44,9 @@ const THINK = Math.max(0, Number(params.get("slow")) || 0);
 const SLOW_MS = 6000;
 
 /** One tab of the demo terminal: its own lines and folder. `busy`: the command still running in it (no prompt until it ends). */
-type Tab = { id: string; cwd: string; lines: Line[]; busy: string | null; failed: boolean; tap?: string | null };
+type Tab = { id: string; cwd: string; lines: Line[]; busy: string | null; failed: boolean; tap?: string | null; side?: Pane };
+/** A split tab's first half (the demo splits a tab once): what it showed, dimmed, beside or above the new shell. */
+type Pane = { lines: Line[]; busy: string | null; dir: "right" | "down" };
 const MAIN = "t1";
 const MAX_TABS = 6;
 const tabName = (cwd: string) => cwd.split("/").filter(Boolean).pop() ?? "~";
@@ -110,8 +75,12 @@ export function App() {
   // The palette (palette.tsx): open or not, the questions asked lately (newest first), and a count
   // that goes up when one of its lines opens Settings.
   const [palette, setPalette] = useState(false);
+  const [dropping, setDropping] = useState(false);
+  // Goes up when the keys go to the prompt once it is drawn (a new tab, a new half, a path typed there).
+  const [promptAt, setPromptAt] = useState(0);
   const [askedLately, setAskedLately] = useState<string[]>([]);
   const [settingsAt, setSettingsAt] = useState(0);
+  const [welcomeAt, setWelcomeAt] = useState(0);
   const termEnd = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -228,7 +197,8 @@ export function App() {
   // Whether the screen on show is a replay: then no model drew it, and settings must not say one did.
   const replaying = useRef(false);
   replaying.current = current?.source === "recorded";
-  const settings = useMemo(() => demoSettings(() => hosted.current, () => replaying.current), []);
+  const win = useRef<HTMLDivElement>(null);
+  const settings = useMemo(() => demoSettings(() => hosted.current, () => replaying.current, (p) => win.current && paintTerminal(win.current, p), MAC), []);
 
   const tab = store.current.find((t) => t.id === front) ?? store.current[0]!;
   useEffect(() => {
@@ -540,6 +510,8 @@ export function App() {
   };
   // (Settings from the palette: the panel's own listener is there once the panel is)
   useEffect(() => void (settingsAt && window.dispatchEvent(new CustomEvent("wat:settings"))), [settingsAt]);
+  useEffect(() => void (welcomeAt && window.dispatchEvent(new CustomEvent("wat:welcome"))), [welcomeAt]);
+  useLayoutEffect(() => void (promptAt && inputRef.current?.focus({ preventScroll: true })), [promptAt]);
 
   const runWat = useCallback(
     (question: string | null, from = frontRef.current) => {
@@ -624,7 +596,7 @@ export function App() {
       clearTimeout(later.current);
       if (f.id !== "guard" && f.id !== "codex") endGuard({ by: "closed" }, true);
       setActive(f.id);
-      setHint(f.hint.replace("{fix}", FIX_KEY).replace("{undo}", UNDO_KEY));
+      setHint(f.hint.replace(/\{\w+\}/g, (k) => KEYS[k as keyof typeof KEYS] ?? k));
       if (f.id === "catch") {
         // (the squatter is back on 3000 if an earlier fix stopped it)
         if (!sim.state.ports.some((p) => p.port === 3000)) sim.state.ports.unshift({ port: 3000, free: false, pid: 48211 + nextPid++ - 81200, command: "node /Users/sam/code/old-landing/node_modules/.bin/next dev", cwd: `${sim.CODE}/old-landing`, project: "old-landing", startedAt: new Date(Date.now() - 3 * 86400000).toISOString(), uptimeSec: 3 * 86400, rssBytes: 184e6, user: "sam", isDocker: false });
@@ -718,6 +690,29 @@ export function App() {
         print(TAP_LINES, "api");
         shellTab();
         pending.current = setTimeout(() => patchTab("api", () => ({ tap: TAP_SAYS })), reducedMotion() ? 0 : 900);
+      } else if (f.id === "drop") {
+        // a screenshot dragged in from the Desktop: the prompt it lands at is ringed, then its path is typed there
+        setFront(shellTab());
+        setInput("");
+        setDropping(true);
+        pending.current = setTimeout(() => (setDropping(false), typeIn(dropped(["Screenshot 2026-12-18 at 10.42.07.png"]))), reducedMotion() ? 0 : 700);
+      } else if (f.id === "split") {
+        // docs' dev server, and a shell beside it in its folder (a split docs tab is put back first)
+        if (!store.current.some((t) => t.id === "docs")) (featureTab("docs", "~/code/docs", "pnpm dev"), print(DOCS_LINES, "docs"));
+        patchTab("docs", (t) => (t.side ? { lines: t.side.lines, busy: t.side.busy, side: undefined } : {}));
+        setFront("docs");
+        setInput("");
+        splitTab("right");
+      } else if (f.id === "reopen") {
+        // the api tab, closed a moment after the chip opens it (Reopen closed tab, in the palette, brings it back)
+        featureTab("api", "~/code/api", null);
+        setInput("");
+        print(REOPEN_LINES, "api");
+        pending.current = setTimeout(() => (closeTab("api"), shellTab(), setPromptAt((n) => n + 1)), reducedMotion() ? 0 : 900);
+      } else if (f.id === "welcome") {
+        // the first run's welcome, beside the terminal (demo-settings.ts)
+        setOpen(true);
+        setWelcomeAt((n) => n + 1);
       } else if (f.id === "knows" || f.id === "live") {
         const holder = oldLanding();
         const port = SCENARIOS.find((x) => x.id === "port")!;
@@ -778,7 +773,7 @@ export function App() {
     const mine = extra.find((s) => s.pid === p.pid);
     if (mine) continue;
     // the docs server in its tab, and any server a fix started from the first tab (their pids count up from 70630)
-    if (p.pid === 61904 && store.current.some((t) => t.id === "docs" && t.busy)) services.push({ id: "docs", tab: "docs", kind: "server", name: "docs", port: p.port, status: "up", exitCode: null, startedAt: Date.parse(p.startedAt), pid: p.pid, command: "pnpm dev", cwd: "~/code/docs" });
+    if (p.pid === 61904 && store.current.some((t) => t.id === "docs" && (t.busy || t.side?.busy))) services.push({ id: "docs", tab: "docs", kind: "server", name: "docs", port: p.port, status: "up", exitCode: null, startedAt: Date.parse(p.startedAt), pid: p.pid, command: "pnpm dev", cwd: "~/code/docs" });
     else if (p.pid >= 70630 && p.pid < 81200) services.push({ id: `p${p.pid}`, tab: MAIN, kind: "server", name: p.project, port: p.port, status: "up", exitCode: null, startedAt: Date.parse(p.startedAt), pid: p.pid, command: "npm run dev", cwd: p.cwd.replace(sim.HOME, "~") });
   }
   services.push(...extra);
@@ -792,6 +787,8 @@ export function App() {
         print([{ kind: "dim", text: "(stopped from wat's panel)" }], "docs");
         patchTab("docs", () => ({ busy: null }));
       }
+      // (split, it runs in the tab's first half)
+      if (docs?.side?.busy && !alive(61904)) patchTab("docs", (t) => ({ side: { ...t.side!, busy: null, lines: [...t.side!.lines, { kind: "dim", text: "(stopped from wat's panel)", key: `l${++seq.current}` }] } }));
       // an agent stopped from the panel: its tab is at a prompt again
       for (const a of AGENT_TABS) {
         if (store.current.find((x) => x.id === a.id)?.busy && !sim.agents.find(a.pid)) {
@@ -866,14 +863,37 @@ export function App() {
     [openFix],
   );
 
-  const newTab = () => {
+  /** A dropped file's path, or a pasted picture's, typed at the prompt: nothing runs until Enter. */
+  const typeIn = (text: string) => {
+    setInput((i) => i + (i && !i.endsWith(" ") ? " " : "") + text);
+    setPromptAt((n) => n + 1);
+  };
+  /** A new tab (a closed one again: in its folder and its place, its last lines dimmed above the prompt). */
+  const newTab = (c?: ClosedTab) => {
     const id = `n${++seq.current}`;
-    setTabs((ts) => [...ts, { id, cwd: "~/code", lines: [], busy: null, failed: false }]);
+    const t: Tab = { id, cwd: c?.cwd ?? "~/code", lines: c ? reopenedLines(c).map((l) => ({ ...l, key: `l${++seq.current}` })) : [], busy: null, failed: false };
+    setTabs((ts) => (c ? [...ts.slice(0, c.at), t, ...ts.slice(c.at)] : [...ts, t]));
     setFront(id);
-    requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+    setPromptAt((n) => n + 1);
+  };
+  // Tabs closed lately (closed.ts), newest first: the palette's Reopen closed tab opens the first.
+  const closed = useRef<ClosedTab[]>([]);
+  const reopenTab = () => {
+    const [c, ...rest] = closed.current;
+    if (!c || store.current.length >= MAX_TABS) return;
+    closed.current = rest;
+    newTab(c);
+  };
+  /** The tab in front in two: the new half a shell in the same folder, with the keys. */
+  const splitTab = (dir: Pane["dir"]) => {
+    const t = store.current.find((x) => x.id === frontRef.current);
+    if (!t || t.side) return;
+    patchTab(t.id, () => ({ side: { lines: t.lines, busy: t.busy, dir }, lines: [], busy: null, failed: false }));
+    setPromptAt((n) => n + 1);
   };
   const closeTab = (id: string) => {
     const at = store.current.findIndex((t) => t.id === id);
+    if (at >= 0) closed.current = closedTab(closed.current, store.current[at]!, tabName(store.current[at]!.cwd), at);
     if (caught.current?.tab === id) caught.current = null;
     setExtra((list) => list.filter((s) => s.tab !== id || s.status === "up"));
     setTabs((ts) => ts.filter((t) => t.id !== id));
@@ -889,6 +909,7 @@ export function App() {
   };
   const runPalette = (r: PaletteRun) => {
     if ("ask" in r) return typedWat(r.ask);
+    if ("window" in r) return r.window === "reopen" ? reopenTab() : splitTab(r.window === "split-right" ? "right" : "down");
     setOpen(true);
     setSummoned((n) => n + 1);
     setSettingsAt((n) => n + 1);
@@ -933,15 +954,15 @@ export function App() {
 
       <div className={`demo-stage${open ? " is-open" : ""}`}>
         {/* wat's window: the terminal, and the panel docked on its right when it is open (the window grows to make room) */}
-        <div className="demo-win">
+        <div className="demo-win" ref={win}>
           {/* the page's main content until the panel opens (then the panel's <main> is) */}
-          <section className="demo-term" role={open ? undefined : "main"} aria-label="wat's terminal on the demo machine" aria-keyshortcuts={MAC ? "Meta+P" : "Control+Shift+P"} onClick={() => !window.getSelection()?.toString() && inputRef.current?.focus()}>
+          <section className="demo-term" onDragOver={(e) => e.dataTransfer.types.includes("Files") && (e.preventDefault(), setDropping(true))} onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDropping(false)} onDrop={(e) => (e.preventDefault(), setDropping(false), typeIn(dropped([...e.dataTransfer.files].map((f) => f.name))))} role={open ? undefined : "main"} aria-label="wat's terminal on the demo machine" aria-keyshortcuts={MAC ? "Meta+P" : "Control+Shift+P"} onClick={() => !window.getSelection()?.toString() && inputRef.current?.focus()}>
             <div className="demo-term-bar">
               <span className="demo-term-dots" aria-hidden="true">
                 <i /><i /><i />
               </span>
               <TabStrip
-                tabs={store.current.map((t) => ({ id: t.id, title: tabName(t.cwd), state: t.busy ? "running" : t.failed ? "failed" : "idle", closable: !t.busy && store.current.length > 1 && t.id !== MAIN, tap: t.tap }))}
+                tabs={store.current.map((t) => ({ id: t.id, title: tabName(t.cwd), state: t.busy ? "running" : t.failed ? "failed" : "idle", closable: !t.busy && !t.side?.busy && store.current.length > 1 && t.id !== MAIN, tap: t.tap }))}
                 front={tab.id}
                 onFront={setFront}
                 onClose={closeTab}
@@ -968,7 +989,13 @@ export function App() {
                 </span>
               </button>
             </div>
-            <div ref={termBody} id="demo-term-body" className="demo-term-body" role="tabpanel" tabIndex={0} aria-labelledby={`demo-tab-${tab.id}`}>
+            <div className="demo-panes" data-dir={tab.side?.dir}>
+            {tab.side && (
+              <div className="demo-term-body demo-pane-was" aria-label="The other half of this tab">
+                <Lines lines={tab.side.lines} fixKey={FIX_KEY} onDuck={onDuck} onLink={onLink} />
+              </div>
+            )}
+            <div ref={termBody} id="demo-term-body" className="demo-term-body" data-drop={dropping || undefined} role="tabpanel" tabIndex={0} aria-labelledby={`demo-tab-${tab.id}`}>
               {hello && tab.id === MAIN && (
                 <div className="demo-hello">
                   <h1 className="demo-hello-title">The terminal was the first chat window.</h1>
@@ -987,15 +1014,16 @@ export function App() {
                   <label htmlFor="demo-input" className="demo-ps1">
                     {tabName(tab.cwd)} $
                   </label>
-                  <input id="demo-input" ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} placeholder={hello && !asked ? "wat" : "wat why is my disk full"} autoComplete="off" autoCapitalize="off" spellCheck={false} aria-label="Type a wat command" />
+                  <input id="demo-input" ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} placeholder={hello && !asked ? "wat" : "wat why is my disk full"} autoComplete="off" autoCapitalize="off" spellCheck={false} aria-label="Type a wat command" onPaste={(e) => [...e.clipboardData.files].some((f) => f.type.startsWith("image/")) && (e.preventDefault(), typeIn(pasted()))} />
                   {/* where the keys go: a highlighter ring drawn round the prompt while it has them */}
                   <InkBox as="span" aria-hidden="true" animate={false} radius={7} weight={1.2} stroke="rgba(255, 201, 40, 0.55)" className="demo-prompt-ring" />
                 </form>
               )}
               <div ref={termEnd} />
             </div>
+            </div>
             <Services list={services} now={now} onAct={onService} />
-            {palette && <Palette mac={MAC} recent={askedLately} onRun={runPalette} onClose={closePalette} />}
+            {palette && <Palette mac={MAC} recent={askedLately} reopen={closed.current[0]?.title ?? null} panes={!tab.side} onRun={runPalette} onClose={closePalette} />}
           </section>
 
           {/* Not a landmark: once open, the panel's own <header> and <main> are the page's banner and
@@ -1048,42 +1076,17 @@ export function App() {
       <p className="demo-hint" role="status">
         {hint}
       </p>
-      {(
-        [
+      <ChipRows
+        active={active}
+        rows={[
           ...(SHOW_0_1_6 ? ([["New in wat 0.1.6", "new in 0.1.6", FEATURES_0_1_6.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))]] as const) : []),
           ...(SHOW_0_1_5 ? ([["New in wat 0.1.5", "new in 0.1.5", FEATURES_0_1_5.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))]] as const) : []),
           ...(SHOW_0_1_4 ? ([["New in wat 0.1.4", "new in 0.1.4", FEATURES_0_1_4.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))]] as const) : []),
           ...(SHOW_0_1_3 ? ([["New in wat 0.1.3", "new in 0.1.3", FEATURES_0_1_3.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))]] as const) : []),
           ["New in wat 0.1.2", "new in 0.1.2", FEATURES.map((f) => ({ id: f.id, chip: f.chip, go: () => tryFeature(f) }))],
           ["Bad moments to try", "or a bad moment", SCENARIOS.filter((s) => !s.hidden).map((s) => ({ id: s.id, chip: s.chip, go: () => play(s) }))],
-        ] as const
-      ).map(([label, says, chips]) => (
-        <nav key={label} className="demo-chips" aria-label={label}>
-          <span className="demo-chips-label">{says}</span>
-          {chips.map((s) => (
-            // The picked chip is scribbled in with highlighter, like the panel's own yellow buttons, in
-            // both themes (dark mode lifts the letters off the scribble), so switching theme doesn't
-            // ink it again.
-            <InkBox
-              key={s.id}
-              as="button"
-              type="button"
-              radius={9}
-              weight={1.3}
-              fill={active === s.id ? "hatch" : "none"}
-              className="demo-chip"
-              aria-pressed={active === s.id}
-              onClick={(e: React.MouseEvent<HTMLElement>) => {
-                // the chips scroll sideways on a phone: keep the one you picked in view
-                e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
-                s.go();
-              }}
-            >
-              {s.chip}
-            </InkBox>
-          ))}
-        </nav>
-      ))}
+        ]}
+      />
     </div>
   );
 }

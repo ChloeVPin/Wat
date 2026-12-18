@@ -6,7 +6,7 @@ const onNext = (g, fn) => onDemo(g, fn, undefined, "?next&recorded&theme=light")
 
 /* ── the palette: Ctrl+Shift+P here (the checks' browser is not a Mac), Cmd+P on one ── */
 const KEY = "Control+Shift+P";
-const COMMANDS = ["The last command", "What runs here", "My agents at work", "What an agent changed", "My git, drawn", "What a command would do", "Run this project", "My disk", "Dev servers and ports", "Branches I can delete", "What I did yesterday", "My trash", "Undo my last commit", "How big a folder is", "My field guide", "Settings"];
+const COMMANDS = ["The last command", "What runs here", "My agents at work", "What an agent changed", "My git, drawn", "What a command would do", "Run this project", "My disk", "Dev servers and ports", "Branches I can delete", "What I did yesterday", "My trash", "Undo my last commit", "How big a folder is", "My field guide", "Split right", "Split down", "Settings"];
 const termText = (page) => page.locator("#demo-term-body").innerText();
 const isOpen = (page) => page.locator(".demo-palette").count().then((n) => n > 0);
 const lines = (page) => page.locator(".demo-palette [role=option] .name").allInnerTexts();
@@ -37,7 +37,7 @@ flow("demo: the palette (Ctrl+Shift+P) lists everything wat can do; words in any
     t.eq(await page.getByRole("listbox", { name: "wat's commands" }).getByRole("option").count(), COMMANDS.length, "a listbox of options");
     t.eq(await lines(page), COMMANDS, "every command of wat's, one line each, in the list's order");
     const n = await notes(page);
-    t.eq([n[0], n[1], n[3], n[5], n[15]], ["wat", "wat what runs here", "wat what changed", "wat if <command>", "Ctrl+, in the panel"], "each line says the wat words it stands for, dimmed");
+    t.eq([n[0], n[1], n[3], n[5], n[15], n[16], n[17]], ["wat", "wat what runs here", "wat what changed", "wat if <command>", "Ctrl+Shift+O", "Ctrl+Shift+E", "Ctrl+, in the panel"], "each line says the wat words it stands for, or its keys, dimmed");
     t.eq(await inFront(page), "The last command", "the first line is in front, and the field points at it (aria-activedescendant)");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");

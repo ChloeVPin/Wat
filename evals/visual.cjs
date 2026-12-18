@@ -383,6 +383,17 @@ const DEMO = {
     await page.keyboard.press("Control+Shift+P");
     await page.locator(".demo-palette [role=combobox]").waitFor({ timeout: 3000 });
   },
+  // a tab split in two: docs' dev server beside a new shell in its folder, with the keys
+  split: async (page) => {
+    await page.getByRole("navigation", { name: "New in wat 0.1.6" }).getByRole("button", { name: "Split a tab" }).click();
+    await page.locator(".demo-pane-was").waitFor({ timeout: 3000 });
+  },
+  // the first run's welcome beside the terminal, its first step, Nord picked: the terminal in its colours
+  welcome: async (page) => {
+    await page.getByRole("navigation", { name: "New in wat 0.1.6" }).getByRole("button", { name: "wat's first run" }).click();
+    await page.locator("#demo-side [data-welcome=look]").waitFor({ timeout: 4000 });
+    await page.locator("#demo-side").getByRole("button", { name: /Nord/ }).click();
+  },
   // agents tap you: Claude Code waits on you in the api tab, behind the one in front
   tap: async (page) => {
     await page.getByRole("navigation", { name: "New in wat 0.1.6" }).getByRole("button", { name: "Claude Code has a question" }).click();
@@ -392,7 +403,7 @@ const DEMO = {
 };
 const DEMO_PHONE = ["idle", "fix", "guard"];
 // (demo states of what the site shows with ?next until 0.1.6 is out)
-const NEXT = ["palette", "tap"];
+const NEXT = ["palette", "tap", "split", "welcome"];
 
 function statesFor(ids) {
   const out = [];

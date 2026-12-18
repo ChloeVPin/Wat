@@ -49,6 +49,11 @@ command; `capture.ts` the scrollback; `client.ts` the bridge to the app.
 `src/landing/` is the landing page; `src/App.tsx` the demo page; `src/sim.ts` the demo machine
 (an in-memory world with the same tool contract), with some of its worlds in files of their own
 (`agents-sim.ts`, `runs-sim.ts`, `changed-sim.ts`); `server/` the hosted model route.
+The demo's terminal and panel have a few helpers beside `App.tsx`: `demo-settings.ts` (the panel's
+Settings and guard on the demo machine, kept in memory, and the terminal's colours), `demo-looks.ts`
+(the demo machine's kitty config and what wat's real reader makes of it; `looks/demo.test.ts` in the
+panel checks they agree), `term-more.ts` (a dropped or pasted path, a closed tab), `chips.tsx` (the
+rows of chips) and `page.ts` (light or dark, reduced motion, scrolling).
 
 ## evals: the checks
 

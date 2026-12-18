@@ -75,7 +75,7 @@ export function remember(list: readonly string[], question: string | null | unde
 
 /**
  * Every line, for a Mac or not (the keys it names), with the questions asked lately after wat's own.
- * `panes`: the window can split (wat's terminal; the demo can't), its two lines come before Settings.
+ * `panes`: the window can split (wat's terminal, and the demo's tab in front until it is split), its two lines come before Settings.
  * `reopen`: the title of the tab closed last, when there is one; its line comes before Settings too.
  */
 export function paletteItems(o: { mac: boolean; recent?: readonly string[]; reopen?: string | null; panes?: boolean }): PaletteItem[] {

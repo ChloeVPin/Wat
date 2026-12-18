@@ -166,6 +166,17 @@ body { background: #ececec; }
 /* The lines. The left padding is the gutter a failed command is marked in: a stroke of red pen,
    and wat's duck when wat caught it. */
 .demo-term-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px 8px 26px; font: 400 13px/22px var(--term-mono); font-variant-ligatures: none; scrollbar-width: thin; scrollbar-color: #e9e7dd33 transparent; }
+/* A split tab (0.1.6, the app's terminal.css): the first half beside the new shell, or above it, a
+   thin line between them, and the half without the keys dimmed a little. Unsplit, the one body
+   fills the terminal as before. */
+.demo-panes { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.demo-panes[data-dir="right"] { flex-direction: row; }
+.demo-panes > .demo-term-body { flex: 1 1 0; min-width: 0; }
+.demo-pane-was { opacity: 0.6; }
+.demo-panes[data-dir="right"] > .demo-pane-was { border-right: 1px solid color-mix(in srgb, var(--term-chalk) 16%, transparent); }
+.demo-panes[data-dir="down"] > .demo-pane-was { border-bottom: 1px solid color-mix(in srgb, var(--term-chalk) 16%, transparent); }
+/* a file dragged over the terminal: the prompt it would be typed at is ringed (the app's .pane.dropping) */
+.demo-term-body[data-drop] { outline: 1.5px solid color-mix(in srgb, var(--term-hl) 60%, transparent); outline-offset: -4px; border-radius: 6px; }
 .demo-line { position: relative; white-space: pre-wrap; word-break: break-word; min-height: 22px; }
 .demo-line.is-err { color: var(--term-chalk); }
 .demo-line.is-ok { color: #6fcf97; }

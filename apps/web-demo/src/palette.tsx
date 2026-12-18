@@ -2,7 +2,8 @@
  * The palette over the demo's terminal, drawn as the desktop app draws it (apps/panel/src/renderer/
  * palette.ts, terminal.css): Cmd+P on a Mac, Ctrl+Shift+P elsewhere. The same list and the same way
  * typed words find a line (@wat/tools/palette). Up and Down move, Enter runs, Esc closes, and the
- * keys go back to the prompt. A line does what typing its `wat ...` at the prompt does.
+ * keys go back to the prompt. A line does what typing its `wat ...` at the prompt does; Reopen closed
+ * tab and Split right or down do what they do in the app, to the demo's tabs.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { filterPalette, paletteItems, pickPalette, type PaletteItem, type PaletteRun } from "@wat/tools/palette";
@@ -14,11 +15,15 @@ const BOX = stroke([[3, 1.6], [50, 1.2], [97, 1.7], [98.9, 4], [99, 50], [98.8, 
 const RULE = stroke(Array.from({ length: 9 }, (_, i): P => [(i / 8) * 600, 2]), 41, 0.5);
 const under = (id: string) => stroke([[1, 3.2], [35, 3.6], [68, 2.9], [99, 3.4]], seedOf(id), 0.5);
 
-export function Palette({ mac, recent, onRun, onClose }: {
+export function Palette({ mac, recent, reopen, panes, onRun, onClose }: {
   mac: boolean;
   /** the questions asked lately, newest first */
   recent: string[];
-  /** a line was picked: ask it, or open Settings */
+  /** the name of the tab closed last, when there is one (its line reopens it) */
+  reopen: string | null;
+  /** the tab in front can split (the demo splits a tab once) */
+  panes: boolean;
+  /** a line was picked: ask it, open Settings, reopen a tab or split one */
   onRun: (r: PaletteRun) => void;
   /** `refocus`: the keys go back to the prompt (not when they have already gone somewhere else on the page) */
   onClose: (refocus: boolean) => void;
@@ -30,7 +35,7 @@ export function Palette({ mac, recent, onRun, onClose }: {
   const box = useRef<HTMLDivElement>(null);
   const byKey = useRef(false);
   const fillTo = useRef<number | null>(null);
-  const items = useMemo(() => paletteItems({ mac, recent }), [mac, recent]);
+  const items = useMemo(() => paletteItems({ mac, recent, reopen, panes }), [mac, recent, reopen, panes]);
   const shown = useMemo(() => filterPalette(items, query), [items, query]);
   const sel = Math.min(at, Math.max(0, shown.length - 1));
 
