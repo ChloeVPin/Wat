@@ -383,10 +383,16 @@ const DEMO = {
     await page.keyboard.press("Control+Shift+P");
     await page.locator(".demo-palette [role=combobox]").waitFor({ timeout: 3000 });
   },
+  // agents tap you: Claude Code waits on you in the api tab, behind the one in front
+  tap: async (page) => {
+    await page.getByRole("navigation", { name: "New in wat 0.1.6" }).getByRole("button", { name: "Claude Code has a question" }).click();
+    await page.locator(".demo-tab[data-agent=blocked] .tap").waitFor({ timeout: 4000 });
+    await page.waitForTimeout(700);
+  },
 };
 const DEMO_PHONE = ["idle", "fix", "guard"];
 // (demo states of what the site shows with ?next until 0.1.6 is out)
-const NEXT = ["palette"];
+const NEXT = ["palette", "tap"];
 
 function statesFor(ids) {
   const out = [];

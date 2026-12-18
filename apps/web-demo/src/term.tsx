@@ -61,7 +61,8 @@ export function TermDuck() {
 }
 
 /* ── tabs ── */
-export type TabView = { id: string; title: string; state: "idle" | "running" | "failed"; closable: boolean };
+/** tap: what the tab's agent asked, while it waits on you (agents tap you; shown on a tab behind) */
+export type TabView = { id: string; title: string; state: "idle" | "running" | "failed"; closable: boolean; tap?: string | null };
 
 export function TabStrip({ tabs, front, onFront, onClose, onNew, canNew }: { tabs: TabView[]; front: string; onFront: (id: string) => void; onClose: (id: string) => void; onNew: () => void; canNew: boolean }) {
   const move = (e: React.KeyboardEvent, i: number) => {
@@ -77,7 +78,7 @@ export function TabStrip({ tabs, front, onFront, onClose, onNew, canNew }: { tab
     <div className="demo-tabs">
       <div className="demo-tablist" role="tablist" aria-label="Terminals">
         {tabs.map((t, i) => (
-          <div key={t.id} className="demo-tab" data-state={t.state} data-front={t.id === front || undefined}>
+          <div key={t.id} className="demo-tab" data-state={t.state} data-front={t.id === front || undefined} data-agent={(t.tap && t.id !== front && "blocked") || undefined}>
             <Ink
               className="tab-ink"
               box="0 0 100 30"
@@ -96,6 +97,7 @@ export function TabStrip({ tabs, front, onFront, onClose, onNew, canNew }: { tab
               tabIndex={t.id === front ? 0 : -1}
               onClick={(e) => (e.stopPropagation(), onFront(t.id))}
               aria-keyshortcuts={t.closable ? "Delete" : undefined}
+              title={t.tap ?? undefined}
               onKeyDown={(e) => {
                 if (e.key !== "Delete" || !t.closable) return move(e, i);
                 e.preventDefault();
@@ -105,8 +107,13 @@ export function TabStrip({ tabs, front, onFront, onClose, onNew, canNew }: { tab
               }}
             >
               <span className="dot" aria-hidden="true" />
+              {t.tap && t.id !== front && (
+                <span className="tap" aria-hidden="true">
+                  <TermDuck />
+                </span>
+              )}
               <span className="name">{t.title}</span>
-              {t.state !== "idle" && <span className="demo-sr">{t.state === "failed" ? ", last command failed" : ", running"}</span>}
+              {t.state !== "idle" && <span className="demo-sr">{t.tap ? `, ${t.tap}` : t.state === "failed" ? ", last command failed" : ", running"}</span>}
             </button>
             {t.closable && (
               // (a tablist holds only tabs: the cross is for the mouse, and Delete on the tab is its key)

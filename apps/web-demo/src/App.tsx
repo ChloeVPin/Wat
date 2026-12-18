@@ -6,7 +6,7 @@ import { PRESETS } from "@wat/library/model";
 import { createSim, type TermLine } from "./sim";
 import { makeAsk } from "./ask";
 import { SCENARIOS, type Scenario } from "./scenarios";
-import { AGENT_AFTER, AGENT_LINES, AGENT_TABS, CHANGED_LINES, CLONE_LINES, CODEX_AFTER, CODEX_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DIVERGED_LINES, DIVERGED_OUT, DOCS_LINES, FEATURES, FEATURES_0_1_3, FEATURES_0_1_4, FEATURES_0_1_5, FEATURES_0_1_6, LANDING_LINES, LINK_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, type Feature } from "./features";
+import { AGENT_AFTER, AGENT_LINES, AGENT_TABS, CHANGED_LINES, CLONE_LINES, CODEX_AFTER, CODEX_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DIVERGED_LINES, DIVERGED_OUT, DOCS_LINES, FEATURES, FEATURES_0_1_3, FEATURES_0_1_4, FEATURES_0_1_5, FEATURES_0_1_6, LANDING_LINES, LINK_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, TAP_LINES, TAP_SAYS, type Feature } from "./features";
 import { SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5, SHOW_0_1_6 } from "./landing/release";
 import { Lines, Services, squeak, TabStrip, type Line, type Svc, type SvcAction, type TermLink } from "./term";
 import { STRANGER } from "./runs-sim";
@@ -81,7 +81,7 @@ const THINK = Math.max(0, Number(params.get("slow")) || 0);
 const SLOW_MS = 6000;
 
 /** One tab of the demo terminal: its own lines and folder. `busy`: the command still running in it (no prompt until it ends). */
-type Tab = { id: string; cwd: string; lines: Line[]; busy: string | null; failed: boolean };
+type Tab = { id: string; cwd: string; lines: Line[]; busy: string | null; failed: boolean; tap?: string | null };
 const MAIN = "t1";
 const MAX_TABS = 6;
 const tabName = (cwd: string) => cwd.split("/").filter(Boolean).pop() ?? "~";
@@ -712,6 +712,12 @@ export function App() {
         featureTab("api", "~/code/api", "claude");
         print(CHANGED_LINES, "api");
         pending.current = setTimeout(() => agentDone("api"), reducedMotion() ? 0 : 900);
+      } else if (f.id === "tap") {
+        // Claude Code in api asks before it goes on, while Sam is in the first tab: a duck on api's tab
+        featureTab("api", "~/code/api", "claude");
+        print(TAP_LINES, "api");
+        shellTab();
+        pending.current = setTimeout(() => patchTab("api", () => ({ tap: TAP_SAYS })), reducedMotion() ? 0 : 900);
       } else if (f.id === "knows" || f.id === "live") {
         const holder = oldLanding();
         const port = SCENARIOS.find((x) => x.id === "port")!;
@@ -935,7 +941,7 @@ export function App() {
                 <i /><i /><i />
               </span>
               <TabStrip
-                tabs={store.current.map((t) => ({ id: t.id, title: tabName(t.cwd), state: t.busy ? "running" : t.failed ? "failed" : "idle", closable: !t.busy && store.current.length > 1 && t.id !== MAIN }))}
+                tabs={store.current.map((t) => ({ id: t.id, title: tabName(t.cwd), state: t.busy ? "running" : t.failed ? "failed" : "idle", closable: !t.busy && store.current.length > 1 && t.id !== MAIN, tap: t.tap }))}
                 front={tab.id}
                 onFront={setFront}
                 onClose={closeTab}

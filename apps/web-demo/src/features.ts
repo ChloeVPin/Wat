@@ -9,7 +9,7 @@ import { planRun } from "@wat/tools/runthis";
 import type { ShareInput } from "@wat/tools/sharecard";
 import type { TermLine } from "./sim";
 
-export type Feature = { id: "catch" | "link" | "guard" | "runthis" | "crash" | "share" | "draw-git" | "what-if" | "codex" | "knows" | "live" | "agents" | "agent-key" | "clone" | "changed"; chip: string; hint: string };
+export type Feature = { id: "catch" | "link" | "guard" | "runthis" | "crash" | "share" | "draw-git" | "what-if" | "codex" | "knows" | "live" | "agents" | "agent-key" | "clone" | "changed" | "tap"; chip: string; hint: string };
 export const FEATURES: Feature[] = [
   { id: "catch", chip: "A dev server fails", hint: "wat caught it: a red stroke and a duck beside npm run dev. Click the duck, or press {fix}, for the fix." },
   { id: "link", chip: "Click a port in the output", hint: "Ports, pids and file:line in the output are links. Click localhost:5173 to see who holds it." },
@@ -42,6 +42,23 @@ export const FEATURES_0_1_5: Feature[] = [
 /** 0.1.6's chip: shown with SHOW_0_1_6 (landing/release.ts). */
 export const FEATURES_0_1_6: Feature[] = [
   { id: "changed", chip: "Claude Code finishes a job", hint: "Claude Code says the flaky test is fixed. As it quit, the duck read the 6 files it changed: 3 are worth a look. Click it, or press {fix}." },
+  { id: "tap", chip: "Claude Code has a question", hint: "Claude Code asked something in the api tab while you were here. The duck on that tab says so, and the app sends one notification. Click the tab to answer it." },
+];
+
+/** What Claude Code asked in api (the tab's tooltip, as the app words it). */
+export const TAP_SAYS = "Claude Code has a question: Keep the old /v1 webhook route, or remove it?";
+/* ── Claude Code in api, partway through a job, asking before it goes on ── */
+export const TAP_LINES: TermLine[] = [
+  { kind: "cmd", text: "claude" },
+  { kind: "dim", text: "Claude Code (simulated: no agent is running here)" },
+  { kind: "out", text: "" },
+  { kind: "out", text: "> move the webhooks to /v2" },
+  { kind: "out", text: "" },
+  { kind: "out", text: "● Moved the handlers and their tests to /v2." },
+  { kind: "out", text: "" },
+  { kind: "out", text: "  Keep the old /v1 webhook route, or remove it?" },
+  { kind: "out", text: "  ❯ 1. Keep it, and log a warning" },
+  { kind: "out", text: "    2. Remove it" },
 ];
 
 /* ── Claude Code in api, asked to fix the flaky webhook test, as it quits ── */
