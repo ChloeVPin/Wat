@@ -3,16 +3,29 @@ import { LiveLogo } from "./LiveLogo";
 import { Pill } from "./Pill";
 import { ScrollDuck } from "./ScrollDuck";
 import { useEntrance, useReducedMotion } from "./useEntrance";
-import { RELEASE_0_1_2, RELEASE_0_1_3, RELEASE_0_1_4, RELEASE_0_1_5, SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5 } from "./release";
+import { RELEASE_0_1_2, RELEASE_0_1_3, RELEASE_0_1_4, RELEASE_0_1_5, RELEASE_0_1_6, SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5, SHOW_0_1_6 } from "./release";
 
 const REPO = "https://github.com/ChloeVPin/Wat";
 // 0.1.2 on have builds for both Macs and for Linux: their links go to the release, where each one is named.
-const RELEASE = `${REPO}/releases/tag/${RELEASE_0_1_5 ? "v0.1.5" : RELEASE_0_1_4 ? "v0.1.4" : RELEASE_0_1_3 ? "v0.1.3" : "v0.1.2"}`;
+const RELEASE = `${REPO}/releases/tag/${RELEASE_0_1_6 ? "v0.1.6" : RELEASE_0_1_5 ? "v0.1.5" : RELEASE_0_1_4 ? "v0.1.4" : RELEASE_0_1_3 ? "v0.1.3" : "v0.1.2"}`;
 const MAC_ARM = RELEASE_0_1_2 ? RELEASE : `${REPO}/releases/download/v0.1.1/wat-0.1.1-mac-arm64.dmg`;
 const MAC_INTEL = RELEASE_0_1_2 ? RELEASE : `${REPO}/releases/download/v0.1.1/wat-0.1.1-mac-x64.dmg`;
 // (a preview with ?next keeps it on the way to the demo)
-const DEMO = (SHOW_0_1_5 && !RELEASE_0_1_5) || (SHOW_0_1_4 && !RELEASE_0_1_4) || (SHOW_0_1_3 && !RELEASE_0_1_3) ? "/demo?next" : "/demo";
-const VERSION = RELEASE_0_1_5 ? "v0.1.5" : RELEASE_0_1_4 ? "v0.1.4" : RELEASE_0_1_3 ? "v0.1.3" : RELEASE_0_1_2 ? "v0.1.2" : "v0.1.1";
+const DEMO = (SHOW_0_1_6 && !RELEASE_0_1_6) || (SHOW_0_1_5 && !RELEASE_0_1_5) || (SHOW_0_1_4 && !RELEASE_0_1_4) || (SHOW_0_1_3 && !RELEASE_0_1_3) ? "/demo?next" : "/demo";
+const VERSION = RELEASE_0_1_6 ? "v0.1.6" : RELEASE_0_1_5 ? "v0.1.5" : RELEASE_0_1_4 ? "v0.1.4" : RELEASE_0_1_3 ? "v0.1.3" : RELEASE_0_1_2 ? "v0.1.2" : "v0.1.1";
+
+const NEW_0_1_6 = [
+  <>
+    <code>wat what changed</code> draws what an agent changed in this folder, with a card for each change worth a look: a key
+    written into a file, a test skipped, a change to CI, a new dependency.
+  </>,
+  <>Put this file back returns a file to how it was, after asking. Undo brings the agent's version back.</>,
+  <>When Claude Code, Codex or another agent finishes in wat's terminal, the duck says how many of its changes are worth a look.</>,
+  <>An agent in another tab that is waiting on you puts a small duck on that tab, and one notification says what it asked.</>,
+  <>Split panes, and a palette that lists every command. A tab closed by mistake comes back where it was.</>,
+  <>Drop a file or paste a screenshot and its path is typed at the prompt for your agent. Nothing runs until you press Enter.</>,
+  <>Settings reads your iTerm2, kitty, Alacritty or WezTerm config when you click its button, and never writes to it.</>,
+];
 
 const NEW_0_1_5 = [
   <>A redesign. The window has no title bar, and the terminal can be see-through while the panel stays paper.</>,
@@ -170,9 +183,26 @@ export function Landing() {
       </section>
 
       <main className="col">
+        {SHOW_0_1_6 && (
+          <section className="how-section" id="new-0-1-6">
+            <h2 className="statement-heading" data-duck-stop="magnifier" data-duck-word="New">
+              New in 0.1.6
+            </h2>
+            <ol className="how-steps">
+              {NEW_0_1_6.map((line, i) => (
+                <li className="how-step" key={i}>
+                  <span className="how-step-num" aria-hidden="true">
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
+                  <span>{line}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
         {SHOW_0_1_5 && (
           <section className="how-section" id="new-0-1-5">
-            <h2 className="statement-heading" data-duck-stop="magnifier" data-duck-word="New">
+            <h2 className="statement-heading" data-duck-stop="" data-duck-word="0.1.5">
               New in 0.1.5
             </h2>
             <ol className="how-steps">

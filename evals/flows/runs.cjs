@@ -95,10 +95,9 @@ flow("runs-empty: a folder that runs nothing says what was read, and never that 
   t.ok(!/\bsafe\b/i.test(await g.text()), "nothing says safe");
 });
 
-const { tryChip: tryFive, shelfChips } = require("../demo-chips.cjs");
+const { tryChip: tryFive, shelfChips, sheetGroups } = require("../demo-chips.cjs");
 flow("demo: Clone a stranger's repo: the clone ends, the duck beside it squeaks once; Ctrl+. opens what it runs, with no model, and Turn this off asks", [], async (t, g) => {
   await onDemo(g, async (page, side) => {
-    t.ok((await shelfChips(page)).some((c) => c.name === "Clone a stranger's repo" && c.isNew), "it is on the shelf, tagged new");
     await page.evaluate(() => {
       window.__squeaks = 0;
       const Real = window.AudioContext;
@@ -122,28 +121,19 @@ flow("demo: Clone a stranger's repo: the clone ends, the duck beside it squeaks 
   });
 });
 
-flow("demo: 0.1.5 is out: its scenario is tagged new, and the landing page lists it first, plays its film and downloads v0.1.5", [], async (t, g) => {
+flow("demo: 0.1.5 stays: its scenario is in the sheet, no longer tagged new, and the landing page lists it second", [], async (t, g) => {
   await onDemo(g, async (page) => {
-    t.eq((await shelfChips(page)).filter((c) => c.isNew).map((c) => c.name), ["Clone a stranger's repo"], "its scenario is the one tagged new");
-    t.ok(!/\b0\.1\.\d/.test(await page.locator(".demo-hint").innerText()), "the line under the window names no version");
+    const all = (await sheetGroups(page)).flatMap((x) => x.chips);
+    t.eq(all.filter((c) => c.name === "Clone a stranger's repo").map((c) => c.isNew), [false], "in the sheet once, untagged");
   });
   const back = g.page.url();
   try {
     const origin = new URL(back).origin;
     await g.page.goto(`${origin}/landing.html`);
     await g.page.waitForSelector("#how");
-    t.eq(await g.page.locator("main.col > section").first().getAttribute("id"), "new-0-1-5", "New in 0.1.5 comes first");
-    t.eq(await g.page.locator("#new-0-1-5 li").count(), 6, "and lists what it adds");
+    t.eq(await g.page.locator("main.col > section").nth(1).getAttribute("id"), "new-0-1-5", "New in 0.1.5 comes second");
+    t.eq(await g.page.locator("#new-0-1-5 li").count(), 6, "and still lists what it added");
     t.ok(!/\bsafe\b/i.test(await g.page.locator("#new-0-1-5").innerText()), "none of it calls a folder safe");
-    t.ok(/releases\/tag\/v0\.1\.5$/.test(await g.page.locator(".download-section a").first().getAttribute("href")), "its downloads point at the v0.1.5 release");
-    t.ok(/v0\.1\.5/.test(await g.page.locator(".footer-copyright").innerText()), "the version is v0.1.5");
-    t.eq(await g.page.getByRole("link", { name: "Try it in your browser" }).getAttribute("href"), "/demo", "its demo link needs no ?next");
-    t.eq(await g.page.locator("video.hero-video").evaluate((v) => [v.getAttribute("src"), v.getAttribute("poster")]), ["/launch/wat-0.1.5.mp4", "/launch/poster-0.1.5.jpg"], "it plays the 0.1.5 film");
-    // The page server answers a missing file with the demo's page, so look at what came back.
-    const film = await (await g.page.request.get(`${origin}/launch/wat-0.1.5.mp4`)).body();
-    t.ok(film.subarray(4, 8).toString() === "ftyp" && film.length > 1e6, `the site serves the film (${film.length} bytes)`);
-    const poster = await (await g.page.request.get(`${origin}/launch/poster-0.1.5.jpg`)).body();
-    t.ok(poster[0] === 0xff && poster[1] === 0xd8, `and its poster (${poster.length} bytes)`);
   } finally {
     await g.page.goto(back);
     await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });

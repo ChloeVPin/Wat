@@ -2,7 +2,7 @@
 const { flow } = require("./harness.cjs");
 const { onDemo, settled } = require("./demo.cjs");
 
-const { tryChip: trySix } = require("../demo-chips.cjs");
+const { tryChip: trySix, sheetGroups } = require("../demo-chips.cjs");
 const tabOf = (page, name) => page.locator(".demo-tab").filter({ has: page.getByRole("tab", { name: new RegExp(`^${name}\\b`) }) });
 
 flow("demo: Claude Code has a question in a tab behind: a duck on that tab says what it asked; in front, the tab shows the question and no duck", [], async (t, g) => {
@@ -26,8 +26,9 @@ flow("demo: Claude Code has a question in a tab behind: a duck on that tab says 
   );
 });
 
-flow("demo: without ?next there is no Claude Code has a question chip", [], async (t, g) => {
+flow("demo: 0.1.6 is out: Claude Code has a question is in the sheet without ?next, tagged new", [], async (t, g) => {
   await onDemo(g, async (page) => {
-    t.eq(await page.getByRole("button", { name: "Claude Code has a question" }).count(), 0, "0.1.6's chips wait for the release");
+    const all = (await sheetGroups(page)).flatMap((x) => x.chips);
+    t.eq(all.filter((c) => c.name === "Claude Code has a question").map((c) => c.isNew), [true], "once, tagged new");
   });
 });

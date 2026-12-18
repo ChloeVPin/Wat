@@ -141,11 +141,12 @@ flow("demo: the palette's wat if line starts the field, and what follows is aske
   });
 });
 
-flow("demo: until 0.1.6 is out, the site's demo has no palette: its key does nothing without ?next", [], async (t, g) => {
+flow("demo: 0.1.6 is out: the site's demo opens the palette on its key without ?next", [], async (t, g) => {
   await onDemo(g, async (page) => {
     await page.locator("#demo-input").focus();
     await page.keyboard.press(process.platform === "darwin" ? "Meta+p" : "Control+Shift+p");
     await page.waitForTimeout(300);
-    t.eq(await isOpen(page), false, "no palette");
+    t.eq(await isOpen(page), true, "the palette");
+    await page.keyboard.press("Escape");
   });
 });

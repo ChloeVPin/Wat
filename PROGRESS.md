@@ -1,5 +1,24 @@
 # Progress
 
+## Dec 18, 2026: v0.1.6 is out (RELEASE_0_1_6 on)
+
+- v0.1.6 was published at 08:51 UTC by a dispatched `release.yml` on `4f37c3c`, with its 8 assets
+  (mac arm64 and x64 `.dmg` and `.zip`, Linux `.AppImage`, `.deb`, `.tar.gz`, `SHA256SUMS.txt`). Its
+  notes are `docs/releases/v0.1.6.md`.
+- The landing page reads v0.1.6 and downloads it, lists New in 0.1.6 first (seven lines) and plays
+  the 0.1.6 film (`wat-0.1.6.mp4`, 34.7 s at 1080p60, 14.7 MB, starts fast), with its "2 things worth
+  a look" frame as the poster. New in 0.1.5 comes second.
+- The demo has 0.1.6's scenarios, its palette and What it changed without `?next`. The third
+  scenario under the window is now "Claude Code finishes a job", tagged new, and the sheet holds 35
+  with 0.1.6's six tagged new. "Clone a stranger's repo" stays in the sheet, untagged.
+- The flows that checked 0.1.6 was hidden now check it is there; the release flow moved to
+  `flows/changed.cjs` and checks the film and poster are served. The visual states no longer add
+  `?next`. 10 baselines redrawn: the phone views (the shelf's third scenario) and the sheet.
+- Checked: typecheck (6 packages), sizes (none over 800), visual 492/492, flows 232/232, and the
+  landing page at 390 px and 1440 px scrolled top to bottom with no sideways overflow and no console
+  errors. Not verified: the released packages on a real Mac or Linux desktop (the release run's own
+  package checks passed).
+
 ## Dec 18, 2026: the demo page, calmer
 
 - Under the demo window there are now five scenarios to start with and an "All N" button. It

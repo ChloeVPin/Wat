@@ -1,5 +1,5 @@
 /**
- * The site's switches for each release. v0.1.5 is out; RELEASE_0_1_6 waits for v0.1.6.
+ * The site's switches for each release. All are on: v0.1.6 is out.
  *
  * RELEASE_0_1_3 off: the landing page and the demo are as they were for 0.1.2, element for element.
  * On: the version reads v0.1.3, the downloads point at the v0.1.3 release, the landing page shows
@@ -16,6 +16,10 @@
  * page shows "New in 0.1.5" first and plays the 0.1.5 film, and the demo has 0.1.5's scenario, with
  * git clone on the demo machine.
  *
+ * RELEASE_0_1_6 as well: the version reads v0.1.6, the downloads point at the v0.1.6 release, the
+ * landing page shows "New in 0.1.6" first and plays the 0.1.6 film, and the demo has 0.1.6's
+ * scenarios, its palette and What it changed.
+ *
  * In the demo (chips.tsx) the newest release's scenarios are tagged "new", and its first one is
  * among the five under the window.
  */
@@ -24,8 +28,8 @@ export const RELEASE_0_1_3 = true;
 export const RELEASE_0_1_4 = true;
 /** What runs here, the stranger's clone that shows it, and the redesign. */
 export const RELEASE_0_1_5 = true;
-/** What it changed, agents that tap you, the command list and the update note. Off until v0.1.6 is out. */
-export const RELEASE_0_1_6 = false;
+/** What it changed, agents that tap you, the palette, split panes and the rest of the terminal. */
+export const RELEASE_0_1_6 = true;
 
 const asked = typeof location !== "undefined" && new URLSearchParams(location.search).has("next");
 /** Whether this page shows what 0.1.3 adds: released, or previewed with ?next. */

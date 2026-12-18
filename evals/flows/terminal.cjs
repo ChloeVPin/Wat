@@ -5,7 +5,7 @@ const { flow } = require("./harness.cjs");
 const { onDemo } = require("./demo.cjs");
 
 const onNext = (g, fn) => onDemo(g, fn, undefined, "?next&recorded&theme=light");
-const { tryChip: trySix } = require("../demo-chips.cjs");
+const { tryChip: trySix, sheetGroups } = require("../demo-chips.cjs");
 const termText = (page) => page.locator("#demo-term-body").innerText();
 const typed = (page) => page.locator("#demo-input").inputValue();
 const tabNames = (page) => page.locator(".demo-tab .name").allInnerTexts();
@@ -178,8 +178,9 @@ flow("demo: Settings from the palette opens even when the panel is closed", [], 
   });
 });
 
-flow("demo: without ?next there are none of 0.1.6's terminal chips", [], async (t, g) => {
+flow("demo: 0.1.6 is out: its terminal chips are in the sheet without ?next, tagged new", [], async (t, g) => {
   await onDemo(g, async (page) => {
-    for (const name of ["Drop a screenshot on it", "Split a tab", "Close a tab by mistake", "wat's first run"]) t.eq(await page.getByRole("button", { name }).count(), 0, `no ${name}`);
+    const all = (await sheetGroups(page)).flatMap((x) => x.chips);
+    for (const name of ["Drop a screenshot on it", "Split a tab", "Close a tab by mistake", "wat's first run"]) t.eq(all.filter((c) => c.name === name).map((c) => c.isNew), [true], `${name}, once, tagged new`);
   });
 });

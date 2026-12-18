@@ -78,7 +78,7 @@ flow("demo: Claude Code finishes a job: the duck beside claude squeaks once and 
   await onDemo(
     g,
     async (page, side) => {
-      t.eq((await shelfChips(page)).filter((c) => c.isNew).map((c) => c.name), ["Claude Code finishes a job"], "with ?next it is the shelf's new one");
+      t.eq((await shelfChips(page)).filter((c) => c.isNew).map((c) => c.name), ["Claude Code finishes a job"], "it is the shelf's new one");
       await page.evaluate(() => {
         window.__squeaks = 0;
         const Real = window.AudioContext;
@@ -97,7 +97,32 @@ flow("demo: Claude Code finishes a job: the duck beside claude squeaks once and 
       t.ok(await side.getByText("Put config.ts back as it was?").first().isVisible().catch(() => false), "Put this file back asks first");
       await page.keyboard.press("Escape");
     },
-    undefined,
-    "?next&recorded&theme=light",
   );
+});
+
+flow("demo: 0.1.6 is out: the landing page lists it first, plays its film and downloads v0.1.6", [], async (t, g) => {
+  await onDemo(g, async (page) => {
+    t.ok(!/\b0\.1\.\d/.test(await page.locator(".demo-hint").innerText()), "the line under the window names no version");
+  });
+  const back = g.page.url();
+  try {
+    const origin = new URL(back).origin;
+    await g.page.goto(`${origin}/landing.html`);
+    await g.page.waitForSelector("#how");
+    t.eq(await g.page.locator("main.col > section").first().getAttribute("id"), "new-0-1-6", "New in 0.1.6 comes first");
+    t.eq(await g.page.locator("#new-0-1-6 li").count(), 7, "and lists what it adds");
+    t.ok(!/\b(?:safe|seamless)\b|\u2014/i.test(await g.page.locator("#new-0-1-6").innerText()), "none of it calls anything safe");
+    t.ok(/releases\/tag\/v0\.1\.6$/.test(await g.page.locator(".download-section a").first().getAttribute("href")), "its downloads point at the v0.1.6 release");
+    t.ok(/v0\.1\.6/.test(await g.page.locator(".footer-copyright").innerText()), "the version is v0.1.6");
+    t.eq(await g.page.getByRole("link", { name: "Try it in your browser" }).getAttribute("href"), "/demo", "its demo link needs no ?next");
+    t.eq(await g.page.locator("video.hero-video").evaluate((v) => [v.getAttribute("src"), v.getAttribute("poster")]), ["/launch/wat-0.1.6.mp4", "/launch/poster-0.1.6.jpg"], "it plays the 0.1.6 film");
+    // The page server answers a missing file with the demo's page, so look at what came back.
+    const film = await (await g.page.request.get(`${origin}/launch/wat-0.1.6.mp4`)).body();
+    t.ok(film.subarray(4, 8).toString() === "ftyp" && film.length > 1e6, `the site serves the film (${film.length} bytes)`);
+    const poster = await (await g.page.request.get(`${origin}/launch/poster-0.1.6.jpg`)).body();
+    t.ok(poster[0] === 0xff && poster[1] === 0xd8, `and its poster (${poster.length} bytes)`);
+  } finally {
+    await g.page.goto(back);
+    await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
+  }
 });
