@@ -2,6 +2,9 @@
  * The terminal's switches: catch failures, draw ahead, check clones, look at what agents change,
  * tell me when it finishes,
  * and tell me when a new version is out.
+ *
+ * Each says what it does in one line that stays in view, with what it reads and where that goes;
+ * the rest waits behind "More" under it.
  */
 import { useEffect, useState } from "react";
 import type { TerminalPrefs, SettingsBridge } from "./types";
@@ -23,45 +26,67 @@ export function TerminalSwitches({ get, set }: { get: NonNullable<SettingsBridge
       <ul className="flex flex-col gap-3">
         {prefs.autoCatch !== undefined && (
           <Switch name="autoCatch" on={prefs.autoCatch} onChange={(on) => change({ autoCatch: on })} title="Catch failed commands">
-            A duck stands beside a command that failed. Click it, or press <span className="font-mono text-note whitespace-nowrap">{MOD_KEY}.</span>, for the fix.
+            Click the duck beside a failed command, or press <span className="font-mono text-note whitespace-nowrap">{MOD_KEY}.</span>, for the fix.
           </Switch>
         )}
         {prefs.drawAhead !== undefined && (
-          <Switch name="drawAhead" on={!!prefs.autoCatch && prefs.drawAhead} onChange={(on) => change({ drawAhead: on })} title="Draw the fix ahead" disabled={!prefs.autoCatch}>
-            The screen is drawn while you read the error, so it opens at once. Each caught failure asks your model once, with exactly what typing <code className="font-mono text-note">wat</code> would send. Off: nothing is asked until you open the duck.
+          <Switch
+            name="drawAhead"
+            on={!!prefs.autoCatch && prefs.drawAhead}
+            onChange={(on) => change({ drawAhead: on })}
+            title="Draw the fix ahead"
+            disabled={!prefs.autoCatch}
+            more={<>The screen is ready when you open the duck. It sends exactly what typing <code className="font-mono text-note">wat</code> would send. Off: nothing is asked until you open the duck.</>}
+          >
+            Each failure asks your model once, while you read the error.
           </Switch>
         )}
         {prefs.checkClones !== undefined && (
-          <Switch name="checkClones" on={prefs.checkClones} onChange={(on) => change({ checkClones: on })} title="Look inside what you clone">
-            After <code className="font-mono text-note">git clone</code> finishes here, the duck reads the new folder's files for anything that runs on its own, and stands beside the clone when it finds some. It squeaks when something starts as soon as you open the folder or start an agent in it. The read stays on this machine.
+          <Switch
+            name="checkClones"
+            on={prefs.checkClones}
+            onChange={(on) => change({ checkClones: on })}
+            title="Look inside what you clone"
+            more={<>When <code className="font-mono text-note">git clone</code> finishes here, the duck reads the new folder's files and stands beside the clone when it finds something. It squeaks when something starts as soon as you open the folder or start an agent in it.</>}
+          >
+            After a clone, the duck checks what the folder runs by itself. Read here, nothing sent.
           </Switch>
         )}
         {prefs.checkAgents !== undefined && (
-          <Switch name="checkAgents" on={prefs.checkAgents} onChange={(on) => change({ checkAgents: on })} title="Look at what agents change">
-            When Claude Code, Codex, Gemini CLI or another coding agent you started here stops, the duck reads what changed in its folder since it started, and stands beside it when something deserves a look: a new script that runs on its own, a key in a file, tests skipped or deleted, CI edited. The read stays on this machine.
+          <Switch
+            name="checkAgents"
+            on={prefs.checkAgents}
+            onChange={(on) => change({ checkAgents: on })}
+            title="Look at what agents change"
+            more="For Claude Code, Codex, Gemini CLI or another coding agent you started here. The duck reads what changed in its folder since it started, and stands beside it when something deserves a look: a new script that runs on its own, a key in a file, tests skipped or deleted, CI edited."
+          >
+            When an agent stops, the duck checks its changes. Read here, nothing sent.
           </Switch>
         )}
         {prefs.notify !== undefined && (
-          <Switch name="notify" on={prefs.notify} onChange={(on) => change({ notify: on })} title="Tell me when a long command finishes">
-            A notification when a command that ran for{" "}
-            <Seconds value={prefs.notifyAfterSec ?? 10} disabled={!prefs.notify} onChange={(n) => change({ notifyAfterSec: n })} />{" "}
-            seconds or more ends while you are somewhere else: another window, or another tab. Not for editors, pagers or ssh.
+          <Switch name="notify" on={prefs.notify} onChange={(on) => change({ notify: on })} title="Tell me when a long command finishes" more="Elsewhere: another tab, or another window. Not for editors, pagers or ssh.">
+            When it ran <Seconds value={prefs.notifyAfterSec ?? 10} disabled={!prefs.notify} onChange={(n) => change({ notifyAfterSec: n })} /> seconds or more and you're looking elsewhere.
           </Switch>
         )}
         {prefs.freshStart !== undefined && (
-          <Switch name="freshStart" on={prefs.freshStart} onChange={(on) => change({ freshStart: on })} title="Fresh start">
-            Open with one new tab at home, instead of the tabs you had open and their folders.
+          <Switch name="freshStart" on={prefs.freshStart} onChange={(on) => change({ freshStart: on })} title="Fresh start" more="Off, the tabs you had open come back, each in its folder.">
+            Open with one new tab at home.
           </Switch>
         )}
         {prefs.shareAsk !== undefined && (
-          <Switch name="shareAsk" on={prefs.shareAsk} onChange={(on) => change({ shareAsk: on })} title="Ask where to save share cards">
-            A share card (the picture of a fix, from "share card" under it) is saved to your Downloads folder and copied. On: wat asks where each time.
+          <Switch name="shareAsk" on={prefs.shareAsk} onChange={(on) => change({ shareAsk: on })} title="Ask where to save share cards" more={'A share card is the picture of a fix, from "share card" under it.'}>
+            Off, a share card goes to Downloads and is copied too.
           </Switch>
         )}
         {prefs.updateCheck !== undefined && (
-          <Switch name="updateCheck" on={prefs.updateCheck} onChange={(on) => change({ updateCheck: on })} title="Tell me when a new version is out">
-            Once a day wat asks api.github.com for the newest version number. Nothing about you or your machine is sent. When there is a newer one, a line at the top of
-            the terminal links to its page. <span data-update-asked="">{lastAsked(prefs.updateAsked ?? null)}</span>
+          <Switch
+            name="updateCheck"
+            on={prefs.updateCheck}
+            onChange={(on) => change({ updateCheck: on })}
+            title="Tell me when a new version is out"
+            more={<>When there is a newer one, a line at the top of the terminal links to its page. <span data-update-asked="">{lastAsked(prefs.updateAsked ?? null)}</span></>}
+          >
+            Once a day wat asks api.github.com for the newest version. Nothing about you is sent.
           </Switch>
         )}
       </ul>

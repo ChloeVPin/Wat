@@ -1,5 +1,5 @@
 // The agent guard's screen: a coding agent wants to run something risky, and this is what it would
-// do, read off this machine before anything runs. Three answers: the safe version (where there is
+// do, read off this machine before anything runs. Three answers: wat's version (where there is
 // one), Deny, Allow. Allow is never the yellow button and never Enter.
 //
 // What it shows is decided by the host (Electron: the main process, from read-only facts); this side
@@ -145,10 +145,10 @@ export function GuardScreen({ state, onAnswer, onDone }: { state: GuardState; on
         </>
       );
     } else if (over.by === "click" && over.choice === "safe" && view.safe) {
-      said.current = `${Who} was told to run the safe version instead.`;
+      said.current = `${Who} was told to run wat's version instead.`;
       body = (
         <>
-          <Head title="The safe version, then" mood="happy" pose="stand" seed={62} />
+          <Head title="wat's version, then" mood="happy" pose="stand" seed={62} />
           <Lede>
             wat told {who} not to run the original, and to run this instead. It comes back here if it is still risky.
           </Lede>
@@ -225,7 +225,7 @@ export function GuardScreen({ state, onAnswer, onDone }: { state: GuardState; on
           </div>
         </div>
         <p className="text-label leading-snug text-muted-foreground text-pretty" data-wat-guard-left="">
-          {safe ? `The safe version and Deny both stop this command; ${who} is told which, and why. ` : `Deny stops this command; ${who} is told why. `}
+          {safe ? `“${safe.label}” and Deny both stop this command; ${who} is told which, and why. ` : `Deny stops this command; ${who} is told why. `}
           No answer in <span className="tabular-nums" aria-hidden="true">{left}</span>
           <span className="sr-only">{view.timeoutSec}</span> s and {who}
           {prompts ? "'s own prompt asks instead. wat never allows by itself." : " decides as it would without wat. wat never allows by itself."}

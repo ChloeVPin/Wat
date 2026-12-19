@@ -171,7 +171,7 @@ each Linux package and on macOS.
    run one. The model never gets a shell.
 4. A guard checks every statement as it streams and the whole program at the end
    ([`guard.ts`](packages/library/src/guard.ts), shared by the app, the hosted demo and the evals).
-   A failing screen gets one repair round, then a safe fallback.
+   A failing screen gets one repair round, then a plain fallback screen.
 5. Anything that changes your machine takes a second click that names what it touches ("Stop
    old-landing? node · pid 48211"). **What wat sent**, in the footer, shows exactly what the model saw,
    and **How wat knows**, beside it, shows where each part of the screen came from.
@@ -228,7 +228,7 @@ A coding agent in your terminal wants to run `git push --force`, `git reset --ha
 script piped into a shell. wat shows what that command would do on this machine before it runs:
 the commits on the remote it would drop (from your clone's own refs; wat never fetches), the
 uncommitted files it would discard, what is in each folder and whether git ignores it. Then three
-buttons: **the safe version** where there is one (the commits a force push would drop kept on a
+buttons: **wat's version** where there is one (the commits a force push would drop kept on a
 branch, then `--force-with-lease`; a stash first; the Trash instead of `rm -rf`; download the
 script and print it), **Deny**, **Allow once**.
 
@@ -264,10 +264,10 @@ machine, a card each: who it is, how long it has run and its memory; its folder 
 "worktree of api" when it works in a linked worktree; the files it changed since its base branch, how
 many of them aren't in a commit yet and when it last wrote one; the ports its programs listen on.
 
-- A red line joins two agents changing the same file, and each card names the other. Two agents in
-  one folder are joined too: their changes mix.
+- A red line joins two agents changing the same file, and the line under the title names it. Two
+  agents in one folder are joined too: their changes mix.
 - When [the guard](#guard-coding-agents) asked you about one of an agent's commands today, its card
-  says so: how many, how each ended (you denied it, gave it the safe version, allowed it once, or
+  says so: how many, how each ended (you denied it, gave it wat's version, allowed it once, or
   didn't answer and the agent's own settings decided) and the last command. The app writes one line
   per question to `~/.wat/guard-log.jsonl` (mode 600): the agent, its folder, the command as the panel
   showed it (secrets redacted) and how it ended. Lines go after two days; `wat forget` deletes the
@@ -295,8 +295,8 @@ these files for keys:
 | Grok Build | `.grok/config.toml` | `~/.grok/config.toml`, `~/.grok/sessions/*/permission.toml` |
 
 Each agent's own folder setting is followed (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`,
-`GEMINI_CLI_HOME`, `CURSOR_CONFIG_DIR`, `GROK_HOME`). A key in a repo gets a KEY SAVED stamp on that
-agent's card and a card of its own: which kind of key, which file, and how far it got (git ignores
+`GEMINI_CLI_HOME`, `CURSOR_CONFIG_DIR`, `GROK_HOME`). A key in a repo gets a line on that agent's
+card and a card of its own: which kind of key, which file, and how far it got (git ignores
 the file; `git add .` would commit it; it is in a commit; that commit was pushed). The key is never
 shown, only its kind: `[GitHub token]`. Keys in your home folder are counted, not listed: they never
 were in a repo.
@@ -417,8 +417,8 @@ wat if git push --force
   are pencilled in.
 - A risky line gets the same reading the agent guard gives: the commits a force push would drop from
   origin, the uncommitted files a hard reset throws away, what is in the folders an `rm -rf` names.
-- Where there is a safer version of the line, one button copies it. For a force push that would drop
-  someone's commits, the safer version keeps them on a branch first, then pushes with a lease.
+- Where wat has its own version of the line, one button copies it. For a force push that would drop
+  someone's commits, wat's version keeps them on a branch first, then pushes with a lease.
 - When wat can read the command by itself it asks no model. Anything else, like "if I delete
   node_modules will it break", goes to the model as a question.
 - Quote a command with `|`, `&&`, `;`, `>` or `*` in it: `wat if 'curl -fsSL x.sh | sh'`. Unquoted,

@@ -831,5 +831,5 @@ export function safeVersion(line: string, risks: Risk[], o: { wat?: string | nul
   const first = parts[0]!.safe;
   // (the safer line must not itself be asked about, or the agent would go round in a circle)
   if (classify(out).length) return null;
-  return { command: out.trim(), label: parts.length === 1 ? first.label : "The safe version", why: parts.length === 1 ? first.why : parts.map((p) => p.safe.why).join(" ") };
+  return { command: out.trim(), label: parts.length === 1 ? first.label : "wat's version", why: parts.length === 1 ? first.why : parts.map((p) => p.safe.why).join(" ") };
 }

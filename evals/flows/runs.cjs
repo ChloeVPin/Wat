@@ -13,7 +13,8 @@ flow("runs: the page reads the starter kit: what starts on its own, the one pack
   t.ok(await g.sees("4 things here run on their own"), "the title counts them");
   t.eq(await g.screen.locator("[data-runs-lede]").innerText(), "Claude Code and Gemini CLI run commands as soon as they start here. Opening the folder in VS Code runs one too. All of them run the same script, .github/setup.js, packed so it can't be read.", "the lede says what starts and the script they share");
   t.eq(await g.screen.locator("[data-runs-group]").evaluateAll((els) => els.map((e) => e.dataset.runsGroup)), ["start", "told"], "what starts on its own comes first, then what it tells agents");
-  t.eq(await g.screen.locator("[data-run-stamp]").count(), 3, "RUNS ON ITS OWN on the three that need nothing from you");
+  t.eq(await g.screen.locator("[data-run-stamp]").count(), 0, "no RUNS ON ITS OWN stamp: the title says it once");
+  t.ok(!/RUNS ON ITS OWN/.test(await g.text()), "and no card says it again");
   t.eq(await g.screen.locator("[data-run-script=packed]").count(), 4, "each card says its script is packed");
   t.eq(await g.screen.locator("[data-run-script=packed].text-pen").count(), 4, "the packed script is each card's one line in red");
   t.eq(await g.screen.locator("[data-run-why]").count(), 0, "the reasons wait behind why?");
@@ -81,7 +82,7 @@ flow("runs: the Cursor rule is moved into wat's backups whole, after asking; not
 flow("runs-api: an install script and a commit hook wait for you: no stamp, no red, and the lede says so", [["runs-api", "Turn this off"]], async (t, g) => {
   t.ok(await g.sees("2 things here run on their own"), "two");
   t.eq(await g.screen.locator("[data-runs-lede]").innerText(), "Each one waits for you to do something first.", "the lede");
-  t.eq(await g.screen.locator("[data-run-stamp]").count(), 0, "no RUNS ON ITS OWN stamp");
+  t.ok(!/RUNS ON ITS OWN/.test(await g.text()), "no RUNS ON ITS OWN stamp");
   t.eq(await g.screen.locator("[data-tone]").first().getAttribute("data-tone"), "info", "the page isn't red");
   const h = await runRun(g, "When you run npm install");
   await g.press(h);

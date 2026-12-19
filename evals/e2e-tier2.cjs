@@ -160,7 +160,7 @@ module.exports = async function tier2(ctx) {
       await float.locator("[data-wat-guard-done]").click().catch(() => {});
       await h.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.isAlwaysOnTop())?.hide());
 
-      // 3. The agent runs in wat's own terminal: the question docks in that window. The safe version.
+      // 3. The agent runs in wat's own terminal: the question docks in that window. wat's version.
       fs.writeFileSync(path.join(repo, ".ask.json"), hookIn("git push -f origin main"));
       await h.key("wat guard hook claude < .ask.json > .answer.json");
       const dock = await h.dock();
@@ -174,7 +174,7 @@ module.exports = async function tier2(ctx) {
       await dock.locator("[data-wat-guard-safe]").click();
       await h.entry("wat guard hook claude < .ask.json > .answer.json");
       const safe = decisionOf({ stdout: fs.readFileSync(path.join(repo, ".answer.json"), "utf8") });
-      check("guard: the safe version answers deny and tells the agent the exact command to run instead: the commit it would drop kept on a branch first", safe?.permissionDecision === "deny" && /run this instead: git branch kept\/main-[0-9a-f]{7} origin\/main && git push --force-with-lease origin main$/.test(safe.permissionDecisionReason), safe?.permissionDecisionReason);
+      check("guard: wat's version answers deny and tells the agent the exact command to run instead: the commit it would drop kept on a branch first", safe?.permissionDecision === "deny" && /run this instead: git branch kept\/main-[0-9a-f]{7} origin\/main && git push --force-with-lease origin main$/.test(safe.permissionDecisionReason), safe?.permissionDecisionReason);
       await dock.locator("[data-wat-guard=safe]").waitFor({ timeout: 5000 }).catch(() => {});
       await sleep(500);
       await shotWindow(h, "guard-safe-version-window");
@@ -209,14 +209,14 @@ module.exports = async function tier2(ctx) {
       await sleep(500);
       await dock.locator("[data-wat-guard-deny]").click();
       const ran5b = await h.entry("wat guard -- sudo chmod -R 777 /; echo guard=$?");
-      check("guard: a chmod -R of the whole disk has no safe version on offer; denied is exit 2 with the reason on stderr", /Deny/.test(text5) && !/instead/.test(text5.split("Deny")[0].split("\n").slice(-4).join(" ")) && /guard=2/.test(ran5b?.output ?? "") && /The user denied this in wat/.test(ran5b?.output ?? ""), ran5b?.output);
+      check("guard: a chmod -R of the whole disk has no wat's version on offer; denied is exit 2 with the reason on stderr", /Deny/.test(text5) && !/instead/.test(text5.split("Deny")[0].split("\n").slice(-4).join(" ")) && /guard=2/.test(ran5b?.output ?? "") && /The user denied this in wat/.test(ran5b?.output ?? ""), ran5b?.output);
       await dock.locator("[data-wat-guard-done]").click().catch(() => {});
 
-      // 5. The Trash instead of rm -rf: the safe command the agent is told to run really is safe.
+      // 5. The Trash instead of rm -rf: the command the agent is told to run puts the folder where it can come back.
       await h.key("wat trash -- uploads; echo trash=$?");
       const ran6 = await h.entry("wat trash -- uploads; echo trash=$?");
       const trashed = process.platform === "darwin" ? !fs.existsSync(path.join(repo, "uploads")) : fs.existsSync(path.join(home, ".local/share/Trash/files/uploads/receipt-1.pdf"));
-      check("guard: `wat trash --`, the safe version of rm -rf, moves the folder to the Trash where it can be put back", /trash=0/.test(ran6?.output ?? "") && !fs.existsSync(path.join(repo, "uploads")) && trashed, ran6?.output);
+      check("guard: `wat trash --`, wat's version of rm -rf, moves the folder to the Trash where it can be put back", /trash=0/.test(ran6?.output ?? "") && !fs.existsSync(path.join(repo, "uploads")) && trashed, ran6?.output);
 
       // What the agents screen will say the guard asked today: one line per question from an agent wat
       // can name (the generic `wat guard --` asks for "an agent", and isn't written), redacted, private.
@@ -784,9 +784,10 @@ module.exports = async function tier2(ctx) {
       const c1 = (await cardOf(claude).innerText().catch(() => "")).replace(/\s+/g, " ");
       const c2 = (await cardOf(codex).innerText().catch(() => "")).replace(/\s+/g, " ");
       check("agents: both agents are drawn from this machine: who, which folder and branch, the worktree", /Claude Code/.test(c1) && /api · main/.test(c1) && /Codex/.test(c2) && /api-auth · codex\/session-refresh/.test(c2) && /worktree of api/.test(c2), `${c1.slice(0, 90)} | ${c2.slice(0, 90)}`);
-      check("agents: each card names the file the other is changing too", /Codex changed src\/auth\/session\.ts too\./.test(c1) && /Claude Code changed src\/auth\/session\.ts too\./.test(c2));
+      const lede = (await dock.locator("main [data-current] [data-agents-lede]").innerText().catch(() => "")).replace(/\s+/g, " ");
+      check("agents: the lede names the file both are changing, once; the cards don't say it again", /(?:Claude Code and Codex|Codex and Claude Code) both changed src\/auth\/session\.ts\./.test(lede) && !/session\.ts too/.test(c1 + c2), lede);
       check("agents: the red line joins them", Number(await dock.locator("main [data-current] svg[data-links]").getAttribute("data-links").catch(() => "0")) >= 1);
-      check("agents: the KEY SAVED stamp is on Claude Code's card", (await cardOf(claude).locator("[data-key-stamp]").count()) === 1 && (await cardOf(codex).locator("[data-key-stamp]").count()) === 0);
+      check("agents: Claude Code's card says a key is saved and links to it; no stamp", (await cardOf(claude).locator("[data-key-link]").count()) === 1 && (await cardOf(codex).locator("[data-key-link]").count()) === 0 && (await dock.locator("main [data-current] [data-key-stamp]").count()) === 0);
       const guardSaid = (await cardOf(claude).locator("[data-agent-guard]").innerText().catch(() => "")).replace(/\s+/g, " ");
       check("agents: Claude Code's card says what the guard asked you about today, and how it ended; Codex's card says nothing of it", guardSaid === "Today the guard asked you about one of its commands, and you denied it: git push --force origin main" && (await cardOf(codex).locator("[data-agent-guard]").count()) === 0, guardSaid);
       const foot = (await dock.locator("footer").innerText().catch(() => "")).replace(/\s+/g, " ");

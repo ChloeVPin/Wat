@@ -349,7 +349,7 @@ export type GuardAnswer = { decision: "allow" | "deny" | "ask"; reason: string; 
 export function guardAnswer(view: Pick<GuardView, "items" | "safe">, choice: GuardChoice): GuardAnswer {
   const would = view.items.map((i) => i.would).join("; ");
   if (choice === "allow") return { decision: "allow", reason: "The user allowed this one command in wat." };
-  if (choice === "safe" && view.safe) return { decision: "deny", reason: `The user chose the safe version in wat. Don't run the original; run this instead: ${view.safe.command}`, safe: view.safe.command };
+  if (choice === "safe" && view.safe) return { decision: "deny", reason: `The user chose wat's version. Don't run the original; run this instead: ${view.safe.command}`, safe: view.safe.command };
   return { decision: "deny", reason: `The user denied this in wat: it would ${would}.` };
 }
 /** No click: wat hands the question back. */

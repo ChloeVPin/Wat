@@ -75,7 +75,7 @@ export const watLibrary = createLibrary({
       components: ["WhatIf"],
       notes: [
         '- Asked what a command would do before running it ("what would git push --force do", "is rm -rf dist safe", "if git reset --hard HEAD~2", "wat if docker system prune"): WhatIf("X", facts, graph, [copy]) with X exactly as they wrote it, facts = Query("what_if", {command: "X", cwd: last.cwd}, {items: []}), and graph = Query("git_graph", {repo: git.repo, n: 14}, {commits: []}) only when X is a git command and git is set (null otherwise).',
-        '- copy = Mutation("clipboard_copy", {text: facts.safe.run}); the one button: ActionButton("Copy the safe version", facts.safe.command, Action([@Run(copy)]), "primary", copy, null, "Copied"). WhatIf shows it only when there is a safer version. Never a button that runs X: the person runs it themselves.',
+        '- copy = Mutation("clipboard_copy", {text: facts.safe.run}); the one button: ActionButton("Copy wat\'s version", facts.safe.command, Action([@Run(copy)]), "primary", copy, null, "Copied"). WhatIf shows it only when facts.safe is set. Never a button that runs X: the person runs it themselves.',
       ],
     },
     {

@@ -247,7 +247,7 @@ describe("the view and the answers", () => {
     const view = { items: [{ would: "discard uncommitted changes in 3 files" }, { would: "delete dist (4 files, 2 KB)" }] as never, safe: { command: "git stash && git reset --hard", label: "", why: "" } };
     expect(guardAnswer(view, "allow")).toEqual({ decision: "allow", reason: "The user allowed this one command in wat." });
     expect(guardAnswer(view, "deny")).toEqual({ decision: "deny", reason: "The user denied this in wat: it would discard uncommitted changes in 3 files; delete dist (4 files, 2 KB)." });
-    expect(guardAnswer(view, "safe")).toEqual({ decision: "deny", reason: "The user chose the safe version in wat. Don't run the original; run this instead: git stash && git reset --hard", safe: "git stash && git reset --hard" });
+    expect(guardAnswer(view, "safe")).toEqual({ decision: "deny", reason: "The user chose wat's version. Don't run the original; run this instead: git stash && git reset --hard", safe: "git stash && git reset --hard" });
     // asking for a safe version that isn't there is a plain deny, never an allow
     expect(guardAnswer({ ...view, safe: null }, "safe").decision).toBe("deny");
     expect(guardAnswer(view, "anything" as never).decision).toBe("deny");

@@ -100,10 +100,10 @@ flow("demo: a port, a pid and a file:line in the output are links; the port open
   });
 });
 
-flow("demo: Claude Code's force push is asked about in the panel; the safe version, Deny and Allow once each tell the agent", [], async (t, g) => {
+flow("demo: Claude Code's force push is asked about in the panel; wat's version, Deny and Allow once each tell the agent", [], async (t, g) => {
   await onDemo(g, async (page, side) => {
     for (const [pick, title, said] of [
-      ["[data-wat-guard-safe]", "The safe version, then", /git branch kept\/main-9f3c2ab origin\/main && git push --force-with-lease origin main[\s\S]*forced update[\s\S]*on a branch here, kept\/main-9f3c2ab/],
+      ["[data-wat-guard-safe]", "wat's version, then", /git branch kept\/main-9f3c2ab origin\/main && git push --force-with-lease origin main[\s\S]*forced update[\s\S]*on a branch here, kept\/main-9f3c2ab/],
       ["[data-wat-guard-deny]", null, /Denied by wat[\s\S]*I won't force-push/],
       ["[data-wat-guard-allow]", null, /forced update[\s\S]*allowed once/],
     ]) {
@@ -122,7 +122,7 @@ flow("demo: Claude Code's force push is asked about in the panel; the safe versi
           const b = await side.locator(q).first().boundingBox();
           return !!b && b.y >= box.y && b.y + b.height <= box.y + box.height;
         }));
-        t.eq(seen, [true, true, true], `at ${size.width}×${size.height} the safe version, Deny and Allow once are all in view without scrolling`);
+        t.eq(seen, [true, true, true], `at ${size.width}×${size.height} wat's version, Deny and Allow once are all in view without scrolling`);
       }
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.waitForTimeout(500);
@@ -318,7 +318,7 @@ flow("demo: Draw my git: git status says diverged, the graph is drawn for it, an
   });
 });
 
-flow("demo: wat if git push --force is drawn with no model; it names Rae's 3 commits and copies the safe version", [], async (t, g) => {
+flow("demo: wat if git push --force is drawn with no model; it names Rae's 3 commits and copies wat's version", [], async (t, g) => {
   await onNext(g, async (page, side) => {
     await tryNew(page, "wat if git push --force");
     t.ok(await side.locator("[data-wat-if]").waitFor({ timeout: 6000 }).then(() => true, () => false), "the WhatIf screen");
@@ -326,8 +326,8 @@ flow("demo: wat if git push --force is drawn with no model; it names Rae's 3 com
     t.ok(!/Recorded response|Live/.test(await side.locator("footer").innerText()), "no model was asked for it");
     const main = (await side.locator("main").innerText()).replace(/\s+/g, " ");
     t.ok(/Rae's 3 commits would be gone from origin\/main/.test(main), "it says whose commits would go");
-    const copy = side.getByRole("button", { name: /^Copy the safe version/ });
-    t.ok((await copy.count()) === 1, "one button: copy the safe version");
+    const copy = side.getByRole("button", { name: /^Copy wat's version/ });
+    t.ok((await copy.count()) === 1, "one button: copy wat's version");
     t.ok(/kept\/main-\w+ origin\/main && git push --force-with-lease/.test(main), "keeping origin's commits first, then the lease");
   });
 });
@@ -343,7 +343,7 @@ flow("demo: Codex's hard reset is asked about in the panel; Stash first, Deny an
       t.ok(await side.getByRole("heading", { name: /Codex\s+wants to run this/ }).waitFor({ timeout: 5000 }).then(() => true, () => false), "Codex's question shows in the docked panel");
       t.eq((await tabsNow(page)).at(-1), { name: "shop", state: "running", front: true }, "Codex runs in a tab of its own");
       t.ok(/git reset --hard HEAD~1/.test(await side.locator("[data-wat-guard-command]").innerText()), "with the command");
-      t.ok(/Stash first, then reset\s*\$ git stash push -m 'wat: before reset --hard' && git reset --hard HEAD~1/.test(await side.locator("main").innerText()), "the safe version stashes first, as the agent's tab will say");
+      t.ok(/Stash first, then reset\s*\$ git stash push -m 'wat: before reset --hard' && git reset --hard HEAD~1/.test(await side.locator("main").innerText()), "wat's version stashes first, as the agent's tab will say");
       await page.waitForTimeout(500);
       await side.locator(pick).first().click();
       t.ok(await settled(page, said, 4000), `Codex's tab shows how ${pick} ended`);
@@ -431,7 +431,8 @@ flow("demo: Show me my agents: three agents in tabs of their own, one screen wit
     t.ok(/code \$ wat show me my agents/.test(await termText(page)), "wat show me my agents, typed in ~/code");
     t.ok(!/Recorded response|Live/.test(await side.locator("footer").innerText()), "no model was asked for it");
     t.eq(await side.locator("svg[data-links]").getAttribute("data-links"), "1", "one red line");
-    t.eq(await side.locator("[data-key-stamp]").count(), 1, "one KEY SAVED stamp");
+    t.eq(await side.locator("[data-key-stamp]").count(), 0, "no KEY SAVED stamp");
+    t.eq(await side.locator("[data-key-link]").count(), 1, "one card points to the keys below");
     const card = side.locator("[data-agent='58830']");
     await page.waitForTimeout(500);
     await card.getByRole("button", { name: "Stop" }).click();
@@ -463,7 +464,7 @@ flow("demo: A key in an agent's settings: the same screen, scrolled to the keys,
     t.eq(await page.evaluate(() => scrollY), 0, "the page itself didn't scroll");
     t.ok(/^Claude Code saved two keys in api\./.test(await page.locator(".demo-hint").innerText()), "the hint names them");
     t.ok(/(⌘Z|Ctrl\+Z) puts it back/.test(await page.locator(".demo-hint").innerText()), "with this machine's undo key");
-    t.eq(await side.locator("main [data-current] [data-key-stamp]").getAttribute("href"), `#${await keys.getAttribute("id")}`, "the stamp links to this screen's keys, not an older screen's");
+    t.eq(await side.locator("main [data-current] [data-key-link]").getAttribute("href"), `#${await keys.getAttribute("id")}`, "the card's See below links to this screen's keys, not an older screen's");
     t.eq(await side.locator("main [data-current] [data-key]").count(), 2, "both keys are drawn, and nothing was pressed");
     t.eq(await side.locator("[data-phase=confirm]").count(), 0, "(no button is asking)");
   });

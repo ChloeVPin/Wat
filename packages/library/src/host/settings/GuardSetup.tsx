@@ -6,7 +6,7 @@ import { cn } from "../../cn";
 import { AGENT_IDS } from "@wat/tools/agent-hooks";
 import { InkBox, Tick, FINE } from "../../ink/ink";
 import type { GuardScope, GuardAgent, GuardSetupPlan, SettingsBridge } from "./types";
-import { msg, Btn, Link, Seconds, bringIntoView } from "./bits";
+import { msg, Btn, Link, More, Seconds, bringIntoView } from "./bits";
 
 /* ---- Guard coding agents (the desktop app only) ---- */
 
@@ -114,9 +114,12 @@ export function GuardSetup({ plan: getPlan, install, uninstall, prefs: getPrefs,
       {!brief && (
         <>
           <h2 className="text-body font-semibold">Guard coding agents</h2>
-          <p className="text-label leading-snug text-muted-foreground text-pretty">
-            Before a coding agent runs something risky (a force push, <code className="font-mono text-note">rm -rf</code>, a script piped into a shell), wat shows what it would do and waits for your answer. Everything else runs as it always did.
-          </p>
+          <div className="flex flex-col gap-0.5">
+            <p className="text-label leading-snug text-muted-foreground text-pretty">Before an agent runs something risky, wat shows what it would do and waits for you.</p>
+            <More>
+              Such as a force push, <code className="font-mono text-note">rm -rf</code> or a script piped into a shell. Everything else runs as it always did.
+            </More>
+          </div>
         </>
       )}
       {common ? (
@@ -142,11 +145,16 @@ export function GuardSetup({ plan: getPlan, install, uninstall, prefs: getPrefs,
       )}
       {!brief && scopes}
       {!brief && wait !== null && setPrefs && (
-        <p className="text-label leading-snug text-muted-foreground text-pretty">
-          No answer in{" "}
-          <Seconds value={wait} min={5} max={300} name="guard" label="Seconds wat waits for your answer about a risky command" onChange={(n) => (setWait(n), void setPrefs({ guardTimeoutSec: n }).then((p) => setWait(p.guardTimeoutSec ?? n), () => {}))} />{" "}
-          seconds and the agent goes on as it would without wat: its own prompt or rules decide. wat never allows a command by itself. Any other agent: <code className="font-mono text-note">wat guard -- &lt;command&gt;</code> exits 0 to go ahead, 2 for no.
-        </p>
+        <div className="flex flex-col gap-0.5">
+          <p className="text-label leading-snug text-muted-foreground text-pretty">
+            No answer in{" "}
+            <Seconds value={wait} min={5} max={300} name="guard" label="Seconds wat waits for your answer about a risky command" onChange={(n) => (setWait(n), void setPrefs({ guardTimeoutSec: n }).then((p) => setWait(p.guardTimeoutSec ?? n), () => {}))} />{" "}
+            seconds and the agent's own prompt or rules decide. wat never allows a command by itself.
+          </p>
+          <More>
+            Any other agent: <code className="font-mono text-note">wat guard -- &lt;command&gt;</code> exits 0 to go ahead, 2 for no.
+          </More>
+        </div>
       )}
     </section>
   );

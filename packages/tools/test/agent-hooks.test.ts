@@ -69,7 +69,7 @@ const AGENTS: Record<AgentId, { theirs: Record<string, unknown>; event: string; 
 const ANSWERS: Record<string, GuardAnswer> = {
   allow: { decision: "allow", reason: "The user allowed this one command in wat." },
   deny: { decision: "deny", reason: "The user denied this in wat: it would overwrite origin/main." },
-  safe: { decision: "deny", reason: "The user chose the safe version in wat. Don't run the original; run this instead: git push --force-with-lease", safe: "git push --force-with-lease" },
+  safe: { decision: "deny", reason: "The user chose wat's version. Don't run the original; run this instead: git push --force-with-lease", safe: "git push --force-with-lease" },
   ask: { decision: "ask", reason: "wat couldn't show this, so it is asked here instead." },
 };
 /** Every answer, as each agent's hook prints it ("" is nothing at all). */
@@ -101,7 +101,7 @@ const PRINTS: Record<AgentId, Record<keyof typeof ANSWERS, unknown>> = {
   cursor: {
     allow: { permission: "allow" },
     deny: { permission: "deny", user_message: "You denied this in wat.", agent_message: ANSWERS.deny!.reason },
-    safe: { permission: "deny", user_message: "You chose the safe version in wat: git push --force-with-lease", agent_message: ANSWERS.safe!.reason },
+    safe: { permission: "deny", user_message: "You chose wat's version: git push --force-with-lease", agent_message: ANSWERS.safe!.reason },
     ask: { permission: "ask" },
   },
 };

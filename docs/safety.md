@@ -82,7 +82,7 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
   plan and a step, and the main process types that step's own command into the terminal, after the
   click, at a prompt.
 - **`wat if <command>` only reads.** The command goes into a fixed program as a quoted string, never
-  as code, and the screen's only button copies the safer version wat worked out. Nothing on it runs
+  as code, and the screen's only button copies wat's version of the line. Nothing on it runs
   the command, and nothing is fetched: a force push is read against what the clone last saw of the
   remote, and the screen says so. A line the shell cut at `|`, `&&` or `;` is read whole from the
   shell hook's copy of it; wat writes nothing into the pipe and exits 1 before an `&&`.
@@ -197,7 +197,7 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 | wat's terminal: marks and their nonce, the log (bounded, redacted, in memory), what the shell is started with | `apps/panel/src/main/terminal/` (`marks.ts`, `log.ts`, `shells.ts`, `session.ts`), `apps/panel/src/shell/` |
 | The panel beside the terminal is its own page without the pty; a rerun is typed only at a prompt | `apps/panel/src/main/terminal/window.ts`, `apps/panel/src/preload/term.ts`, `packages/tools/src/node/misc.ts` (`commandRerun`) |
 | Keys meant for the terminal never press a button | `packages/library/src/host/keys.ts` |
-| The agent guard: which commands are risky, the safe version of each | `packages/tools/src/risk.ts` |
+| The agent guard: which commands are risky, wat's version of each | `packages/tools/src/risk.ts` |
 | The agent guard: facts are read-only (no fetch, no file contents), "allow" only from a click, everything else is "ask" | `packages/tools/src/node/risk-facts.ts`, `packages/tools/src/risk-view.ts`, `apps/panel/src/main/guard.ts`, `packages/cli/src/guard.ts` |
 | The guard's hook in each agent's own config file: shown first, merged beside what is there, removed exactly; files wat can't read back are never rewritten | `packages/tools/src/agent-hooks.ts`, `packages/tools/src/node/agent-settings.ts` (Claude Code's: `claude-hook.ts`, `node/claude-settings.ts`) |
 | What each agent's hook prints: "allow" only for Allow once, and where wat has no answer, whatever leaves the agent's own permission flow in charge | `packages/tools/src/agent-hooks.ts` (each agent's `output`), `packages/cli/src/guard.ts` |
@@ -225,7 +225,7 @@ is empty.
 - A risky one: the CLI asks the running app over the local bridge (it never starts the app). The
   app reads what the command would do, shows it on a panel that does not take the keys, and waits.
 - **Allow once** answers allow for that one command. **Deny** answers deny with what the command
-  would have done. **The safe version** answers deny with the exact command to run instead; the
+  would have done. **wat's version** answers deny with the exact command to run instead; the
   agent runs it, and it comes back through the guard like any other.
 - wat not running, no click within the timeout (60 s by default, 5 to 300 in Settings), the panel
   closed, a second question while one waits, a malformed reply, any error: wat has no answer, and
@@ -233,8 +233,8 @@ is empty.
   allow without the click.
 - Allow is never the yellow button and never Enter, and a click in the first 400 ms of a question
   answers nothing. Only the panel's page can answer; the terminal's page has no such call.
-- What the screen shows has secrets redacted. The safe command the agent is told to run is its own
-  command, as it typed it.
+- What the screen shows has secrets redacted. The command the agent is told to run instead is built
+  from its own command, as it typed it.
 - When a question is over, the app's main process writes one line to `~/.wat/guard-log.jsonl` (mode
   600, written atomically) for the agents screen's "today the guard asked you about...": the agent,
   its folder, the command as the panel showed it (redacted again before it is written, at most 200
@@ -247,7 +247,7 @@ is empty.
 What each agent is told. "Nothing" is no output and exit 0, which Codex, Copilot and Gemini CLI
 treat as no decision: their own approval settings decide, exactly as without wat.
 
-| Agent | Allow once | Deny, or the safe version | No answer |
+| Agent | Allow once | Deny, or wat's version | No answer |
 | --- | --- | --- | --- |
 | Claude Code | `permissionDecision: "allow"` | `permissionDecision: "deny"` and the reason | `permissionDecision: "ask"`: Claude Code's own prompt |
 | Codex | nothing | `permissionDecision: "deny"` and the reason | nothing |

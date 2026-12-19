@@ -705,7 +705,7 @@ export function agentsTitle(n: number): string {
 
 /* ── what the agent guard asked about today ── */
 
-/** How a guard question ended: Allow once, Deny, the safe version, or no answer (the agent's own prompt decided). */
+/** How a guard question ended: Allow once, Deny, wat's version, or no answer (the agent's own prompt decided). */
 export const GUARD_ENDS = ["allowed", "denied", "safe", "handed-back"] as const;
 export type GuardEnd = (typeof GUARD_ENDS)[number];
 /** One question, as ~/.wat/guard-log.jsonl keeps it (node/guardlog.ts). */
@@ -733,7 +733,7 @@ export function guardToday(lines: readonly GuardLine[], agent: { kind: AgentId; 
 
 const ENDED: Record<GuardEnd, string> = {
   denied: "and you denied it",
-  safe: "and you gave it the safe version instead",
+  safe: "and you gave it wat's version instead",
   allowed: "and you allowed it once",
   "handed-back": "and with no answer, its own settings decided",
 };

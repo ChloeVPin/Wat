@@ -1,7 +1,8 @@
 /**
- * The small pieces Settings is drawn from: buttons, links, copy, a switch, a seconds field.
+ * The small pieces Settings is drawn from: buttons, links, copy, a switch, a seconds field, and
+ * the "More" that opens the rest of a line in place.
  */
-import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "../../cn";
 import { draw, InkBox, InkCheck, ReturnKey, Scribble, Sketch, Tick, PEN, FINE, MARKER, STEADY } from "../../ink/ink";
 import type { DetectedAgent } from "./types";
@@ -185,16 +186,36 @@ export function SignInStep({ cmd, copy, retry, trying }: { cmd: string; copy?: (
 
 /* ---- wat's terminal: its own switches (the desktop app only) ---- */
 
-/** One switch: a box to tick, what it is, and a line on what it does. Saved the moment it changes. */
-export function Switch({ name, on, onChange, title, children, disabled }: { name: string; on: boolean; onChange: (on: boolean) => void; title: string; children: ReactNode; disabled?: boolean }) {
+/**
+ * One switch: a box to tick, what it is, and a line on what it does. Saved the moment it changes.
+ * `more`: the rest of what there is to say, behind "More" under the line.
+ */
+export function Switch({ name, on, onChange, title, children, more, disabled }: { name: string; on: boolean; onChange: (on: boolean) => void; title: string; children: ReactNode; more?: ReactNode; disabled?: boolean }) {
   return (
     <li className={cn("flex items-start gap-2.5", disabled && "opacity-50")} data-terminal-pref={name} data-on={on}>
       <InkCheck checked={on} onChange={() => onChange(!on)} label={title} disabled={disabled} />
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="text-body leading-snug font-normal">{title}</span>
         <span className="text-label leading-snug text-muted-foreground text-pretty">{children}</span>
+        {more && <More>{more}</More>}
       </div>
     </li>
+  );
+}
+
+/** The details under a line, opened in place by a small "More" under it. */
+export function More({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <>
+      <span id={id} hidden={!open} className="text-label leading-snug text-muted-foreground text-pretty" data-more-text="">
+        {children}
+      </span>
+      <Link className="self-start" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} data-more="">
+        {open ? "Less" : "More"}
+      </Link>
+    </>
   );
 }
 

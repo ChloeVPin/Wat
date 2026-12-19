@@ -380,7 +380,7 @@ const cursor: AgentHook = {
     a.decision === "allow"
       ? JSON.stringify({ permission: "allow" })
       : a.decision === "deny"
-        ? JSON.stringify({ permission: "deny", user_message: a.safe ? `You chose the safe version in wat: ${a.safe}` : "You denied this in wat.", agent_message: reasonOf(a) })
+        ? JSON.stringify({ permission: "deny", user_message: a.safe ? `You chose wat's version: ${a.safe}` : "You denied this in wat.", agent_message: reasonOf(a) })
         : JSON.stringify({ permission: "ask" }),
 };
 

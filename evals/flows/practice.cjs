@@ -47,11 +47,11 @@ flow("graph: Pull, then put your 2 on top", [["graph", "Pull, then put your 2 on
   t.ok(/Caught up with origin/.test(await g.text()), "the button says it caught up");
 });
 
-/* wat if: the safer version is only copied, never run, and what is copied is what the screen shows. */
-flow("whatif-force: Copy the safe version", [["whatif-force", "Copy the safe version"]], async (t, g) => {
+/* wat if: wat's version is only copied, never run, and what is copied is what the screen shows. */
+flow("whatif-force: Copy wat's version", [["whatif-force", "Copy wat's version"]], async (t, g) => {
   const shown = ((await g.screen.locator("[data-wat-if-safe]").innerText().catch(() => "")) ?? "").replace(/\s+/g, " ");
-  t.ok(/Safer:/.test(shown), `a safer version is offered (${shown.slice(0, 120)})`);
-  const h = await g.run("Copy the safe version");
+  t.ok(/^Keep those commits on a branch, then push/.test(shown.trim()), `wat's version is offered under its own label (${shown.slice(0, 120)})`);
+  const h = await g.run("Copy wat's version");
   await g.press(h);
   await g.waitPhase(h, "done");
   const muts = await g.mutations();

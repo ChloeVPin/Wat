@@ -5,7 +5,7 @@ import { cn } from "../cn";
 import { runsLede, runsTitle } from "@wat/tools/autoruns";
 import { formatBytes } from "@wat/tools/format";
 import { arr, bool, mutation, num, obj, str, strs } from "../util";
-import { draw, InkBox, INK, RED, seedOf, Sketch, SOFT, Underline, MARKER, FINE, PEN, LOOSE } from "../ink/ink";
+import { draw, InkBox, INK, Sketch, SOFT, Underline, MARKER, FINE, PEN, LOOSE } from "../ink/ink";
 import { Duck } from "../ink/art";
 import { Lede, Page, ReadFailed, Row, RunButton, Skeleton, Title, useExiting, useReadFailure, useSettled } from "./shared";
 
@@ -72,25 +72,6 @@ export function addedWords(it: Pick<RunItem, "added" | "tracked">, repo: boolean
   if (!a) return "";
   const what = a.how === "line" ? "Put in by" : "The file last changed in";
   return `${what} ${a.commit}${a.subject ? ` “${a.subject}”` : ""}${a.author ? `, by ${a.author}` : ""}${a.date ? `, dated ${commitDay(a.date)}` : ""}. A commit's date can be set to anything.`;
-}
-
-/** A red stamp on what runs with nothing from you: opening the folder, or starting an agent in it. */
-function OnOpenStamp({ seed }: { seed: number }) {
-  const shapes = useMemo(
-    () => [
-      draw.rect(2, 2, 108, 24, { seed, roughness: LOOSE, stroke: RED, strokeWidth: MARKER }),
-      draw.rect(5, 5, 102, 18, { seed: seed + 1, roughness: LOOSE, stroke: RED, strokeWidth: FINE }),
-    ],
-    [seed],
-  );
-  return (
-    <svg viewBox="0 0 112 28" width={112} height={28} className="-rotate-3 overflow-visible opacity-90" aria-hidden="true">
-      <Sketch shapes={shapes} />
-      <text x="56" y="18.5" textAnchor="middle" textLength="90" lengthAdjust="spacingAndGlyphs" style={{ fontFamily: "var(--font-sans)", fontSize: 12, fontWeight: 700, fill: RED }}>
-        RUNS ON ITS OWN
-      </text>
-    </svg>
-  );
 }
 
 export const RunsHere = defineComponent({
@@ -280,11 +261,6 @@ export const RunsHere = defineComponent({
                           {it.off === "none" && (
                             <span className="text-label text-muted-foreground" data-run-by-hand="">
                               To turn it off, open {it.file} and take {it.at.startsWith("line") ? it.at : "it"} out.
-                            </span>
-                          )}
-                          {start && (
-                            <span className="ml-auto self-center" data-run-stamp="">
-                              <OnOpenStamp seed={seedOf(it.id)} />
                             </span>
                           )}
                         </div>

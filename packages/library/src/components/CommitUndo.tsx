@@ -89,7 +89,7 @@ const FATE: Record<Effect, string> = {
   "keep-unstaged": "Commit goes away. Changes stay in your files, unstaged.",
   "message-only": "Commit stays. Only its message changes.",
   discard: "Commit and its changes leave your files. A backup ref keeps them recoverable.",
-  revert: "History is kept. A new commit reverses this one, safe for a branch others pulled.",
+  revert: "History is kept. A new commit reverses this one, fine for a branch others pulled.",
 };
 
 type CommitRow = { sha: string; short: string; subject: string; at: string; pushed: boolean; files: { path: string; status: string; secret: boolean }[] };
@@ -111,7 +111,7 @@ export const UndoOption = defineComponent({
     command: z.string().describe("equivalent git command"),
     action: action(),
     result: z.any().optional().describe("the Mutation reference this option runs"),
-    recommended: z.boolean().optional().describe("true for the single safest option; list it first"),
+    recommended: z.boolean().optional().describe("true for the one option that loses least; list it first"),
     confirm: z.string().optional(),
     doneLabel: z.string().optional(),
   }),
@@ -323,7 +323,7 @@ const PEEL_SWAP = PEEL_END + 20;
 export const CommitUndo = defineComponent({
   name: "CommitUndo",
   description:
-    "The screen for undoing or fixing the last commit. Pass the git_log Query result; the screen itself shows the timeline, the files, pushed/not-pushed, and warns about secret-looking files. Offer 2-4 UndoOptions, safest first.",
+    "The screen for undoing or fixing the last commit. Pass the git_log Query result; the screen itself shows the timeline, the files, pushed/not-pushed, and warns about secret-looking files. Offer 2-4 UndoOptions, the one that loses least first.",
   props: z.object({
     log: z.any().optional().describe('result of Query("git_log", {repo, n: 5}, {commits: []})'),
     options: z.array(UndoOption.ref).optional(),

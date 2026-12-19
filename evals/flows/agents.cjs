@@ -8,17 +8,18 @@ const agentRun = async (g, where, name) => g.screen.locator(where).getByRole("bu
 const saidBy = async (h) => (await h.$eval("button", (b) => b.innerText)).replace(/\s+/g, " ");
 const keyIdOf = async (g, rel) => (await g.machine()).crew.keys.find((k) => k.rel === rel)?.id;
 
-flow("agents: the screen reads what runs and draws one red line, between the two agents that changed the same file", [], async (t, g) => {
+flow("agents: the screen reads what runs and draws one red line, between the two agents that changed the same file, and says it once", [], async (t, g) => {
   t.ok(await g.sees("3 agents at work"), "the title counts them");
   t.ok(await g.sees("Claude Code and Codex both changed src/auth/session.ts."), "the lede names the clash");
   t.eq(await g.screen.locator("svg[data-links]").getAttribute("data-links"), "1", "one line in the margin");
-  t.eq(await g.screen.locator("[data-agent-clash]").allInnerTexts(), ["Codex changed src/auth/session.ts too.", "Claude Code changed src/auth/session.ts too."], "each card of the two says so, naming the other");
-  t.eq(await g.screen.locator("[data-agent='61377'] [data-agent-clash]").count(), 0, "Gemini CLI's card has no clash");
-  t.eq(await g.screen.locator("[data-key-stamp]").count(), 1, "one KEY SAVED stamp, on the card whose folder has the keys");
-  t.eq(await g.screen.locator("[data-agent='52114'] [data-key-stamp]").count(), 1, "on Claude Code's card (api)");
+  t.eq(await g.screen.locator("[data-agent-clash]").count(), 0, "the cards don't say it again: the line in the margin joins them");
+  t.ok(!/changed src\/auth\/session\.ts too/.test(await g.text()), "no card repeats the file the lede names");
+  t.eq(await g.screen.locator("[data-key-stamp]").count(), 0, "no stamp: the card's own line says a key is saved");
+  t.eq(await g.screen.locator("[data-key-link]").count(), 1, "one card points to the keys below, the one whose folder has them");
+  t.eq(await g.screen.locator("[data-agent='52114'] [data-key-link]").count(), 1, "Claude Code's card (api)");
   t.ok(await g.screen.locator("[data-agent='58830'] [data-writing]").isVisible(), "Codex is writing files now");
   const guard = g.screen.locator("[data-agent='52114'] [data-agent-guard]");
-  t.eq((await guard.innerText()).replace(/\s+/g, " "), "Today the guard asked you about one of its commands, and you gave it the safe version instead: git push --force origin feat/checkout", "Claude Code's card says what the guard asked about today");
+  t.eq((await guard.innerText()).replace(/\s+/g, " "), "Today the guard asked you about one of its commands, and you gave it wat's version instead: git push --force origin feat/checkout", "Claude Code's card says what the guard asked about today");
   t.eq(await guard.getAttribute("data-agent-guard"), "safe", "(and how it ended)");
   t.eq(await g.screen.locator("[data-agent-guard]").count(), 1, "the guard asked the others nothing, and their cards say nothing about it");
   const reads = (await g.calls()).map((c) => c.tool);

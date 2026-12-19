@@ -6,7 +6,7 @@
  *
  *   Allow              → "allow", for that one command
  *   Deny               → "deny", with what it would have done, for the agent to read
- *   the safe version   → "deny", with the exact command to run instead (it comes back through here)
+ *   wat's version      → "deny", with the exact command to run instead (it comes back through here)
  *   no click in time, the panel closed, the agent gone, anything failing → "ask": the agent's own
  *   permission prompt decides, exactly as without wat. Nothing here ever answers "allow" by itself.
  *

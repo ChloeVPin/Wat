@@ -13,7 +13,7 @@ export type Feature = { id: "catch" | "link" | "guard" | "runthis" | "crash" | "
 export const FEATURES: Feature[] = [
   { id: "catch", chip: "A dev server fails", hint: "wat caught it: a red stroke and a duck beside npm run dev. Click the duck, or press {fix}, for the fix." },
   { id: "link", chip: "Click a port in the output", hint: "Ports, pids and file:line in the output are links. Click localhost:5173 to see who holds it." },
-  { id: "guard", chip: "Claude Code force-pushes", hint: "A coding agent asked to run something risky. wat shows what it would drop: allow it once, deny it, or use the safe version." },
+  { id: "guard", chip: "Claude Code force-pushes", hint: "A coding agent asked to run something risky. wat shows what it would drop: keep those commits on a branch first, deny it, or allow it once." },
   { id: "runthis", chip: "Run a fresh clone", hint: "wat run this read the project's own files. Each step is typed into the terminal on your click." },
   { id: "crash", chip: "A service crashes", hint: "api crashed and its chip turned red. Click the duck on the chip for the fix, then Restart." },
   { id: "share", chip: "Share a fix", hint: "A card of a fix that worked, drawn here. Saving it downloads the PNG; nothing is uploaded." },
@@ -22,7 +22,7 @@ export const FEATURES: Feature[] = [
 /** 0.1.3's, shown once it is released (or with ?next): landing/release.ts. */
 export const FEATURES_0_1_3: Feature[] = [
   { id: "draw-git", chip: "Draw my git", hint: "Your 2 commits and origin's 3 new ones, either side of where they split. Point at the button to see what the pull would do before you click it." },
-  { id: "what-if", chip: "wat if git push --force", hint: "What the command would do here, read before anything runs: origin's 3 new commits would go. The one button copies the safer version." },
+  { id: "what-if", chip: "wat if git push --force", hint: "What the command would do here, read before anything runs: origin's 3 new commits would go. The one button copies wat's version." },
   { id: "codex", chip: "Codex resets your work", hint: "The guard asks about Codex, Copilot CLI, Gemini CLI and Cursor too. Codex wants to throw away a commit and the changes to 3 files: stash them first, deny it, or allow it once." },
   { id: "knows", chip: "How wat knows", hint: "Click How wat knows, under the screen (or press w in the panel). Then click any part of the screen, like the pid: you see which read on the demo machine found it, when, and Read again." },
   { id: "live", chip: "A screen that updates itself", hint: "old-landing holds port 3000 in a tab of its own. A few seconds after the fix is drawn, it is stopped there, not from wat. Watch the card." },

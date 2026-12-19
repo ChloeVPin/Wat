@@ -658,12 +658,12 @@ export async function gitPullRebase(args: { repo: string }, home?: string): Prom
       return no(
         back
           ? `Your commits and the new ones on ${t.upstream} change the same lines, so wat stopped the rebase and put everything back as it was. Nothing changed; to merge them by hand: git pull --rebase`
-          : `The rebase hit a conflict and was stopped. Your commits are safe at ${backupRef}.`,
+          : `The rebase hit a conflict and was stopped. Your commits are kept at ${backupRef}.`,
         backupRef,
       );
     }
     const moved = (await headSha(repo)) !== old;
-    return no(`Couldn't pull from ${t.remote}: ${errText(r)}${moved ? ` Your commits are safe at ${backupRef}.` : " Nothing changed."}`, backupRef);
+    return no(`Couldn't pull from ${t.remote}: ${errText(r)}${moved ? ` Your commits are kept at ${backupRef}.` : " Nothing changed."}`, backupRef);
   }
   const now = await headSha(repo);
   const pulled = await count(repo, `${old}..${t.upstream}`);

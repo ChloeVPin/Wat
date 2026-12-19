@@ -110,7 +110,7 @@ export class Secrets {
     }
     const bad = checkKey(value);
     if (bad) throw new Error(bad);
-    if (!this.cipher) throw new Error("This system can't store a key safely. Set it as an environment variable instead.");
+    if (!this.cipher) throw new Error("This system can't encrypt a key to store it. Set it as an environment variable instead.");
     f.keys[ref] = this.cipher.encrypt(value.trim()).toString("base64");
     this.write(f);
   }

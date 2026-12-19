@@ -53,7 +53,7 @@ export const Branch = z.object({
   repo: z.string(), repoName: z.string(), name: z.string(),
   merged: z.boolean().describe("fully merged into the default branch"),
   current: z.boolean(), isDefault: z.boolean(), hasRemote: z.boolean(),
-  remoteMerged: z.boolean().default(false).describe("origin has this branch and every commit of it is in the default branch: safe to delete there too"),
+  remoteMerged: z.boolean().default(false).describe("origin has this branch and every commit of it is in the default branch: deleting it there drops no commit"),
   originHost: z.string().default("").describe("where origin lives (github.com); empty when the repo has no origin"),
   lastCommitAt: iso, staleDays: z.number(),
 });
@@ -109,7 +109,7 @@ export const WhatIfOut = z.object({
   cwd: z.string(),
   repo: z.string().describe("the git repo cwd is in; empty when none"),
   items: z.array(RiskItem).describe("one per risky part; empty when wat sees nothing risky in it"),
-  safe: z.object({ command: z.string().describe("as shown: a secret typed on the line is redacted"), run: z.string().describe("exactly as it would be typed, for Copy"), label: z.string(), why: z.string() }).nullable().describe("the same line made safer, where every risky part has a safer form"),
+  safe: z.object({ command: z.string().describe("as shown: a secret typed on the line is redacted"), run: z.string().describe("exactly as it would be typed, for Copy"), label: z.string(), why: z.string() }).nullable().describe("wat's version of the line: each risky part swapped for wat's own form of it (label and why say what changes), where every risky part has one"),
   stakes: z.enum(["none", "low", "medium", "high"]),
 });
 
@@ -143,7 +143,7 @@ export const AgentRow = z.object({
   guard: z
     .object({
       asked: z.number(),
-      stopped: z.number().describe("denied, or the safe version run instead"),
+      stopped: z.number().describe("denied, or wat's version run instead"),
       allowed: z.number().describe("allowed once"),
       handedBack: z.number().describe("no answer: the agent's own permission settings decided"),
       last: z.object({ command: z.string().describe("as the guard's panel showed it, secrets redacted"), end: z.enum(["allowed", "denied", "safe", "handed-back"]), at: iso }),
@@ -374,7 +374,7 @@ export const TOOLS = {
     output: GitGraphOut,
   }),
   what_if: def({
-    description: "What a shell command would do if it ran in cwd, read off this machine without running it: the agent guard's facts for each risky part (commits a force push drops, uncommitted files a reset discards, what is in a folder rm -rf names), and a safer version of the line where there is one. Read-only; nothing runs.",
+    description: "What a shell command would do if it ran in cwd, read off this machine without running it: the agent guard's facts for each risky part (commits a force push drops, uncommitted files a reset discards, what is in a folder rm -rf names), and wat's version of the line where there is one. Read-only; nothing runs.",
     input: z.object({ command: z.string().min(1).max(4000), cwd: scopedPath }),
     output: WhatIfOut,
   }),
@@ -544,7 +544,7 @@ export const TOOLS = {
   }),
   git_revert: def({
     mutation: true,
-    description: "Create a new commit that reverses a pushed commit (safe for shared history).",
+    description: "Create a new commit that reverses a pushed commit (history is kept, so it suits a branch others pulled).",
     input: z.object({ repo: z.string(), sha: z.string() }),
     output: z.object({ ok: z.boolean(), newSha: z.string(), message: z.string() }),
   }),

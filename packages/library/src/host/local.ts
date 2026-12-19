@@ -7,7 +7,7 @@
  *
  * `wat if <command>` is the third: what a command would do here, read before it runs. The command
  * goes into the program only as a quoted string (JSON's quoting, which Lang reads the same way),
- * and the only button copies the safer version wat worked out. Nothing in it runs the command.
+ * and the only button copies wat's version of the line. Nothing in it runs the command.
  *
  * "show me my agents" is the fourth: the coding agents running here and the keys their settings
  * hold. A fixed program with no value from the question in it; every button asks first.
@@ -96,7 +96,7 @@ export function whatIfProgram(command: string, at: { cwd: string; repo: string |
     ...(drawn ? [`graph = Query("git_graph", {repo: ${q(at.repo!)}, n: 14}, {commits: []})`] : []),
     'copy = Mutation("clipboard_copy", {text: facts.safe.run})',
     `w = WhatIf(${q(command)}, facts, ${drawn ? "graph" : "null"}, [c])`,
-    'c = ActionButton("Copy the safe version", facts.safe.command, Action([@Run(copy)]), "primary", copy, null, "Copied")',
+    'c = ActionButton("Copy wat\'s version", facts.safe.command, Action([@Run(copy)]), "primary", copy, null, "Copied")',
   ].join("\n");
 }
 

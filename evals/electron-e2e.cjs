@@ -1251,13 +1251,13 @@ const portOpen = (port) =>
         let opened = [];
         for (let i = 0; i < 30 && !opened.length; i++) { opened = await evaluate(() => globalThis.__opened); if (!opened.length) await sleep(100); }
         const row = dock.locator('[data-terminal-pref="updateCheck"]');
-        await row.scrollIntoViewIfNeeded().catch(() => {});
+        await row.locator("[data-more]").click().catch(() => {}); // (scrolls to it; when it last asked is behind More)
         const says = (await row.innerText().catch(() => "")).replace(/\s+/g, " ");
         await term.locator(".wat-update .x").click().catch(() => {});
         await term.locator(".wat-update").waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
         let remembered = {};
         for (let i = 0; i < 30 && remembered.dismissed !== "9.9.9"; i++) { try { remembered = JSON.parse(fs.readFileSync(path.join(vWat, "update.json"), "utf8")); } catch {} if (remembered.dismissed !== "9.9.9") await sleep(100); }
-        check("its link opens the release's page, built from the version; Settings says what is sent and when; × keeps that version quiet", opened.length === 1 && opened[0] === "https://github.com/ChloeVPin/Wat/releases/tag/v9.9.9" && /Tell me when a new version is out/.test(says) && /api\.github\.com/.test(says) && /Nothing about you or your machine is sent/.test(says) && /Last asked: \d/.test(says) && !(await term.locator(".wat-update").isVisible()) && remembered.dismissed === "9.9.9" && q.length === 1, JSON.stringify({ opened, says: says.slice(0, 260), remembered }));
+        check("its link opens the release's page, built from the version; Settings says what is sent and when; × keeps that version quiet", opened.length === 1 && opened[0] === "https://github.com/ChloeVPin/Wat/releases/tag/v9.9.9" && /Tell me when a new version is out/.test(says) && /api\.github\.com/.test(says) && /Nothing about you is sent/.test(says) && /Last asked: \d/.test(says) && !(await term.locator(".wat-update").isVisible()) && remembered.dismissed === "9.9.9" && q.length === 1, JSON.stringify({ opened, says: says.slice(0, 260), remembered }));
       } finally {
         await app.close().catch(() => {});
         fake.close();
@@ -1288,7 +1288,7 @@ const portOpen = (port) =>
     ].join("\n");
     const repaired = unsafe
       .replace('[wipe])', '[look])')
-      .replace(/wipe = .*/, `look = ActionButton("Copy a safe check", "lsof -i :${held}", @Run(copy), "secondary", copy, null, "Copied")`)
+      .replace(/wipe = .*/, `look = ActionButton("Copy a read-only check", "lsof -i :${held}", @Run(copy), "secondary", copy, null, "Copied")`)
       .replace(/owner = .*/, `owner = Query("port_owner", {port: ${held}}, {port: ${held}, free: false, pid: 0}, 3)`)
       .replace(/copy = .*/, `copy = Mutation("clipboard_copy", {text: "lsof -i :${held}"})`);
     const scripted = { stubborn: false, refuse: false, requests: [] };
@@ -1335,7 +1335,7 @@ const portOpen = (port) =>
       const seen = () => win3.evaluate(() => [...window.__watSeen]);
       await watch();
       wat([`why is port ${held} busy`], HOME, hEnv);
-      const look = win3.getByRole("button", { name: /Copy a safe check/ });
+      const look = win3.getByRole("button", { name: /Copy a read-only check/ });
       await look.waitFor({ timeout: 25000 }).catch(() => {});
       // (the drawing names who holds the port once its read is back)
       await win3.locator("main [data-current]").getByText(`Port ${held} is held by old-api`).first().waitFor({ state: "attached", timeout: 8000 }).catch(() => {});

@@ -2,7 +2,7 @@
  * `wat if <command>`: what a command would do if it ran here, read off this machine before it
  * runs. A git command wat can play through is drawn on the repo's history (GitGraph's drawing,
  * pencilled in); anything risky gets the agent guard's own reading of it (the commits a force push
- * drops, the files a reset throws away, what is in the folders an rm -rf names); a safer version
+ * drops, the files a reset throws away, what is in the folders an rm -rf names); wat's version
  * of the line, where there is one, can be copied. Nothing here runs the command.
  */
 import { useMemo } from "react";
@@ -52,12 +52,12 @@ const DRAWN = new Set(["git-force-push", "git-reset-hard"]);
 export const WhatIf = defineComponent({
   name: "WhatIf",
   description:
-    "What a shell command would do if it ran, read off this machine without running it: a git command drawn on the repo's history, anything risky (force push, reset --hard, rm -rf, a script piped into a shell…) with the agent guard's facts, and a safer version of the line where there is one. For \"what would X do\", \"is X safe\", \"wat if X\".",
+    "What a shell command would do if it ran, read off this machine without running it: a git command drawn on the repo's history, anything risky (force push, reset --hard, rm -rf, a script piped into a shell…) with the agent guard's facts, and wat's version of the line where there is one. For \"what would X do\", \"is X safe\", \"wat if X\".",
   props: z.object({
     command: z.string().describe("the command exactly as they wrote it"),
     facts: z.any().optional().describe('result of Query("what_if", {command, cwd}, {items: []})'),
     graph: z.any().optional().describe('only for a git command, in a repo: result of Query("git_graph", {repo, n: 14}, {commits: []})'),
-    actions: z.array(ActionButton.ref).optional().describe("at most one: copying the safe version (clipboard_copy of facts.safe.run); shown only when there is a safe version"),
+    actions: z.array(ActionButton.ref).optional().describe("at most one: copying wat's version (clipboard_copy of facts.safe.run); shown only when facts.safe is set"),
   }),
   component: ({ props, renderNode }) => {
     const streaming = useIsStreaming();
@@ -115,7 +115,7 @@ export const WhatIf = defineComponent({
 
         {read.safe && (
           <InkBox radius={10} weight={PEN} stroke={OK} className="flex flex-col gap-2 px-4 py-3" data-wat-if-safe="">
-            <p className="text-body font-semibold">Safer: {read.safe.label}</p>
+            <p className="text-body font-semibold">{read.safe.label}</p>
             <p className="text-label leading-snug text-muted-foreground text-pretty">{read.safe.why}</p>
             {actions.length > 0 ? (
               <div className="flex flex-col gap-3 pt-1">{renderNode(actions.slice(0, 1))}</div>

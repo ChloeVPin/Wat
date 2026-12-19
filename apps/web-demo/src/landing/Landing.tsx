@@ -49,7 +49,7 @@ const NEW_0_1_4 = [
   </>,
   <>A red line joins two agents changing the same file, in one folder or in two worktrees of the same project.</>,
   <>When the agent guard asked you about one of an agent's commands today, that agent's card says which one and how it ended.</>,
-  <>A KEY SAVED stamp marks a key an agent saved in its settings, and says whether that file is only on your machine or in a pushed commit.</>,
+  <>A key an agent saved in its settings gets a card of its own, saying whether that file is only on your machine or in a pushed commit.</>,
   <>
     Every button asks first. Save an agent's uncommitted work to a branch while it keeps working, stop it, or take the key out of
     the file. Undo puts the file back.
@@ -63,7 +63,7 @@ const NEW_0_1_3 = [
     button and the drawing shows what it would do.
   </>,
   <>
-    <code>wat if &lt;command&gt;</code> reads what a command would do here before it runs, with a safer version to copy.
+    <code>wat if &lt;command&gt;</code> reads what a command would do here before it runs, with wat's version of the line to copy.
   </>,
   <>A risky command from Codex, Copilot CLI, Gemini CLI or Cursor asks you first, as Claude Code's does.</>,
   <>How wat knows. Click any part of a screen to see which read on your machine found it, and when.</>,

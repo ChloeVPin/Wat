@@ -287,7 +287,7 @@ facts = Query("what_if", {command: "git push --force", cwd: "/Users/sam/code/api
 graph = Query("git_graph", {repo: "/Users/sam/code/api", n: 14}, {commits: []})
 copy = Mutation("clipboard_copy", {text: facts.safe.run})
 w = WhatIf("git push --force", facts, graph, [c])
-c = ActionButton("Copy the safe version", facts.safe.command, Action([@Run(copy)]), "primary", copy, null, "Copied")`,
+c = ActionButton("Copy wat's version", facts.safe.command, Action([@Run(copy)]), "primary", copy, null, "Copied")`,
   },
   {
     id: "whatif-pull",
@@ -304,7 +304,7 @@ facts = Query("what_if", {command: "git pull --rebase", cwd: "/Users/sam/code/ap
 graph = Query("git_graph", {repo: "/Users/sam/code/api", n: 14}, {commits: []})
 copy = Mutation("clipboard_copy", {text: facts.safe.run})
 w = WhatIf("git pull --rebase", facts, graph, [c])
-c = ActionButton("Copy the safe version", facts.safe.command, Action([@Run(copy)]), "primary", copy, null, "Copied")`,
+c = ActionButton("Copy wat's version", facts.safe.command, Action([@Run(copy)]), "primary", copy, null, "Copied")`,
   },
   {
     id: "gif",
@@ -371,7 +371,7 @@ stop = ActionButton("Stop it", "kill " + owner.pid, Action([@Run(kill), @Run(own
     lang: `root = Screen([pick])
 pick = Chooser("Clean up what?", [a, b, c])
 a = Choice("Disk space", "Find stale node_modules, build output and caches to move to the Trash.", "what's eating my disk")
-b = Choice("Old branches", "List branches already merged into main that are safe to delete.", "which branches can I delete")
+b = Choice("Old branches", "List branches already merged into main, ready to delete.", "which branches can I delete")
 c = Choice("Running servers", "See every port in use and stop the ones you forgot.", "what's running")`,
   },
   {

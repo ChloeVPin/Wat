@@ -128,7 +128,7 @@ describe("an agent's day with the guard", () => {
   it("says how the one question ended, without claiming what the agent ran", () => {
     const one = (end: GuardLine["end"]) => guardWords(guardToday([line({ end, command: "git push --force origin main" })], claudeInApi, NOON)!);
     expect(one("denied")).toEqual({ says: "Today the guard asked you about one of its commands, and you denied it:", command: "git push --force origin main" });
-    expect(one("safe").says).toBe("Today the guard asked you about one of its commands, and you gave it the safe version instead:");
+    expect(one("safe").says).toBe("Today the guard asked you about one of its commands, and you gave it wat's version instead:");
     expect(one("allowed").says).toBe("Today the guard asked you about one of its commands, and you allowed it once:");
     expect(one("handed-back").says).toBe("Today the guard asked you about one of its commands, and with no answer, its own settings decided:");
   });

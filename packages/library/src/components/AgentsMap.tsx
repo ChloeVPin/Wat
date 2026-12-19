@@ -105,26 +105,6 @@ function Desk({ id, writing }: { id: string; writing: boolean }) {
   );
 }
 
-/** A red rubber stamp: a key is saved in this folder's agent settings. */
-function KeyStamp({ seed }: { seed: number }) {
-  const shapes = useMemo(
-    () => [
-      draw.rect(2, 2, 92, 24, { seed, roughness: LOOSE, stroke: RED, strokeWidth: MARKER }),
-      draw.rect(5, 5, 86, 18, { seed: seed + 1, roughness: LOOSE, stroke: RED, strokeWidth: FINE }),
-    ],
-    [seed],
-  );
-  // textLength: the words fill the stamp whatever the font's width
-  return (
-    <svg viewBox="0 0 96 28" width={96} height={28} className="-rotate-6 overflow-visible opacity-90" aria-hidden="true">
-      <Sketch shapes={shapes} />
-      <text x="48" y="18.5" textAnchor="middle" textLength="74" lengthAdjust="spacingAndGlyphs" style={{ fontFamily: "var(--font-sans)", fontSize: 12, fontWeight: 700, fill: RED }}>
-        KEY SAVED
-      </text>
-    </svg>
-  );
-}
-
 /** The red lines in the left margin between cards whose agents touch the same work. */
 function Links({ overlaps, at }: { overlaps: Overlap[]; at: Map<string, number> }) {
   const paths = useMemo(() => {
@@ -162,15 +142,17 @@ function Links({ overlaps, at }: { overlaps: Overlap[]; at: Map<string, number> 
   );
 }
 
-/** What another agent touches too, said on this agent's card. */
+/**
+ * Another agent working in this agent's folder, said on its card. Files two agents both changed
+ * are said once, in the lede; on the cards the line in the margin joins them.
+ */
 function overlapLines(a: Agent, overlaps: Overlap[], nameOf: (id: string) => string): string[] {
   const out: string[] = [];
   for (const o of overlaps) {
-    if (!o.agents.includes(a.id)) continue;
+    if (!o.agents.includes(a.id) || o.kind !== "same-folder") continue;
     const others = [...new Set(o.agents.filter((id) => id !== a.id).map(nameOf))];
     const who = others.length === 1 ? others[0]! : `${others.slice(0, -1).join(", ")} and ${others.at(-1)}`;
-    if (o.kind === "same-folder") out.push(`Same folder as ${who}: their changes mix.`);
-    else out.push(o.count === 1 ? `${who} changed ${o.files[0]} too.` : `${who} changed ${plural(o.count, "of the same file", "of the same files")} too: ${o.files.slice(0, 3).join(", ")}${o.count > 3 ? "…" : ""}`);
+    out.push(`Same folder as ${who}: their changes mix.`);
   }
   return out;
 }
@@ -306,12 +288,13 @@ export const AgentsMap = defineComponent({
             {rows.map(({ item: a, key, gone, fresh }) => {
               const act = activity(a.lastWriteAt);
               const clash = overlapLines(a, overlaps, nameOf);
+              const joined = overlaps.some((o) => o.agents.includes(a.id));
               const saved = keysByFolder(a.repo).filter((k) => k.git !== "ignored");
               const stopping = num(fields.pid.value) === a.pid;
               const saving = str(fields.folder.value) === a.repo && a.repo !== "";
               return (
                 <Row key={key} gone={gone} fresh={fresh} data-agent={a.id} data-kind={a.kind} {...bindSource?.("agents")}>
-                  <InkBox stroke={INK} weight={clash.length ? MARKER : PEN} radius={10} className="relative flex flex-col gap-2 px-3.5 py-3" aria-label={`${a.name} in ${a.folder || "an unknown folder"}`}>
+                  <InkBox stroke={INK} weight={joined ? MARKER : PEN} radius={10} className="relative flex flex-col gap-2 px-3.5 py-3" aria-label={`${a.name} in ${a.folder || "an unknown folder"}`}>
                     <div className="flex items-start gap-3">
                       <Desk id={a.id} writing={act.now} />
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -360,7 +343,11 @@ export const AgentsMap = defineComponent({
                     {a.guard && <GuardDay guard={a.guard} />}
                     {saved.length > 0 && (
                       <p className="text-label text-muted-foreground">
-                        {saved.length === 1 ? `${saved[0]!.what[0]!.toUpperCase()}${saved[0]!.what.slice(1)} is saved in its settings.` : `${plural(saved.length, "key")} saved in its settings.`} See below.
+                        {saved.length === 1 ? `${saved[0]!.what[0]!.toUpperCase()}${saved[0]!.what.slice(1)} is saved in its settings.` : `${plural(saved.length, "key")} saved in its settings.`}{" "}
+                        <a href={`#${keysAnchor}`} className="rounded underline decoration-dotted underline-offset-4 hover:text-foreground" data-key-link="">
+                          See below
+                        </a>
+                        .
                       </p>
                     )}
 
@@ -397,11 +384,6 @@ export const AgentsMap = defineComponent({
                           await wait();
                         }}
                       />
-                      {saved.length > 0 && (
-                        <a href={`#${keysAnchor}`} className="ml-auto self-center rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pen" title={`${plural(saved.length, "key")} saved in this folder's agent settings: see them below`} data-key-stamp="">
-                          <KeyStamp seed={seedOf(a.id)} />
-                        </a>
-                      )}
                     </div>
                   </InkBox>
                 </Row>

@@ -187,7 +187,7 @@ test("secrets: a loosened file is tightened, junk is ignored, a foreign cipherte
   assert.equal(strict.get("api:openai"), null);
   assert.deepEqual(strict.refs(), ["api:openai"]);
   const none = new Secrets(h.secretsFile, null);
-  assert.throws(() => none.set("api:x", "k"), /can't store a key safely/);
+  assert.throws(() => none.set("api:x", "k"), /can't encrypt a key to store it/);
   h.done();
 });
 
