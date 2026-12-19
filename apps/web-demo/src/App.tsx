@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Duck, InkBox } from "@wat/library";
-import { agentsProgram, asksAgents, asksRunsHere, asksToRunThis, asksWhatChanged, asksWhatIf, cachedTools, currentChain, localProgram, PanelView, ReadCache, runsProgram, RunThisScreen, whatChangedProgram, ShareCardScreen, useRunThis, useSessions, useShare, whatIfProgram, type AskFn, type GuardBridge, type GuardChoice, type GuardOver, type GuardView, type RunThisBridge, type RunThisEvent, type TopScreen, useWindowKey } from "@wat/library/host";
+import { useAway, agentsProgram, asksAgents, asksRunsHere, asksToRunThis, asksWhatChanged, asksWhatIf, cachedTools, currentChain, localProgram, PanelView, ReadCache, runsProgram, RunThisScreen, whatChangedProgram, ShareCardScreen, useRunThis, useSessions, useShare, whatIfProgram, type AskFn, type GuardBridge, type GuardChoice, type GuardOver, type GuardView, type RunThisBridge, type RunThisEvent, type TopScreen, useWindowKey } from "@wat/library/host";
 import { browserShare, guardExample } from "./hostScreens";
 import { createSim, type TermLine } from "./sim";
 import { makeAsk } from "./ask";
@@ -10,6 +10,7 @@ import { SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5, SHOW_0_1_6, SHOW_0_1_7, SHOW_0_1_8 
 import { askAbout, pressOn, SELECT_CMD, SELECT_ERROR, SELECT_LATER, SELECT_UP, selectLines } from "./select-sim";
 import { Lines, Services, squeak, TabStrip, useFixedDuck, type Line, type Svc, type SvcAction, type TermLink } from "./term";
 import { STRANGER } from "./runs-sim";
+import { AWAY_WEB_LINES, awayEvents, awayTop, useDemoAway } from "./away-sim";
 import { cloneSays, runsLoud } from "@wat/tools/autoruns";
 import { agentSays } from "@wat/tools/changes";
 import { remember, type PaletteRun } from "@wat/tools/palette";
@@ -330,10 +331,14 @@ export function App() {
   /* ── a share card of its own (the chip): the same preview a fixed FixCard's link opens ── */
   const card = useShare(browserShare, sim.HOME);
   const closeCard = card.close;
+  // Back from a break (away-sim.tsx): the card's buttons front a tab, or open the failure's fix.
+  const awayDemo = useDemoAway((ev) => store.current.some((t) => t.id === ev.session) && (setFront(ev.session), ev.kind === "failed" && openFix(false), true));
+  const away = useAway(awayDemo.bridge);
   const closeTops = useCallback(() => {
     closeRunThis();
     closeCard();
-  }, [closeRunThis, closeCard]);
+    away.close();
+  }, [closeRunThis, closeCard, away.close]);
 
   const hide = useCallback(() => {
     setOpen(false);
@@ -718,6 +723,14 @@ export function App() {
         (print(SELECT_UP, "shop"), print(SELECT_LATER, "shop"));
         const pick = (n: number) => void (termBody.current && !selectLines(termBody.current, SELECT_ERROR, 2) && n > 0 && (later.current = setTimeout(pick, 100, n - 1)));
         later.current = setTimeout(pick, reducedMotion() ? 0 : 400, 40);
+      } else if (f.id === "away") {
+        // Sam was away 42 minutes: web's two jobs finished, npm install failed in dashboard, Claude Code asks in api
+        const node = SCENARIOS.find((x) => x.id === "node-version")!.setup(sim);
+        (featureTab("web", "~/code/web", null), print(AWAY_WEB_LINES, "web"));
+        (featureTab("api", "~/code/api", "claude"), print(TAP_LINES, "api"), patchTab("api", () => ({ tap: TAP_SAYS })));
+        (featureTab("dashboard", "~/code/dashboard", null), print(node.lines, "dashboard", null, true));
+        setFront(MAIN);
+        pending.current = setTimeout(() => (setOpen(true), awayDemo.show(awayEvents(Date.now(), node.lines[0]!.text), Date.now())), reducedMotion() ? 0 : 700);
       } else if (f.id === "welcome") {
         // the first run's welcome, beside the terminal (demo-settings.ts)
         setOpen(true);
@@ -942,11 +955,11 @@ export function App() {
   };
 
   const next = theme === "dark" ? "light" : "dark";
-  const top: TopScreen | null = runThis.state
+  const top: TopScreen | null = awayTop(away, () => (away.close(), setOpen(false))) ?? (runThis.state
     ? { id: `runthis:${runThis.state.view.id}`, label: "run this", node: <RunThisScreen state={runThis.state} onRun={(s) => void runThis.run(s)} onSet={runThis.set} onFix={() => {}} />, onClose: closeRunThis }
     : card.state
       ? { id: `share:${card.state.saved?.ok ? "saved" : "preview"}`, label: "share card", node: <ShareCardScreen state={card.state} onSave={() => void card.save()} onDone={closeCard} />, onClose: closeCard }
-      : null;
+      : null);
 
   return (
     <div className="demo demo-shell" data-theme={theme}>

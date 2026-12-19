@@ -42,6 +42,7 @@ import { startLooks } from "./terminal/looks/ipc";
 import { LOOK_KEYS, terminalPrefs, withTerminalPrefs } from "./terminal/prefs";
 import { startUpdateCheck, updateAsked, updateSwitched } from "./update-run";
 import { gone as tabGone, heard as tabSaid, startAgentTaps } from "./agent-taps";
+import { noteChanged, noteEnd, noteTap, startAway } from "./terminal/away-watch";
 import { startTermMenu } from "./terminal/menu-ipc";
 import { sameTty, type TermSession } from "./terminal/session";
 import { applyLook, cliPath, closeDock, dockContents, dockFocused, dockOpen, endTerminals, hideTerminal, initTerminal, openDock, screensSwitched, sendToDock, sendToTerminal, serviceKilled, terminalShells, sessionOfCommand, showTerminal, shownSession, terminalFocused, terminalSession, terminalVisible, terminalWindow, terminalsLiving, terminalLookInfo } from "./terminal/window";
@@ -565,6 +566,7 @@ function onTerminalCommand(s: TermSession, ev: Extract<LogEvent, { type: "start"
   }
   const prefs = terminalPrefs(readConfig());
   tellFinished(s, entry, prefs);
+  noteEnd(s.id, entry, prefs.autoCatch && worthCatching(entry), prefs.notifyAfterSec);
   void checkClone(s, entry, prefs);
   void checkAgent(s, entry, prefs);
   if (!worthCatching(entry)) return {};
@@ -680,6 +682,7 @@ async function checkAgent(s: TermSession, entry: CommandEntry, prefs: ReturnType
   if (!read?.items.length || !terminalSession(s.id)) return;
   clonesRead.set(entry.id, { session: s.id, show: { kind: "changed", path: read.top || st.folder, start: st.start } });
   if (clonesRead.size > 20) clonesRead.delete(clonesRead.keys().next().value!);
+  noteChanged(s.id, entry.id, st.who, read.files, read.items.length, read.top || st.folder);
   const loud = read.items.some((i) => i.kinds[0] === "runs" || i.kinds[0] === "key");
   sendToTerminal("term:clone", s.id, { id: entry.id, says: agentSays(st.who, read.files, read.items.length), loud, n: read.items.length });
 }
@@ -1232,7 +1235,9 @@ else {
     checkCommand();
     // "wat 0.1.7 is out" (update.ts): once a day while Settings' switch is on, one ask of GitHub; the note is in the terminal's top band.
     // Agents tap you (agent-taps.ts): a tab says when its program waits on you or is done.
-    startAgentTaps({ looking: (s) => terminalFocused() && terminalVisible() && shownSession() === s, notify: () => terminalPrefs(readConfig()).notify, tell: (id, st) => sendToTerminal("term:status", id, st), front: (id) => (showTerminal(), sendToTerminal("term:front", id)), fromTerminal: (e) => e.sender === terminalWindow()?.webContents, session: (id) => terminalSession(id) });
+    startAgentTaps({ looking: (s) => terminalFocused() && terminalVisible() && shownSession() === s, notify: () => terminalPrefs(readConfig()).notify, tell: (id, st) => (sendToTerminal("term:status", id, st), noteTap(id, st)), front: (id) => (showTerminal(), sendToTerminal("term:front", id)), fromTerminal: (e) => e.sender === terminalWindow()?.webContents, session: (id) => terminalSession(id) });
+    // While you were away (terminal/away-watch.ts): back from a break, one card beside the terminal says what happened there.
+    startAway({ on: () => terminalPrefs(readConfig()).away, focused: terminalFocused, home: os.homedir(), show: (card) => (openDock({ focus: false }), sendToDock("wat:away", card)), front: (id) => !!terminalSession(id) && (showTerminal(), sendToTerminal("term:front", id), true), fixable: (entry) => [...caughtIn.values()].includes(entry), fix: (entry) => void openCaught(entry), changed: (entry) => void openClone(entry), fromDock: (e) => fromPanel(e) === "dock" });
     startUpdateCheck({ home: WAT_HOME, version: app.getVersion(), packaged: app.isPackaged, env: process.env, on: () => terminalPrefs(readConfig()).updateCheck, tell: (note) => sendToTerminal("term:update", note), fromTerminal: (e) => e.sender === terminalWindow()?.webContents });
     // The terminal's right-click menu (terminal/menu-ipc.ts): the system's own, on the pane right-clicked.
     startTermMenu({ window: terminalWindow, fromTerminal: (e) => e.sender === terminalWindow()?.webContents });

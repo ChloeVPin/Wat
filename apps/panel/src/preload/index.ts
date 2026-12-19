@@ -50,6 +50,15 @@ contextBridge.exposeInMainWorld("wat", {
       return () => ipcRenderer.removeListener("wat:runthis:step", f);
     },
   },
+  // While you were away (src/main/terminal/away-watch.ts): the card, and a row's button. This page names a row, never a tab or a command.
+  away: {
+    onCard: (cb: (card: unknown) => void) => {
+      const f = (_e: unknown, card: unknown) => cb(card);
+      ipcRenderer.on("wat:away", f);
+      return () => ipcRenderer.removeListener("wat:away", f);
+    },
+    open: (row: string) => ipcRenderer.invoke("wat:away:open", row),
+  },
   // Share cards: the PNG this page drew goes to the main process, which saves it and copies it.
   share: {
     save: (png: Uint8Array) => ipcRenderer.invoke("wat:share:save", png),

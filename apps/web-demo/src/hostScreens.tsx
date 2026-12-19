@@ -7,10 +7,13 @@
  *   runthis-plan, runthis-midrun, runthis-failed, runthis-done   `wat run this` beside wat's terminal
  *   runthis-copy                                                 …and with no terminal beside it
  *   share-fixed, share-typed, share-saved                        a share card's preview, and after saving
+ *   away-needs, away-quiet                                       back from a break: something needs you, or nothing does
  */
 import { useEffect, useMemo, useState } from "react";
-import { dataUrl, PanelView, renderShareCard, RunThisScreen, ShareCardScreen, type ShareBridge, type ShareState, type GuardBridge, type GuardOver, type GuardView, type RunThisState, type RunThisView, type TopScreen } from "@wat/library/host";
+import { AwayScreen, dataUrl, PanelView, renderShareCard, RunThisScreen, ShareCardScreen, type ShareBridge, type ShareState, type GuardBridge, type GuardOver, type GuardView, type RunThisState, type RunThisView, type TopScreen } from "@wat/library/host";
 import { planRun } from "@wat/tools/runthis";
+import { awayCard } from "@wat/tools/away";
+import { awayEvents } from "./away-sim";
 import { buildShareCard, cardFileName, type ShareInput } from "@wat/tools/sharecard";
 import { classify, safeVersion } from "@wat/tools/risk";
 import { guardView, type PathFacts, type RiskFacts } from "@wat/tools/risk-view";
@@ -83,6 +86,13 @@ export function runThisExample(name: string): RunThisState | null {
   return null;
 }
 
+/** Back from a break with fixed data: the demo's scene, or two jobs that finished and nothing else. */
+export function awayExample(name: string) {
+  const all = awayEvents(NOW, "npm install");
+  const events = name === "quiet" ? all.filter((e) => e.kind === "done") : name === "needs" ? all : [];
+  return awayCard(events, { since: NOW - 42 * 60_000, back: NOW, home: HOME, fixable: (e) => e === "d1" })?.card ?? null;
+}
+
 const SHARES: Record<string, ShareInput> = {
   fixed: { kind: "fixed", problem: "Port 3000 is taken", error: "Error: listen EADDRINUSE: address already in use :::3000", fixed: "Stopped old-landing, pnpm dev is running", command: "kill 4127 && pnpm dev", home: HOME },
   typed: { kind: "typed", problem: "main is 2 commits behind origin", error: "! [rejected] main -> main (non-fast-forward)", fixed: "Typed by hand, exit 0", command: "git pull --rebase", home: HOME, at: "2026-12-09T10:00:00Z" },
@@ -133,7 +143,10 @@ export function HostScreen({ id, theme }: { id: string; theme: "light" | "dark" 
   }, [id]);
   const run = id.startsWith("runthis-") ? runThisExample(id.slice(8)) : null;
   const shared = useShareExample(id.startsWith("share-") ? id.slice(6) : null);
-  const top: TopScreen | null = shared
+  const away = id.startsWith("away-") ? awayExample(id.slice(5)) : null;
+  const top: TopScreen | null = away
+    ? { id: `away:${id}`, label: "while you were away", node: <AwayScreen card={away} onOpen={() => {}} onDone={() => {}} />, onClose: () => {} }
+    : shared
     ? { id: `share:${id}`, label: "share card", node: <ShareCardScreen state={shared} onSave={() => {}} onDone={() => {}} />, onClose: () => {} }
     : run ? { id: `runthis:${id}`, label: "run this", node: <RunThisScreen state={run} onRun={() => {}} onSet={() => {}} onFix={() => {}} />, onClose: () => {} } : null;
   return (

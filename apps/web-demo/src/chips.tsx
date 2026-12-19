@@ -12,7 +12,7 @@ export type Chip = { id: string; chip: string; go: () => void; isNew?: boolean }
 // machine, then the terminal). A scenario in none of them is left out of the sheet, and the demo
 // flow that counts the sheet against "All N" fails: add it to one here.
 const GROUPS: readonly { title: string; says: string; ids: readonly string[] }[] = [
-  { title: "Your coding agents", says: "What wat does while Claude Code or Codex works in your terminal.", ids: ["changed", "tap", "guard", "codex", "agents", "agent-key", "clone", "runthis"] },
+  { title: "Your coding agents", says: "What wat does while Claude Code or Codex works in your terminal.", ids: ["away", "changed", "tap", "guard", "codex", "agents", "agent-key", "clone", "runthis"] },
   { title: "Git", says: "Your history drawn, and a risky command tried before it runs.", ids: ["draw-git", "what-if", "branches", "env", "standup"] },
   { title: "Something broke", says: "An error in the terminal, and what wat makes of it.", ids: ["catch", "select", "port", "crash", "plan", "missing-module", "node-version", "docker", "push-rejected"] },
   { title: "Your machine", says: "Questions about your disk and folders, answered from the demo machine.", ids: ["disk", "trash", "folder-find", "folder-size", "gif", "home"] },

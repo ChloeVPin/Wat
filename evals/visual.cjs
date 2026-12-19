@@ -330,7 +330,7 @@ const GUIDE = [
 ];
 
 // Screens the desktop app draws itself, with fixed data (apps/web-demo/src/hostScreens.tsx).
-const HOST = ["guard-push", "guard-reset", "guard-rm", "guard-pipe", "guard-prune", "guard-safe", "guard-denied", "guard-allowed", "guard-timeout", "runthis-plan", "runthis-midrun", "runthis-failed", "runthis-done", "runthis-copy", "share-fixed", "share-typed", "share-saved"];
+const HOST = ["guard-push", "guard-reset", "guard-rm", "guard-pipe", "guard-prune", "guard-safe", "guard-denied", "guard-allowed", "guard-timeout", "runthis-plan", "runthis-midrun", "runthis-failed", "runthis-done", "runthis-copy", "share-fixed", "share-typed", "share-saved", "away-needs", "away-quiet"];
 
 // The demo page itself as wat 0.1.2's terminal (apps/web-demo/src/App.tsx): the window at a desktop
 // width (the terminal, and the panel docked on its right), and the whole page at a phone's (the

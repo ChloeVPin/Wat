@@ -1,5 +1,22 @@
 # Progress
 
+## Dec 19, 2026: While you were away (0.1.8, behind RELEASE_0_1_8)
+
+- Back from a break, one card in the panel beside wat's terminal says what happened in it meanwhile: an agent
+  waiting on you, a failure (with Open the fix when wat caught it), what an agent changed, then what finished,
+  newest first, five rows at most. It shows only when something needs you or two jobs finished. A break is the
+  system's: five minutes with no key or mouse, the screen locked, or sleep. The card opens the next time wat's
+  terminal is in front, without taking the keys. Settings has a switch for it (on).
+- The rules and words are `packages/tools/src/away.ts`, shared by the app and the demo (10 tests, keys taken
+  out of command lines and agents' words). The app's watching half is `terminal/away-watch.ts`: events kept in
+  memory only, forgotten after 12 hours. A row's button names a row; the main process fronts the tab and opens
+  the fix or What it changed, both screens that only read.
+- Demo: "Back from a break" (?next), with the app's own card; flows in `flows/eighteen.cjs` (desk, phone, Got
+  it). App: `e2e-away.cjs` (a break said to start ten minutes ago; a quiet break and the switch off show none),
+  5 of 5. Visual baselines for the card in light and dark.
+- Not verified: the idle, lock and sleep signals on a real Mac or Linux desktop (the e2e starts the break by
+  hand; xvfb has no lock or sleep).
+
 ## Dec 19, 2026: git reads run nothing of a repo's own; 0.1.8 begins
 
 - A folder that comes with its own `.git` (a zip, a copy someone hands you) can name programs in its config

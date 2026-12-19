@@ -1,6 +1,6 @@
 /**
  * The terminal's switches: catch failures, draw ahead, check clones, look at what agents change,
- * tell me when it finishes,
+ * tell me when it finishes, what happened while I was away,
  * and tell me when a new version is out.
  *
  * Each says what it does in one line that stays in view, with what it reads and where that goes;
@@ -66,6 +66,11 @@ export function TerminalSwitches({ get, set }: { get: NonNullable<SettingsBridge
         {prefs.notify !== undefined && (
           <Switch name="notify" on={prefs.notify} onChange={(on) => change({ notify: on })} title="Tell me when a long command finishes" more="Elsewhere: another tab, or another window. Not for editors, pagers or ssh.">
             When it ran <Seconds value={prefs.notifyAfterSec ?? 10} disabled={!prefs.notify} onChange={(n) => change({ notifyAfterSec: n })} /> seconds or more and you're looking elsewhere.
+          </Switch>
+        )}
+        {prefs.away !== undefined && (
+          <Switch name="away" on={prefs.away} onChange={(on) => change({ away: on })} title="Say what happened while I was away" more="A break starts after five minutes with no key or mouse, or when the screen locks. The card shows only when something needs you or two jobs finished. It opens beside the terminal without taking the keys.">
+            Back from a break, one card says what happened in the terminal.
           </Switch>
         )}
         {prefs.freshStart !== undefined && (

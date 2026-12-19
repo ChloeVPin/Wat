@@ -36,6 +36,8 @@ export type TerminalPrefs = {
   notify: boolean;
   /** how long a command has to have run for that, in seconds */
   notifyAfterSec: number;
+  /** back from a break, one card in the panel says what happened in the terminal meanwhile (terminal/away-watch.ts) */
+  away: boolean;
   /** the agent guard: how long a risky command waits for your answer before the agent's own prompt asks instead, in seconds */
   guardTimeoutSec: number;
   /** share cards: ask where to save each one, instead of the Downloads folder */
@@ -81,7 +83,7 @@ export const FONT_NAME_MAX = 64;
 export const LOOK_KEYS = ["opacity", "blur", "fontFamily", "fontSize", "lineHeight", "cursorStyle", "cursorBlink", "theme", "colors"] as const;
 
 export const DEFAULT_PREFS: TerminalPrefs = {
-  autoCatch: true, drawAhead: true, checkClones: true, checkAgents: true, freshStart: false, restoreScreens: true, notify: true, notifyAfterSec: 10, guardTimeoutSec: 60, shareAsk: false, updateCheck: true,
+  autoCatch: true, drawAhead: true, checkClones: true, checkAgents: true, freshStart: false, restoreScreens: true, notify: true, notifyAfterSec: 10, away: true, guardTimeoutSec: 60, shareAsk: false, updateCheck: true,
   opacity: 100, blur: false, fontFamily: "", fontSize: 13, lineHeight: 1.3, cursorStyle: "block", cursorBlink: false, theme: "wat", colors: null,
 };
 
@@ -140,6 +142,7 @@ export function terminalPrefs(config: unknown): TerminalPrefs {
     restoreScreens: bool(o.restoreScreens, DEFAULT_PREFS.restoreScreens),
     notify: bool(o.notify, DEFAULT_PREFS.notify),
     notifyAfterSec: seconds(o.notifyAfterSec, DEFAULT_PREFS.notifyAfterSec),
+    away: bool(o.away, DEFAULT_PREFS.away),
     guardTimeoutSec: seconds(o.guardTimeoutSec, DEFAULT_PREFS.guardTimeoutSec, GUARD_TIMEOUT),
     shareAsk: bool(o.shareAsk, DEFAULT_PREFS.shareAsk),
     updateCheck: bool(o.updateCheck, DEFAULT_PREFS.updateCheck),

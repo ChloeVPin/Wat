@@ -1,7 +1,7 @@
 import "@wat/library/jitless";
 import { StrictMode, useCallback, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
-import { agentsProgram, asksAgents, asksRunsHere, asksToRunThis, asksWhatChanged, asksWhatIf, currentChain, localProgram, PanelView, runsProgram, RunThisScreen, useRunThis, useSessions, whatChangedProgram, whatIfProgram, type AskEvent, type AskFn, type GuardBridge, type PracticeHost, type RunThisBridge, type SettingsBridge, type ShareBridge, type TopScreen, type UndoBridge } from "@wat/library/host";
+import { AwayScreen, useAway, agentsProgram, asksAgents, asksRunsHere, asksToRunThis, asksWhatChanged, asksWhatIf, currentChain, localProgram, PanelView, runsProgram, RunThisScreen, useRunThis, useSessions, whatChangedProgram, whatIfProgram, type AskEvent, type AskFn, type AwayBridge, type GuardBridge, type PracticeHost, type RunThisBridge, type SettingsBridge, type ShareBridge, type TopScreen, type UndoBridge } from "@wat/library/host";
 import { TOOL_NAMES } from "@wat/tools/specs";
 import { holdWhileAway } from "./away";
 import "./panel.css";
@@ -33,6 +33,8 @@ type Bridge = SettingsBridge & {
   whereAsked?: () => Promise<{ cwd: string; repo: string | null } | null>;
   /** `wat run this`: the steps to run the project in the folder the panel was asked from (src/main/runthis.ts) */
   runThis?: RunThisBridge;
+  /** While you were away: the card for a break, and a row's button (src/main/terminal/away-watch.ts) */
+  away?: AwayBridge;
   /** share cards: save the PNG this page drew, and copy it (src/main/share.ts) */
   share?: ShareBridge;
   /** whether the panel is on screen, now and each time that changes */
@@ -105,8 +107,12 @@ function Panel() {
   // in a folder with nothing wat knows how to run, it is a question like any other.
   const runThis = useRunThis(bridge.runThis);
   const { open: openRunThis, close: closeRunThis } = runThis;
+  // back from a break: one card says what happened in the terminal meanwhile (no model)
+  const away = useAway(bridge.away);
+  const { close: closeAway } = away;
   const ask1 = useCallback(
     async (question: string | null) => {
+      closeAway();
       if (asksToRunThis(question) && (await openRunThis())) return;
       closeRunThis();
       // `wat if <command>` that wat can read alone (a git op it can draw, a line the guard knows is
@@ -128,7 +134,7 @@ function Panel() {
       }
       void start(question);
     },
-    [start, startLocal, openRunThis, closeRunThis],
+    [start, startLocal, openRunThis, closeRunThis, closeAway],
   );
   useEffect(() => bridge.onAsk(({ question }) => void ask1(question)), [ask1]);
   useEffect(() => bridge.onDrop?.(drop), [drop]);
@@ -138,13 +144,16 @@ function Panel() {
         const local = localProgram(show);
         if (!local) return;
         closeRunThis();
+        closeAway();
         startLocal(local.question, local.program);
       }),
-    [startLocal, closeRunThis],
+    [startLocal, closeRunThis, closeAway],
   );
   useEffect(() => bridge.onSettings?.(() => window.dispatchEvent(new CustomEvent("wat:settings"))), []);
   useEffect(() => bridge.onWelcome?.(() => window.dispatchEvent(new CustomEvent("wat:welcome"))), []);
-  const top: TopScreen | null = runThis.state
+  const top: TopScreen | null = away.card
+    ? { id: away.card.id, label: "while you were away", node: <AwayScreen card={away.card} gone={away.gone} onOpen={(r) => void away.open(r)} onDone={() => (closeAway(), !current && bridge.hide())} />, onClose: closeAway }
+    : runThis.state
     ? { id: `runthis:${runThis.state.view.id}`, label: "run this", node: <RunThisScreen state={runThis.state} onRun={(s) => void runThis.run(s)} onSet={runThis.set} onFix={(s) => void runThis.fix(s)} />, onClose: closeRunThis }
     : null;
   return (

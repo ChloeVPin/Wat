@@ -55,7 +55,7 @@ export type CommandPlan = {
 export type CommandResult = { ok: true; plan: CommandPlan; backup: string | null; did: string[] } | { ok: false; message: string; plan: CommandPlan; did: string[] };
 /** The switches of wat's own terminal (the desktop app only); a host shows a row for each one it has. */
 export type TerminalPrefs = {
-  autoCatch?: boolean; drawAhead?: boolean; checkClones?: boolean; checkAgents?: boolean; freshStart?: boolean; notify?: boolean; notifyAfterSec?: number; guardTimeoutSec?: number; shareAsk?: boolean;
+  autoCatch?: boolean; drawAhead?: boolean; checkClones?: boolean; checkAgents?: boolean; freshStart?: boolean; notify?: boolean; notifyAfterSec?: number; away?: boolean; guardTimeoutSec?: number; shareAsk?: boolean;
   /** once a day, ask GitHub for wat's newest version number */
   updateCheck?: boolean;
   /** each tab that reopens shows what it last showed (kept on this machine for 7 days); off deletes every kept screen */

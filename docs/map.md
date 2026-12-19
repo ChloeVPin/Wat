@@ -26,6 +26,7 @@ A folder-by-folder map of the repo. No source file is over 800 lines except the 
 | `src/autoruns.ts`, `runthis.ts`, `services.ts` | What runs on its own in a folder, Run this, and the services strip's rules |
 | `src/changes.ts` | What an agent changed: which changes are worth a look (a key, a test taken out, CI, dependencies), the lines to show, and the words. `node/changed.ts` reads the folder and puts a file back |
 | `src/palette.ts` | The palette's list of wat's commands, and how typed words find a line (the app and the demo share it) |
+| `src/away.ts` | While you were away: which breaks get a card, its rows in order, and their words (the app and the demo share it) |
 
 ## packages/cli: `wat` in your shell
 
@@ -38,9 +39,10 @@ command; `capture.ts` the scrollback; `client.ts` the bridge to the app.
 | --- | --- |
 | `src/main/index.ts` | The main process: windows, tray, the 127.0.0.1 bridge, IPC. It shares state across all of that, so it stays one file (capped) |
 | `src/main/agent-taps.ts` | An agent waiting on you in a tab: each tab's status records, the protocol's one answer, the notification |
+| `src/main/terminal/away-watch.ts` | While you were away: noticing a break (idle, locked, asleep), the events kept meanwhile, and the card when you're back |
 | `src/main/terminal/` | wat's terminal, one module per job, most with a test beside it: tabs, marks (OSC 133/7, and OSC 7501/9/777 and the bell), what a program says about itself (`status.ts`), how a tab's panes are split (`panes.ts`), a dropped file's path (`drop.ts`), a pasted picture (`pastes.ts`), tabs closed lately (`closed.ts`), the command log, alerts, links, keys, the Mac's line keys (`line-keys.ts`), find's colours and count (`find.ts`), the right-click menu (`menu.ts`, `menu-ipc.ts`), the screens kept for a restart (`screens.ts`), themes, fonts, other terminals' settings, only read (`looks/`), the window and its frame |
 | `src/main/ai/` | Who draws the screens: providers, ACP agents, keys, the harness (see its README) |
-| `src/renderer/` | The pages: `terminal.ts` (xterm.js, the tab strip and split panes), `palette.ts` (the list of commands over it), `term-status.ts` (a tab's duck when its agent waits on you), `term-drop.ts` (files dropped, pictures pasted), `term-links.ts` (links in the output), `term-ducks.ts` (the duck in the gutter), `term-find.ts` (find in the pane in front), `term-menu.ts` (the right-click menu), `term-ask.ts` (selected lines asked about), `term-restore.ts` (a tab's old lines after a restart), `main.tsx` (the panel), `away.ts` (the panel's loops held still while it is out of sight) |
+| `src/renderer/` | The pages: `terminal.ts` (xterm.js, the tab strip and split panes), `palette.ts` (the list of commands over it), `term-status.ts` (a tab's duck when its agent waits on you), `term-drop.ts` (files dropped, pictures pasted), `term-links.ts` (links in the output), `term-ducks.ts` (the duck in the gutter), `term-find.ts` (find in the pane in front), `term-menu.ts` (the right-click menu), `term-ask.ts` (selected lines asked about), `term-restore.ts` (a tab's old lines after a restart), `main.tsx` (the panel, with the away card as one of its own screens: `AwayScreen.tsx` in the library), `away.ts` (the panel's loops held still while it is out of sight) |
 | `src/preload/` | What each page may ask the main process for, and nothing more |
 | `src/shell/` | The scripts wat's terminal starts your shell with (its marks) |
 
@@ -48,7 +50,7 @@ command; `capture.ts` the scrollback; `client.ts` the bridge to the app.
 
 `src/landing/` is the landing page; `src/App.tsx` the demo page; `src/sim.ts` the demo machine
 (an in-memory world with the same tool contract), with some of its worlds in files of their own
-(`agents-sim.ts`, `runs-sim.ts`, `changed-sim.ts`); `server/` the hosted model route.
+(`agents-sim.ts`, `runs-sim.ts`, `changed-sim.ts`, `away-sim.tsx`); `server/` the hosted model route.
 The demo's terminal and panel have a few helpers beside `App.tsx`: `demo-settings.ts` (the panel's
 Settings and guard on the demo machine, kept in memory, and the terminal's colours), `demo-looks.ts`
 (the demo machine's kitty config and what wat's real reader makes of it; `looks/demo.test.ts` in the
@@ -62,7 +64,7 @@ evals pick them through `evals/demo-chips.cjs`) and `page.ts` (light or dark, re
 | --- | --- |
 | `flows.cjs` | Every action on every screen, clicked through. The harness and the flows are in `flows/`, one file per area; `node evals/flows.cjs disk port` runs only the flows whose names have those words |
 | `visual.cjs` | Every gallery state against its baseline in `visual-baseline/` |
-| `electron-e2e.cjs`, `e2e-tier2.cjs`, `e2e-tier3.cjs`, `e2e-tier4.cjs`, `e2e-ask.cjs`, `e2e-restore.cjs` | The real app in a real terminal (`e2e-open.cjs` opens it for all but the first) |
+| `electron-e2e.cjs`, `e2e-tier2.cjs`, `e2e-tier3.cjs`, `e2e-tier4.cjs`, `e2e-ask.cjs`, `e2e-restore.cjs`, `e2e-away.cjs` | The real app in a real terminal (`e2e-open.cjs` opens it for all but the first) |
 | `run.ts`, `gate.ts` | The mock model through the real harness, and its gate |
 | `perf.cjs`, `perf-terminal.cjs` | How fast and light the real app is, in numbers: the panel (bundle, cold start, first screen, memory), and wat's terminal (cold start to the first prompt, memory with 1 and 5 tabs, idle CPU, and with `--package` the Linux package) |
 
