@@ -24,8 +24,8 @@ async function looping(page) {
 
 flow("demo: a dev server keeps crashing: its chip says so after the third restart in a minute, not before, and holds still", [], async (t, g) => {
   await onNext(g, async (page) => {
-    t.eq((await shelfChips(page)).filter((c) => c.isNew).map((c) => c.name), [CHIP], "0.1.8's is the shelf's new one under ?next");
-    t.ok((await sheetGroups(page)).find((x) => x.title === "Something broke")?.chips.some((c) => c.name === CHIP), "and the sheet has it under Something broke");
+    t.eq((await shelfChips(page)).filter((c) => c.isNew).length, 1, "the shelf has one of 0.1.8's under ?next");
+    t.ok((await sheetGroups(page)).find((x) => x.title === "Something broke")?.chips.some((c) => c.name === CHIP && c.isNew), "and the sheet has this one under Something broke, tagged new");
     await tryChip(page, CHIP);
     t.ok(/crashes as it starts/.test(await page.locator(".demo-hint").innerText()), "the line under the window says what is happening");
     const seen = [];
@@ -126,9 +126,11 @@ flow("demo: on a phone, by tap: the chip, its name, the peek over it, Ask wat, t
     await page.goto(`${origin}/?next&recorded&theme=light`);
     await page.waitForSelector(".demo-win .demo-tab-pick");
     const nav = page.getByRole("navigation", { name: "Things to try" });
-    const near = nav.getByRole("button", { name: CHIP, exact: true });
-    t.eq(await near.count(), 1, "the chip is on the shelf");
-    await near.tap();
+    // (the shelf has room for one of 0.1.8's: this one is in the sheet behind All N)
+    await nav.getByRole("button", { name: /^All \d+/ }).tap();
+    const inSheet = page.getByRole("dialog", { name: "Everything to try" }).getByRole("button", { name: CHIP, exact: true });
+    t.eq(await inSheet.count(), 1, "the chip is in the sheet");
+    await inSheet.tap();
     t.ok(await page.waitForFunction(() => !!document.querySelector('.demo-services .chip[data-id="notes"][data-loop]'), null, { timeout: 15_000 }).then(() => true, () => false), "notes' chip says it keeps restarting");
     const inView = await notes(page).evaluate((e) => { const r = e.getBoundingClientRect(), s = e.parentElement.getBoundingClientRect(); return r.left >= s.left - 1 && r.right <= s.right + 1; });
     t.ok(inView, "its chip is scrolled into sight in the strip");

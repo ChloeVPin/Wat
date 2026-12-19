@@ -165,6 +165,13 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
   its path; no file there is ever written over. Pictures older than a week are deleted the next time
   one is saved, and only files named the way wat names them. A dropped file is not read or copied:
   its path is typed, and nothing runs until you press Enter.
+- **A hand-off to an agent is typed, never sent.** Hand to Claude Code (or another agent) types a
+  failure's few lines into the input of the agent running in that tab, after the click, as one
+  bracketed paste when the agent asked for those, else as one line with spaces for the newlines.
+  There is no Enter, carriage return, escape or other control character in it, so the agent gets
+  nothing until you press Enter there. The panel asks with the text, and the main process redacts it
+  again and checks that one of wat's own two panels sent it before typing. With no agent running, the
+  same words are copied instead.
 - **Another terminal's settings are only read, and only on your click.** Settings and the first
   run's welcome look for Ghostty, iTerm2, kitty, Alacritty and WezTerm configs by their file names,
   without opening them. "Use my … settings" reads that one config and the files it includes (12 at

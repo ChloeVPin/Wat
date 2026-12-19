@@ -110,7 +110,7 @@ flow("demo: hand it to your agent: with no agent in a tab, the same button is Co
       t.eq(await button.innerText(), "Copied for your agent", "the button says it did");
       const copied = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
       t.ok(copied.startsWith("`npm run dev` failed in ~/code/new-app (exit 1):"), `the prompt is on the clipboard (${copied.split("\n")[0]})`);
-      t.ok(/wat thinks: Port 3000 is taken\./.test(copied) && /Can you fix it\?$/.test(copied), "with wat's reading and the ask");
+      t.ok(/wat thinks: Port 3000 is taken\./.test(copied) && /Can you fix it\?$/.test(copied), `with wat's reading and the ask (${JSON.stringify(copied.slice(-200))})`);
       t.ok(!KEYISH.test(copied), "no key in it");
       t.eq(await tabsNow(page), tabs, "no tab changed");
     },

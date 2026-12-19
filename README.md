@@ -326,6 +326,18 @@ Every button asks first, naming what it touches:
 - **Replace it at GitHub** (or Anthropic, OpenAI, AWS, Google Cloud, Stripe, Slack) opens that site's
   page for keys. A key that has left the machine works until you replace it there.
 
+### Hand it to your agent
+
+Some failures are bigger than a button. On a failure's screen, or lines you selected, the button
+under wat's fix hands the problem to the coding agent running in one of wat's tabs: **Hand to Claude
+Code** (or Codex, Gemini CLI, and so on). A click types it into the agent's input and brings that tab
+to the front, and nothing is sent: it waits there for your Enter. What is typed is a few lines, as you
+would write them: the command, its folder and exit code, the lines of output that matter (15 at
+most, from the first error), wat's reading of it, the file and line it points at, and "Can you fix
+it?". Keys are hidden before it is typed, the same way as everything wat sends a model. With several
+agents running, the one in the same folder gets it. With none, the button is **Copy for your agent**
+and copies the same words. The rule is [`handoff.ts`](packages/tools/src/handoff.ts), tested on its own.
+
 ## What's running
 
 Start a dev server, a watcher or `docker compose up` in one of wat's tabs and a strip appears along
