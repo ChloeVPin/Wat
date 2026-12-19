@@ -1,4 +1,4 @@
-// wat 0.1.8 on the demo (?next until it is out): Hand it to your agent. Under the fix for a failure,
+// wat 0.1.8 on the demo (out now; these flows still open it with ?next): Hand it to your agent. Under the fix for a failure,
 // one button gives the problem to the coding agent running in another tab: it types a short prompt
 // into the agent's input and brings that tab to the front, and sends nothing. With no agent in a
 // tab, the same button copies the prompt. (The app's own side: evals/e2e-handoff.cjs.)

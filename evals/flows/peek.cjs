@@ -1,4 +1,4 @@
-// wat 0.1.8 on the demo (?next previews it): a dev server up close. notes' dev server crashes as it
+// wat 0.1.8 on the demo (out now; these flows still open it with ?next): a dev server up close. notes' dev server crashes as it
 // starts and its dev script starts it again; after the third time in a minute its chip says so,
 // and not before. A click on its name opens its peek: its last lines, read and nothing typed. Ask
 // wat about them opens the recorded fix; Restart sends Ctrl+C to its tab and runs pnpm dev there

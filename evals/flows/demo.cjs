@@ -266,8 +266,8 @@ flow("demo: on a phone the terminal is on top and the panel is a sheet under it;
 
 flow("demo: under the window, five to start and All N; the sheet holds every scenario once, grouped; Esc closes it, and the landing page lists 0.1.3", [], async (t, g) => {
   await onDemo(g, async (page) => {
-    t.eq((await shelfChips(page)).map((c) => c.name), ["A dev server fails", "Claude Code force-pushes", "Ask about what you selected", "Draw my git", "Disk is full"], "the five: an error, an agent, the newest release's, git, the disk");
-    t.eq((await shelfChips(page)).filter((c) => c.isNew).map((c) => c.name), ["Ask about what you selected"], "only 0.1.7's is tagged new");
+    t.eq((await shelfChips(page)).map((c) => c.name), ["A dev server fails", "Claude Code force-pushes", "Back from a break", "Draw my git", "Disk is full"], "the five: an error, an agent, the newest release's, git, the disk");
+    t.eq((await shelfChips(page)).filter((c) => c.isNew).map((c) => c.name), ["Back from a break"], "only 0.1.8's first is tagged new");
     const all = await shelf(page).getByRole("button", { name: /^All \d+/ }).innerText();
     const groups = await sheetGroups(page);
     const names = groups.flatMap((x) => x.chips.map((c) => c.name));
@@ -275,7 +275,7 @@ flow("demo: under the window, five to start and All N; the sheet holds every sce
     t.eq(`All ${names.length} →`, all, "the sheet holds as many as All says (a scenario in no group would be missing)");
     t.eq(new Set(names).size, names.length, "each of them once");
     t.ok(["Draw my git", "wat if git push --force", "Codex resets your work", "How wat knows", "A screen that updates itself"].every((n) => names.includes(n)), "0.1.3's five are there");
-    t.ok(["Ask about what you selected", "Claude Code finishes a job", "Split a tab", "wat's first run", "Clone a stranger's repo"].every((n) => names.includes(n)), "0.1.7's is there now, and 0.1.6's and 0.1.5's stay");
+    t.ok(["Back from a break", "Hand it to Claude Code", "A dev server keeps crashing", "Ask about what you selected", "Claude Code finishes a job", "Split a tab", "wat's first run", "Clone a stranger's repo"].every((n) => names.includes(n)), "0.1.8's three are there now, and 0.1.7's, 0.1.6's and 0.1.5's stay");
     t.eq(await page.evaluate(() => document.activeElement?.textContent), `${all}`, "Esc gives the keys back to All");
     await page.getByRole("button", { name: /^All \d+/ }).click();
     await page.mouse.click(4, 4);
@@ -400,7 +400,7 @@ flow("demo: a screen that updates itself: old-landing is stopped in its own tab,
 // 0.1.4's chips: RELEASE_0_1_4 is on (apps/web-demo/src/landing/release.ts); ?next, the preview before it was, still shows them
 const tryNext = tryChip;
 
-flow("demo: 0.1.4 stays: its two are with the agents in the sheet, and the landing page lists it fourth", [], async (t, g) => {
+flow("demo: 0.1.4 stays: its two are with the agents in the sheet, and the landing page lists it fifth", [], async (t, g) => {
   await onDemo(g, async (page) => {
     const agents = (await sheetGroups(page)).find((x) => x.title === "Your coding agents").chips.map((c) => c.name);
     t.ok(["Show me my agents", "A key in an agent's settings"].every((n) => agents.includes(n)), `under Your coding agents (${agents})`);
@@ -410,12 +410,12 @@ flow("demo: 0.1.4 stays: its two are with the agents in the sheet, and the landi
     const origin = new URL(back).origin;
     await g.page.goto(`${origin}/landing.html`);
     await g.page.waitForSelector("#how");
-    t.eq(await g.page.locator("main.col > section").evaluateAll((ns) => ns.map((n) => n.id)).then((ids) => ids.slice(0, 6)), ["new-0-1-7", "new-0-1-6", "new-0-1-5", "new-0-1-4", "new-0-1-3", "new"], "New in 0.1.4 comes fourth, under 0.1.7's, 0.1.6's and 0.1.5's and above 0.1.3's and 0.1.2's");
+    t.eq(await g.page.locator("main.col > section").evaluateAll((ns) => ns.map((n) => n.id)).then((ids) => ids.slice(0, 7)), ["new-0-1-8", "new-0-1-7", "new-0-1-6", "new-0-1-5", "new-0-1-4", "new-0-1-3", "new"], "New in 0.1.4 comes fifth, under 0.1.8's, 0.1.7's, 0.1.6's and 0.1.5's and above 0.1.3's and 0.1.2's");
     t.ok((await g.page.locator("#new-0-1-4 li").count()) >= 3, "and lists what it adds");
     // The scroll duck: one layer that never takes a click, sitting in the icon at the top, with a stop at each part of the page.
     await g.page.waitForFunction(() => !!document.querySelector(".duck-layer")?.dataset.stops, null, { timeout: 5000 });
     const duck = await g.page.locator(".duck-layer").evaluate((n) => ({ stops: n.dataset.stops.split(" "), at: n.dataset.at, events: getComputedStyle(n).pointerEvents }));
-    t.ok(["home", "film", "download", "new-0-1-7", "new-0-1-6", "new-0-1-5", "new-0-1-4", "new-0-1-3", "how", "safety", "closing", "footer"].every((s) => duck.stops.includes(s)), `the duck has a stop at each part of the page (${duck.stops.join(" ")})`);
+    t.ok(["home", "film", "download", "new-0-1-8", "new-0-1-7", "new-0-1-6", "new-0-1-5", "new-0-1-4", "new-0-1-3", "how", "safety", "closing", "footer"].every((s) => duck.stops.includes(s)), `the duck has a stop at each part of the page (${duck.stops.join(" ")})`);
     t.eq([duck.at, duck.events], ["home", "none"], "it sits in the icon at the top and never takes a click");
   } finally {
     await g.page.goto(back);
