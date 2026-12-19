@@ -89,6 +89,11 @@ export function TerminalSwitches({ get, set }: { get: NonNullable<SettingsBridge
             Once a day wat asks api.github.com for the newest version. Nothing about you is sent.
           </Switch>
         )}
+        {prefs.restoreScreens !== undefined && (
+          <Switch name="restoreScreens" on={prefs.restoreScreens} onChange={(on) => change({ restoreScreens: on })} title="Bring back what was on screen">
+            Each tab reopens with what it last showed. Kept on this machine for 7 days.
+          </Switch>
+        )}
       </ul>
       {problem && <p className="text-label text-pen" role="alert">{problem}</p>}
     </section>

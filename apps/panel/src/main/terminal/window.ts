@@ -34,6 +34,7 @@ import { lookOf, THEMES, themeOf, WAT_THEME, type TermLook } from "./themes";
 import { redactCommand } from "@wat/tools/redact";
 import { serviceKeeper, type ServiceAction } from "./services";
 import { savePaste } from "./pastes";
+import { keepScreens } from "./screens";
 import { startSession, type TermSession } from "./session";
 import { isProgram, startDir, terminalEnv, userShell } from "./shells";
 import { panesIn } from "./panes";
@@ -107,6 +108,9 @@ const titles = new Map<string, string>();
 const retired = new Set<string>();
 /** last launch's tabs: read once, at this launch's first window, and handed to its page once */
 let restoreRead = false;
+/** what each pane last showed, kept for the next launch (screens.ts) */
+let screens: ReturnType<typeof keepScreens> | null = null;
+export const screensSwitched = () => screens?.switched();
 let pendingRestore: SavedWindow | null = null;
 let restoring: SavedWindow | null = null;
 
@@ -220,6 +224,7 @@ function createWindow(): BrowserWindow {
   if (!restoreRead) {
     restoreRead = true;
     pendingRestore = readTabs();
+    screens?.begin(pendingRestore);
   }
   // No title bar (chrome.ts); see-through when the settings say so as it opens.
   const chrome = windowChrome(process.platform, host!.prefs());
@@ -659,7 +664,7 @@ function init() {
   shown = null;
   restoring = pendingRestore;
   pendingRestore = null;
-  return { platform: process.platform, home: os.homedir(), restore: restoring ? { titles: restoring.tabs.map((t) => t.title), active: restoring.active, panes: restoring.tabs.map((t) => t.panes ?? null) } : null, maxTabs: MAX_TABS, chrome: chromeState(terminalWindow()), look: currentLook() };
+  return { platform: process.platform, home: os.homedir(), restore: restoring ? { titles: restoring.tabs.map((t) => t.title), active: restoring.active, panes: restoring.tabs.map((t) => t.panes ?? null), screens: restoring.tabs.map((t) => t.screen ?? null) } : null, maxTabs: MAX_TABS, chrome: chromeState(terminalWindow()), look: currentLook() };
 }
 
 /**
@@ -667,7 +672,7 @@ function init() {
  * place in what `init` returned), else the folder of the tab it was opened from (`like`), else
  * where the last terminal was (home on a fresh start).
  */
-function start(wc: WebContents, size: { cols?: unknown; rows?: unknown }, opts: { restore?: unknown; like?: unknown; cwd?: unknown }) {
+function start(wc: WebContents, size: { cols?: unknown; rows?: unknown }, opts: { restore?: unknown; like?: unknown; cwd?: unknown; screen?: unknown }) {
   if (sessions.size >= MAX_TABS) throw new Error("too many tabs");
   const remembered = typeof opts.restore === "number" ? restoring?.tabs[opts.restore] : undefined;
   const from = typeof opts.like === "string" ? sessions.get(opts.like)?.log.cwd : undefined;
@@ -692,6 +697,7 @@ function start(wc: WebContents, size: { cols?: unknown; rows?: unknown }, opts: 
         living.delete(s);
         host?.onSaid?.(s, null);
         if (retired.delete(s.id)) return;
+        screens?.gone(s.id);
         sessions.delete(s.id);
         titles.delete(s.id);
         strip = strip.filter((t) => t.id !== s.id);
@@ -710,6 +716,8 @@ function start(wc: WebContents, size: { cols?: unknown; rows?: unknown }, opts: 
   });
   sessions.set(s.id, s);
   living.add(s);
+  // (a pane brought back: the screen kept for its old shell is its new shell's now)
+  screens?.moved(opts.screen, s.id);
   if (remembered) titles.set(s.id, remembered.title);
   shown ??= s;
   saveTabs();
@@ -725,6 +733,7 @@ export function initTerminal(h: Host) {
   };
   const session = (id: unknown) => (typeof id === "string" ? sessions.get(id) : undefined);
   const record = (v: unknown) => (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  screens = keepScreens({ ipc: ipcMain, dir: path.join(h.watHome, "screens"), on: () => h.prefs().restoreScreens && !h.prefs().freshStart, page: (sender) => sender === terminalWindow()?.webContents, live: (id) => sessions.has(id) });
   keeper = serviceKeeper({
     tabs: openTabs,
     send: (chips) => sendToTerminal("term:services", chips),

@@ -30,6 +30,8 @@ export type TerminalPrefs = {
   checkAgents: boolean;
   /** start with one new tab at home instead of the tabs that were open */
   freshStart: boolean;
+  /** each tab that reopens at the next launch shows what it last showed (screens.ts: kept on this machine for 7 days) */
+  restoreScreens: boolean;
   /** a long command that ends while wat is not in front sends a system notification */
   notify: boolean;
   /** how long a command has to have run for that, in seconds */
@@ -79,7 +81,7 @@ export const FONT_NAME_MAX = 64;
 export const LOOK_KEYS = ["opacity", "blur", "fontFamily", "fontSize", "lineHeight", "cursorStyle", "cursorBlink", "theme", "colors"] as const;
 
 export const DEFAULT_PREFS: TerminalPrefs = {
-  autoCatch: true, drawAhead: true, checkClones: true, checkAgents: true, freshStart: false, notify: true, notifyAfterSec: 10, guardTimeoutSec: 60, shareAsk: false, updateCheck: true,
+  autoCatch: true, drawAhead: true, checkClones: true, checkAgents: true, freshStart: false, restoreScreens: true, notify: true, notifyAfterSec: 10, guardTimeoutSec: 60, shareAsk: false, updateCheck: true,
   opacity: 100, blur: false, fontFamily: "", fontSize: 13, lineHeight: 1.3, cursorStyle: "block", cursorBlink: false, theme: "wat", colors: null,
 };
 
@@ -135,6 +137,7 @@ export function terminalPrefs(config: unknown): TerminalPrefs {
     checkClones: bool(o.checkClones, DEFAULT_PREFS.checkClones),
     checkAgents: bool(o.checkAgents, DEFAULT_PREFS.checkAgents),
     freshStart: bool(o.freshStart, DEFAULT_PREFS.freshStart),
+    restoreScreens: bool(o.restoreScreens, DEFAULT_PREFS.restoreScreens),
     notify: bool(o.notify, DEFAULT_PREFS.notify),
     notifyAfterSec: seconds(o.notifyAfterSec, DEFAULT_PREFS.notifyAfterSec),
     guardTimeoutSec: seconds(o.guardTimeoutSec, DEFAULT_PREFS.guardTimeoutSec, GUARD_TIMEOUT),

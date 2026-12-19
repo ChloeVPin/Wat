@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CLI, cleanEnv, cleanupTmp, fakeApp, runCli, tmpDir, type FakeApp } from "./helpers.ts";
@@ -268,6 +268,18 @@ describe("other commands", () => {
     writeFileSync(join(wh, "guard-log.jsonl"), "\n");
     const log = await runCli(["forget"], { env: cleanEnv({ WAT_HOME: wh }) });
     expect(log.stdout).toBe("The field guide is already empty.\nDeleted the guard's record of the commands it asked you about.\n");
+  });
+
+  it("forget also deletes the screens wat's terminal kept for its tabs", async () => {
+    const wh = tmpDir();
+    mkdirSync(join(wh, "screens"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(wh, "screens", "a1b2c3d4e5.screen"), '{"v":1,"at":0,"cols":80,"rows":24}\nhello');
+    const r = await runCli(["forget"], { env: cleanEnv({ WAT_HOME: wh }) });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe("The field guide is already empty.\nDeleted the screens wat's terminal kept for your tabs.\n");
+    expect(existsSync(join(wh, "screens"))).toBe(false);
+    const again = await runCli(["forget"], { env: cleanEnv({ WAT_HOME: wh }) });
+    expect(again.stdout).toBe("The field guide is already empty.\n");
   });
 
   it("doctor lists every check and fails when something is broken", async () => {

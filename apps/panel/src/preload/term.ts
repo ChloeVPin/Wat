@@ -6,7 +6,7 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string; cwd: string };
-type Init = { platform: string; home: string; restore: { titles: string[]; active: number } | null; maxTabs: number; chrome: unknown; look: unknown };
+type Init = { platform: string; home: string; restore: { titles: string[]; active: number; screens?: (string | null)[] } | null; maxTabs: number; chrome: unknown; look: unknown };
 const on = <T extends unknown[]>(channel: string, cb: (...args: T) => void) => {
   const f = (_e: unknown, ...args: unknown[]) => cb(...(args as T));
   ipcRenderer.on(channel, f);
@@ -17,8 +17,14 @@ contextBridge.exposeInMainWorld("watTerm", {
   platform: process.platform,
   /** this page loaded: what it starts with (last launch's tabs, when they are to be reopened) */
   init: (): Promise<Init> => ipcRenderer.invoke("term:init"),
-  /** one more shell, for a new tab: a remembered tab (`restore`), in the folder of the tab `like`, or in `cwd` (a tab reopened) */
-  start: (size: { cols: number; rows: number }, opts?: { restore?: number; like?: string; cwd?: string }): Promise<Started> => ipcRenderer.invoke("term:start", size, opts ?? {}),
+  /** one more shell, for a new tab: a remembered tab (`restore`), in the folder of the tab `like`, or in `cwd` (a tab reopened); `screen`: the old shell whose kept screen it takes over */
+  start: (size: { cols: number; rows: number }, opts?: { restore?: number; like?: string; cwd?: string; screen?: string }): Promise<Started> => ipcRenderer.invoke("term:start", size, opts ?? {}),
+  /** what a remembered tab's pane last showed (main/terminal/screens.ts), once, as it reopens; null when nothing was kept */
+  screen: (id: string): Promise<unknown> => ipcRenderer.invoke("term:screen", id),
+  /** the panes' screens, to keep for the next launch (their keys are hidden before anything is written) */
+  keepScreens: (list: { id: string; text: string; cols: number; rows: number; at: number }[]) => ipcRenderer.send("term:screens", list),
+  /** the same as the page closes: it waits until they are written */
+  keepScreensNow: (list: { id: string; text: string; cols: number; rows: number; at: number }[]) => void ipcRenderer.sendSync("term:screens:now", list),
   /** a tab was closed: its shell ends */
   close: (id: string) => ipcRenderer.send("term:close", id),
   /** which tab is in front */

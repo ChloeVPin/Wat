@@ -28,16 +28,20 @@ import { mountDrop, pasteInto } from "./term-drop";
 import { makeDucks, type CloneRead, type DuckState, type Failure, type Heard, type Spot } from "./term-ducks";
 import { makeLinks } from "./term-links";
 import { askAboutSelection } from "./term-ask";
+import { makeRestore, type Bring } from "./term-restore";
 
 type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string; cwd: string };
 /** The window's frame (chrome.ts): whose buttons are where, full screen or not, how far the traffic lights reach. */
 type Chrome = { kind: ChromeKind; fullscreen: boolean; lights: number };
-type Init = { platform: string; home: string; restore: { titles: string[]; active: number; panes?: (PaneTree<SavedPane> | null)[] } | null; maxTabs: number; chrome: Chrome; look: TermLook };
+type Init = { platform: string; home: string; restore: { titles: string[]; active: number; panes?: (PaneTree<SavedPane> | null)[]; screens?: (string | null)[] } | null; maxTabs: number; chrome: Chrome; look: TermLook };
 type CommandEvent = { type: "start" | "end"; id: string; exit: number | null; command: string; caught?: boolean; errorLine?: string };
 type Bridge = {
   platform: string;
   init: () => Promise<Init>;
-  start: (size: { cols: number; rows: number }, opts?: { restore?: number; like?: string; cwd?: string }) => Promise<Started>;
+  start: (size: { cols: number; rows: number }, opts?: { restore?: number; like?: string; cwd?: string; screen?: string }) => Promise<Started>;
+  screen: (id: string) => Promise<unknown>;
+  keepScreens: (list: { id: string; text: string; cols: number; rows: number; at: number }[]) => void;
+  keepScreensNow: (list: { id: string; text: string; cols: number; rows: number; at: number }[]) => void;
   close: (id: string) => void;
   active: (id: string) => void;
   tabs: (list: { id: string; title: string; panes?: PaneTree<string> }[]) => void;
@@ -159,6 +163,8 @@ type Pane = {
   lastClone: string | null;
   /** which duck the fix key opens: the last one to appear */
   lastDuck: "caught" | "clone" | null;
+  /** the dim line under a screen brought back (term-restore.ts): only what is below it is this shell's output */
+  floor?: IMarker;
   tab: Tab;
 };
 type Tab = {
@@ -175,6 +181,8 @@ let tabs: Tab[] = [];
 /** the pane in front, in the tab in front */
 let active: Pane | null = null;
 const allPanes = () => tabs.flatMap((t) => panesIn(t.root));
+// ── what each pane showed, kept for the next launch and brought back (term-restore.ts) ──
+const restore = makeRestore({ api, panes: allPanes });
 let home = "";
 let maxTabs = 12;
 let nextKey = 1;
@@ -327,16 +335,18 @@ function makePane(tab: Tab, remembered = ""): Pane {
   term.loadAddon(new Unicode11Addon());
   term.unicode.activeVersion = "11";
   // A link in the output opens on Ctrl+click (Cmd+click on a Mac), in the browser: a plain click
-  // stays a click in the terminal.
+  // stays a click in the terminal. (Not one in a screen brought back: its line is known from the hover.)
+  let webAt = 0;
   term.loadAddon(
-    new WebLinksAddon((e, url) => (mac ? e.metaKey : e.ctrlKey) && api.open(url), {
-      hover: (_e, _text, at) => hint(term, { x: at.start.x, y: at.start.y }, { x: at.end.x, y: at.end.y }, `${mac ? "⌘" : "Ctrl+"}click to open in your browser`),
+    new WebLinksAddon((e, url) => (mac ? e.metaKey : e.ctrlKey) && restore.live(t, webAt) && api.open(url), {
+      hover: (_e, _text, at) => restore.live(t, (webAt = at.start.y - 1)) && hint(term, { x: at.start.x, y: at.start.y }, { x: at.end.x, y: at.end.y }, `${mac ? "⌘" : "Ctrl+"}click to open in your browser`),
       leave: () => hint(term, null),
     }),
   );
 
   const t: Pane = { key: nextKey++, el, box, term, fit, gl: null, session: null, cwd: "", said: "", remembered, running: null, failed: false, commands: 0, lastCommand: "", lastExit: null, marked: [], heard: [], failures: [], regions: [], dir: "", files: new Map(), ducks: new Map(), lastCaught: null, okMarks: [], okIds: [], okSeen: 0, okHeard: 0, clones: new Map(), lastClone: null, lastDuck: null, tab };
   term.attachCustomKeyEventHandler((e) => termKey(t, e));
+  restore.watch(t);
   // X11's own way: what is selected can be pasted with the middle button.
   let selecting: number | undefined;
   if (!mac)
@@ -474,17 +484,19 @@ function layout(t: Tab) {
 }
 
 /** A pane's shell: started (in a remembered tab's folder, the folder of the pane `like`, or `cwd`), drawn, told its size. */
-async function startPane(t: Pane, opts: { restore?: number; like?: string; cwd?: string; replay?: string }): Promise<boolean> {
+async function startPane(t: Pane, opts: { restore?: number; like?: string; cwd?: string; replay?: string } & Bring): Promise<boolean> {
   t.term.open(t.box);
   // (clicked, or a file dropped on it: this pane is in front)
   t.term.textarea?.addEventListener("focus", () => active !== t && activate(t, false));
   // (a tab reopened: its old lines, dimmed, before anything its new shell says)
   if (opts.replay) t.term.write(opts.replay);
+  // (a tab brought back, or reopened: what it showed, a dim line, then its new shell)
+  await restore.bring(t, opts);
   renderWith(t, look);
   refit();
   let s: Started;
   try {
-    s = await api.start({ cols: t.term.cols, rows: t.term.rows }, { restore: opts.restore, like: opts.like, cwd: opts.cwd });
+    s = await api.start({ cols: t.term.cols, rows: t.term.rows }, { restore: opts.restore, like: opts.like, cwd: opts.cwd, screen: opts.screen });
   } catch {
     dropPane(t);
     return false;
@@ -501,7 +513,7 @@ async function startPane(t: Pane, opts: { restore?: number; like?: string; cwd?:
 }
 
 /** Open one more tab and its shell (at `at` in the strip, else last); a remembered split tab with its panes. */
-async function addTab(opts: { restore?: number; like?: string; remembered?: string; cwd?: string; replay?: string; at?: number; panes?: PaneTree<SavedPane> } = {}): Promise<Tab | null> {
+async function addTab(opts: { restore?: number; like?: string; remembered?: string; cwd?: string; replay?: string; at?: number; panes?: PaneTree<SavedPane> } & Bring = {}): Promise<Tab | null> {
   const n = opts.panes ? panesIn(opts.panes).length : 1;
   if (allPanes().length + n > maxTabs) return null;
   const t = makeTab(opts.remembered);
@@ -519,7 +531,7 @@ async function addTab(opts: { restore?: number; like?: string; remembered?: stri
   drawStrip();
   if (!opts.panes) return (await startPane(t.focus, opts)) ? t : null;
   const panes = panesIn(t.root);
-  for (let i = 0; i < panes.length; i++) await startPane(panes[i]!, { cwd: saved[i]!.cwd });
+  for (let i = 0; i < panes.length; i++) await startPane(panes[i]!, { cwd: saved[i]!.cwd, screen: saved[i]!.screen });
   return tabs.includes(t) ? t : null;
 }
 const newTab = () => void addTab({ like: active?.session?.id });
@@ -546,12 +558,12 @@ function toPane(dir: Direction) {
 
 // Tabs closed lately (closed.ts), newest first, in this page's memory only.
 let closed: ClosedTab[] = [];
-/** ⌘⇧T, or the palette's line: the tab closed last, again: a new shell in its folder, its old lines dimmed above. */
+/** ⌘⇧T, or the palette's line: the tab closed last, again: a new shell in its folder, what it showed above. */
 function reopen() {
   const c = closed[0];
   if (!c || allPanes().length >= maxTabs) return;
   closed = closed.slice(1);
-  void addTab({ cwd: c.cwd, remembered: c.title, replay: replayText(c), at: c.at });
+  void addTab({ cwd: c.cwd, remembered: c.title, at: c.at, ...(c.screen ? { shown: { screen: c.screen, note: replayText({ lines: [], running: c.running }) } } : { replay: replayText(c) }) });
 }
 
 /** Take a pane off the page (its shell has ended, or never started): the other half of its split takes its place. */
@@ -599,7 +611,7 @@ function closeTab(t: Tab, sure = false) {
   const f = t.focus;
   // (what was typed at the prompt was never run: the prompt's line is not kept)
   const lines = screenLines(f.term.buffer.normal);
-  if (f.session) closed = rememberClosed(closed, { cwd: f.cwd, title: titleOf(f), lines: f.running === null ? lines.slice(0, -1) : lines, running: f.running, at: tabs.indexOf(t) });
+  if (f.session) closed = rememberClosed(closed, { cwd: f.cwd, title: titleOf(f), lines: f.running === null ? lines.slice(0, -1) : lines, running: f.running, at: tabs.indexOf(t), screen: restore.snapshot(f) ?? undefined });
   for (const p of panes) p.session ? api.close(p.session.id) : dropPane(p);
 }
 /** ⌘W (Ctrl+Shift+W): the pane in front, and its tab with it when it is the last one. */
@@ -969,7 +981,7 @@ async function main() {
   if (again && again.titles.length) {
     for (let i = 0; i < again.titles.length; i++) {
       const panes = again.panes?.[i];
-      await addTab(panes ? { panes, remembered: again.titles[i], cwd: undefined } : { restore: i, remembered: again.titles[i] });
+      await addTab(panes ? { panes, remembered: again.titles[i], cwd: undefined } : { restore: i, remembered: again.titles[i], screen: again.screens?.[i] ?? undefined });
     }
     const front = tabs[Math.min(again.active, tabs.length - 1)];
     if (front) activate(front.focus);

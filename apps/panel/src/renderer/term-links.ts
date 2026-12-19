@@ -16,6 +16,8 @@ export type LinkPane = {
   regions: { marker: IMarker; cwd: string }[];
   files: Map<string, { ok: boolean; at: number }>;
   failures: { entry?: string; line?: string; from?: IMarker; to?: IMarker }[];
+  /** the dim line under a screen brought back (term-restore.ts): what is above it is not this shell's output */
+  floor?: IMarker;
 };
 
 export function makeLinks(api: LinkBridge) {
@@ -54,6 +56,8 @@ export function makeLinks(api: LinkBridge) {
     if (!t.session || term.modes.mouseTrackingMode !== "none") return undefined;
     const at = lineAt(term, y - 1);
     if (!at || !at.text.trim()) return undefined;
+    // (a screen brought back from before: its ports, pids and files may be gone or someone else's)
+    if (t.floor && !t.floor.isDisposed && at.first <= t.floor.line) return undefined;
     const cwd = [...t.regions].reverse().find((r) => !r.marker.isDisposed && r.marker.line >= 0 && r.marker.line <= at.first)?.cwd ?? (t.dir || t.cwd);
     // Files: only the ones that are there, from the folder the command ran in.
     const now = Date.now();

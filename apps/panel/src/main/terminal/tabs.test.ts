@@ -128,11 +128,26 @@ test("what is saved for the page's tabs: each pane's folder, the tab in front, s
   const saved = savedStrip(strip, ["s1", "s2", "s3", "s4"], (id) => cwd[id]!, (id) => `t-${id}`, "s2");
   assert.deepEqual(saved, {
     tabs: [
-      { cwd: "/code/api", title: "t-s1" },
-      { cwd: "/code/web/src", title: "t-s3", panes: { split: "right", ratio: 0.4, a: { pane: { cwd: "/code/web" } }, b: { pane: { cwd: "/code/web/src" } } } },
-      { cwd: "/tmp", title: "t-s4" },
+      { cwd: "/code/api", title: "t-s1", screen: "s1" },
+      { cwd: "/code/web/src", title: "t-s3", screen: "s3", panes: { split: "right", ratio: 0.4, a: { pane: { cwd: "/code/web", screen: "s2" } }, b: { pane: { cwd: "/code/web/src", screen: "s3" } } } },
+      { cwd: "/tmp", title: "t-s4", screen: "s4" },
     ],
     active: 1,
   });
   assert.equal(savedStrip(strip, ["s1"], (id) => cwd[id]!, () => "", null).tabs.length, 1);
+});
+
+test("each tab and pane keeps its shell's id, which names its kept screen; anything else in that place is dropped", () => {
+  const panes = { split: "right" as const, ratio: 0.5, a: { pane: { cwd: "/code/api", screen: "a1b2c3d4e5" } }, b: { pane: { cwd: "/code/web", screen: "../../etc/passwd" } } };
+  const text = serializeTabs([{ tabs: [{ cwd: "/code/api", title: "api", screen: "a1b2c3d4e5", panes }, { cwd: "/tmp", title: "tmp", screen: "0f0f0f0f0f" }, { cwd: "/srv", title: "srv", screen: "not hex" }], active: 0 }]);
+  const w = JSON.parse(text).windows[0];
+  assert.deepEqual(w.tabs[0].panes, { split: "right", ratio: 0.5, a: { pane: { cwd: "/code/api", screen: "a1b2c3d4e5" } }, b: { pane: { cwd: "/code/web" } } });
+  assert.equal(w.tabs[1].screen, "0f0f0f0f0f");
+  assert.ok(!("screen" in w.tabs[2]) && !text.includes("passwd"));
+  const [back] = parseTabs(text, all);
+  assert.equal(back!.tabs[0]!.screen, "a1b2c3d4e5");
+  assert.deepEqual(back!.tabs[0]!.panes, w.tabs[0].panes);
+  assert.equal(back!.tabs[1]!.screen, "0f0f0f0f0f");
+  const [odd] = parseTabs(JSON.stringify({ v: 1, windows: [{ tabs: [{ cwd: "/a", title: "a", screen: "../x" }, { cwd: "/b", title: "b", screen: 7 }] }] }), all);
+  assert.deepEqual(odd!.tabs, [{ cwd: "/a", title: "a" }, { cwd: "/b", title: "b" }]);
 });

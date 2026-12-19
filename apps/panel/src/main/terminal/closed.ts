@@ -1,12 +1,15 @@
 // The tabs closed lately in wat's terminal window, newest first: each one's folder, title, last lines
 // and what was running when it closed. The terminal's page keeps them in its memory only (nothing is
 // written to disk), and they go when the window closes. ⌘⇧T (the palette's "Reopen closed tab"
-// elsewhere) opens the newest again: a new shell in that folder with the old lines dimmed above its
-// prompt. A program that was running is not started again; one line under the old lines says so.
+// elsewhere) opens the newest again: a new shell in that folder with what the tab showed above its
+// prompt, in its colours with a dim line under it (renderer/term-restore.ts, as a tab brought back
+// at launch), or else its old lines dimmed. A program that was running is not started again; one
+// line under the old lines says so.
 //
 // (No Node and no DOM here: the terminal's page uses this file, and so do its tests.)
 
-export type ClosedTab = { cwd: string; title: string; lines: string[]; running: string | null; at: number };
+/** `screen`: what the tab showed, serialized with its colours (renderer/term-restore.ts) */
+export type ClosedTab = { cwd: string; title: string; lines: string[]; running: string | null; at: number; screen?: { text: string; cols: number; rows: number; at: number } };
 
 /** How many closed tabs are kept, and how many of each one's last lines. */
 export const KEEP_CLOSED = 10;

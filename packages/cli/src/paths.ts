@@ -27,6 +27,11 @@ export function guardLogFile(env: Env = process.env): string {
   return join(watHome(env), "guard-log.jsonl");
 }
 
+/** What wat's terminal showed in each tab, kept for its next launch (the app writes it; `wat forget` deletes it). */
+export function screensDir(env: Env = process.env): string {
+  return join(watHome(env), "screens");
+}
+
 export function captureDir(env: Env = process.env): string {
   return join(watHome(env), "capture");
 }

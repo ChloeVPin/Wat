@@ -132,7 +132,7 @@ module.exports = async function tier3(ctx) {
 
   // ── 8b. Reopen a closed tab ────────────────────────────────────────────────────────────────
   // Closed tabs are kept in the page's memory: the palette's line (⌘⇧T on a Mac) opens the last
-  // one again in its folder, its old lines dimmed above a new shell. What was running is not.
+  // one again in its folder, what it showed above a dim line and a new shell. What was running is not.
   if (wants("reopen")) {
     const home = path.join(tmp, "reopen-home");
     const api = path.join(home, "code", "api"), web = path.join(home, "code", "web");
@@ -185,7 +185,8 @@ module.exports = async function tier3(ctx) {
       await until(() => shown(h, "hello from web"), 5000);
       const s = await sessionIn(web);
       check("reopen: the palette's line opens it again, where it was in the strip, in its folder", picked === "Reopen closed tab" && !!back && back[1]?.cwd === web && back[1]?.active, JSON.stringify(back?.map((t) => [t.title, t.cwd, t.active])));
-      check("reopen: its old lines are there, dimmed, and the line typed but never run is not", (await dim("hello from web")) === true && !(await shown(h, "typed but never run")), String(await dim("hello from web")));
+      const order = (await lines(h)).findIndex((l) => l.includes("hello from web")) < (await lines(h)).findIndex((l) => l.includes("── closed ·"));
+      check("reopen: its old lines are there as they were, a dim line under them, and the line typed but never run is not", (await dim("hello from web")) === false && (await dim("── closed ·")) === true && order && !(await shown(h, "typed but never run")), `${await dim("hello from web")} ${await dim("── closed ·")} ${order}`);
       check("reopen: nothing ran in the new shell, and the palette has no tab to reopen now", s && s.entries.length === 0 && (await closed()).length === 0, `${s?.entries.length} command(s)`);
       await shot(h.term, "reopen-tab");
 

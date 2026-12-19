@@ -58,6 +58,8 @@ export type TerminalPrefs = {
   autoCatch?: boolean; drawAhead?: boolean; checkClones?: boolean; checkAgents?: boolean; freshStart?: boolean; notify?: boolean; notifyAfterSec?: number; guardTimeoutSec?: number; shareAsk?: boolean;
   /** once a day, ask GitHub for wat's newest version number */
   updateCheck?: boolean;
+  /** each tab that reopens shows what it last showed (kept on this machine for 7 days); off deletes every kept screen */
+  restoreScreens?: boolean;
   /** when it last asked (ms; null: never). Read only: shown under the switch, never saved */
   updateAsked?: number | null;
 };

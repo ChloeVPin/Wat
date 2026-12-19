@@ -43,7 +43,7 @@ import { LOOK_KEYS, terminalPrefs, withTerminalPrefs } from "./terminal/prefs";
 import { startUpdateCheck, updateAsked, updateSwitched } from "./update-run";
 import { gone as tabGone, heard as tabSaid, startAgentTaps } from "./agent-taps";
 import { sameTty, type TermSession } from "./terminal/session";
-import { applyLook, cliPath, closeDock, dockContents, dockFocused, dockOpen, endTerminals, hideTerminal, initTerminal, openDock, sendToDock, sendToTerminal, serviceKilled, terminalShells, sessionOfCommand, showTerminal, shownSession, terminalFocused, terminalSession, terminalVisible, terminalWindow, terminalsLiving, terminalLookInfo } from "./terminal/window";
+import { applyLook, cliPath, closeDock, dockContents, dockFocused, dockOpen, endTerminals, hideTerminal, initTerminal, openDock, screensSwitched, sendToDock, sendToTerminal, serviceKilled, terminalShells, sessionOfCommand, showTerminal, shownSession, terminalFocused, terminalSession, terminalVisible, terminalWindow, terminalsLiving, terminalLookInfo } from "./terminal/window";
 
 const WAT_HOME = process.env.WAT_HOME || path.join(os.homedir(), ".wat");
 const RUNTIME = path.join(WAT_HOME, "runtime.json");
@@ -1115,6 +1115,8 @@ ipcMain.handle("wat:terminal:set-prefs", (e, patch: unknown) => {
   // (the terminal's look changes at once: its colours, font and cursor in every tab)
   if (patch && typeof patch === "object" && LOOK_KEYS.some((k) => k in patch)) applyLook();
   if (patch && typeof patch === "object" && "updateCheck" in patch) updateSwitched();
+  // (screens are no longer kept: every one kept is deleted at once)
+  if (patch && typeof patch === "object" && ("restoreScreens" in patch || "freshStart" in patch)) screensSwitched();
   return { ...next.terminal, updateAsked: updateAsked() };
 });
 // How the terminal looks: the presets, and what this window can show at once.
