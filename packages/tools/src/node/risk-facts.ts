@@ -8,11 +8,12 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { run } from "./exec.ts";
+import { quietGit } from "./git-quiet.ts";
 import type { PathArg, Risk } from "../risk.ts";
 import type { PathFacts, RiskFacts, Where } from "../risk-view.ts";
 
 const GIT_MS = 2500;
-const git = (cwd: string, args: string[], timeout = GIT_MS) => run("git", ["--no-optional-locks", ...args], { cwd, timeout, env: { GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" } });
+const git = async (cwd: string, args: string[], timeout = GIT_MS) => run("git", ["--no-optional-locks", ...(await quietGit(cwd)), ...args], { cwd, timeout, env: { GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" } });
 const lines = (s: string) => s.split("\n").map((l) => l.trimEnd()).filter(Boolean);
 
 /** The folder a risky part runs in: the line's folder, moved by a `cd` or `-C` before it. */

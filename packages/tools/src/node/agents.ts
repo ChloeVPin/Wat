@@ -28,6 +28,7 @@ import type { ToolOutput } from "../specs.ts";
 import { assertRepo, getRoots, watHome } from "./allowlist.ts";
 import { mapLimit, run } from "./exec.ts";
 import { currentBranch, defaultBranch, findRepos, git, headSha, upstreamOf } from "./git.ts";
+import { quietGit } from "./git-quiet.ts";
 import { withInverse } from "./inverse.ts";
 import { parseLsof, processCwd } from "./ports.ts";
 import { workOf } from "./gitgraph.ts";
@@ -454,7 +455,8 @@ export async function workSave(args: { path: string; agent?: string }, home?: st
   if (!files) return { ok: false, branch: "", sha: "", files: 0, message: "Nothing here is uncommitted: all of its work is in commits already." };
   const tmp = path.join(os.tmpdir(), `wat-index-${process.pid}-${randomBytes(6).toString("hex")}`);
   const list = `${tmp}.paths`;
-  const withIndex = (a: string[]) => run("git", ["-C", repo, ...a], { timeout: 60_000, env: { GIT_INDEX_FILE: tmp, GIT_LITERAL_PATHSPECS: "1", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" } });
+  const quiet = await quietGit(repo);
+  const withIndex = (a: string[]) => run("git", ["-C", repo, ...quiet, ...a], { timeout: 60_000, env: { GIT_INDEX_FILE: tmp, GIT_LITERAL_PATHSPECS: "1", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" } });
   try {
     // wat's staging area starts as HEAD's tree, then takes exactly the files git status listed (a
     // fresh index forgets skip-worktree and assume-unchanged, so "add everything" would take more)
@@ -465,7 +467,7 @@ export async function workSave(args: { path: string; agent?: string }, home?: st
     if (!tree.ok || !/^[0-9a-f]{40,64}$/.test(tree.stdout.trim())) return { ok: false, branch: "", sha: "", files, message: `git couldn't copy the work: ${(tree.stderr || r.stderr).trim().split("\n")[0] || "unknown error"}` };
     const who = args.agent?.trim() || "the agent";
     const msg = `Work in progress, saved by wat\n\n${who}'s uncommitted work in ${path.basename(repo)}, copied as it was. Nothing in the folder was changed.`;
-    const commit = await run("git", ["-C", repo, "commit-tree", tree.stdout.trim(), "-p", head, "-m", msg], { timeout: 15_000, env: { GIT_TERMINAL_PROMPT: "0" } });
+    const commit = await run("git", ["-C", repo, ...quiet, "commit-tree", tree.stdout.trim(), "-p", head, "-m", msg], { timeout: 15_000, env: { GIT_TERMINAL_PROMPT: "0" } });
     const sha = commit.stdout.trim();
     if (!commit.ok || !/^[0-9a-f]{40,64}$/.test(sha)) return { ok: false, branch: "", sha: "", files, message: `git couldn't make the commit: ${commit.stderr.trim().split("\n")[0] || "unknown error"}` };
     let branch = savedBranchName(who);

@@ -12,6 +12,7 @@ import { looksSecretFile } from "../redact.ts";
 import type { Branch, Commit, ToolOutput } from "../specs.ts";
 import { assertRepo, getRoots, isInside } from "./allowlist.ts";
 import { mapLimit, run, type RunResult } from "./exec.ts";
+import { quietGit } from "./git-quiet.ts";
 import { withInverse } from "./inverse.ts";
 
 const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
@@ -19,8 +20,9 @@ const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? o
 const SHA_RE = /^[0-9a-f]{7,40}$/;
 const GIT_ENV = { GIT_TERMINAL_PROMPT: "0", GIT_PAGER: "cat", GIT_EDITOR: "true" };
 
-export function git(repo: string, args: string[], opts: { timeout?: number; readonly?: boolean } = {}): Promise<RunResult> {
-  return run("git", ["-C", repo, "-c", "core.quotepath=off", "-c", "color.ui=false", ...args], {
+/** Every git call: with the repo's own programs kept from running (git-quiet.ts). */
+export async function git(repo: string, args: string[], opts: { timeout?: number; readonly?: boolean } = {}): Promise<RunResult> {
+  return run("git", ["-C", repo, ...(await quietGit(repo)), "-c", "core.quotepath=off", "-c", "color.ui=false", ...args], {
     timeout: opts.timeout ?? 15_000,
     env: opts.readonly ? { ...GIT_ENV, GIT_OPTIONAL_LOCKS: "0" } : GIT_ENV,
   });
