@@ -63,6 +63,10 @@ contextBridge.exposeInMainWorld("watTerm", {
   askAbout: (id: string, text: string, cwd: string) => ipcRenderer.send("term:ask:selection", id, text, cwd),
   /** the palette's Settings line: Settings opens beside the terminal */
   settings: () => ipcRenderer.send("term:palette:settings"),
+  /** a right-click on a pane: the system's own menu for it (main/terminal/menu-ipc.ts); Copy needs something selected, Ask something to ask about */
+  menu: (n: number, state: { selection: boolean; about: boolean }) => ipcRenderer.send("term:menu", n, state),
+  /** the line picked in the menu `n` */
+  onMenu: (cb: (n: number, action: string) => void) => on("term:menu:pick", cb),
   /** a key the app's menu would otherwise take (macOS: Cmd+W closes a tab) */
   onKey: (cb: (key: string) => void) => on("term:key", cb),
   write: (id: string, data: string) => ipcRenderer.send("term:write", id, data),

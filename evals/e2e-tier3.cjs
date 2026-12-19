@@ -363,4 +363,7 @@ module.exports = async function tier3(ctx) {
       await b.close();
     }
   }
+
+  // 9. What the terminal gained in 0.1.7 (e2e-tier4.cjs).
+  await require("./e2e-tier4.cjs")(ctx);
 };

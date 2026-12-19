@@ -3,7 +3,7 @@
 // caught failure hopping once its fix worked. The real Electron app with wat's terminal open, real
 // shells, the mock model. e2e-tier2.cjs runs these after its own; alone:
 //
-//   pnpm --filter @wat/cli build && pnpm --filter @wat/panel build && xvfb-run -a node evals/e2e-tier2.cjs --only=select,hop
+//   pnpm --filter @wat/cli build && pnpm --filter @wat/panel build && xvfb-run -a node evals/e2e-tier2.cjs --only=select,menuask,hop
 const fs = require("node:fs");
 const path = require("node:path");
 const { opener, until, sleep } = require("./e2e-open.cjs");
@@ -56,6 +56,76 @@ module.exports = async function askChecks(ctx) {
       check("and nothing was typed in the shell", (await commands(h)) === before, `${before} commands before, ${await commands(h)} after`);
       await shot(h.term, "e2e-select");
       await shot(dock, "e2e-select-panel");
+    } finally {
+      await h.close();
+    }
+  }
+
+  // ── Ask wat about this, from the right-click menu ───────────────────────────────────────────
+  // Nothing selected: a right-click on a line asks about that whole line, which is selected first
+  // so you see what wat reads. Lines selected, then a right-click on them: those lines are asked.
+  // (A native menu can't be clicked from here; its line is picked through the main process's hook.)
+  if (wants("menuask")) {
+    const home = path.join(tmp, "menuask-home");
+    const shop = path.join(home, "code", "shop");
+    fs.mkdirSync(shop, { recursive: true });
+    const h = await open("menuask", { cwd: shop, home });
+    const cellOf = (word) =>
+      h.term.evaluate((word) => {
+        const p = window.__watTerm.panes()[0];
+        const screen = document.querySelector(".tab-panes:not([hidden]) .pane .xterm-screen");
+        const rows = p.text.split("\n");
+        const row = rows.findLastIndex((l) => l.includes(word));
+        if (row < 0) return null;
+        const r = screen.getBoundingClientRect();
+        const col = rows[row].indexOf(word) + 1;
+        return { x: r.x + ((col + 0.5) * r.width) / p.cols, y: r.y + ((row + 0.5) * r.height) / p.rows };
+      }, word);
+    const menuAsked = () => h.app.evaluate(() => globalThis.__watMenu.asked());
+    const rightClick = async (at) => {
+      const before = await menuAsked();
+      await h.term.mouse.click(at.x, at.y, { button: "right" });
+      return until(async () => ((await menuAsked()) > before && (await h.app.evaluate(() => globalThis.__watMenu.up())) ? h.app.evaluate(() => globalThis.__watMenu.lines()) : null), 4000);
+    };
+    const pick = (action) => h.app.evaluate((_electron, a) => globalThis.__watMenu.pick(a), action);
+    const sentText = async () => {
+      const dock = await h.dock();
+      await dock?.getByRole("button", { name: "What wat sent" }).click().catch(() => {});
+      return (await dock?.getByRole("region", { name: "What wat sent to the model" }).innerText({ timeout: 4000 }).catch(() => "")) ?? "";
+    };
+    try {
+      await h.atPrompt();
+      const cmd = "printf 'GET / 200\\nError: connect ECONNREFUSED 127.0.0.1:5432\\nGET /about 200\\n'";
+      await h.key(cmd);
+      await h.entry(cmd);
+      await h.atPrompt();
+      const before = await commands(h);
+      const lines = await rightClick(await cellOf("ECONNREFUSED"));
+      const ask = lines?.find((l) => l.action === "ask");
+      check("right-click menu: Ask wat about this comes first, with the fix key beside it", lines?.[0]?.label === "Ask wat about this" && ask?.enabled === true && ask?.accelerator === (process.platform === "darwin" ? "Cmd+." : "Ctrl+."), JSON.stringify(lines?.[0]));
+      await pick("ask");
+      await until(async () => (await h.state()).dock.open, 8000);
+      const shown = (await until(async () => { const t = await dockText(h); return /That line is an error/.test(t) && !/Writing the screen/.test(t) ? t : null; }, MODEL_WAIT)) ?? (await dockText(h));
+      const selected = await h.term.evaluate(() => window.__watTerm.term.getSelection().trim());
+      check("right-click a line with nothing selected, Ask: that whole line is selected and asked about", /That line is an error/.test(shown) && selected === "Error: connect ECONNREFUSED 127.0.0.1:5432", `${JSON.stringify(selected)} ${shown.replace(/\s+/g, " ").slice(0, 100)}`);
+      const sent = await sentText();
+      check("right-click Ask sends that line alone, as a selection, with the command that printed it", /"outputSource": "selection"/.test(sent) && /"output": "Error: connect ECONNREFUSED 127\.0\.0\.1:5432"/.test(sent) && /"cmd": "printf /.test(sent), sent.replace(/\s+/g, " ").slice(170, 420));
+      await sleep(400);
+      check("right-click Ask types nothing in the shell", (await commands(h)) === before, `${before} commands before, ${await commands(h)} after`);
+      await shot(h.term, "e2e-menu-ask");
+
+      // two lines selected, a right-click on them: both are asked about, and the selection stays
+      await h.closeDock();
+      const row = await h.term.evaluate(() => {
+        const b = window.__watTerm.term.buffer.active;
+        for (let i = b.length - 1; i >= 0; i--) if (b.getLine(i).translateToString(true).startsWith("GET / 200")) return i;
+        return -1;
+      });
+      await h.term.evaluate((r) => window.__watTerm.term.selectLines(r, r + 1), row);
+      const both = await rightClick(await cellOf("ECONNREFUSED"));
+      const kept = await h.term.evaluate(() => window.__watTerm.term.getSelection());
+      check("lines selected, then a right-click on them: the selection stays and Ask can be picked", !!both && both[0].enabled && /GET \/ 200\s*\nError: connect/.test(kept), JSON.stringify(kept));
+      await pick("copy");
     } finally {
       await h.close();
     }

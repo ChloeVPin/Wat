@@ -42,6 +42,7 @@ import { startLooks } from "./terminal/looks/ipc";
 import { LOOK_KEYS, terminalPrefs, withTerminalPrefs } from "./terminal/prefs";
 import { startUpdateCheck, updateAsked, updateSwitched } from "./update-run";
 import { gone as tabGone, heard as tabSaid, startAgentTaps } from "./agent-taps";
+import { startTermMenu } from "./terminal/menu-ipc";
 import { sameTty, type TermSession } from "./terminal/session";
 import { applyLook, cliPath, closeDock, dockContents, dockFocused, dockOpen, endTerminals, hideTerminal, initTerminal, openDock, screensSwitched, sendToDock, sendToTerminal, serviceKilled, terminalShells, sessionOfCommand, showTerminal, shownSession, terminalFocused, terminalSession, terminalVisible, terminalWindow, terminalsLiving, terminalLookInfo } from "./terminal/window";
 
@@ -1228,6 +1229,8 @@ else {
     // Agents tap you (agent-taps.ts): a tab says when its program waits on you or is done.
     startAgentTaps({ looking: (s) => terminalFocused() && terminalVisible() && shownSession() === s, notify: () => terminalPrefs(readConfig()).notify, tell: (id, st) => sendToTerminal("term:status", id, st), front: (id) => (showTerminal(), sendToTerminal("term:front", id)), fromTerminal: (e) => e.sender === terminalWindow()?.webContents, session: (id) => terminalSession(id) });
     startUpdateCheck({ home: WAT_HOME, version: app.getVersion(), packaged: app.isPackaged, env: process.env, on: () => terminalPrefs(readConfig()).updateCheck, tell: (note) => sendToTerminal("term:update", note), fromTerminal: (e) => e.sender === terminalWindow()?.webContents });
+    // The terminal's right-click menu (terminal/menu-ipc.ts): the system's own, on the pane right-clicked.
+    startTermMenu({ window: terminalWindow, fromTerminal: (e) => e.sender === terminalWindow()?.webContents });
     const hotkey = readConfig().hotkey || "Alt+Space";
     if (!globalShortcut.register(hotkey, summon)) console.warn(`wat: could not register ${hotkey}`);
     // Started again for Full Disk Access (fda-helper.ts), or by Settings' "Quit & Reopen" while wat waited for it.

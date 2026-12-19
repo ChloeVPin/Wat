@@ -38,9 +38,9 @@ command; `capture.ts` the scrollback; `client.ts` the bridge to the app.
 | --- | --- |
 | `src/main/index.ts` | The main process: windows, tray, the 127.0.0.1 bridge, IPC. It shares state across all of that, so it stays one file (capped) |
 | `src/main/agent-taps.ts` | An agent waiting on you in a tab: each tab's status records, the protocol's one answer, the notification |
-| `src/main/terminal/` | wat's terminal, one module per job, most with a test beside it: tabs, marks (OSC 133/7, and OSC 7501/9/777 and the bell), what a program says about itself (`status.ts`), how a tab's panes are split (`panes.ts`), a dropped file's path (`drop.ts`), a pasted picture (`pastes.ts`), tabs closed lately (`closed.ts`), the command log, alerts, links, keys, themes, fonts, other terminals' settings, only read (`looks/`), the window and its frame |
+| `src/main/terminal/` | wat's terminal, one module per job, most with a test beside it: tabs, marks (OSC 133/7, and OSC 7501/9/777 and the bell), what a program says about itself (`status.ts`), how a tab's panes are split (`panes.ts`), a dropped file's path (`drop.ts`), a pasted picture (`pastes.ts`), tabs closed lately (`closed.ts`), the command log, alerts, links, keys, the Mac's line keys (`line-keys.ts`), find's colours and count (`find.ts`), the right-click menu (`menu.ts`, `menu-ipc.ts`), the screens kept for a restart (`screens.ts`), themes, fonts, other terminals' settings, only read (`looks/`), the window and its frame |
 | `src/main/ai/` | Who draws the screens: providers, ACP agents, keys, the harness (see its README) |
-| `src/renderer/` | The pages: `terminal.ts` (xterm.js, the tab strip and split panes), `palette.ts` (the list of commands over it), `term-status.ts` (a tab's duck when its agent waits on you), `term-drop.ts` (files dropped, pictures pasted), `term-links.ts` (links in the output), `term-ducks.ts` (the duck in the gutter), `main.tsx` (the panel) |
+| `src/renderer/` | The pages: `terminal.ts` (xterm.js, the tab strip and split panes), `palette.ts` (the list of commands over it), `term-status.ts` (a tab's duck when its agent waits on you), `term-drop.ts` (files dropped, pictures pasted), `term-links.ts` (links in the output), `term-ducks.ts` (the duck in the gutter), `term-find.ts` (find in the pane in front), `term-menu.ts` (the right-click menu), `term-ask.ts` (selected lines asked about), `term-restore.ts` (a tab's old lines after a restart), `main.tsx` (the panel) |
 | `src/preload/` | What each page may ask the main process for, and nothing more |
 | `src/shell/` | The scripts wat's terminal starts your shell with (its marks) |
 
@@ -62,7 +62,7 @@ evals pick them through `evals/demo-chips.cjs`) and `page.ts` (light or dark, re
 | --- | --- |
 | `flows.cjs` | Every action on every screen, clicked through. The harness and the flows are in `flows/`, one file per area; `node evals/flows.cjs disk port` runs only the flows whose names have those words |
 | `visual.cjs` | Every gallery state against its baseline in `visual-baseline/` |
-| `electron-e2e.cjs`, `e2e-tier2.cjs`, `e2e-tier3.cjs` | The real app in a real terminal (`e2e-open.cjs` opens it for the second and third) |
+| `electron-e2e.cjs`, `e2e-tier2.cjs`, `e2e-tier3.cjs`, `e2e-tier4.cjs`, `e2e-ask.cjs`, `e2e-restore.cjs` | The real app in a real terminal (`e2e-open.cjs` opens it for all but the first) |
 | `run.ts`, `gate.ts` | The mock model through the real harness, and its gate |
 
 `pnpm check` runs all of it the way CI does (`scripts/check.mjs`).

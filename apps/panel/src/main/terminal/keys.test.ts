@@ -123,3 +123,20 @@ test("moving between panes: Cmd+Option+arrow on a Mac, Ctrl+Alt+arrow elsewhere;
   assert.equal(terminalKey(k("ArrowLeft", "ca"), true), null);
   assert.equal(terminalKey(k("ArrowLeft", "ma"), false), null);
 });
+
+test("find: Cmd+F on a Mac with Cmd+G and Cmd+Shift+G for the next and previous match; Ctrl+Shift+F elsewhere, so Ctrl+F stays the shell's", () => {
+  assert.deepEqual(terminalKey(k("f", "m"), true), { do: "find" });
+  assert.deepEqual(terminalKey(k("g", "m"), true), { do: "find-next", by: 1 });
+  assert.deepEqual(terminalKey(k("G", "ms"), true), { do: "find-next", by: -1 });
+  assert.deepEqual(terminalKey(k("F", "cs"), false), { do: "find" });
+  // (the shell's: a letter forward, and the bell)
+  for (const mac of [true, false]) for (const key of ["f", "g"]) assert.equal(terminalKey(k(key, "c"), mac), null, `${mac} ctrl+${key}`);
+  // (and nothing near it)
+  assert.equal(terminalKey(k("F", "ms"), true), null);
+  assert.equal(terminalKey(k("f", "ma"), true), null);
+  assert.equal(terminalKey(k("g", "m"), false), null);
+  assert.equal(terminalKey(k("G", "cs"), false), null);
+  assert.equal(terminalKey(k("F", "csa"), false), null);
+  assert.equal(keyNames(true).find, "⌘F");
+  assert.equal(keyNames(false).find, "Ctrl+Shift+F");
+});

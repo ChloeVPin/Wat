@@ -15,12 +15,15 @@
  * and Ctrl+Shift+E elsewhere; Cmd+Option (Ctrl+Alt elsewhere) with an arrow moves to the pane that
  * way. Cmd+W (Ctrl+Shift+W) closes the pane in front, and the tab with its last pane.
  *
+ * Find in the terminal is Cmd+F on a Mac and Ctrl+Shift+F elsewhere, where Ctrl+F is the shell's (a
+ * letter forward). On a Mac Cmd+G and Cmd+Shift+G go to the next and the previous match as well.
+ *
  * (No Node and no DOM here: the terminal's page uses this file, and so do its tests.)
  */
 export type KeyLike = { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean };
 export type TerminalKey =
   | { do: "fix" } | { do: "palette" } | { do: "new-tab" } | { do: "reopen" } | { do: "close-tab" } | { do: "tab"; digit: number } | { do: "cycle"; by: 1 | -1 }
-  | { do: "split"; dir: "right" | "down" } | { do: "pane"; dir: "left" | "right" | "up" | "down" };
+  | { do: "split"; dir: "right" | "down" } | { do: "pane"; dir: "left" | "right" | "up" | "down" } | { do: "find" } | { do: "find-next"; by: 1 | -1 };
 const ARROWS: Record<string, "left" | "right" | "up" | "down"> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 
 const digitOf = (e: KeyLike): number | null => {
@@ -37,8 +40,10 @@ export function terminalKey(e: KeyLike, mac: boolean): TerminalKey | null {
   if (arrow && e.altKey && !e.shiftKey && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return { do: "pane", dir: arrow };
   if (mac) {
     if (!e.metaKey || e.ctrlKey || e.altKey) return null;
-    if (e.shiftKey) return key === "]" || key === "}" ? { do: "cycle", by: 1 } : key === "[" || key === "{" ? { do: "cycle", by: -1 } : key === "t" ? { do: "reopen" } : key === "d" ? { do: "split", dir: "down" } : null;
+    if (e.shiftKey) return key === "]" || key === "}" ? { do: "cycle", by: 1 } : key === "[" || key === "{" ? { do: "cycle", by: -1 } : key === "t" ? { do: "reopen" } : key === "d" ? { do: "split", dir: "down" } : key === "g" ? { do: "find-next", by: -1 } : null;
     if (key === "d") return { do: "split", dir: "right" };
+    if (key === "f") return { do: "find" };
+    if (key === "g") return { do: "find-next", by: 1 };
     if (key === ".") return { do: "fix" };
     if (key === "p") return { do: "palette" };
     if (key === "t") return { do: "new-tab" };
@@ -47,7 +52,7 @@ export function terminalKey(e: KeyLike, mac: boolean): TerminalKey | null {
     return d ? { do: "tab", digit: d } : null;
   }
   if (!e.ctrlKey || e.metaKey || e.altKey) return null;
-  if (e.shiftKey) return key === "t" ? { do: "new-tab" } : key === "w" ? { do: "close-tab" } : key === "p" ? { do: "palette" } : key === "o" ? { do: "split", dir: "right" } : key === "e" ? { do: "split", dir: "down" } : null;
+  if (e.shiftKey) return key === "t" ? { do: "new-tab" } : key === "w" ? { do: "close-tab" } : key === "p" ? { do: "palette" } : key === "o" ? { do: "split", dir: "right" } : key === "e" ? { do: "split", dir: "down" } : key === "f" ? { do: "find" } : null;
   if (key === ".") return { do: "fix" };
   if (e.key === "PageDown") return { do: "cycle", by: 1 };
   if (e.key === "PageUp") return { do: "cycle", by: -1 };
@@ -66,6 +71,7 @@ export const keyNames = (mac: boolean) => ({
   splitDown: mac ? "⌘⇧D" : "Ctrl+Shift+E",
   pane: mac ? "⌘⌥ and an arrow" : "Ctrl+Alt and an arrow",
   closeTab: mac ? "⌘W" : "Ctrl+Shift+W",
+  find: mac ? "⌘F" : "Ctrl+Shift+F",
   tab: mac ? "⌘1–9" : "Ctrl+1–9",
   cycle: "Ctrl+Tab",
 });

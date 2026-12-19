@@ -29,6 +29,9 @@ import { makeDucks, type CloneRead, type DuckState, type Failure, type Heard, ty
 import { makeLinks } from "./term-links";
 import { askAboutSelection } from "./term-ask";
 import { makeRestore, type Bring } from "./term-restore";
+import { mountFind } from "./term-find";
+import { mountMenu } from "./term-menu";
+import { lineKey } from "../main/terminal/line-keys";
 
 type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string; cwd: string };
 /** The window's frame (chrome.ts): whose buttons are where, full screen or not, how far the traffic lights reach. */
@@ -327,6 +330,7 @@ function makePane(tab: Tab, remembered = ""): Pane {
     cursorInactiveStyle: "outline",
     scrollback: 10_000,
     macOptionClickForcesSelection: true,
+    rightClickSelectsWord: true,
     drawBoldTextInBrightColors: false,
     ...termOptions(look),
   });
@@ -686,6 +690,8 @@ function windowKey(e: KeyboardEvent) {
   else if (k.do === "close-tab") closeFront();
   else if (k.do === "split") void split(k.dir);
   else if (k.do === "pane") toPane(k.dir);
+  else if (k.do === "find") find.open(active);
+  else if (k.do === "find-next") find.step(active, k.by);
   else if (k.do === "tab") {
     const at = tabForKey(tabs.length, k.digit);
     if (at !== null) activate(tabs[at]!.focus);
@@ -726,6 +732,9 @@ function termKey(t: Pane, e: KeyboardEvent): boolean {
   const { term } = t;
   const key = e.key.toLowerCase();
   const swallow = () => (e.preventDefault(), false);
+  // (the Mac's line keys, line-keys.ts: typed as the shell reads them)
+  const line = lineKey(e, mac);
+  if (line) return term.input(line), swallow();
   if (mac) {
     if (!e.metaKey || e.ctrlKey || e.altKey) return true;
     if (key === "c") return term.hasSelection() ? (copy(term), swallow()) : true;
@@ -864,13 +873,18 @@ mountUpdateNote(stage);
 // ── agents tap you (term-status.ts): a duck on a tab whose agent waits on you, a dot on one that is done ──
 mountStatus({ tabOf: (id) => bySession.get(id)?.tab ?? null, activeId: () => active?.session?.id ?? null, redraw: drawStrip });
 
+// ── find (term-find.ts) in the pane in front, and the right-click menu (term-menu.ts) on the pane right-clicked ──
+const find = mountFind({ mac });
+mountMenu({ host, paneAt: (at) => allPanes().find((o) => o.el.contains(at)) ?? null, find: (p) => (activate(p), find.open(p)), split: (p, dir) => (activate(p), void split(dir)), ask: (p) => (activate(p), void askAboutSelection(api, p)) });
+
 // ── the palette (palette.ts): everything wat can do; a line asks what `wat ...` typed in this tab would ──
 const palette = mountPalette({
   el: document.getElementById("palette")!,
   mac,
   recent: () => api.recent(),
   panes: true,
-  run: (r) => ("window" in r ? (r.window === "reopen" ? reopen() : void split(r.window === "split-right" ? "right" : "down")) : "settings" in r ? api.settings() : active?.session && api.ask(active.session.id, r.ask)),
+  find: true,
+  run: (r) => ("window" in r ? (r.window === "find" ? find.open(active) : r.window === "reopen" ? reopen() : void split(r.window === "split-right" ? "right" : "down")) : "settings" in r ? api.settings() : active?.session && api.ask(active.session.id, r.ask)),
   reopen: () => closed[0]?.title ?? null,
   closed: () => active?.term.focus(),
 });
@@ -987,7 +1001,7 @@ async function main() {
     if (front) activate(front.focus);
   }
   if (!tabs.length) await addTab();
-  window.addEventListener("focus", () => root.dataset.watPanel !== "open" && !asking && !palette.isOpen() && active?.term.focus());
+  window.addEventListener("focus", () => root.dataset.watPanel !== "open" && !asking && !palette.isOpen() && !find.isOpen() && active?.term.focus());
   root.dataset.watReady = "1";
 }
 void main();

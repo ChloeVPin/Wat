@@ -78,6 +78,23 @@ describe("the window's lines for panes", () => {
   });
 });
 
+describe("the window's line for find", () => {
+  it("is there only in wat's terminal, just before the panes' lines, with its key", () => {
+    expect(paletteItems({ mac: true, panes: true }).some((i) => i.id === "find")).toBe(false);
+    const mac = paletteItems({ mac: true, panes: true, find: true, reopen: "api" });
+    expect(mac.slice(-5).map((i) => i.id)).toEqual(["find", "split-right", "split-down", "reopen", "settings"]);
+    expect(mac.find((i) => i.id === "find")).toMatchObject({ name: "Find", note: "⌘F", run: { window: "find" } });
+    expect(paletteItems({ mac: false, find: true }).find((i) => i.id === "find")?.note).toBe("Ctrl+Shift+F");
+  });
+  it("is found by what you would call it", () => {
+    const list = paletteItems({ mac: false, panes: true, find: true });
+    expect(names(filterPalette(list, "find"))[0]).toBe("Find");
+    expect(names(filterPalette(list, "search"))[0]).toBe("Find");
+    expect(names(filterPalette(list, "split"))).toEqual(["Split right", "Split down"]);
+    expect(pickPalette(list.find((i) => i.id === "find")!)).toEqual({ run: { window: "find" } });
+  });
+});
+
 describe("questions asked lately", () => {
   it("remember: newest first, once each whatever the case or spacing, at most six", () => {
     let list: string[] = [];
