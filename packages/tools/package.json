@@ -24,7 +24,8 @@
     "./palette": "./src/palette.ts",
     "./runthis": "./src/runthis.ts",
     "./sharecard": "./src/sharecard.ts",
-    "./away": "./src/away.ts"
+    "./away": "./src/away.ts",
+    "./handoff": "./src/handoff.ts"
   },
   "scripts": {
     "test": "vitest run"

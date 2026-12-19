@@ -1,7 +1,7 @@
 import "@wat/library/jitless";
 import { StrictMode, useCallback, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
-import { AwayScreen, useAway, agentsProgram, asksAgents, asksRunsHere, asksToRunThis, asksWhatChanged, asksWhatIf, currentChain, localProgram, PanelView, runsProgram, RunThisScreen, useRunThis, useSessions, whatChangedProgram, whatIfProgram, type AskEvent, type AskFn, type AwayBridge, type GuardBridge, type PracticeHost, type RunThisBridge, type SettingsBridge, type ShareBridge, type TopScreen, type UndoBridge } from "@wat/library/host";
+import { AwayScreen, useAway, agentsProgram, asksAgents, asksRunsHere, asksToRunThis, asksWhatChanged, asksWhatIf, currentChain, localProgram, PanelView, runsProgram, RunThisScreen, useRunThis, useSessions, whatChangedProgram, whatIfProgram, type AskEvent, type AskFn, type AwayBridge, type GuardBridge, type PracticeHost, type RunThisBridge, type SettingsBridge, type ShareBridge, type TopScreen, type UndoBridge, type HandoffAgent, type HandoffBridge, type HandoffResult } from "@wat/library/host";
 import { TOOL_NAMES } from "@wat/tools/specs";
 import { holdWhileAway } from "./away";
 import "./panel.css";
@@ -37,6 +37,8 @@ type Bridge = SettingsBridge & {
   away?: AwayBridge;
   /** share cards: save the PNG this page drew, and copy it (src/main/share.ts) */
   share?: ShareBridge;
+  /** Hand it to your agent: null asks which agent would get it; a text is typed into its input, unsent (src/main/terminal/handoff-ipc.ts) */
+  handoff?: (text: string | null) => Promise<unknown>;
   /** whether the panel is on screen, now and each time that changes */
   onShown?: (cb: (shown: boolean) => void) => () => void;
 };
@@ -70,6 +72,12 @@ const settings: SettingsBridge = {
   guardPlan: (scope, agent) => bridge.guardPlan!(scope, agent),
   installGuard: (scope, token, agent) => bridge.installGuard!(scope, token, agent),
   uninstallGuard: (scope, token, agent) => bridge.uninstallGuard!(scope, token, agent),
+};
+
+/** The one hand-off call, as the panel's two asks. */
+const handoff: HandoffBridge | undefined = bridge.handoff && {
+  agent: () => bridge.handoff!(null) as Promise<HandoffAgent | null>,
+  hand: (text) => bridge.handoff!(text) as Promise<HandoffResult>,
 };
 
 /** Turn the IPC event stream into the async iterable the shared host expects. */
@@ -157,7 +165,7 @@ function Panel() {
     ? { id: `runthis:${runThis.state.view.id}`, label: "run this", node: <RunThisScreen state={runThis.state} onRun={(s) => void runThis.run(s)} onSet={runThis.set} onFix={(s) => void runThis.fix(s)} />, onClose: closeRunThis }
     : null;
   return (
-    <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void ask1(q || null)} onBack={back} onHide={bridge.hide} onClose={bridge.docked ? bridge.hide : undefined} onUndo={bridge.undo} onState={saveState} settings={settings} openFullDiskAccess={bridge.openFullDiskAccess} practice={bridge.practice} terminal={bridge.docked} guard={bridge.guard} share={bridge.share} top={top} onRunThis={bridge.runThis && bridge.docked ? () => void ask1("run this") : undefined} onAgents={() => void ask1("show me my agents")} />
+    <PanelView session={current} depth={depth} toolProvider={tools} onAsk={(q) => void ask1(q || null)} onBack={back} onHide={bridge.hide} onClose={bridge.docked ? bridge.hide : undefined} onUndo={bridge.undo} onState={saveState} settings={settings} openFullDiskAccess={bridge.openFullDiskAccess} practice={bridge.practice} terminal={bridge.docked} guard={bridge.guard} share={bridge.share} handoff={handoff} top={top} onRunThis={bridge.runThis && bridge.docked ? () => void ask1("run this") : undefined} onAgents={() => void ask1("show me my agents")} />
   );
 }
 

@@ -23,6 +23,7 @@ import { GuardScreen, useGuard, type GuardBridge } from "./GuardScreen";
 import { Receipts, type Origin } from "./Receipts";
 import { Trigger, srTitle } from "./panel/Trigger";
 import { NO_UNDO, useFixed, Sent } from "./panel/Sent";
+import { Handoff, type HandoffBridge } from "./panel/Handoff";
 import { useSystemTheme, reducedMotion, seconds, MOD, useDuck, Bubble } from "./panel/duck";
 import { frameFor, foundFor, earlyFor } from "./panel/early";
 import { CloseCross, BackArrow, Gear } from "./panel/icons";
@@ -67,6 +68,8 @@ export type PanelProps = {
   guard?: GuardBridge;
   /** Share cards: a fixed FixCard offers "share card"; the host saves the PNG and copies it (Electron: the main process; the web demo: a download). */
   share?: ShareBridge;
+  /** Hand it to your agent: under a failure, a button that types it into the coding agent running in a tab (Electron: the main process; the web demo: its own tabs). */
+  handoff?: HandoffBridge;
   /** `wat run this` from the Ready screen's row (a host that can read the folder the panel was asked from). */
   onRunThis?: () => void;
   /** `wat show me my agents` from the Ready screen's row (a host that reads this machine's agents). */
@@ -887,6 +890,7 @@ export function PanelView(p: PanelProps) {
           </div>
         )}
         </div>
+        {p.handoff && !over && session && <Handoff bridge={p.handoff} session={session} main={mainRef} fixed={fixed} copy={copy} />}
         {showSent && !over && session?.context && <Sent session={session} main={mainRef} />}
       </main>
 

@@ -44,6 +44,7 @@ import { startUpdateCheck, updateAsked, updateSwitched } from "./update-run";
 import { gone as tabGone, heard as tabSaid, startAgentTaps } from "./agent-taps";
 import { noteChanged, noteEnd, noteTap, startAway } from "./terminal/away-watch";
 import { startTermMenu } from "./terminal/menu-ipc";
+import { startHandoff } from "./terminal/handoff-ipc";
 import { sameTty, type TermSession } from "./terminal/session";
 import { applyLook, cliPath, closeDock, dockContents, dockFocused, dockOpen, endTerminals, hideTerminal, initTerminal, openDock, screensSwitched, sendToDock, sendToTerminal, serviceKilled, terminalShells, sessionOfCommand, showTerminal, shownSession, terminalFocused, terminalSession, terminalVisible, terminalWindow, terminalsLiving, terminalLookInfo } from "./terminal/window";
 
@@ -1241,6 +1242,8 @@ else {
     startUpdateCheck({ home: WAT_HOME, version: app.getVersion(), packaged: app.isPackaged, env: process.env, on: () => terminalPrefs(readConfig()).updateCheck, tell: (note) => sendToTerminal("term:update", note), fromTerminal: (e) => e.sender === terminalWindow()?.webContents });
     // The terminal's right-click menu (terminal/menu-ipc.ts): the system's own, on the pane right-clicked.
     startTermMenu({ window: terminalWindow, fromTerminal: (e) => e.sender === terminalWindow()?.webContents });
+    // Hand it to your agent (terminal/handoff-ipc.ts): a failure typed into a coding agent's input in a tab, unsent.
+    startHandoff({ from: fromPanel, cwd: (surface) => lastCliOf[surface]?.cwd ?? "", home: os.homedir() });
     const hotkey = readConfig().hotkey || "Alt+Space";
     if (!globalShortcut.register(hotkey, summon)) console.warn(`wat: could not register ${hotkey}`);
     // Started again for Full Disk Access (fda-helper.ts), or by Settings' "Quit & Reopen" while wat waited for it.

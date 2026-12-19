@@ -634,6 +634,7 @@ export function sessionOfCommand(commandId: string): { session: TermSession; ent
 export const shownSession = (): TermSession | null => shown;
 /** The pids of the tabs' shells. */
 export const terminalShells = (): number[] => [...sessions.values()].map((s) => s.pid);
+export const terminalSessions = (): TermSession[] => [...sessions.values()];
 
 /** Every shell that has not been heard to exit yet, whether or not its window is still there. */
 const living = new Set<TermSession>();

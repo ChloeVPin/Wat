@@ -4,6 +4,7 @@ import "@fontsource-variable/geist-mono";
 import "../styles.css";
 
 export { PanelView, Ready, type PanelProps, type TopScreen } from "./PanelView";
+export { Handoff, promptFor, type HandoffAgent, type HandoffBridge, type HandoffResult } from "./panel/Handoff";
 export { GuardScreen, useGuard, type GuardBridge, type GuardChoice, type GuardOver, type GuardState, type GuardView } from "./GuardScreen";
 export { RunThisScreen, useRunThis, asksToRunThis, type RunThisBridge, type RunThisEvent, type RunThisState, type RunThisStep, type RunThisView } from "./RunThisScreen";
 export { AwayScreen, awayCardOf, useAway, type AwayBridge } from "./AwayScreen";

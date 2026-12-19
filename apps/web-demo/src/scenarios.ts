@@ -5,6 +5,7 @@ import { runsProgram, whatChangedProgram } from "@wat/library/host";
 import { CRASH_EXAMPLE } from "./features";
 import { SELECT_EXAMPLE } from "./select-sim";
 import { PEEK_EXAMPLE } from "./peek-sim";
+import { HANDOFF_EXAMPLE } from "./handoff-sim";
 
 export type Scenario = {
   id: string;
@@ -321,7 +322,7 @@ ${choices.map((c, i) => `${names[i]} = ${c}`).join("\n")}`;
 /** Pick the recording to replay when the live model is unavailable. */
 export function recordingFor(question: string | null, sim: Sim, context?: WatContext): { example: Example | null; lang: string } {
   const pick = (id: string) => {
-    const example = id === CRASH_EXAMPLE.id ? CRASH_EXAMPLE : (EXAMPLES.find((e) => e.id === id) ?? PLAN_EXAMPLES.find((e) => e.id === id) ?? sceneExample(id));
+    const example = id === CRASH_EXAMPLE.id ? CRASH_EXAMPLE : id === HANDOFF_EXAMPLE.id ? HANDOFF_EXAMPLE : (EXAMPLES.find((e) => e.id === id) ?? PLAN_EXAMPLES.find((e) => e.id === id) ?? sceneExample(id));
     return { example, lang: example.lang };
   };
   // The last failure, when there is one, decides which recorded fix to replay.
@@ -334,6 +335,8 @@ export function recordingFor(question: string | null, sim: Sim, context?: WatCon
     // (the demo's crashed service: a server that was up, not the seed script)
     if (/Cannot find module 'ioredis'/.test(h.output)) return CRASH_EXAMPLE.id;
     if (/EBADENGINE|UNSUPPORTED_ENGINE/.test(h.output)) return "node-version";
+    // (the type error Claude Code's picker left: 0.1.8's hand-off, handoff-sim.ts)
+    if (h.output === HANDOFF_EXAMPLE.context.last.output) return HANDOFF_EXAMPLE.id;
     if (/\[rejected\]/.test(h.output)) return "push-rejected";
     if (/Docker daemon/.test(h.output)) return "docker";
     if (/Cannot find module/.test(h.output)) return "missing-module";

@@ -9,6 +9,7 @@ import { AGENT_AFTER, AGENT_LINES, AGENT_TABS, CHANGED_LINES, CLONE_LINES, CODEX
 import { SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5, SHOW_0_1_6, SHOW_0_1_7, SHOW_0_1_8 } from "./landing/release";
 import { askAbout, pressOn, SELECT_CMD, SELECT_ERROR, SELECT_LATER, SELECT_UP, selectLines } from "./select-sim";
 import { usePeekScene } from "./peek";
+import { HANDOFF_AGENT, HANDOFF_BUILD, HANDOFF_CMD, HANDOFF_OUT, HANDOFF_WEB, handoffHost } from "./handoff-sim";
 import { Lines, Services, squeak, TabStrip, useFixedDuck, type Line, type Svc, type SvcAction, type TermLink } from "./term";
 import { STRANGER } from "./runs-sim";
 import { AWAY_WEB_LINES, awayEvents, awayTop, useDemoAway } from "./away-sim";
@@ -597,6 +598,8 @@ export function App() {
     sim.state.ports = sim.state.ports.filter((p) => p.port !== 8787);
     sim.state.ports.push({ port: 8787, free: false, pid: 60233, command: "node /Users/sam/code/api/node_modules/.bin/tsx watch src/server.ts", cwd: `${sim.CODE}/api`, project: "api", startedAt: new Date(Date.now() - 26 * 3600e3).toISOString(), uptimeSec: 26 * 3600, rssBytes: 142e6, user: "sam", isDocker: false });
   }, [sim]);
+  // Hand it to your agent (0.1.8, handoff-sim.ts): the agent in a tab here gets the problem in its input, unsent.
+  const handoff = useMemo(() => (SHOW_0_1_8 ? handoffHost({ tabs: () => store.current, asked: () => watTab.current, patch: patchTab, front: setFront, hint: setHint, hide }) : undefined), [patchTab, setFront, hide]);
   // The screen on show, for a chip that waits until it is drawn.
   const shown = useRef(current);
   shown.current = current;
@@ -735,6 +738,12 @@ export function App() {
         pending.current = setTimeout(() => (setOpen(true), awayDemo.show(awayEvents(Date.now(), node.lines[0]!.text), Date.now())), reducedMotion() ? 0 : 700);
       } else if (f.id === "peek") {
         peek.start();
+      } else if (f.id === "handoff") {
+        // Claude Code open in shop, and the build it broke failing in apps/web: the duck, then Hand to Claude Code
+        featureTab("shop", "~/code/shop", "claude");
+        print(HANDOFF_AGENT, "shop");
+        const id = shellTab();
+        (cd(id, HANDOFF_WEB), print(HANDOFF_BUILD, id, null, true), sim.record(`h_${Date.now()}_h1`, HANDOFF_CMD, HANDOFF_WEB, 1, HANDOFF_OUT));
       } else if (f.id === "welcome") {
         // the first run's welcome, beside the terminal (demo-settings.ts)
         setOpen(true);
@@ -1076,6 +1085,7 @@ export function App() {
                   practice={sim.practice}
                   share={browserShare}
                   guard={guard}
+                  handoff={handoff}
                   top={top}
                   summoned={summoned}
                   notice={

@@ -67,7 +67,7 @@ type Bridge = {
   openClone: (commandId: string) => void;
   onClone: (cb: (id: string, ev: CloneRead) => void) => () => void;
   onAlert: (cb: (id: string, alert: { title: string }) => void) => () => void;
-  onFront: (cb: (id: string) => void) => () => void;
+  onFront: (cb: (id: string, keys?: boolean) => void) => () => void;
   onKey: (cb: (key: string) => void) => () => void;
   onServices: (cb: (chips: Chip[]) => void) => () => void;
   service: (id: string, action: ChipAction) => void;
@@ -709,9 +709,11 @@ api.onAlert((_id, alert) => {
   root.dataset.watAlerts = String((Number(root.dataset.watAlerts) || 0) + 1);
   root.dataset.watLastAlert = String(alert?.title ?? "").slice(0, 200);
 });
-api.onFront((id) => {
+// (keys: a hand-off to an agent, whose next Enter is the person's own, there; also with the panel open)
+api.onFront((id, keys) => {
   const t = bySession.get(id);
   if (t) activate(t);
+  if (t && keys === true) t.term.focus();
 });
 document.getElementById("new-tab")!.addEventListener("click", newTab);
 document.getElementById("new-tab")!.title = `New tab (${keys.newTab})`;

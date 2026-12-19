@@ -50,7 +50,7 @@ contextBridge.exposeInMainWorld("watTerm", {
   /** the tab in front was looked at: what its program finished has been seen */
   statusSeen: (id: string) => ipcRenderer.send("term:status:seen", id),
   /** bring this tab to the front (its finished command's notification was clicked) */
-  onFront: (cb: (id: string) => void) => on("term:front", cb),
+  onFront: (cb: (id: string, keys?: boolean) => void) => on("term:front", cb),
   /** what the tabs have running (dev servers, watchers, containers), whenever that changes */
   onServices: (cb: (chips: unknown[]) => void) => on("term:services", cb),
   /** a button on a service's chip: wat names nothing but the chip and the button */

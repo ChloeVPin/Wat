@@ -64,6 +64,8 @@ contextBridge.exposeInMainWorld("wat", {
     save: (png: Uint8Array) => ipcRenderer.invoke("wat:share:save", png),
     where: () => ipcRenderer.invoke("wat:share:where"),
   },
+  // Hand it to your agent: null asks which agent would get it; a text is typed into its input, unsent.
+  handoff: (text: string | null) => ipcRenderer.invoke("wat:handoff", text),
   hide: () => ipcRenderer.send("wat:hide"),
   /** a fix on this panel's screen worked: the log entry of the command it fixed */
   fixed: (entryId: string) => ipcRenderer.send("wat:fixed", entryId),

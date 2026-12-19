@@ -387,7 +387,7 @@ export function Title({ className, ...props }: React.ComponentProps<"h1">) {
   return <h1 className={cn("text-title leading-[1.15] font-bold tracking-tight text-balance", className)} {...props} />;
 }
 export function Lede({ className, ...props }: React.ComponentProps<"p">) {
-  return <p className={cn("text-body leading-snug text-muted-foreground text-pretty", className)} {...props} />;
+  return <p data-wat-lede="" className={cn("text-body leading-snug text-muted-foreground text-pretty", className)} {...props} />;
 }
 
 const reducedMotion = () =>

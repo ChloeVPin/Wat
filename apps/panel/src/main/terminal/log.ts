@@ -49,6 +49,8 @@ const ESCAPES = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[PX^_][^\x1b]*(?:\x1b\\)
 // eslint-disable-next-line no-control-regex
 const ALT_SCREEN = /\x1b\[\?(?:1049|1047|47)([hl])/g;
 // eslint-disable-next-line no-control-regex
+const PASTE_MODE = /\x1b\[\?2004([hl])/g;
+// eslint-disable-next-line no-control-regex
 const PARTIAL_ESCAPE = /\x1b(?:\[(?:\?\d{0,4})?)?$/;
 
 /** Terminal output as the text a person would have read: no escape codes, overwritten lines resolved. */
@@ -111,7 +113,7 @@ export function printedBy(entries: CommandEntry[], selected: string): CommandEnt
   return null;
 }
 
-type Running = { entry: CommandEntry; raw: string; alt: boolean; carry: string; line: string };
+type Running = { entry: CommandEntry; raw: string; alt: boolean; carry: string; line: string; paste: boolean };
 
 export class CommandLog {
   private readonly parser = new MarkParser();
@@ -148,6 +150,10 @@ export class CommandLog {
   /** The shell prints marks (false: a shell wat has no script for, or one whose startup files turned them off). */
   get integrated(): boolean {
     return this.state !== "start";
+  }
+  /** The program running now asked for bracketed paste (ESC[?2004h): a paste reaches it whole, newlines and all, never as Enter. */
+  get pasting(): boolean {
+    return !!this.running?.paste;
   }
 
   /** Feed what the pty printed. Returns what happened, in order. */
@@ -249,7 +255,7 @@ export class CommandLog {
 
   private start(command: string, out: LogEvent[]) {
     const entry: CommandEntry = { id: `t_${this.opts.session}_${++this.seq}`, command, cwd: this.dir, startedAt: this.now(), endedAt: null, exitCode: null, output: "", running: true, altScreen: false };
-    this.running = { entry, raw: "", alt: false, carry: "", line: "" };
+    this.running = { entry, raw: "", alt: false, carry: "", line: "", paste: false };
     this.state = "running";
     this.typed = "";
     out.push({ type: "start", entry: { ...entry } });
@@ -274,6 +280,8 @@ export class CommandLog {
       r.carry = data.slice(cut.index);
       data = data.slice(0, cut.index);
     }
+    PASTE_MODE.lastIndex = 0;
+    for (let m; (m = PASTE_MODE.exec(data)); ) r.paste = m[1] === "h";
     let at = 0;
     let kept = "";
     ALT_SCREEN.lastIndex = 0;

@@ -177,6 +177,20 @@ test("a command that never left the main screen is not marked full-screen; one t
   assert.deepEqual(l.entries().map((e) => [e.command, e.altScreen]), [["make", false], ["less x", true]]);
 });
 
+test("bracketed paste: on while the running program asked for it, also when the ask arrives in pieces; off at the prompt", () => {
+  const l = log();
+  l.push(prompt() + "\x1b[?2004h" + "claude\r\n" + C("claude"));
+  assert.equal(l.pasting, false);
+  l.push("ready\x1b[?20");
+  assert.equal(l.pasting, false);
+  l.push("04h> ");
+  assert.equal(l.pasting, true);
+  l.push("\x1b[?2004l");
+  assert.equal(l.pasting, false);
+  l.push("\x1b[?2004h" + D(0) + prompt());
+  assert.equal(l.pasting, false);
+});
+
 test("output is bounded: the last lines, whole", () => {
   const l = log();
   l.push(prompt() + "yes\r\n" + C("yes"));
