@@ -1,5 +1,21 @@
 # Progress
 
+## Dec 19, 2026: the demo's duck asks about selected lines; plainer 0.1.7 lines
+
+- Checked live after v0.1.7's site switch: the landing page reads v0.1.7, lists New in 0.1.7 first, plays the
+  0.1.7 film (1920x1080, plays) with its poster, and downloads v0.1.7, on a desk and an emulated iPhone, with no
+  console errors, no failed requests and no sideways scroll. Scrolling the whole page and playing the demo's new
+  scenario held 60 frames a second in headless Chromium (p99 16.8 ms, no long tasks, layout shift 0.005 at most).
+- On a phone the new scenario said "press Ctrl+." and nothing on screen asked. The duck up top now asks about the
+  lines selected in the tab in front, as the fix key does (`select-sim.ts` `pressOn`). It reads the selection as
+  it is pressed, since a tap can clear it before the click lands. The hint says "click the duck up top, or press
+  Ctrl+.". Checked by a flow that clears the selection between press and release, and by taps on an emulated
+  iPhone 13 and Pixel 7.
+- The landing's 0.1.7 lines lose their one-word openers ("Calmer screens.", "Lighter."), and the release notes'
+  heading reads "What's new in 0.1.7". The notes on GitHub still carry the old heading: this session can't edit a
+  release.
+- Checked: typecheck, sizes, visual 492/492, flows 237/237. Not verified: a tap on a real phone.
+
 ## Dec 19, 2026: v0.1.7 is out (RELEASE_0_1_7 on)
 
 - v0.1.7 was published at 07:16 UTC by a dispatched `release.yml` on `af0b957`, with its 8 assets

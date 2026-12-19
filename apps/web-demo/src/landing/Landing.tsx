@@ -24,9 +24,9 @@ const NEW_0_1_7 = [
     Find with <code>⌘F</code>. On a Mac, <code>⌘←</code> and <code>⌘→</code> jump to the ends of the line and <code>⌥←</code>{" "}
     and <code>⌥→</code> move a word, as in other Mac terminals.
   </>,
-  <>Quit and open wat again, and each tab shows what it last showed. Keys are hidden first, and it stays on your machine for 7 days.</>,
-  <>Calmer screens. Each thing is said once, and Settings says what each switch does in one line.</>,
-  <>Lighter. Sitting idle, wat uses about a quarter of the CPU it did, and panels out of sight stop animating.</>,
+  <>Quit and open wat again, and each tab shows what it last showed. Keys are hidden before it's saved, and it stays on your machine for 7 days at most.</>,
+  <>Every screen says each thing once, and Settings says what each switch does in one line.</>,
+  <>Sitting idle, wat uses about a quarter of the CPU it did, and panels out of sight stop animating.</>,
   <>When a fix works, the duck hops once.</>,
 ];
 
