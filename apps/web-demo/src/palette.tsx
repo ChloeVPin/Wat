@@ -1,12 +1,13 @@
 /**
  * The palette over the demo's terminal, drawn as the desktop app draws it (apps/panel/src/renderer/
- * palette.ts, terminal.css): Cmd+P on a Mac, Ctrl+Shift+P elsewhere. The same list and the same way
- * typed words find a line (@wat/tools/palette). Up and Down move, Enter runs, Esc closes, and the
- * keys go back to the prompt. A line does what typing its `wat ...` at the prompt does; Reopen closed
- * tab and Split right or down do what they do in the app, to the demo's tabs.
+ * palette.ts, terminal.css): Cmd+P on a Mac, Ctrl+Shift+P elsewhere. The same list, the same groups
+ * under small headings while nothing is typed, and the same way typed words find a line
+ * (@wat/tools/palette). Up and Down move through every line, Enter runs, Esc closes, and the keys go
+ * back to the prompt. A line does what typing its `wat ...` at the prompt does; Reopen closed tab and
+ * Split right or down do what they do in the app, to the demo's tabs.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { filterPalette, paletteItems, pickPalette, type PaletteItem, type PaletteRun } from "@wat/tools/palette";
+import { paletteItems, paletteSections, pickPalette, type PaletteItem, type PaletteRun } from "@wat/tools/palette";
 import { Ink, stroke, type P } from "./term";
 
 // (the desktop page's seeds, so the strokes are the same ones)
@@ -31,12 +32,13 @@ export function Palette({ mac, recent, reopen, panes, onRun, onClose }: {
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
   const field = useRef<HTMLInputElement>(null);
-  const list = useRef<HTMLUListElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const byKey = useRef(false);
   const fillTo = useRef<number | null>(null);
   const items = useMemo(() => paletteItems({ mac, recent, reopen, panes }), [mac, recent, reopen, panes]);
-  const shown = useMemo(() => filterPalette(items, query), [items, query]);
+  const sections = useMemo(() => paletteSections(items, query), [items, query]);
+  const shown = useMemo(() => sections.flatMap((g) => g.items), [sections]);
   const sel = Math.min(at, Math.max(0, shown.length - 1));
 
   useEffect(() => field.current?.focus({ preventScroll: true }), []);
@@ -46,15 +48,20 @@ export function Palette({ mac, recent, reopen, panes, onRun, onClose }: {
     field.current?.setSelectionRange(fillTo.current, fillTo.current);
     fillTo.current = null;
   }, [query]);
-  // The line moved to by a key stays in view (inside the list only: the page doesn't scroll).
+  // The line moved to by a key stays in view (inside the list only: the page doesn't scroll), and the
+  // first line of a group brings its heading with it.
   useLayoutEffect(() => {
     if (!byKey.current) return;
     byKey.current = false;
-    const ul = list.current;
-    const li = ul?.children[sel] as HTMLElement | undefined;
-    if (!ul || !li) return;
-    if (li.offsetTop < ul.scrollTop) ul.scrollTop = li.offsetTop;
-    else if (li.offsetTop + li.offsetHeight > ul.scrollTop + ul.clientHeight) ul.scrollTop = li.offsetTop + li.offsetHeight - ul.clientHeight;
+    const box = list.current;
+    const li = box?.querySelectorAll<HTMLElement>("[role=option]")[sel];
+    if (!box || !li) return;
+    const head = li.previousElementSibling?.classList.contains("palette-head") ? (li.previousElementSibling as HTMLElement) : li;
+    const top = head.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+    // (clear of the fade along the bottom edge: the list's scroll-padding)
+    const bottom = li.getBoundingClientRect().bottom - box.getBoundingClientRect().top + box.scrollTop + (parseFloat(getComputedStyle(box).scrollPaddingBottom) || 0);
+    if (top < box.scrollTop) box.scrollTop = top;
+    else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
   }, [sel]);
 
   const move = (i: number) => {
@@ -142,27 +149,41 @@ export function Palette({ mac, recent, reopen, panes, onRun, onClose }: {
           />
         </label>
         <Ink className="palette-rule" box="0 0 600 4" paths={[{ d: RULE }]} />
-        <ul ref={list} id="demo-palette-list" className="palette-list" role="listbox" aria-label="wat's commands">
-          {shown.map((item, i) => (
-            <li
-              key={item.id}
-              id={`demo-palette-opt-${i}`}
-              className="palette-line"
-              role="option"
-              aria-selected={i === sel}
-              data-id={item.id}
-              data-recent={item.recent ? "" : undefined}
-              onMouseMove={() => i !== sel && setAt(i)}
-              onClick={() => choose(item)}
-            >
-              <span className="name">
-                {item.name}
-                <Ink className="palette-under" box="0 0 100 6" paths={[{ d: under(item.id) }]} />
-              </span>
-              <span className="note">{item.note}</span>
-            </li>
+        <div ref={list} id="demo-palette-list" className="palette-list" role="listbox" aria-label="wat's commands">
+          {sections.map((g) => (
+            // a group is a list of its own, named by its heading (which the keys skip); the lines found are one plain list
+            <ul key={g.id} className="palette-group" data-group={g.id} role={g.name ? "group" : "none"} aria-labelledby={g.name ? `demo-palette-group-${g.id}` : undefined}>
+              {g.name && (
+                <li id={`demo-palette-group-${g.id}`} className="palette-head" role="presentation">
+                  {g.name}
+                </li>
+              )}
+              {g.items.map((item) => {
+                const i = shown.indexOf(item);
+                return (
+                  <li
+                    key={item.id}
+                    id={`demo-palette-opt-${i}`}
+                    className="palette-line"
+                    role="option"
+                    aria-selected={i === sel}
+                    data-id={item.id}
+                    data-recent={item.recent ? "" : undefined}
+                    onMouseMove={() => i !== sel && setAt(i)}
+                    onClick={() => choose(item)}
+                  >
+                    <span className="name">
+                      {item.name}
+                      <Ink className="palette-under" box="0 0 100 6" paths={[{ d: under(item.id) }]} />
+                    </span>
+                    {/* (under Asked before, "asked before" beside each would only say it again) */}
+                    {!(g.name && item.recent) && <span className="note">{item.note}</span>}
+                  </li>
+                );
+              })}
+            </ul>
           ))}
-        </ul>
+        </div>
         <p className="palette-none" role="status" hidden={!!shown.length}>
           {shown.length ? "" : "Nothing here matches."}
         </p>

@@ -86,7 +86,8 @@ flow("demo: Split a tab puts docs' dev server in one half and a new shell in its
     await palette(page);
     const lines = await paletteLines(page);
     t.ok(lines.includes("Split right") && lines.includes("Split down"), "on another tab it has Split right and Split down");
-    t.eq(lines.at(-1), "Settings", "before Settings, the last line");
+    t.eq(await page.getByRole("group", { name: "Tabs and panes" }).getByRole("option").locator(".name").allInnerTexts(), ["Split right", "Split down"], "under Tabs and panes");
+    t.eq(lines.at(-1), "Settings", "Settings still the last line");
     await pick(page, "split down");
     t.eq(await page.locator(".demo-panes").getAttribute("data-dir"), "down", "Split down: one half above the other");
     const [c, d] = [await box(".demo-pane-was"), await box("#demo-term-body")];

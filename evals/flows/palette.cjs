@@ -6,10 +6,21 @@ const onNext = (g, fn) => onDemo(g, fn, undefined, "?next&recorded&theme=light")
 
 /* ── the palette: Ctrl+Shift+P here (the checks' browser is not a Mac), Cmd+P on one ── */
 const KEY = "Control+Shift+P";
-const COMMANDS = ["The last command", "What runs here", "My agents at work", "What an agent changed", "My git, drawn", "What a command would do", "Run this project", "My disk", "Dev servers and ports", "Branches I can delete", "What I did yesterday", "My trash", "Undo my last commit", "How big a folder is", "My field guide", "Split right", "Split down", "Settings"];
+// (with nothing typed, in groups under small headings, in this order; the keys go through them as one list)
+const GROUPS = [
+  ["This tab", ["The last command", "What runs here", "What a command would do", "Run this project"]],
+  ["Agents and git", ["My agents at work", "What an agent changed", "My git, drawn", "Branches I can delete", "What I did yesterday", "Undo my last commit"]],
+  ["This machine", ["My disk", "Dev servers and ports", "My trash", "How big a folder is"]],
+  ["Tabs and panes", ["Split right", "Split down"]],
+  ["wat", ["My field guide", "Settings"]],
+];
+const COMMANDS = GROUPS.flatMap(([, lines]) => lines);
 const termText = (page) => page.locator("#demo-term-body").innerText();
 const isOpen = (page) => page.locator(".demo-palette").count().then((n) => n > 0);
 const lines = (page) => page.locator(".demo-palette [role=option] .name").allInnerTexts();
+/** Each group in the listbox, by the name its heading gives it, with its lines. */
+const groups = (page) =>
+  page.evaluate(() => [...document.querySelectorAll(".demo-palette [role=listbox] [role=group]")].map((g) => [document.getElementById(g.getAttribute("aria-labelledby"))?.textContent ?? null, [...g.querySelectorAll("[role=option] .name")].map((n) => n.textContent)]));
 const notes = (page) => page.locator(".demo-palette [role=option] .note").allInnerTexts();
 /** The option the field says is in front, and the one marked selected: the same one, or null. */
 const inFront = (page) =>
@@ -34,20 +45,29 @@ flow("demo: the palette (Ctrl+Shift+P) lists everything wat can do; words in any
     const dialog = page.getByRole("dialog", { name: "Everything wat can do" });
     t.eq(await dialog.getAttribute("aria-modal"), "true", "it is a dialog, and modal");
     t.eq(await focused(page), "palette-field", "the keys are in its field");
-    t.eq(await page.getByRole("listbox", { name: "wat's commands" }).getByRole("option").count(), COMMANDS.length, "a listbox of options");
+    const listbox = page.getByRole("listbox", { name: "wat's commands" });
+    t.eq(await listbox.getByRole("option").count(), COMMANDS.length, "a listbox of options (the headings are not among them)");
     t.eq(await lines(page), COMMANDS, "every command of wat's, one line each, in the list's order");
+    t.eq(await groups(page), GROUPS, "in groups, each named by its small heading");
+    t.eq(await listbox.getByRole("group", { name: "This machine" }).getByRole("option").count(), 4, "a screen reader hears each group's name (role group, labelled by its heading)");
     const n = await notes(page);
-    t.eq([n[0], n[1], n[3], n[5], n[15], n[16], n[17]], ["wat", "wat what runs here", "wat what changed", "wat if <command>", "Ctrl+Shift+O", "Ctrl+Shift+E", "Ctrl+, in the panel"], "each line says the wat words it stands for, or its keys, dimmed");
+    t.eq([n[0], n[1], n[2], n[5], n[14], n[15], n[17]], ["wat", "wat what runs here", "wat if <command>", "wat what changed", "Ctrl+Shift+O", "Ctrl+Shift+E", "Ctrl+, in the panel"], "each line says the wat words it stands for, or its keys, dimmed");
     t.eq(await inFront(page), "The last command", "the first line is in front, and the field points at it (aria-activedescendant)");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
-    t.eq(await inFront(page), "My agents at work", "Down moves down");
+    t.eq(await inFront(page), "What a command would do", "Down moves down");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    t.eq(await inFront(page), "My agents at work", "and on past a heading, to the next group's first line");
     await page.keyboard.press("ArrowUp");
-    await page.keyboard.press("ArrowUp");
-    await page.keyboard.press("ArrowUp");
+    t.eq(await inFront(page), "Run this project", "Up goes back over it");
+    for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowUp");
     t.eq(await inFront(page), "Settings", "Up from the top goes round to the last line");
+    t.ok(await page.locator(".demo-palette .palette-line[aria-selected=true]").evaluate((li) => { const l = li.closest(".palette-list").getBoundingClientRect(), r = li.getBoundingClientRect(); return r.top >= l.top - 1 && r.bottom <= l.bottom + 1; }), "and it is in view (the list scrolls to it)");
     await page.keyboard.type("disk my");
     t.eq(await lines(page), ["My disk"], "two words, either order, find one line");
+    t.eq(await page.locator(".demo-palette .palette-head").count(), 0, "typed, it is one list: no headings");
+    t.eq(await listbox.getByRole("group").count(), 0, "and no groups");
     t.eq(await inFront(page), "My disk", "and it is in front");
     await page.locator(".demo-palette [role=combobox]").fill("BRANCHES");
     t.eq(await lines(page), ["Branches I can delete"], "case doesn't matter");
@@ -103,9 +123,10 @@ flow("demo: a palette line does what typing its wat does: What runs here prints 
     await openPalette(page);
     const recent = page.locator(".demo-palette [role=option][data-recent]");
     t.eq(await recent.locator(".name").allInnerTexts(), ["where did my space go"], "it comes back as a line of its own (what runs here is a command's line already)");
-    t.eq(await recent.locator(".note").innerText(), "asked before", "marked as asked before");
+    t.eq((await groups(page)).at(-1), ["Asked before", ["where did my space go"]], "last, under Asked before");
     await page.keyboard.type("space go");
     t.eq((await lines(page))[0], "where did my space go", "found by its words, first");
+    t.eq(await recent.locator(".note").innerText(), "asked before", "and found, it says it was asked before");
     await page.getByRole("option", { name: /where did my space go/ }).click();
     t.ok(!(await isOpen(page)), "a click on a line runs it too");
     t.ok(await settled(page, /\$ wat where did my space go\nwat → panel[\s\S]*\$ wat where did my space go\nwat → panel/), "asked again, as typing it again would");

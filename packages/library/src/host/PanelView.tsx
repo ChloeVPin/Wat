@@ -16,7 +16,7 @@ import { AskAgain, LookUp } from "../components/FixCard";
 import { Practice, type PracticeHost } from "../components/YourTurn";
 import { FullDiskAccess, type OpenFullDiskAccess } from "../components/Files";
 import { EarlyReads } from "../components/earlyReads";
-import { acts, focusOn, keyboardInUse, lastInputWasKey, NAV_KEYS, pressByKey, reveal, setKeyboardInUse, step, stops, typing, useFocusKeeper, useKeyboardInUse, useKeyGate, useWindowKey } from "./keys";
+import { acts, focusOn, keyboardInUse, lastInputWasKey, NAV_KEYS, pressByKey, reveal, setKeyboardInUse, step, stops, typing, useBareScroll, useFocusKeeper, useKeyboardInUse, useKeyGate, useWindowKey } from "./keys";
 import { AskField, bumpLoop, KeyLayer, KeySheet } from "./KeyLayer";
 import { UndoScreen, useUndo, type UndoBridge } from "./UndoScreen";
 import { GuardScreen, useGuard, type GuardBridge } from "./GuardScreen";
@@ -414,6 +414,7 @@ export function PanelView(p: PanelProps) {
   const keysLive = useKeyGate({ root, screen: top ? `top:${top.id}` : undo.open ? `undo:${undo.view.phase}` : settingsOpen ? "settings" : (session?.id ?? "ready"), streaming: !!session?.streaming });
   // The drawn focus loop and the number badges show while the keyboard is in use, not the mouse.
   const keys = useKeyboardInUse();
+  const bare = useBareScroll(mainRef);
   useEffect(() => {
     const off = () => setKeyboardInUse(false);
     const moved = (e: PointerEvent) => Math.abs(e.movementX) + Math.abs(e.movementY) > 3 && off();
@@ -826,13 +827,14 @@ export function PanelView(p: PanelProps) {
         )}
       </header>
 
-      {/* Focus waits on <main> while a screen is being drawn (tabIndex -1: never a Tab stop). Inside
-          it the keyboard's focus is the drawn loop (KeyLayer), not the browser's ring. */}
+      {/* Focus waits on <main> while a screen is being drawn (tabIndex -1: not a Tab stop, unless the
+          screen scrolls with nothing in it to reach; then a biro line round it while the keys have
+          it). Inside it the keyboard's focus is the drawn loop (KeyLayer), not the browser's ring. */}
       <main
-        className="relative flex-1 overflow-x-hidden overflow-y-auto px-4 pt-2 pb-4 outline-none [scrollbar-color:color-mix(in_srgb,var(--ink-soft)_45%,transparent)_transparent] [scrollbar-width:thin] [&_:focus-visible]:outline-none [&:has(h1:not(.wat-sr-title,[aria-hidden=true]))_.wat-sr-title]:hidden"
+        className={cn("relative flex-1 overflow-x-hidden overflow-y-auto px-4 pt-2 pb-4 outline-none [scrollbar-color:color-mix(in_srgb,var(--ink-soft)_45%,transparent)_transparent] [scrollbar-width:thin] [&_:focus-visible]:outline-none [&:has(h1:not(.wat-sr-title,[aria-hidden=true]))_.wat-sr-title]:hidden", bare && keys && "focus-visible:rounded-[11px_8px_12px_9px/9px_12px_8px_11px] focus-visible:[outline:2px_solid_var(--biro)] focus-visible:[outline-offset:-2px]")}
         aria-live="off"
         ref={mainRef}
-        tabIndex={-1}
+        tabIndex={bare ? 0 : -1}
       >
         <KeyLayer main={mainRef} on={keys && !asking} />
         {/* The page's heading until the screen has one of its own (while it is being drawn, or cut

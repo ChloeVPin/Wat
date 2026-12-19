@@ -992,7 +992,7 @@ export function App() {
         <div className="demo-win" ref={win}>
           {/* the page's main content until the panel opens (then the panel's <main> is) */}
           <section className="demo-term" onDragOver={(e) => e.dataTransfer.types.includes("Files") && (e.preventDefault(), setDropping(true))} onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDropping(false)} onDrop={(e) => (e.preventDefault(), setDropping(false), typeIn(dropped([...e.dataTransfer.files].map((f) => f.name))))} role={open ? undefined : "main"} aria-label="wat's terminal on the demo machine" aria-keyshortcuts={MAC ? "Meta+P" : "Control+Shift+P"} onClick={() => !window.getSelection()?.toString() && inputRef.current?.focus()}>
-            <div className="demo-term-bar">
+            <div className="demo-term-bar">{!(hello && tab.id === MAIN) && <h1 className="sr-only">wat's terminal on the demo machine</h1>}
               <span className="demo-term-dots" aria-hidden="true">
                 <i /><i /><i />
               </span>

@@ -7,6 +7,7 @@
 //   eval        the mock model through the real harness; gate: parse, tools and safety at 100%
 //   visual      every gallery state against its baseline (evals/visual.cjs)
 //   flows       every action on every screen, and their failures (evals/flows.cjs)
+//   a11y        axe on every gallery state and both pages; fails on serious or critical (evals/a11y.cjs)
 //   e2e         the real Electron app in a real terminal (evals/electron-e2e.cjs)
 //
 //   pnpm check -- --skip=e2e,visual     leave steps out      --only=typecheck,test   just these
@@ -147,7 +148,7 @@ if (want("eval")) {
 await Promise.all(parallel);
 
 // ── the browser checks share one fresh build of the web demo ──
-if (want("visual") || want("flows")) {
+if (want("visual") || want("flows") || want("a11y")) {
   const require = createRequire(import.meta.url);
   const { startDemo } = require(path.join(ROOT, "evals/demo-server.cjs"));
   const b0 = Date.now();
@@ -163,6 +164,7 @@ if (want("visual") || want("flows")) {
     const env = { WAT_DEMO_URL: demo.url };
     await step("visual", "node", ["evals/visual.cjs"], { env });
     await step("flows", "node", ["evals/flows.cjs"], { env });
+    await step("a11y", "node", ["evals/a11y.cjs"], { env });
     await demo.stop();
   }
 }

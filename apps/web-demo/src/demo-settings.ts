@@ -10,7 +10,7 @@ import { PRESETS } from "@wat/library/model";
 import type { DetectedAgent, GuardSetupPlan, LookPreset, SettingsBridge, TerminalLookInfo } from "@wat/library/host";
 import { AGENT_HOOKS, hookSnippet, type AgentId } from "@wat/tools/agent-hooks";
 import { DEFAULT_PREFS, withTerminalPrefs, type TerminalPrefs } from "../../panel/src/main/terminal/prefs";
-import { mix, themeOf, THEMES, type TermTheme } from "../../panel/src/main/terminal/themes";
+import { dimOf, themeOf, THEMES, type TermTheme } from "../../panel/src/main/terminal/themes";
 import { KITTY_LOOK } from "./demo-looks";
 
 /** A few agents as the demo machine would find them: what the real settings show, nothing more. */
@@ -34,7 +34,7 @@ const preset = (t: TermTheme): LookPreset => ({ id: t.id, name: t.name, backgrou
 /** The demo's terminal in these colours (demo.css's --term-* on its window); wat's own are the stylesheet's. */
 export function paintTerminal(el: HTMLElement, prefs: Pick<TerminalPrefs, "theme" | "colors">) {
   const t = themeOf(prefs);
-  const vars = t.id === "wat" ? null : { "--term-bg": t.background, "--term-chalk": t.foreground, "--term-dim": mix(t.foreground, t.background, 0.58), "--term-pen": t.palette[1]!, "--term-hl": t.palette[3]! };
+  const vars = t.id === "wat" ? null : { "--term-bg": t.background, "--term-chalk": t.foreground, "--term-dim": dimOf(t.foreground, t.background), "--term-pen": t.palette[1]!, "--term-hl": t.palette[3]! };
   for (const k of ["--term-bg", "--term-chalk", "--term-dim", "--term-pen", "--term-hl"] as const) {
     if (vars) el.style.setProperty(k, vars[k]);
     else el.style.removeProperty(k);

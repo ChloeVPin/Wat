@@ -17,7 +17,7 @@ import { remembered as rememberClosed, replayText, screenLines, type ClosedTab }
 import { canSplit, clampRatio, closePane, mapTree, nextPane, panesIn, rectsOf, splitPane, type Direction, type PaneTree, type Split } from "../main/terminal/panes";
 import type { SavedPane } from "../main/terminal/tabs";
 import { cycleTab, moveTab, tabForKey, tabTitle } from "../main/terminal/tabs";
-import { lookOf, mix, WAT_THEME, type TermLook } from "../main/terminal/themes";
+import { dimOf, lookOf, mix, WAT_THEME, type TermLook } from "../main/terminal/themes";
 import { DEFAULT_PREFS } from "../main/terminal/prefs";
 import { ruleInk, tabInk } from "./term-ink";
 import { mountServices, type Chip, type ChipAction } from "./term-services";
@@ -837,7 +837,7 @@ function paint(l: TermLook) {
   const clear = l.opacity < 1;
   s.setProperty("--term-bg", t.background);
   s.setProperty("--term-chalk", t.foreground);
-  s.setProperty("--term-dim", wat ? "#8f8d85" : mix(t.foreground, t.background, 0.58));
+  s.setProperty("--term-dim", wat ? "#8f8d85" : dimOf(t.foreground, t.background));
   s.setProperty("--term-raise", wat ? "#1d1c1a" : mix(t.foreground, t.background, 0.05));
   s.setProperty("--term-tip", wat ? "#232220" : mix(t.foreground, t.background, 0.09));
   s.setProperty("--term-fill", clear ? t.background + Math.round(l.opacity * 255).toString(16).padStart(2, "0") : t.background);

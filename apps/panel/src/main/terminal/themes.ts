@@ -77,6 +77,24 @@ export function mix(a: string, b: string, amount: number): string {
   const x = rgb(a), y = rgb(b);
   return "#" + x.map((c, i) => Math.round(c * amount + y[i]! * (1 - amount)).toString(16).padStart(2, "0")).join("");
 }
+/** How far apart two colours read, 1 to 21 (WCAG's contrast ratio). */
+export function contrast(a: string, b: string): number {
+  const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m);
+  return (x! + 0.05) / (y! + 0.05);
+}
+/**
+ * The terminal's dim words (a note, the wat before the palette's field): the foreground a little
+ * over half way to the background, and nearer the foreground where that would read under 4.5:1 on
+ * the background or on the raised tip the palette is drawn on.
+ */
+export function dimOf(fg: string, bg: string): string {
+  const tip = mix(fg, bg, 0.09);
+  for (let i = 0; i <= 21; i++) {
+    const c = mix(fg, bg, 0.58 + i * 0.02);
+    if (contrast(c, bg) >= 4.5 && contrast(c, tip) >= 4.5) return c;
+  }
+  return fg;
+}
 
 /** The colours the terminal is in now: its preset, or the ones another terminal brought (named after it). */
 export function themeOf(prefs: Pick<TerminalPrefs, "theme" | "colors">): TermTheme {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULT_PREFS, hexColor, THEME_IDS } from "./prefs";
-import { lookOf, luminance, mix, themeOf, THEMES, WAT_THEME } from "./themes";
+import { contrast, dimOf, lookOf, luminance, mix, themeOf, THEMES, WAT_THEME } from "./themes";
 
 test("every preset has a name, its two colours, a cursor and all 16 palette colours, in hex", () => {
   assert.deepEqual(THEMES.map((t) => t.id), [...THEME_IDS]);
@@ -43,4 +43,19 @@ test("the look: opacity only counts where the window can show it", () => {
   assert.equal(lookOf(p, false).asked, 70);
   assert.equal(lookOf(p, true).theme.id, "nord");
   assert.equal(mix("#000000", "#ffffff", 0.5), "#808080");
+});
+
+test("dim words read at 4.5:1 or better in every preset, on the background and on the palette's box", () => {
+  for (const t of THEMES) {
+    const dim = dimOf(t.foreground, t.background);
+    // (a theme whose own foreground reads under that gets its foreground, the best it has)
+    if (contrast(t.foreground, t.background) < 4.5) assert.equal(dim, t.foreground, t.id);
+    else {
+      assert.ok(contrast(dim, t.background) >= 4.5, `${t.id}: ${dim} on ${t.background}`);
+      assert.ok(contrast(dim, mix(t.foreground, t.background, 0.09)) >= 4.5, `${t.id}: ${dim} on its tip`);
+    }
+  }
+  // still dimmer than the words themselves where there is room
+  assert.equal(dimOf("#d8dee9", "#2e3440") !== "#d8dee9", true);
+  assert.equal(contrast("#000000", "#ffffff"), 21);
 });

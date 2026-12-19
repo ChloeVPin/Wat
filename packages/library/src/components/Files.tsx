@@ -22,6 +22,8 @@ const HOST_FILE_MANAGER = typeof navigator !== "undefined" && !/Mac|iPhone|iPad/
 // The hosted demo simulates a Mac-shaped home; a real Linux home gets "Files".
 const fileManagerFor = (p: string) => (p.startsWith("/Users/") ? "Finder" : HOST_FILE_MANAGER);
 const parentOf = (p: string) => p.slice(0, p.lastIndexOf("/")) || "/";
+/** A picked row: the highlighter's wash, and at night its grey words a little lighter, so they still read on it. */
+const PICKED = "bg-[var(--hl-wash)] dark:[--muted-foreground:color-mix(in_srgb,var(--ink)_25%,var(--ink-muted))]";
 const shellQuote = (p: string) => (/^[\w@%+=:,./~-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`);
 const revealCommandFor = (p: string, kind = "folder") => {
   const target = fileManagerFor(p) === "Finder" ? `-R ${shellQuote(p)}` : shellQuote(kind === "file" ? parentOf(p) : p);
@@ -172,7 +174,7 @@ export const TrashPanel = defineComponent({
                     type="button"
                     aria-pressed={on}
                     onClick={() => select(i)}
-                    className={cn("flex min-h-10 w-full flex-col rounded-lg px-2 py-1.5 text-left text-body transition-colors", on ? "bg-[var(--hl-wash)]" : "hover:bg-ink-soft/10")}
+                    className={cn("flex min-h-10 w-full flex-col rounded-lg px-2 py-1.5 text-left text-body transition-colors", on ? PICKED : "hover:bg-ink-soft/10")}
                   >
                     <span className="flex min-w-0 items-center gap-3">
                       <span className={cn("size-2 shrink-0 rounded-full", i.kind === "folder" ? "bg-foreground/70" : "bg-ink-soft")} aria-hidden="true" />
@@ -262,7 +264,7 @@ export const FolderFindPanel = defineComponent({
               const on = pickedPath === m.path;
               return (
                 <Row key={m.path}>
-                  <button type="button" aria-pressed={on} onClick={() => field.setValue(m.path)} className={cn("flex min-h-10 w-full flex-col rounded-lg px-2 py-1.5 text-left text-body", on ? "bg-[var(--hl-wash)]" : "hover:bg-ink-soft/10")}>
+                  <button type="button" aria-pressed={on} onClick={() => field.setValue(m.path)} className={cn("flex min-h-10 w-full flex-col rounded-lg px-2 py-1.5 text-left text-body", on ? PICKED : "hover:bg-ink-soft/10")}>
                     <span className="flex min-w-0 items-center gap-3">
                       <span className="min-w-0 flex-1 truncate font-semibold">{m.name}{m.inCodeRoot && <span className="ml-2 text-note font-normal text-muted-foreground">in your code folders</span>}</span>
                       <span className="shrink-0 text-label text-muted-foreground">{dateWords(m.modifiedAt)}</span>

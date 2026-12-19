@@ -217,7 +217,7 @@ function Ghost({ id }: { id: string }) {
       className={cn("mt-0.5 shrink-0", on && "pt-2 text-label font-semibold text-biro underline decoration-biro/40 underline-offset-4")}
       onClick={() => p.flip(id)}
       aria-pressed={on}
-      aria-label={on ? "Yours next time: wat waits for you to type it. Take it back" : "Type it yourself next time"}
+      aria-label={on ? "Yours next time: wat waits for you to type it. Take it back" : "Your turn? Type it yourself next time"}
       data-wat-ghost={on ? "on" : ""}
     >
       {on ? "yours next time" : <Stamp ghost size={0.9} seed={id.length} />}
@@ -290,22 +290,23 @@ function Cover({ all, onOpen }: { all: Sheet[]; onOpen: (p: PageId) => void }) {
                 weight={quiet ? FINE : PEN}
                 stroke={quiet ? SOFT : undefined}
                 dashed={quiet}
-                className={cn("group flex h-[112px] w-full flex-col justify-between px-3.5 pt-3 pb-3 text-left transition-transform duration-100 active:translate-y-px", quiet && "text-muted-foreground")}
+                className={cn("group flex h-[112px] w-full flex-col-reverse justify-between px-3.5 pt-3 pb-3 text-left transition-transform duration-100 active:translate-y-px", quiet && "text-muted-foreground")}
                 onClick={() => onOpen(s.page.id)}
                 data-wat-act=""
                 data-wat-page={s.page.id}
-                aria-label={`${s.page.name}: ${s.met.length} of ${s.ids.length} commands met`}
+                aria-label={quiet ? `${s.page.name}: not met yet` : `${s.page.name}: ${s.met.length} of ${s.ids.length} commands met`}
               >
+                {/* (the name first, as it is read and said; drawn at the bottom) */}
+                <span className="flex flex-col gap-1.5">
+                  <span className="text-body leading-none font-bold">{s.page.name}</span>
+                  <Marks marks={s.marks} />
+                </span>{" "}
                 <span className="flex items-center justify-between">
                   <PageIcon id={s.page.id} quiet={quiet} />
                   <span className="flex items-center gap-2 text-label leading-none whitespace-nowrap">
                     {quiet ? "not met yet" : `${s.met.length} of ${s.ids.length}`}
                     <Go />
                   </span>
-                </span>
-                <span className="flex flex-col gap-1.5">
-                  <span className="text-body leading-none font-bold">{s.page.name}</span>
-                  <Marks marks={s.marks} />
                 </span>
               </InkBox>
             </li>
@@ -318,7 +319,7 @@ function Cover({ all, onOpen }: { all: Sheet[]; onOpen: (p: PageId) => void }) {
             <li key={s.page.id}>
               <InkBox as="button" type="button" radius={12} weight={PEN} className="group flex h-[54px] w-full items-center gap-3 px-3.5 text-left transition-transform duration-100 active:translate-y-px" onClick={() => onOpen(s.page.id)} data-wat-act="" data-wat-page={s.page.id} aria-label={`${s.page.name}: ${s.met.length} met`}>
                 <PageIcon id={s.page.id} />
-                <span className="text-body leading-none font-bold">{s.page.name}</span>
+                <span className="text-body leading-none font-bold">{s.page.name}</span>{" "}
                 <Marks marks={s.marks} />
                 <span className="flex-1" />
                 <span className="flex items-center gap-2 text-label whitespace-nowrap">

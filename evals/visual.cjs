@@ -429,7 +429,11 @@ function statesFor(ids) {
   return out;
 }
 
-async function render(browser, url, s) {
+/**
+ * A state's page, opened and pressed into as a visitor would, ready to be looked at (the a11y check
+ * opens them the same way). `settle`: ms to wait after a press, for the duck that reacted.
+ */
+async function open(browser, url, s, settle = 4500) {
   const ctx = await browser.newContext({ viewport: s.view ?? VIEW, deviceScaleFactor: 1, colorScheme: s.name.endsWith(".dark") ? "dark" : "light", timezoneId: "UTC", locale: "en-US", reducedMotion: "no-preference" });
   await ctx.clock.install({ time: NOW });
   const page = await ctx.newPage();
@@ -452,13 +456,23 @@ async function render(browser, url, s) {
     if (s.act) {
       await ACTS[s.act](page);
       // (the duck in the corner reacts to a press for a moment, 4 s at most: it is back to plain by then)
-      await page.waitForTimeout(4500);
+      await page.waitForTimeout(settle);
     }
     if (s.demo) {
       await DEMO[s.demo](page);
       // (the window has grown, the screen has drawn, the duck that reacted is back to plain)
-      await page.waitForTimeout(4500);
+      await page.waitForTimeout(settle);
     }
+  } catch (e) {
+    await ctx.close();
+    throw e;
+  }
+  return { ctx, page, errors, warnings };
+}
+
+async function render(browser, url, s) {
+  const { ctx, page, errors, warnings } = await open(browser, url, s);
+  try {
     const target = s.full || s.target === "page" ? page : page.locator(s.target ?? ".demo-panel");
     // Settled means two shots in a row agree. A state that never settles is a bug in itself:
     // something still moves with every animation frozen.
@@ -507,6 +521,10 @@ function report(rows) {
 ${cards}
 ${warned.length ? `<h2>Console errors (not failed on)</h2><ul>${warned.map((r) => `<li><b>${esc(r.name)}</b>: ${esc(r.warning)}</li>`).join("")}</ul>` : ""}`;
 }
+
+module.exports = { statesFor, open, pinnedChromium, LAUNCH_ARGS, LAUNCH_ENV, PINNED_FALLBACK };
+// (required by another check: the states and how to open them, nothing run)
+if (require.main !== module) return;
 
 (async () => {
   const t0 = Date.now();

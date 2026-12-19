@@ -309,6 +309,37 @@ export function step(screen: Element | null, dir: 1 | -1, from: Element | null):
   return targetOf(dir === 1 ? list[0]! : list[list.length - 1]!);
 }
 
+/**
+ * A screen that scrolls with nothing in it Tab can reach (a drawing, a long answer): then <main>
+ * itself is a Tab stop, so the keys can still scroll it. Otherwise focus only ever waits there.
+ */
+export function useBareScroll(main: RefObject<HTMLElement | null>): boolean {
+  const [bare, setBare] = useState(false);
+  useEffect(() => {
+    const m = main.current;
+    if (!m) return;
+    let raf = 0;
+    const check = () => {
+      raf = 0;
+      const screen = m.querySelector("[data-current]");
+      const reach = !!screen && [...screen.querySelectorAll<HTMLElement>(CONTROL)].some((c) => c.tabIndex >= 0 && usable(c));
+      setBare(!reach && m.scrollHeight > m.clientHeight + 1);
+    };
+    const kick = () => void (raf ||= requestAnimationFrame(check));
+    check();
+    const mo = new MutationObserver(kick);
+    mo.observe(m, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled", "hidden", "inert", "tabindex", "data-current"] });
+    const ro = new ResizeObserver(kick);
+    ro.observe(m);
+    return () => {
+      cancelAnimationFrame(raf);
+      mo.disconnect();
+      ro.disconnect();
+    };
+  }, [main]);
+  return bare;
+}
+
 /** The control a screen opens on: its yellow button, else the first thing that can be done. */
 export function firstControl(screen: Element | null): HTMLElement | null {
   if (!screen) return null;

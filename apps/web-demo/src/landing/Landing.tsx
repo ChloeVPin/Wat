@@ -174,13 +174,13 @@ export function Landing() {
         <HeroFilm />
       </section>
 
-      <section className="intro">
+      <section className="intro" aria-label="What wat is">
         wat isn't a chat. You never write a prompt or read a wall of text. It
         reads the failure, checks your machine with typed read-only tools, and
         draws one hand-drawn screen. The buttons on that screen are the fix.
       </section>
 
-      <section className="download-section" id="download">
+      <section className="download-section" id="download" aria-label="Download">
         <div className="pill-row" data-duck-stop="" data-duck-kind="pills" data-duck-id="download">
           <Pill href={MAC_ARM} icon={<DownloadIcon />} label="Download for Mac" />
           <a className="intel-link" href={MAC_INTEL}>
@@ -332,8 +332,8 @@ export function Landing() {
         </section>
       </main>
 
-      <section className="closing-section">
-        <h2 className="statement-heading" data-duck-stop="partyhat" data-duck-mood="happy" data-duck-word="wat" data-duck-id="closing">
+      <section className="closing-section" aria-labelledby="closing-title">
+        <h2 className="statement-heading" id="closing-title" data-duck-stop="partyhat" data-duck-mood="happy" data-duck-word="wat" data-duck-id="closing">
           When something breaks,
           <br />
           type wat.

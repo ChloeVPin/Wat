@@ -1,9 +1,11 @@
 // The palette over wat's terminal (Cmd+P on a Mac, Ctrl+Shift+P elsewhere): everything wat can do,
-// one line each, then the questions asked lately (@wat/tools/palette has the list and how typed
-// words find a line). One drawn box in the middle of the terminal, a field and the lines it finds.
-// Up and Down move, Enter runs, Esc closes, and the keys go back to the terminal. A line asks the
-// panel what `wat ...` typed in the tab would ask; this page never types into the shell.
-import { filterPalette, paletteItems, pickPalette, type PaletteItem, type PaletteRun } from "@wat/tools/palette";
+// one line each, in a few groups under small headings, then the questions asked lately
+// (@wat/tools/palette has the list, the groups and how typed words find a line). One drawn box in
+// the middle of the terminal, a field and the lines it finds: once something is typed, one list,
+// best first. Up and Down move through every line, Enter runs, Esc closes, and the keys go back to
+// the terminal. A line asks the panel what `wat ...` typed in the tab would ask; this page never
+// types into the shell.
+import { paletteItems, paletteSections, pickPalette, type PaletteItem, type PaletteRun, type PaletteSection } from "@wat/tools/palette";
 import { stroke, svg } from "./term-ink";
 
 const seedOf = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 11);
@@ -13,7 +15,7 @@ const boxInk = () =>
 /** Under the line in front: a stroke of the duck's yellow, as under the tab in front. */
 const underInk = (seed: number) => svg("palette-under", "0 0 100 6", [{ d: stroke([[1, 3.2], [35, 3.6], [68, 2.9], [99, 3.4]], seed, 0.5) }]);
 
-export type PaletteView = { open: boolean; query: string; lines: string[]; selected: string | null };
+export type PaletteView = { open: boolean; query: string; lines: string[]; groups: string[]; selected: string | null };
 
 export function mountPalette(o: {
   /** the page's #palette: it covers the terminal while the box is up */
@@ -59,7 +61,7 @@ export function mountPalette(o: {
   field.setAttribute("aria-controls", "palette-list");
   ask.append(wat, field);
   const rule = svg("palette-rule", "0 0 600 4", [{ d: stroke(Array.from({ length: 9 }, (_, i): [number, number] => [(i / 8) * 600, 2]), 41, 0.5) }]);
-  const list = document.createElement("ul");
+  const list = document.createElement("div");
   list.id = "palette-list";
   list.className = "palette-list";
   list.setAttribute("role", "listbox");
@@ -72,33 +74,59 @@ export function mountPalette(o: {
 
   let recent: string[] = [];
   let items: PaletteItem[] = paletteItems({ mac: o.mac, panes: o.panes, find: o.find });
+  let sections: PaletteSection[] = [];
   let shown: PaletteItem[] = items;
   let at = 0;
   let asked = 0;
 
+  /** One line: its name with the stroke under it when it is in front, and its note dimmed beside it. */
+  function line(item: PaletteItem, i: number, grouped: boolean) {
+    const li = document.createElement("li");
+    li.id = `palette-opt-${i}`;
+    li.className = "palette-line";
+    li.setAttribute("role", "option");
+    li.dataset.id = item.id;
+    if (item.recent) li.dataset.recent = "";
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = item.name;
+    name.append(underInk(seedOf(item.id)));
+    li.append(name);
+    // (under Asked before, "asked before" beside each would only say it again)
+    if (!(grouped && item.recent)) {
+      const note = document.createElement("span");
+      note.className = "note";
+      note.textContent = item.note;
+      li.append(note);
+    }
+    li.addEventListener("mousemove", () => i !== at && mark(i, false));
+    li.addEventListener("click", () => choose(item));
+    return li;
+  }
   function draw(keep?: string) {
-    shown = filterPalette(items, field.value);
+    sections = paletteSections(items, field.value);
+    shown = sections.flatMap((g) => g.items);
     if (keep) at = Math.max(0, shown.findIndex((i) => i.id === keep));
     at = Math.min(at, Math.max(0, shown.length - 1));
+    let n = 0;
     list.replaceChildren(
-      ...shown.map((item, i) => {
-        const li = document.createElement("li");
-        li.id = `palette-opt-${i}`;
-        li.className = "palette-line";
-        li.setAttribute("role", "option");
-        li.dataset.id = item.id;
-        if (item.recent) li.dataset.recent = "";
-        const name = document.createElement("span");
-        name.className = "name";
-        name.textContent = item.name;
-        name.append(underInk(seedOf(item.id)));
-        const note = document.createElement("span");
-        note.className = "note";
-        note.textContent = item.note;
-        li.append(name, note);
-        li.addEventListener("mousemove", () => i !== at && mark(i, false));
-        li.addEventListener("click", () => choose(item));
-        return li;
+      ...sections.map((g) => {
+        // A group is a list of its own, named by its heading (which the keys skip); the lines found are one plain list.
+        const ul = document.createElement("ul");
+        ul.className = "palette-group";
+        ul.dataset.group = g.id;
+        if (g.name) {
+          const head = document.createElement("li");
+          head.id = `palette-group-${g.id}`;
+          head.className = "palette-head";
+          head.setAttribute("role", "presentation");
+          head.textContent = g.name;
+          ul.setAttribute("role", "group");
+          ul.setAttribute("aria-labelledby", head.id);
+          ul.append(head);
+        } else ul.setAttribute("role", "none");
+        for (const item of g.items) ul.append(line(item, n++, !!g.name));
+        return ul;
       }),
     );
     none.textContent = shown.length ? "" : "Nothing here matches.";
@@ -107,12 +135,17 @@ export function mountPalette(o: {
   }
   function mark(i: number, scroll: boolean) {
     at = i;
-    const lines = list.children;
-    for (let j = 0; j < lines.length; j++) lines[j]!.setAttribute("aria-selected", String(j === at));
-    const line = lines[at] as HTMLElement | undefined;
+    const lines = list.querySelectorAll<HTMLElement>("[role=option]");
+    lines.forEach((l, j) => l.setAttribute("aria-selected", String(j === at)));
+    const line = lines[at];
     if (line) field.setAttribute("aria-activedescendant", line.id);
     else field.removeAttribute("aria-activedescendant");
-    if (scroll) line?.scrollIntoView({ block: "nearest" });
+    if (scroll && line) {
+      // (the first line of a group brings its heading into view with it)
+      const head = line.previousElementSibling;
+      if (head?.classList.contains("palette-head")) head.scrollIntoView({ block: "nearest" });
+      line.scrollIntoView({ block: "nearest" });
+    }
     el.dataset.selected = shown[at]?.id ?? "";
   }
   function choose(item: PaletteItem | undefined) {
@@ -191,6 +224,6 @@ export function mountPalette(o: {
     toggle: () => (el.hidden ? open() : close()),
     isOpen: () => !el.hidden,
     /** For the checks: what it shows. */
-    view: (): PaletteView => ({ open: !el.hidden, query: field.value, lines: shown.map((i) => i.name), selected: el.hidden ? null : (shown[at]?.name ?? null) }),
+    view: (): PaletteView => ({ open: !el.hidden, query: field.value, lines: shown.map((i) => i.name), groups: sections.flatMap((g) => (g.name ? [g.name] : [])), selected: el.hidden ? null : (shown[at]?.name ?? null) }),
   };
 }

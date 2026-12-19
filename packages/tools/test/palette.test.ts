@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { guideProgram } from "../src/guide.ts";
-import { filterPalette, MAX_RECENT, PALETTE_COMMANDS, paletteItems, pickPalette, remember, type PaletteItem } from "../src/palette.ts";
+import { filterPalette, MAX_RECENT, PALETTE_COMMANDS, PALETTE_GROUPS, paletteItems, paletteSections, pickPalette, remember, type PaletteItem } from "../src/palette.ts";
 
 const items = (recent: string[] = [], mac = false) => paletteItems({ mac, recent });
 const names = (list: PaletteItem[]) => list.map((i) => i.name);
@@ -44,13 +44,13 @@ describe("the palette's lines: wat's own commands, as typed in the terminal", ()
 });
 
 describe("the window's own line: reopen the tab closed last", () => {
-  it("is there only while a tab was closed, before Settings, naming that tab and, on a Mac, its key", () => {
+  it("is there only while a tab was closed, under Tabs and panes, naming that tab and, on a Mac, its key", () => {
     expect(items().some((i) => i.id === "reopen")).toBe(false);
     expect(paletteItems({ mac: false, reopen: null }).some((i) => i.id === "reopen")).toBe(false);
     const mac = paletteItems({ mac: true, reopen: "api" });
     const at = mac.findIndex((i) => i.id === "reopen");
-    expect(mac[at + 1]?.id).toBe("settings");
-    expect(mac[at]).toMatchObject({ name: "Reopen closed tab", note: "api · ⌘⇧T", run: { window: "reopen" } });
+    expect(mac[at + 1]?.id).toBe("guide");
+    expect(mac[at]).toMatchObject({ name: "Reopen closed tab", group: "window", note: "api · ⌘⇧T", run: { window: "reopen" } });
     expect(paletteItems({ mac: false, reopen: "api" }).find((i) => i.id === "reopen")?.note).toBe("api");
   });
   it("is found by what you would call it, and asks the panel nothing", () => {
@@ -64,10 +64,10 @@ describe("the window's own line: reopen the tab closed last", () => {
 });
 
 describe("the window's lines for panes", () => {
-  it("are there only in wat's terminal, before Settings, each with its key", () => {
+  it("are there only in wat's terminal, under Tabs and panes, each with its key", () => {
     expect(items().some((i) => i.id.startsWith("split"))).toBe(false);
     const mac = paletteItems({ mac: true, panes: true, reopen: "api" });
-    expect(mac.slice(-4).map((i) => i.id)).toEqual(["split-right", "split-down", "reopen", "settings"]);
+    expect(mac.filter((i) => i.group === "window").map((i) => i.id)).toEqual(["split-right", "split-down", "reopen"]);
     expect(mac.find((i) => i.id === "split-right")).toMatchObject({ name: "Split right", note: "⌘D", run: { window: "split-right" } });
     expect(paletteItems({ mac: false, panes: true }).find((i) => i.id === "split-down")?.note).toBe("Ctrl+Shift+E");
   });
@@ -79,10 +79,10 @@ describe("the window's lines for panes", () => {
 });
 
 describe("the window's line for find", () => {
-  it("is there only in wat's terminal, just before the panes' lines, with its key", () => {
+  it("is there only in wat's terminal, first under Tabs and panes, with its key", () => {
     expect(paletteItems({ mac: true, panes: true }).some((i) => i.id === "find")).toBe(false);
     const mac = paletteItems({ mac: true, panes: true, find: true, reopen: "api" });
-    expect(mac.slice(-5).map((i) => i.id)).toEqual(["find", "split-right", "split-down", "reopen", "settings"]);
+    expect(mac.filter((i) => i.group === "window").map((i) => i.id)).toEqual(["find", "split-right", "split-down", "reopen"]);
     expect(mac.find((i) => i.id === "find")).toMatchObject({ name: "Find", note: "⌘F", run: { window: "find" } });
     expect(paletteItems({ mac: false, find: true }).find((i) => i.id === "find")?.note).toBe("Ctrl+Shift+F");
   });
@@ -92,6 +92,39 @@ describe("the window's line for find", () => {
     expect(names(filterPalette(list, "search"))[0]).toBe("Find");
     expect(names(filterPalette(list, "split"))).toEqual(["Split right", "Split down"]);
     expect(pickPalette(list.find((i) => i.id === "find")!)).toEqual({ run: { window: "find" } });
+  });
+});
+
+describe("the groups: a few, each under a small heading, while nothing is typed", () => {
+  const all = (recent: string[] = []) => paletteItems({ mac: false, recent, panes: true, find: true, reopen: "api" });
+  const groups = (list: PaletteItem[], query = "") => paletteSections(list, query).map((g) => [g.name, g.items.map((i) => i.id)]);
+
+  it("each line is in one group, the groups in their order, and the keys go through them as one list", () => {
+    expect(PALETTE_GROUPS.map((g) => g.name)).toEqual(["This tab", "Agents and git", "This machine", "Tabs and panes", "wat", "Asked before"]);
+    expect(groups(all(["why is the build slow"]))).toEqual([
+      ["This tab", ["last", "runs", "if", "runthis"]],
+      ["Agents and git", ["agents", "changed", "git", "branches", "standup", "undo"]],
+      ["This machine", ["disk", "ports", "trash", "size"]],
+      ["Tabs and panes", ["find", "split-right", "split-down", "reopen"]],
+      ["wat", ["guide", "settings"]],
+      ["Asked before", ["recent-0"]],
+    ]);
+    // (one list, in the groups' order: what Up and Down move through, headings left out)
+    const list = all(["why is the build slow"]);
+    expect(paletteSections(list, "").flatMap((g) => g.items)).toEqual(list);
+  });
+
+  it("a group with nothing in it has no heading", () => {
+    expect(groups(items()).map(([name]) => name)).toEqual(["This tab", "Agents and git", "This machine", "wat"]);
+  });
+
+  it("only wat typed is nothing typed; any word gives one ranked list, with no headings", () => {
+    expect(groups(all(), "  wat ")).toEqual(groups(all()));
+    const found = paletteSections(all(), "git");
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ id: "found", name: null });
+    expect(names(found[0]!.items)).toEqual(names(filterPalette(all(), "git")));
+    expect(paletteSections(all(), "zebra")).toEqual([{ id: "found", name: null, items: [] }]);
   });
 });
 
@@ -106,10 +139,10 @@ describe("questions asked lately", () => {
     expect(remember([], "x".repeat(501))).toEqual([]);
   });
 
-  it("come after wat's own lines, say they were asked before, and ask themselves again", () => {
+  it("come after wat's own lines, in their own group, say they were asked before, and ask themselves again", () => {
     const list = items(["why does npm test fail"]);
     const last = list.at(-1)!;
-    expect(last).toMatchObject({ name: "why does npm test fail", note: "asked before", run: { ask: "why does npm test fail" }, recent: true });
+    expect(last).toMatchObject({ name: "why does npm test fail", group: "recent", note: "asked before", run: { ask: "why does npm test fail" }, recent: true });
   });
 
   it("a question that is one of the commands is not listed twice", () => {

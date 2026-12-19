@@ -25,7 +25,7 @@ A folder-by-folder map of the repo. No source file is over 800 lines except the 
 | `src/agents.ts`, `agent-hooks.ts`, `claude-hook.ts` | Coding agents: finding them, and the guard's hooks into them |
 | `src/autoruns.ts`, `runthis.ts`, `services.ts`, `restarts.ts` | What runs on its own in a folder, Run this, the services strip's rules, and when a server keeps restarting |
 | `src/changes.ts` | What an agent changed: which changes are worth a look (a key, a test taken out, CI, dependencies), the lines to show, and the words. `node/changed.ts` reads the folder and puts a file back |
-| `src/palette.ts` | The palette's list of wat's commands, and how typed words find a line (the app and the demo share it) |
+| `src/palette.ts` | The palette's list of wat's commands, the groups they are shown in while nothing is typed, and how typed words find a line (the app and the demo share it) |
 | `src/away.ts` | While you were away: which breaks get a card, its rows in order, and their words (the app and the demo share it) |
 | `src/handoff.ts` | Hand it to your agent: the few lines a failure is handed to a coding agent as, and the bytes that may reach its input |
 
@@ -65,6 +65,7 @@ evals pick them through `evals/demo-chips.cjs`) and `page.ts` (light or dark, re
 | --- | --- |
 | `flows.cjs` | Every action on every screen, clicked through. The harness and the flows are in `flows/`, one file per area; `node evals/flows.cjs disk port` runs only the flows whose names have those words |
 | `visual.cjs` | Every gallery state against its baseline in `visual-baseline/` |
+| `a11y.cjs` | axe on every gallery state, the demo page and the landing page, light and dark, desk and phone; a serious or critical problem fails it, unless it is a known one listed there with its reason |
 | `electron-e2e.cjs`, `e2e-tier2.cjs`, `e2e-tier3.cjs`, `e2e-tier4.cjs`, `e2e-ask.cjs`, `e2e-restore.cjs`, `e2e-away.cjs`, `e2e-peek.cjs`, `e2e-handoff.cjs` | The real app in a real terminal (`e2e-open.cjs` opens it for all but the first) |
 | `run.ts`, `gate.ts` | The mock model through the real harness, and its gate |
 | `perf.cjs`, `perf-terminal.cjs` | How fast and light the real app is, in numbers: the panel (bundle, cold start, first screen, memory), and wat's terminal (cold start to the first prompt, memory with 1 and 5 tabs, idle CPU, and with `--package` the Linux package) |

@@ -62,11 +62,12 @@ export function CommandLine({ command, open, onToggle, quiet, controls }: { comm
         aria-expanded={open}
         aria-controls={open ? controls : undefined}
         aria-keyshortcuts="h"
-        aria-label={open ? "hide how it works" : `how: ${command}`}
         onClick={onToggle}
         data-wat-how=""
       >
+        {/* (named by what it says, so the key's letter after it is no part of the name) */}
         {open ? "hide" : "how?"}
+        <span className="sr-only">{open ? " how it works" : ` ${command}`}</span>
         {keys && <span className="ml-1.5 inline-block font-mono text-note no-underline opacity-55" aria-hidden="true">h</span>}
       </button>
     </div>
@@ -205,11 +206,15 @@ export function SegmentDrawing({ seg, delay = 0, hide }: { seg: Drawn; delay?: n
   return (
     <div ref={box} className="relative" data-how-segment="">
       {above.length > 0 && <div className="grid items-end pb-[22px]">{row(above)}</div>}
-      <div className="flex flex-wrap items-baseline gap-x-[0.6em] gap-y-3 font-mono text-body leading-6 font-semibold [overflow-wrap:anywhere]" aria-label={hide?.some(Boolean) ? parts.map((p, i) => (hide[i] ? "blank" : p.text)).join(" ") : key}>
+      <div className="flex flex-wrap items-baseline gap-x-[0.6em] gap-y-3 font-mono text-body leading-6 font-semibold [overflow-wrap:anywhere]">
         {parts.map((p, i) => (
-          <span key={i} ref={(e) => void (tokenRefs.current[i] = e)} className={cn(hide?.[i] ? "text-transparent select-none" : "wat-git-write", !p.unknown && "whitespace-pre")} style={{ animationDelay: `${delay + i * 60}ms`, animationDuration: "320ms" }} aria-hidden={hide?.[i] || undefined} data-how-blank={hide?.[i] ? "" : undefined}>
-            {p.text}
-          </span>
+          <Fragment key={i}>
+            <span ref={(e) => void (tokenRefs.current[i] = e)} className={cn(hide?.[i] ? "text-transparent select-none" : "wat-git-write", !p.unknown && "whitespace-pre")} style={{ animationDelay: `${delay + i * 60}ms`, animationDuration: "320ms" }} aria-hidden={hide?.[i] || undefined} data-how-blank={hide?.[i] ? "" : undefined}>
+              {p.text}
+            </span>
+            {/* (a part left out is read as a blank; out of the flow, so nothing moves) */}
+            {hide?.[i] && <span className="sr-only">blank</span>}
+          </Fragment>
         ))}
       </div>
       {below.length > 0 && <div className="grid items-start pt-[24px]">{row(below)}</div>}

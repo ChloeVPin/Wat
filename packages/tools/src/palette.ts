@@ -6,8 +6,10 @@
  * not a question: it opens what the panel's own key opens. Nor are the window's own lines, which do
  * what its keys do (find in the pane in front, split it, reopen the tab closed last while there is one).
  *
+ * With nothing typed the lines come in a few groups, each under a small heading (PALETTE_GROUPS).
  * Typed words find a line by its name, its `wat ...` words, or a few more words it goes by, in any
- * order and any case. `wat if` and `wat how big is` need one more thing typed after them.
+ * order and any case, in one list, best first. `wat if` and `wat how big is` need one more thing
+ * typed after them.
  *
  * (No Node and no DOM here: the terminal's page, the main process and the demo page all use it.)
  */
@@ -17,8 +19,21 @@ export type WindowAction = "reopen" | "split-right" | "split-down" | "find";
 /** What a line does: ask the panel (the words after `wat`; null is `wat` on its own), open Settings, or what one of the window's keys does. */
 export type PaletteRun = { ask: string | null } | { settings: true } | { window: WindowAction };
 
+/** The groups the lines come in while nothing is typed, in this order, each under its heading. */
+export const PALETTE_GROUPS = [
+  { id: "tab", name: "This tab" },
+  { id: "agents", name: "Agents and git" },
+  { id: "machine", name: "This machine" },
+  { id: "window", name: "Tabs and panes" },
+  { id: "wat", name: "wat" },
+  { id: "recent", name: "Asked before" },
+] as const;
+export type PaletteGroupId = (typeof PALETTE_GROUPS)[number]["id"];
+
 export type PaletteItem = {
   id: string;
+  /** the group it is listed in while nothing is typed */
+  group: PaletteGroupId;
   /** what the line says */
   name: string;
   /** dimmed beside it: what typing it in the terminal would be (`wat what runs here`), or where else it is */
@@ -32,30 +47,31 @@ export type PaletteItem = {
   recent?: boolean;
 };
 
-type Command = { id: string; name: string; ask: string | null; takes?: string; also: string };
+type Command = { id: string; name: string; group: PaletteGroupId; ask: string | null; takes?: string; also: string };
 
 /**
- * wat's commands, in the order the palette lists them. Each question is one the panel answers as
- * typed (a few are drawn with no model: local.ts, RunThisScreen, guide.ts). No apostrophes: typed
- * into zsh or bash as shown, "what's" would leave a quote open.
+ * wat's commands, in the order the palette lists them, group by group (the window's own lines and
+ * the questions asked lately come in between and after: paletteItems). Each question is one the
+ * panel answers as typed (a few are drawn with no model: local.ts, RunThisScreen, guide.ts). No
+ * apostrophes: typed into zsh or bash as shown, "what's" would leave a quote open.
  */
 export const PALETTE_COMMANDS: readonly Command[] = [
-  { id: "last", name: "The last command", ask: null, also: "fix failed error broke why" },
-  { id: "runs", name: "What runs here", ask: "what runs here", also: "folder repo clone open hooks autoruns" },
-  { id: "agents", name: "My agents at work", ask: "show me my agents", also: "coding claude codex gemini cursor copilot keys" },
-  { id: "changed", name: "What an agent changed", ask: "what changed", also: "claude codex changes files review put back" },
-  { id: "git", name: "My git, drawn", ask: "show me my git", also: "draw graph history branch behind ahead" },
-  { id: "if", name: "What a command would do", ask: "if", takes: "command", also: "before run risky force" },
-  { id: "runthis", name: "Run this project", ask: "run this", also: "start setup install steps" },
-  { id: "disk", name: "My disk", ask: "why is my disk full", also: "space storage node_modules junk" },
-  { id: "ports", name: "Dev servers and ports", ask: "what is running", also: "port server listening kill stop" },
-  { id: "branches", name: "Branches I can delete", ask: "which branches can I delete", also: "merged tidy git clean" },
-  { id: "standup", name: "What I did yesterday", ask: "what did I do yesterday", also: "standup commits work" },
-  { id: "trash", name: "My trash", ask: "what is in my trash", also: "bin deleted put back" },
-  { id: "undo", name: "Undo my last commit", ask: "undo my last commit", also: "git commit reset revert amend" },
-  { id: "size", name: "How big a folder is", ask: "how big is", takes: "folder", also: "size space" },
-  { id: "guide", name: "My field guide", ask: "open my field guide", also: "learned commands notes" },
-  { id: "settings", name: "Settings", ask: null, also: "model key provider terminal theme font guard preferences" },
+  { id: "last", name: "The last command", group: "tab", ask: null, also: "fix failed error broke why" },
+  { id: "runs", name: "What runs here", group: "tab", ask: "what runs here", also: "folder repo clone open hooks autoruns" },
+  { id: "if", name: "What a command would do", group: "tab", ask: "if", takes: "command", also: "before run risky force" },
+  { id: "runthis", name: "Run this project", group: "tab", ask: "run this", also: "start setup install steps" },
+  { id: "agents", name: "My agents at work", group: "agents", ask: "show me my agents", also: "coding claude codex gemini cursor copilot keys" },
+  { id: "changed", name: "What an agent changed", group: "agents", ask: "what changed", also: "claude codex changes files review put back" },
+  { id: "git", name: "My git, drawn", group: "agents", ask: "show me my git", also: "draw graph history branch behind ahead" },
+  { id: "branches", name: "Branches I can delete", group: "agents", ask: "which branches can I delete", also: "merged tidy git clean" },
+  { id: "standup", name: "What I did yesterday", group: "agents", ask: "what did I do yesterday", also: "standup commits work" },
+  { id: "undo", name: "Undo my last commit", group: "agents", ask: "undo my last commit", also: "git commit reset revert amend" },
+  { id: "disk", name: "My disk", group: "machine", ask: "why is my disk full", also: "space storage node_modules junk" },
+  { id: "ports", name: "Dev servers and ports", group: "machine", ask: "what is running", also: "port server listening kill stop" },
+  { id: "trash", name: "My trash", group: "machine", ask: "what is in my trash", also: "bin deleted put back" },
+  { id: "size", name: "How big a folder is", group: "machine", ask: "how big is", takes: "folder", also: "size space" },
+  { id: "guide", name: "My field guide", group: "wat", ask: "open my field guide", also: "learned commands notes" },
+  { id: "settings", name: "Settings", group: "wat", ask: null, also: "model key provider terminal theme font guard preferences" },
 ];
 
 /** How many questions asked lately the palette keeps. */
@@ -74,33 +90,48 @@ export function remember(list: readonly string[], question: string | null | unde
 }
 
 /**
- * Every line, for a Mac or not (the keys it names), with the questions asked lately after wat's own.
- * `panes`: the window can split (wat's terminal, and the demo's tab in front until it is split), its two lines come before Settings.
- * `find`: the window can find in its terminal (wat's terminal); its line comes just before those two.
- * `reopen`: the title of the tab closed last, when there is one; its line comes before Settings too.
+ * Every line, for a Mac or not (the keys it names), group by group (PALETTE_GROUPS), the questions
+ * asked lately last.
+ * `find`: the window can find in its terminal (wat's terminal); the first of the window's own lines.
+ * `panes`: the window can split (wat's terminal, and the demo's tab in front until it is split); its two lines come next.
+ * `reopen`: the title of the tab closed last, when there is one; its line comes after those.
  */
 export function paletteItems(o: { mac: boolean; recent?: readonly string[]; reopen?: string | null; panes?: boolean; find?: boolean }): PaletteItem[] {
   const items: PaletteItem[] = PALETTE_COMMANDS.map((c) =>
     c.id === "settings"
-      ? { id: c.id, name: c.name, note: `${o.mac ? "⌘," : "Ctrl+,"} in the panel`, run: { settings: true }, also: c.also }
-      : { id: c.id, name: c.name, note: c.ask === null ? "wat" : `wat ${c.ask}${c.takes ? ` <${c.takes}>` : ""}`, run: { ask: c.ask }, ...(c.takes ? { takes: c.takes } : {}), also: c.also },
+      ? { id: c.id, group: c.group, name: c.name, note: `${o.mac ? "⌘," : "Ctrl+,"} in the panel`, run: { settings: true }, also: c.also }
+      : { id: c.id, group: c.group, name: c.name, note: c.ask === null ? "wat" : `wat ${c.ask}${c.takes ? ` <${c.takes}>` : ""}`, run: { ask: c.ask }, ...(c.takes ? { takes: c.takes } : {}), also: c.also },
   );
-  const own: PaletteItem[] = [];
-  if (o.find) own.push({ id: "find", name: "Find", note: o.mac ? "⌘F" : "Ctrl+Shift+F", run: { window: "find" }, also: "search grep text output scrollback" });
+  const group = "window";
+  if (o.find) items.push({ id: "find", group, name: "Find", note: o.mac ? "⌘F" : "Ctrl+Shift+F", run: { window: "find" }, also: "search grep text output scrollback" });
   if (o.panes) {
-    own.push({ id: "split-right", name: "Split right", note: o.mac ? "⌘D" : "Ctrl+Shift+O", run: { window: "split-right" }, also: "pane side vertical new shell" });
-    own.push({ id: "split-down", name: "Split down", note: o.mac ? "⌘⇧D" : "Ctrl+Shift+E", run: { window: "split-down" }, also: "pane below horizontal new shell" });
+    items.push({ id: "split-right", group, name: "Split right", note: o.mac ? "⌘D" : "Ctrl+Shift+O", run: { window: "split-right" }, also: "pane side vertical new shell" });
+    items.push({ id: "split-down", group, name: "Split down", note: o.mac ? "⌘⇧D" : "Ctrl+Shift+E", run: { window: "split-down" }, also: "pane below horizontal new shell" });
   }
   if (o.reopen) {
     const title = norm(o.reopen).replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 40);
-    own.push({ id: "reopen", name: "Reopen closed tab", note: o.mac ? `${title} · ⌘⇧T` : title, run: { window: "reopen" }, also: "undo close tab restore again back" });
+    items.push({ id: "reopen", group, name: "Reopen closed tab", note: o.mac ? `${title} · ⌘⇧T` : title, run: { window: "reopen" }, also: "undo close tab restore again back" });
   }
-  items.splice(items.length - 1, 0, ...own);
   // (a question that is one of the commands is that command's line already)
   const asks = PALETTE_COMMANDS.filter((c) => c.id !== "settings" && c.ask !== null && !c.takes).map((c) => c.ask!);
   const recent = (o.recent ?? []).map(norm).filter((q) => q && !asks.some((a) => same(a, q)));
-  recent.slice(0, MAX_RECENT).forEach((q, i) => items.push({ id: `recent-${i}`, name: q, note: "asked before", run: { ask: q }, also: "", recent: true }));
-  return items;
+  recent.slice(0, MAX_RECENT).forEach((q, i) => items.push({ id: `recent-${i}`, group: "recent", name: q, note: "asked before", run: { ask: q }, also: "", recent: true }));
+  // group by group; within one, the order they were listed in (sort is stable)
+  const rank = (g: PaletteGroupId) => PALETTE_GROUPS.findIndex((x) => x.id === g);
+  return items.sort((a, b) => rank(a.group) - rank(b.group));
+}
+
+/** A run of lines under one heading; `name` is null for the one ranked list shown once something is typed. */
+export type PaletteSection = { id: PaletteGroupId | "found"; name: string | null; items: PaletteItem[] };
+
+/**
+ * What the palette shows for what is typed: with nothing (or only `wat`), every line in its group
+ * under the group's heading, the empty groups left out; otherwise one list of the lines found, best
+ * first, with no headings. The keys move through the lines of all of them as one list.
+ */
+export function paletteSections(items: readonly PaletteItem[], query: string): PaletteSection[] {
+  if (query.trim().replace(/^wat(?:\s+|$)/i, "")) return [{ id: "found", name: null, items: filterPalette(items, query) }];
+  return PALETTE_GROUPS.map((g) => ({ id: g.id, name: g.name, items: items.filter((i) => i.group === g.id) })).filter((g) => g.items.length > 0);
 }
 
 const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}_.~/-]+/u).filter(Boolean);
@@ -136,7 +167,7 @@ export function filterPalette(items: readonly PaletteItem[], query: string): Pal
     const head = item.run.ask;
     if (typed.length <= head.length + 1 || !typed.toLowerCase().startsWith(`${head.toLowerCase()} `)) continue;
     const ask = `${head} ${norm(typed.slice(head.length + 1))}`;
-    filled.push({ id: `${item.id}-typed`, name: item.name, note: `wat ${ask}`, run: { ask }, also: item.also });
+    filled.push({ id: `${item.id}-typed`, group: item.group, name: item.name, note: `wat ${ask}`, run: { ask }, also: item.also });
   }
   return [...filled, ...scored.map((s) => s.item)];
 }

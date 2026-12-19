@@ -71,8 +71,9 @@ body { background: #ececec; }
 .demo[data-theme="dark"] .demo-win { box-shadow: 0 0 0 1px rgba(236, 235, 228, 0.16), 0 26px 50px -22px rgba(0, 0, 0, 0.8); }
 .demo-term { flex: none; width: calc(100cqw - var(--side)); min-width: 0; display: flex; flex-direction: column; background: var(--term-bg); color: var(--term-chalk); cursor: text; position: relative; }
 /* The palette (palette.tsx), as the desktop app draws it (terminal.css): one box drawn by hand on
-   the tip's raised ink over the terminal, a field, the lines it finds; the line in front has a
-   stroke of the duck's yellow under it, as the tab in front does. */
+   the tip's raised ink over the terminal, a field, the lines it finds (in groups under small dim
+   headings while nothing is typed); the line in front has a stroke of the duck's yellow under it,
+   as the tab in front does. */
 .demo-palette {
   position: absolute; inset: 38px 0 0; z-index: 25; display: flex; justify-content: center; align-items: flex-start; padding: min(10vh, 64px) 16px 54px; /* (the services strip, 38px, stays in view below it, as in the app) */
   background: color-mix(in srgb, var(--term-bg) 40%, transparent); font: 13px/1.4 var(--term-mono); color: var(--term-chalk); cursor: default;
@@ -90,7 +91,14 @@ body { background: #ececec; }
 .demo-palette .palette-field::placeholder { color: var(--term-dim); opacity: 0.7; }
 .demo-palette .palette-rule { position: relative; display: block; width: 100%; height: 4px; flex: none; }
 .demo-palette .palette-rule path { fill: none; stroke: var(--term-chalk); stroke-opacity: 0.16; stroke-width: 1; vector-effect: non-scaling-stroke; }
-.demo-palette .palette-list { position: relative; list-style: none; margin: 4px 0 0; padding: 0; overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: #e9e7dd38 transparent; }
+.demo-palette .palette-list { position: relative; list-style: none; margin: 4px 0 0; padding: 0; overflow-y: auto; scroll-padding-bottom: 16px; mask-image: linear-gradient(to bottom, #000 calc(100% - var(--palette-fade)), transparent); animation: demo-palette-edge linear both; animation-timeline: scroll(self); min-height: 0; scrollbar-width: thin; scrollbar-color: #e9e7dd38 transparent; }
+/* (while there is more below, the line cut at the bottom fades out above the ink; at the end, nothing fades) */
+@property --palette-fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes demo-palette-edge { from, 90% { --palette-fade: 16px; } to { --palette-fade: 0px; } }
+html[data-still] .demo-palette .palette-list { animation-duration: auto !important; } /* (it moves with the scroll alone, so a still keeps it) */
+.demo-palette .palette-group { list-style: none; margin: 0; padding: 0; }
+.demo-palette .palette-head { position: relative; padding: 9px 14px 2px; color: var(--term-dim); font-size: 11px; user-select: none; -webkit-user-select: none; }
+.demo-palette .palette-group:first-child .palette-head { padding-top: 2px; }
 .demo-palette .palette-line { position: relative; display: flex; align-items: baseline; gap: 18px; padding: 4px 14px 6px; user-select: none; -webkit-user-select: none; }
 .demo-palette .palette-line .name { position: relative; flex: 0 1 auto; min-width: 0; padding-bottom: 5px; margin-bottom: -5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.82; }
 .demo-palette .palette-line .note { flex: 0 1 auto; max-width: 58%; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--term-dim); font-size: 12px; text-align: right; }
@@ -172,7 +180,9 @@ body { background: #ececec; }
 .demo-panes { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .demo-panes[data-dir="right"] { flex-direction: row; }
 .demo-panes > .demo-term-body { flex: 1 1 0; min-width: 0; }
-.demo-pane-was { opacity: 0.6; }
+/* the half without the keys, dimmed; its own dim lines a little lighter, so they still read at 4.5:1 */
+.demo-pane-was { opacity: 0.7; }
+.demo-pane-was .demo-line.is-dim { color: #b0aea5; }
 .demo-panes[data-dir="right"] > .demo-pane-was { border-right: 1px solid color-mix(in srgb, var(--term-chalk) 16%, transparent); }
 .demo-panes[data-dir="down"] > .demo-pane-was { border-bottom: 1px solid color-mix(in srgb, var(--term-chalk) 16%, transparent); }
 /* a file dragged over the terminal: the prompt it would be typed at is ringed (the app's .pane.dropping) */
@@ -220,7 +230,7 @@ body { background: #ececec; }
 .demo-prompt { position: relative; display: flex; gap: 8px; align-items: baseline; }
 .demo-prompt-ring { position: absolute; inset: -2px -8px; pointer-events: none; opacity: 0; transition: opacity 120ms; }
 .demo-prompt:focus-within .demo-prompt-ring { opacity: 1; }
-.demo-prompt input { flex: 1; min-width: 0; font: inherit; color: var(--term-chalk); background: none; border: 0; outline: none; padding: 0; caret-color: var(--term-hl); caret-shape: block; }
+.demo-prompt input { flex: 1; min-width: 0; font: inherit; color: var(--term-chalk); background: none; border: 0; outline: none; padding: 1px 0; margin: -1px 0; caret-color: var(--term-hl); caret-shape: block; } /* (24px to press, in the line's own height) */
 .demo-prompt input::placeholder { color: #6b6962; }
 /* A tab whose command is still running has no prompt: the cursor waits under its output. */
 .demo-cursor i { display: block; width: 8px; height: 17px; margin-top: 2px; background: var(--term-hl); }
@@ -252,7 +262,7 @@ body { background: #ececec; }
 .demo-services .chip .act:hover { color: var(--term-chalk); background: #e9e7dd1c; }
 .demo-services .chip .act.open:hover, .demo-services .chip .act.restart:hover { color: var(--term-hl); }
 .demo-services .chip .act.stop:hover { color: var(--term-pen); }
-.demo-services .chip .act.x { font-size: 13px; padding: 2px 4px; color: var(--term-dim); }
+.demo-services .chip .act.x { font-size: 13px; padding: 2px 4px; color: var(--term-dim); min-width: 24px; min-height: 24px; text-align: left; margin: -3.5px -8.2px -3.5px 0; } /* (24px to press: it reaches into the chip's edge, the × stays put) */
 .demo-services .chip .chip-duck { position: relative; left: auto; top: auto; margin: 0 0 1px; flex: none; }
 /* A server's name opens its peek (peek.tsx); one that keeps restarting says so in the red pen. */
 .demo-services .chip button.name { appearance: none; border: 0; background: none; padding: 0 0 3px; margin: 0 0 -3px; font: inherit; cursor: pointer; text-decoration: underline dotted transparent; text-underline-offset: 2px; transition: text-decoration-color 120ms; }

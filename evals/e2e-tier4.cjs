@@ -136,14 +136,16 @@ module.exports = async function tier4(ctx) {
         await h.term.keyboard.press("Escape");
         await until(async () => !(await bar(h)).open, 3000);
 
-        // the palette's line
+        // the palette's line (and before anything is typed, Down from the first group's last line goes on to the next group's first)
         await h.term.keyboard.press(mac ? "Meta+P" : "Control+Shift+P");
         await h.term.locator(".palette-field").waitFor({ timeout: 3000 }).catch(() => {});
+        for (let i = 0; i < 4; i++) await h.term.keyboard.press("ArrowDown");
+        const crossed = await h.term.evaluate(() => window.__watTerm.palette().selected);
         await h.term.keyboard.type("find", { delay: 10 });
         const line = await h.term.evaluate(() => window.__watTerm.palette().selected);
         await h.term.keyboard.press("Enter");
         const fromPalette = await until(async () => { const v = await bar(h); return v.open && v.focused ? v : null; }, 3000);
-        check("find: the palette's Find line opens it", line === "Find" && !!fromPalette, String(line));
+        check("find: the palette's Find line opens it; with nothing typed, Down crosses from one group into the next", line === "Find" && crossed === "My agents at work" && !!fromPalette, `${line}; Down x4 on ${crossed}`);
         await h.term.keyboard.press("Escape");
         await until(async () => !(await bar(h)).open, 3000);
 
