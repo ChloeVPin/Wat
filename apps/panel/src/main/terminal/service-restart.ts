@@ -12,24 +12,26 @@ import type { TermSession } from "./session";
 export type Restarted = "typed" | "still-running" | "busy" | "gone" | "refused";
 export type RestartTab = Pick<TermSession, "alive" | "write" | "typeLine"> & { log: Pick<CommandLog, "busy" | "ready" | "current"> };
 
-export async function restartInTab(tab: RestartTab, id: string, line: string, o: { wait?: number; every?: number; settle?: number; sleep?: (ms: number) => Promise<void> } = {}): Promise<Restarted> {
+export async function restartInTab(tab: RestartTab, id: string, line: string, o: { wait?: number; every?: number; settle?: number; sleep?: (ms: number) => Promise<void>; now?: () => number } = {}): Promise<Restarted> {
   const wait = o.wait ?? 5000;
   const every = o.every ?? 50;
   const settle = o.settle ?? 600;
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  // (time on the clock, not turns of the loop: a Mac can stretch each timer of an app it thinks is idle)
+  const now = o.now ?? Date.now;
   if (!tab.alive) return "gone";
   const running = tab.log.current();
   if (running && running.id !== id) return "busy";
   if (running) {
     tab.write("\x03");
-    for (let waited = 0; tab.log.busy; waited += every) {
+    for (const from = now(); tab.log.busy; ) {
       if (!tab.alive) return "gone";
-      if (waited >= wait) return "still-running";
+      if (now() - from >= wait) return "still-running";
       await sleep(every);
     }
   }
   // (once its prompt is drawn, so what is typed lands in it and isn't echoed ahead of it)
-  for (let t = 0; !tab.log.ready && t < settle; t += every) await sleep(every);
+  for (const from = now(); !tab.log.ready && now() - from < settle; ) await sleep(every);
   if (!tab.alive) return "gone";
   return tab.typeLine(line) ? "typed" : "refused";
 }
