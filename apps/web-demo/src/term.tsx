@@ -188,17 +188,24 @@ const duckSays = (state: DuckState, key: string) =>
  * fixed and hops once, then stays. (The rerun that was part of the fix took the duck off, as any new
  * command does, so the last failure caught is kept here.)
  */
-export function useFixedDuck(caught: RefObject<{ tab: string; key: string } | null>, patch: (tab: string, fn: (t: { lines: Line[] }) => { lines: Line[] }) => void) {
+export function useFixedDuck(
+  caught: RefObject<{ tab: string; key: string } | null>,
+  shown: RefObject<{ key: string; session: string | null } | null>,
+  patch: (tab: string, fn: (t: { lines: Line[] }) => { lines: Line[] }) => void,
+) {
   const last = useRef<{ tab: string; key: string } | null>(null);
   useEffect(() => void (caught.current && (last.current = caught.current)));
   useEffect(() => {
-    const hop = () => {
+    // (only when the screen that worked is the one opened from that duck: a port's Stop is not its fix)
+    const hop = (e: Event) => {
       const c = caught.current ?? last.current;
-      if (c) patch(c.tab, (t) => ({ lines: t.lines.map((l) => (l.key === c.key ? { ...l, duck: "fixed" as const } : l)) }));
+      const s = shown.current;
+      if (c && s && s.key === c.key && s.session === (e as CustomEvent<{ screen?: string }>).detail?.screen)
+        patch(c.tab, (t) => ({ lines: t.lines.map((l) => (l.key === c.key ? { ...l, duck: "fixed" as const } : l)) }));
     };
     window.addEventListener("wat:fixed", hop);
     return () => window.removeEventListener("wat:fixed", hop);
-  }, [caught, patch]);
+  }, [caught, shown, patch]);
 }
 
 export const Lines = memo(function Lines({ lines, fixKey, onDuck, onLink }: { lines: Line[]; fixKey: string; onDuck: (key: string, byKey: boolean) => void; onLink: (l: TermLink) => void }) {

@@ -97,6 +97,7 @@ flow("demo: a port, a pid and a file:line in the output are links; the port open
     await side.locator("[data-phase=confirm] button").first().click();
     t.ok(await page.waitForFunction(() => !document.querySelector(".demo-services .chip"), null, { timeout: 5000 }).then(() => true, () => false), "the second does: the docs chip is gone");
     t.eq((await tabsNow(page))[1], { name: "docs", state: "idle", front: false }, "and its tab is at a prompt again");
+    t.eq(await page.locator('.term-duck[data-state="fixed"]').count(), 0, "and the duck beside the caught failure doesn't hop: the port's Stop wasn't its fix");
   });
 });
 

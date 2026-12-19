@@ -109,7 +109,6 @@ export function App() {
   const recorded = useRef(params.has("recorded"));
   /** The failure wat caught last: its duck stands beside that line until another command runs there. */
   const caught = useRef<{ tab: string; key: string; ask: string | null; local?: { question: string; program: string } } | null>(null);
-  useFixedDuck(caught, patchTab);
 
   const print = useCallback(
     (more: TermLine[], to?: string, ask: string | null = null, once = false) => {
@@ -401,6 +400,7 @@ export function App() {
   const sameScreen = (id: string | undefined, first: string) => !!id && id.startsWith(first) && /^r*$/.test(id.slice(first.length));
   const fixShown = useRef<{ key: string; session: string | null } | null>(null);
   if (fixShown.current && fixShown.current.session === null && current) fixShown.current.session = current.id;
+  useFixedDuck(caught, fixShown, patchTab);
   const openFix = useCallback(
     (byKey: boolean) => {
       const c = caught.current;

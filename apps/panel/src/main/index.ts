@@ -1080,7 +1080,8 @@ ipcMain.on("wat:stream", async (e, id: string, question: string | null) => {
 });
 ipcMain.on("wat:cancel", (_e, id: string) => streams.get(id)?.abort());
 /** A fix on a panel's screen worked: the duck beside that command in wat's terminal hops once. */
-ipcMain.on("wat:fixed", (_e, entryId: unknown) => void (typeof entryId === "string" && entryId.length < 200 && tellDuck(entryId, "fixed")));
+// (only the duck of the failure the docked screen was drawn for: a port's Stop or a typed question is no one's fix)
+ipcMain.on("wat:fixed", (e, entryId: unknown) => void (e.sender === dockContents() && typeof entryId === "string" && entryId.length < 200 && dockDrawing?.entry === entryId && tellDuck(entryId, "fixed")));
 
 // ── Settings: the renderer chooses a provider and hands over keys, but never gets a key back ──
 const target = (t: unknown): KeyTarget => {
