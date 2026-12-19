@@ -1,5 +1,28 @@
 # Progress
 
+## Dec 19, 2026: 0.1.7, built (RELEASE_0_1_7 still off)
+
+- Ask about what you selected: lines selected in wat's terminal, then `Cmd+.` (`Ctrl+.` on Linux)
+  or the right-click menu's Ask wat about this, open the panel on those lines alone
+  (`outputSource: "selection"`), with the command that printed them when wat can tell. Nothing is
+  typed in the shell. With nothing selected, the menu asks about the whole line right-clicked,
+  selected first. The demo has it as a scenario behind `?next` (a Stripe webhook failing in a
+  running `pnpm dev`).
+- Find (`Cmd+F` / `Ctrl+Shift+F`), the Mac's line keys (`Cmd+Left/Right/Backspace`,
+  `Option+Left/Right`), and the system's own right-click menu with each line's key.
+- Tabs come back after a restart: each pane's last lines (1,000 at most) in their colours above a dim
+  "restored" line; keys hidden before writing; `~/.wat/screens` (0700/0600), 7 days, a Settings
+  switch, Fresh start and `wat forget` delete them; full-screen programs are never kept.
+- Calmer screens: the RUNS ON ITS OWN and KEY SAVED stamps are gone, Settings' terminal switches
+  are one line each with the rest behind More, and nothing calls a command "safe".
+- The duck hops once when a fix works, in the panel and beside the command it fixed (only that
+  failure's duck: a port's Stop or a typed question's fix hops none).
+- The landing page has New in 0.1.7 behind the switch; `?next` previews it.
+- Checked on the merged tree: typecheck, sizes, eval gate 82/82, visual 492/492, flows 236/236 (after
+  the hop fix), app e2e 249/250 (the one is `trash_list`, which can't fail as root), panel 426 and
+  cli 262 unit tests. Not verified here: the Mac-only paths (the line keys' e2e, `Cmd+G`, the
+  native menu on macOS), which run in the macOS CI job.
+
 ## Dec 18, 2026: v0.1.6 is out (RELEASE_0_1_6 on)
 
 - v0.1.6 was published at 08:51 UTC by a dispatched `release.yml` on `4f37c3c`, with its 8 assets
