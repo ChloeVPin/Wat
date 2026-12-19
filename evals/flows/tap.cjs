@@ -26,9 +26,9 @@ flow("demo: Claude Code has a question in a tab behind: a duck on that tab says 
   );
 });
 
-flow("demo: 0.1.6 is out: Claude Code has a question is in the sheet without ?next, tagged new", [], async (t, g) => {
+flow("demo: 0.1.6 stays: Claude Code has a question is in the sheet without ?next, no longer tagged new", [], async (t, g) => {
   await onDemo(g, async (page) => {
     const all = (await sheetGroups(page)).flatMap((x) => x.chips);
-    t.eq(all.filter((c) => c.name === "Claude Code has a question").map((c) => c.isNew), [true], "once, tagged new");
+    t.eq(all.filter((c) => c.name === "Claude Code has a question").map((c) => c.isNew), [false], "once, untagged");
   });
 });

@@ -1,5 +1,29 @@
 # Progress
 
+## Dec 19, 2026: v0.1.7 is out (RELEASE_0_1_7 on)
+
+- v0.1.7 was published at 07:16 UTC by a dispatched `release.yml` on `af0b957`, with its 8 assets
+  (mac arm64 and x64 `.dmg` and `.zip`, Linux `.AppImage`, `.deb`, `.tar.gz`, `SHA256SUMS.txt`). Its
+  notes are `docs/releases/v0.1.7.md`.
+- Before it, the macOS checks went green on all jobs: the OS's CAs are read as the panel loads again
+  (the idle work had moved that slow Mac read to the first guard question, `ee8986f`); the find checks
+  look for "lemon", since a Mac's bash banner links to support.apple.com; a right-click right after a
+  menu closed waits on a Mac (`da86598`). The first release run stopped at the packaged check of the
+  saved tabs, which read the file before the reopened tabs were written; it now waits for them and
+  says which part failed (`af0b957`). On the Mac it then read both tabs, folders and titles only,
+  mode 600.
+- The landing page reads v0.1.7 and downloads it, lists New in 0.1.7 first (seven lines) and plays
+  the 0.1.7 film (`wat-0.1.7.mp4`, 32.8 s at 1080p60, 13.5 MB, starts fast), with its docked Stripe
+  frame as the poster (179 KB). New in 0.1.6 comes second.
+- The demo has Ask about what you selected without `?next`: the third scenario under the window,
+  tagged new, and in the sheet under Something broke (it was in no group, so the sheet had left it
+  out). The sheet holds 36; 0.1.6's scenarios stay, untagged.
+- Flows: the 0.1.7 check is now that it is out (shelf, landing, film and poster served); 0.1.6's and
+  0.1.5's checks moved down one place. 10 baselines redrawn: the phone views and the sheet.
+- Checked: typecheck, sizes, visual 492/492, flows 236/236; idle CPU on the fixed build 200 ms over
+  30 s (0.1.6: 730 ms). Not verified: the released packages on a real Mac or Linux desktop (the
+  release run's own package checks passed, 49/49 on the Mac).
+
 ## Dec 19, 2026: 0.1.7, built (RELEASE_0_1_7 still off)
 
 - Ask about what you selected: lines selected in wat's terminal, then `Cmd+.` (`Ctrl+.` on Linux)

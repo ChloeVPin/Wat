@@ -1,15 +1,14 @@
-// wat 0.1.7 on the demo (with ?next until it is out). Ask about what you selected: lines selected in
+// wat 0.1.7 on the demo, out now (?next previewed it before). Ask about what you selected: lines selected in
 // a tab whose dev server is still running, then the fix key; wat reads those lines alone, types
 // nothing in the tab, and the server keeps running. And a fix that worked: both ducks hop, once.
 const { flow } = require("./harness.cjs");
 const { onDemo } = require("./demo.cjs");
-const { tryChip, sheetGroups } = require("../demo-chips.cjs");
+const { tryChip, shelfChips } = require("../demo-chips.cjs");
 
-const onNext = (g, fn) => onDemo(g, fn, undefined, "?next&recorded&theme=light");
 const selected = (page) => page.evaluate(() => String(window.getSelection()));
 
 flow("demo: lines selected in a running dev server, then the fix key: wat reads only those lines, types nothing in the tab, and the server keeps running", [], async (t, g) => {
-  await onNext(g, async (page, side) => {
+  await onDemo(g, async (page, side) => {
     await tryChip(page, "Ask about what you selected");
     t.ok(await page.waitForFunction(() => String(window.getSelection()).includes("StripeSignatureVerificationError"), null, { timeout: 4000 }).then(() => true, () => false), "the webhook error's lines are selected");
     const lines = await selected(page);
@@ -28,7 +27,7 @@ flow("demo: lines selected in a running dev server, then the fix key: wat reads 
 });
 
 flow("demo: with nothing selected, the fix key still opens the fix for the last failure", [], async (t, g) => {
-  await onNext(g, async (page, side) => {
+  await onDemo(g, async (page, side) => {
     await tryChip(page, "A dev server fails");
     await page.evaluate(() => window.getSelection()?.removeAllRanges());
     await page.waitForTimeout(600);
@@ -63,9 +62,31 @@ flow("demo: a fix that worked: the panel's duck hops once, and so does the duck 
   });
 });
 
-flow("demo: 0.1.7 isn't out yet: Ask about what you selected is only in the ?next sheet", [], async (t, g) => {
+flow("demo: 0.1.7 is out: Ask about what you selected is the shelf's new one, and the landing page lists 0.1.7 first, plays its film and downloads v0.1.7", [], async (t, g) => {
   await onDemo(g, async (page) => {
-    const all = (await sheetGroups(page)).flatMap((x) => x.chips);
-    t.eq(all.filter((c) => c.name === "Ask about what you selected").length, 0, "not in the sheet without ?next");
+    t.eq((await shelfChips(page)).filter((c) => c.isNew).map((c) => c.name), ["Ask about what you selected"], "the shelf's new one, without ?next");
+    t.ok(!/\b0\.1\.\d/.test(await page.locator(".demo-hint").innerText()), "the line under the window names no version");
   });
+  const back = g.page.url();
+  try {
+    const origin = new URL(back).origin;
+    await g.page.goto(`${origin}/landing.html`);
+    await g.page.waitForSelector("#how");
+    t.eq(await g.page.locator("main.col > section").first().getAttribute("id"), "new-0-1-7", "New in 0.1.7 comes first");
+    t.eq(await g.page.locator("#new-0-1-7 li").count(), 7, "and lists what it adds");
+    t.ok(!/\b(?:safe|seamless)\b|\u2014/i.test(await g.page.locator("#new-0-1-7").innerText()), "none of it calls anything safe");
+    t.eq(await g.page.locator("#new-0-1-7 h2").getAttribute("data-duck-word"), "New", "the duck's magnifier stops at it");
+    t.ok(/releases\/tag\/v0\.1\.7$/.test(await g.page.locator(".download-section a").first().getAttribute("href")), "its downloads point at the v0.1.7 release");
+    t.ok(/v0\.1\.7/.test(await g.page.locator(".footer-copyright").innerText()), "the version is v0.1.7");
+    t.eq(await g.page.getByRole("link", { name: "Try it in your browser" }).getAttribute("href"), "/demo", "its demo link needs no ?next");
+    t.eq(await g.page.locator("video.hero-video").evaluate((v) => [v.getAttribute("src"), v.getAttribute("poster")]), ["/launch/wat-0.1.7.mp4", "/launch/poster-0.1.7.jpg"], "it plays the 0.1.7 film");
+    // The page server answers a missing file with the demo's page, so look at what came back.
+    const film = await (await g.page.request.get(`${origin}/launch/wat-0.1.7.mp4`)).body();
+    t.ok(film.subarray(4, 8).toString() === "ftyp" && film.length > 1e6, `the site serves the film (${film.length} bytes)`);
+    const poster = await (await g.page.request.get(`${origin}/launch/poster-0.1.7.jpg`)).body();
+    t.ok(poster[0] === 0xff && poster[1] === 0xd8, `and its poster (${poster.length} bytes)`);
+  } finally {
+    await g.page.goto(back);
+    await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
+  }
 });

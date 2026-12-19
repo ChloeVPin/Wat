@@ -178,9 +178,9 @@ flow("demo: Settings from the palette opens even when the panel is closed", [], 
   });
 });
 
-flow("demo: 0.1.6 is out: its terminal chips are in the sheet without ?next, tagged new", [], async (t, g) => {
+flow("demo: 0.1.6 stays: its terminal chips are in the sheet without ?next, no longer tagged new", [], async (t, g) => {
   await onDemo(g, async (page) => {
     const all = (await sheetGroups(page)).flatMap((x) => x.chips);
-    for (const name of ["Drop a screenshot on it", "Split a tab", "Close a tab by mistake", "wat's first run"]) t.eq(all.filter((c) => c.name === name).map((c) => c.isNew), [true], `${name}, once, tagged new`);
+    for (const name of ["Drop a screenshot on it", "Split a tab", "Close a tab by mistake", "wat's first run"]) t.eq(all.filter((c) => c.name === name).map((c) => c.isNew), [false], `${name}, once, untagged`);
   });
 });
