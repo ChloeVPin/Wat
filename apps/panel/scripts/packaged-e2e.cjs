@@ -759,8 +759,17 @@ const PYTHON = MAC ? "/usr/bin/python3" : "python3";
       const back = term2 && (await until(async () => { const t = await term2.evaluate(() => window.__watTerm.tabs()).catch(() => []); return t.length === 2 && t.every((x) => x.cwd) ? t : null; }, 15000));
       check("opened again, the terminal has the tabs it had, each in its folder", !!back && back[0].cwd === path.join(HOME, "code", "site") && back[1].cwd === path.join(HOME, "code", "api") && back[1].active, JSON.stringify((back || []).map((t) => [t.title, t.cwd.replace(HOME, "~"), t.active])));
       const kept = path.join(userData, "terminal-tabs.json");
-      const keptText = fs.existsSync(kept) ? fs.readFileSync(kept, "utf8") : "";
-      check("what was kept for that is folders and titles only", keptText.includes(path.join(HOME, "code", "api")) && !/deploy|http\.server|sleep|echo/.test(keptText) && (fs.statSync(kept).mode & 0o077) === 0, keptText.slice(0, 140));
+      const read = () => (fs.existsSync(kept) ? fs.readFileSync(kept, "utf8") : "");
+      const apiDir = path.join(HOME, "code", "api");
+      // (the file is written 300 ms after the tabs change, so the one just reopened is waited for)
+      const keptText = (await until(() => (read().includes(apiDir) ? read() : null), 8000)) || read();
+      const word = keptText.match(/deploy|http\.server|sleep|echo/);
+      const mode = fs.existsSync(kept) ? fs.statSync(kept).mode & 0o777 : 0;
+      check(
+        "what was kept for that is folders and titles only",
+        keptText.includes(apiDir) && !word && (mode & 0o077) === 0,
+        `${JSON.stringify({ api: keptText.includes(apiDir), word: word && keptText.slice(Math.max(0, word.index - 60), word.index + 40), mode: mode.toString(8) })} ${keptText.replaceAll(HOME, "~").slice(0, 300)}`,
+      );
       await term2?.screenshot({ path: path.join(SHOTS, "packaged-15-terminal-restored.png") }).catch(() => {});
     }
     check("an out-of-date wat command: opened by hand, the app offers to replace it", /from an older copy of wat/.test(offered) && /Replace it/.test(offered), offered.slice(0, 120));
