@@ -5,8 +5,8 @@ import { browserShare, guardExample } from "./hostScreens";
 import { createSim, type TermLine } from "./sim";
 import { makeAsk } from "./ask";
 import { SCENARIOS, type Scenario } from "./scenarios";
-import { AGENT_AFTER, AGENT_LINES, AGENT_TABS, CHANGED_LINES, CLONE_LINES, CODEX_AFTER, CODEX_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DIVERGED_LINES, DIVERGED_OUT, DOCS_LINES, FEATURES, FEATURES_0_1_3, FEATURES_0_1_4, FEATURES_0_1_5, FEATURES_0_1_6, FEATURES_0_1_7, LANDING_LINES, LINK_LINES, REOPEN_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, TAP_LINES, TAP_SAYS, type Feature } from "./features";
-import { SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5, SHOW_0_1_6, SHOW_0_1_7 } from "./landing/release";
+import { AGENT_AFTER, AGENT_LINES, AGENT_TABS, CHANGED_LINES, CLONE_LINES, CODEX_AFTER, CODEX_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DIVERGED_LINES, DIVERGED_OUT, DOCS_LINES, FEATURES, FEATURES_0_1_3, FEATURES_0_1_4, FEATURES_0_1_5, FEATURES_0_1_6, FEATURES_0_1_7, FEATURES_0_1_8, LANDING_LINES, LINK_LINES, REOPEN_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, TAP_LINES, TAP_SAYS, type Feature } from "./features";
+import { SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5, SHOW_0_1_6, SHOW_0_1_7, SHOW_0_1_8 } from "./landing/release";
 import { askAbout, pressOn, SELECT_CMD, SELECT_ERROR, SELECT_LATER, SELECT_UP, selectLines } from "./select-sim";
 import { Lines, Services, squeak, TabStrip, useFixedDuck, type Line, type Svc, type SvcAction, type TermLink } from "./term";
 import { STRANGER } from "./runs-sim";
@@ -53,9 +53,9 @@ const MAX_TABS = 6;
 const tabName = (cwd: string) => cwd.split("/").filter(Boolean).pop() ?? "~";
 const DEFAULT_HINT = "Pick something below and see what wat does, or type in the terminal.";
 /** The chips' features: the newest release's first once it is out (or with ?next). */
-const ALL_FEATURES = [...(SHOW_0_1_7 ? FEATURES_0_1_7 : []), ...(SHOW_0_1_6 ? FEATURES_0_1_6 : []), ...(SHOW_0_1_5 ? FEATURES_0_1_5 : []), ...(SHOW_0_1_4 ? FEATURES_0_1_4 : []), ...(SHOW_0_1_3 ? FEATURES_0_1_3 : []), ...FEATURES];
-/** The newest release's features (with ?next, 0.1.7's before it is out): their chips are tagged "new". */
-const NEWEST = SHOW_0_1_7 ? FEATURES_0_1_7 : SHOW_0_1_6 ? FEATURES_0_1_6 : SHOW_0_1_5 ? FEATURES_0_1_5 : SHOW_0_1_4 ? FEATURES_0_1_4 : FEATURES_0_1_3;
+const ALL_FEATURES = [...(SHOW_0_1_8 ? FEATURES_0_1_8 : []), ...(SHOW_0_1_7 ? FEATURES_0_1_7 : []), ...(SHOW_0_1_6 ? FEATURES_0_1_6 : []), ...(SHOW_0_1_5 ? FEATURES_0_1_5 : []), ...(SHOW_0_1_4 ? FEATURES_0_1_4 : []), ...(SHOW_0_1_3 ? FEATURES_0_1_3 : []), ...FEATURES];
+/** The newest release's features (with ?next, 0.1.8's before it is out): their chips are tagged "new". */
+const NEWEST = SHOW_0_1_8 && FEATURES_0_1_8.length ? FEATURES_0_1_8 : SHOW_0_1_7 ? FEATURES_0_1_7 : SHOW_0_1_6 ? FEATURES_0_1_6 : SHOW_0_1_5 ? FEATURES_0_1_5 : SHOW_0_1_4 ? FEATURES_0_1_4 : FEATURES_0_1_3;
 /** The agents' own tabs (0.1.4's chips): never a shell to play a scenario in. */
 const AGENT_TAB_IDS = AGENT_TABS.map((a) => a.id);
 /** Servers the demo page starts itself (a fresh clone's, a restarted api) get pids from here. */

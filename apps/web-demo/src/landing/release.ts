@@ -1,5 +1,5 @@
 /**
- * The site's switches for each release. All are on: v0.1.7 is out.
+ * The site's switches for each release. v0.1.7 is out; 0.1.8 is being built.
  *
  * RELEASE_0_1_3 off: the landing page and the demo are as they were for 0.1.2, element for element.
  * On: the version reads v0.1.3, the downloads point at the v0.1.3 release, the landing page shows
@@ -24,6 +24,9 @@
  * landing page shows "New in 0.1.7" first and plays the 0.1.7 film, and the demo has 0.1.7's
  * scenario (Ask about what you selected).
  *
+ * RELEASE_0_1_8 off for now: `?next` previews 0.1.8's scenarios on the demo (While you were away, Hand
+ * it to your agent, a dev server up close) and its words on the landing page (SHOW_0_1_8).
+ *
  * In the demo (chips.tsx) the newest release's scenarios are tagged "new", and its first one is
  * among the five under the window.
  */
@@ -36,6 +39,8 @@ export const RELEASE_0_1_5 = true;
 export const RELEASE_0_1_6 = true;
 /** Ask about what you selected, find, the Mac keys, a quieter panel, and tabs that come back. */
 export const RELEASE_0_1_7 = true;
+/** While you were away, Hand it to your agent, a dev server up close, and the git reads that run nothing of a repo's own. */
+export const RELEASE_0_1_8 = false;
 
 const asked = typeof location !== "undefined" && new URLSearchParams(location.search).has("next");
 /** Whether this page shows what 0.1.3 adds: released, or previewed with ?next. */
@@ -48,3 +53,5 @@ export const SHOW_0_1_5 = RELEASE_0_1_5 || asked;
 export const SHOW_0_1_6 = RELEASE_0_1_6 || asked;
 /** Whether this page shows what 0.1.7 adds: released, or previewed with ?next. */
 export const SHOW_0_1_7 = RELEASE_0_1_7 || asked;
+/** Whether this page shows what 0.1.8 adds: released, or previewed with ?next. */
+export const SHOW_0_1_8 = RELEASE_0_1_8 || asked;

@@ -16,7 +16,7 @@ const CAPS = {
   "evals/electron-e2e.cjs": [1400, "one run of the real app, step by step"],
   "apps/panel/src/main/index.ts": [1300, "the main process: its windows, bridge and IPC share state"],
   "apps/panel/src/renderer/terminal.ts": [1100, "the terminal page: its tabs share state"],
-  "apps/web-demo/src/App.tsx": [1100, "the demo page: one component"],
+  "apps/web-demo/src/App.tsx": [1170, "the demo page: one component (0.1.8's three scenes wire in here, their parts in files of their own)"],
   "packages/library/src/host/PanelView.tsx": [1000, "one component (its parts are in host/panel/)"],
   "packages/library/src/components/shared.tsx": [1000, "the components every screen shares"],
   "apps/web-demo/src/landing/ScrollDuck.tsx": [1000, "the landing page's duck and its hops"],

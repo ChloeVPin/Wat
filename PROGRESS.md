@@ -1,5 +1,22 @@
 # Progress
 
+## Dec 19, 2026: git reads run nothing of a repo's own; 0.1.8 begins
+
+- A folder that comes with its own `.git` (a zip, a copy someone hands you) can name programs in its config
+  that git starts when it looks at the work tree: `core.fsmonitor`, and a clean filter that a `.gitattributes`
+  line asks for. A plain `git status` ran both (checked by hand in a planted repo). Four of wat's reads still
+  let them run (`agents.ts`, `risk-facts.ts`, `gitgraph.ts`, `git.ts`); `changed.ts` and `autoruns.ts` only
+  turned fsmonitor off. Now every git call goes through `git-quiet.ts`: fsmonitor off, and every filter named
+  in the repo's own config blanked, except git-lfs's own (as `git lfs install --local` writes them). Filters in
+  the user's own global config are left alone. A fresh clone carries neither, so nothing changes there.
+- `test/git-quiet.test.ts` plants both in a repo, shows plain git runs them, then runs git status, the graph,
+  the agents' folder read, the guard's facts and Save their work: nothing runs. With the blanking turned off
+  the test fails. Checked that `log --shortstat`, `log --name-status` and `diff --name-only` run no diff driver.
+- The site has a 0.1.8 switch (RELEASE_0_1_8, off; `?next` previews), and the demo an empty list for 0.1.8's
+  scenarios. App.tsx's cap goes to 1170 for their wiring; their parts go in files of their own.
+- Not verified: a repo whose filter is set in an included file under `includeIf` (git config `--includes` reads
+  plain `include.path`; conditional includes depend on the folder, which is the same folder here).
+
 ## Dec 19, 2026: the demo's duck asks about selected lines; plainer 0.1.7 lines
 
 - Checked live after v0.1.7's site switch: the landing page reads v0.1.7, lists New in 0.1.7 first, plays the

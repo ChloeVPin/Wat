@@ -9,7 +9,7 @@ import { planRun } from "@wat/tools/runthis";
 import type { ShareInput } from "@wat/tools/sharecard";
 import type { TermLine } from "./sim";
 
-export type Feature = { id: "catch" | "link" | "guard" | "runthis" | "crash" | "share" | "draw-git" | "what-if" | "codex" | "knows" | "live" | "agents" | "agent-key" | "clone" | "changed" | "tap" | "drop" | "split" | "reopen" | "welcome" | "select"; chip: string; hint: string };
+export type Feature = { id: "catch" | "link" | "guard" | "runthis" | "crash" | "share" | "draw-git" | "what-if" | "codex" | "knows" | "live" | "agents" | "agent-key" | "clone" | "changed" | "tap" | "drop" | "split" | "reopen" | "welcome" | "select" | "away" | "handoff" | "peek"; chip: string; hint: string };
 export const FEATURES: Feature[] = [
   { id: "catch", chip: "A dev server fails", hint: "wat caught it: a red stroke and a duck beside npm run dev. Click the duck, or press {fix}, for the fix." },
   { id: "link", chip: "Click a port in the output", hint: "Ports, pids and file:line in the output are links. Click localhost:5173 to see who holds it." },
@@ -53,6 +53,9 @@ export const FEATURES_0_1_6: Feature[] = [
 export const FEATURES_0_1_7: Feature[] = [
   { id: "select", chip: "Ask about what you selected", hint: "pnpm dev is still running, and a Stripe webhook failed in it. Those lines are selected: click the duck up top, or press {fix}, and wat reads only them. The server keeps running. In the app, right-click them for Ask wat about this." },
 ];
+
+/** 0.1.8's chips: shown with SHOW_0_1_8 (landing/release.ts). While you were away ("away"), Hand it to your agent ("handoff"), a dev server up close ("peek"). */
+export const FEATURES_0_1_8: Feature[] = [];
 
 /** What Claude Code asked in api (the tab's tooltip, as the app words it). */
 export const TAP_SAYS = "Claude Code has a question: Keep the old /v1 webhook route, or remove it?";
