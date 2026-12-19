@@ -37,7 +37,7 @@ import { firstErrorLine } from "@wat/tools/practice";
 import { redactCommand } from "@wat/tools/redact";
 import { alertText, shouldNotify } from "./terminal/alerts";
 import { worthCatching } from "./terminal/catch";
-import { isWatLine, pipedInto, type CommandEntry, type CommandLog, type LogEvent } from "./terminal/log";
+import { isWatLine, pipedInto, printedBy, type CommandEntry, type CommandLog, type LogEvent } from "./terminal/log";
 import { startLooks } from "./terminal/looks/ipc";
 import { LOOK_KEYS, terminalPrefs, withTerminalPrefs } from "./terminal/prefs";
 import { startUpdateCheck, updateAsked, updateSwitched } from "./update-run";
@@ -481,22 +481,26 @@ function terminalContext(s: TermSession, sent?: CliContext, about?: CommandEntry
   const piped = sent?.outputSource === "pipe" && typeof sent.output === "string" && sent.output ? sent.output : null;
   const last = about ?? s.log.last();
   const running = s.log.current();
+  // Lines selected in the terminal and asked about (⌘. or the right-click menu): those lines are the
+  // output, and the command that printed them, when the log still holds it, is the command.
+  if (sent?.outputSource === "selection" && typeof sent.output === "string" && sent.output)
+    return { historyId: null, cmd: about?.command ?? null, exit: about && !about.running ? about.exitCode : null, cwd, output: sent.output, outputSource: "selection", ...here, at: new Date().toISOString() };
   return piped
     ? { historyId: null, cmd: (running && pipedInto(running.command)) ?? null, exit: null, cwd, output: piped, outputSource: "pipe", ...here, at: new Date().toISOString() }
     : last
       ? { historyId: last.id, cmd: last.command, exit: last.exitCode, cwd, output: last.output || null, outputSource: last.output ? "terminal" : "none", ...here, at: new Date(last.endedAt ?? last.startedAt).toISOString() }
       : { historyId: null, cmd: null, exit: null, cwd, output: null, outputSource: "none", ...here, at: new Date().toISOString() };
 }
-function askInTerminal(s: TermSession, question: string | null, sent: CliContext | undefined) {
+function askInTerminal(s: TermSession, question: string | null, sent: CliContext | undefined, about?: CommandEntry) {
   heard(question);
   // A bare `wat` after a failure wat already caught: its screen is drawn (or being drawn) behind
   // the terminal, from this same context. Show that one instead of asking twice.
   const last = s.log.last();
-  if (question === null && sent?.outputSource !== "pipe" && last && !!last.exitCode && !dockOpen() && drawnFor(last.id) && !handled.has(last.id)) {
+  if (question === null && sent?.outputSource !== "pipe" && sent?.outputSource !== "selection" && last && !!last.exitCode && !dockOpen() && drawnFor(last.id) && !handled.has(last.id)) {
     clearNotice();
     return openDock({ focus: false });
   }
-  lastCliOf.dock = terminalContext(s, sent);
+  lastCliOf.dock = terminalContext(s, sent, about);
   dockSession = s.id;
   dockAsked = { session: s.id, cwd: typeof sent?.cwd === "string" ? sent.cwd : "", at: Date.now() };
   clearNotice();
@@ -527,7 +531,7 @@ let catching: NodeJS.Timeout | null = null;
 /** How many screens were asked for ahead of a `wat` (for the checks). */
 let drawnAhead = 0;
 const drawnFor = (entryId: string) => dockDrawing?.entry === entryId;
-const tellDuck = (entryId: string, state: "drawing" | "ready" | "idle") => {
+const tellDuck = (entryId: string, state: "drawing" | "ready" | "idle" | "fixed") => {
   const hit = sessionOfCommand(entryId);
   if (hit) sendToTerminal("term:catch", hit.session.id, { id: entryId, state });
 };
@@ -1074,6 +1078,8 @@ ipcMain.on("wat:stream", async (e, id: string, question: string | null) => {
   }
 });
 ipcMain.on("wat:cancel", (_e, id: string) => streams.get(id)?.abort());
+/** A fix on a panel's screen worked: the duck beside that command in wat's terminal hops once. */
+ipcMain.on("wat:fixed", (_e, entryId: unknown) => void (typeof entryId === "string" && entryId.length < 200 && tellDuck(entryId, "fixed")));
 
 // ── Settings: the renderer chooses a provider and hands over keys, but never gets a key back ──
 const target = (t: unknown): KeyTarget => {
@@ -1199,6 +1205,10 @@ else {
       showLocal,
       onDockClosed: () => void guardDesk.closed("dock"),
       ask: (s, question) => askInTerminal(s, question, typedIn(s)),
+      askAbout: (s, text, cwd) => {
+        const from = printedBy(s.log.entries(), text);
+        askInTerminal(s, null, { ...typedIn(s), cwd: from?.cwd || cwd || s.log.cwd, output: text, outputSource: "selection" }, from ?? undefined);
+      },
       openSettings: () => openSettings("dock"),
       recent: () => askedLately,
       onWindow: (open) => {

@@ -856,6 +856,8 @@ module.exports = async function tier2(ctx) {
 
   // 8. What the terminal gained in 0.1.6 (e2e-tier3.cjs).
   await require("./e2e-tier3.cjs")(ctx);
+  // 9. 0.1.7: ask about selected lines, and the duck's hop when a fix worked (e2e-ask.cjs).
+  await require("./e2e-ask.cjs")(ctx);
 };
 
 if (require.main === module) {

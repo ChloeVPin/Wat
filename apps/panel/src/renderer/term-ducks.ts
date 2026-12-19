@@ -3,7 +3,7 @@
 // It squeaks when what it found deserves a look. (Moved out of terminal.ts as it was.)
 import type { IDecoration, IMarker, Terminal } from "@xterm/xterm";
 
-export type DuckState = "drawing" | "ready" | "idle";
+export type DuckState = "drawing" | "ready" | "idle" | "fixed";
 /** A clone that ended well, read: what the duck beside it says, and whether it squeaked. */
 export type CloneRead = { id: string; says: string; loud: boolean; n: number };
 /** A mark and the news of its command, matched. */
@@ -38,7 +38,7 @@ export function makeDucks(o: { api: { openCaught: (id: string) => void; openClon
   const DUCK =
     '<svg viewBox="-34 -53 81 57" aria-hidden="true"><path class="body" d="M-31 -25C-25 -21 -15 -18 -5 -19C0 -19.5 2 -21 2 -25C-1 -37 5 -50 17 -50C28 -50 33 -42 32 -34C31.5 -29 29 -26 26 -24C33 -19 33 -6 24 -2C16 1.5 -12 1.5 -20 -1.5C-28 -5 -33 -14 -31 -25Z"/><path class="beak" d="M30.5 -38.5C35 -41.5 42 -40.5 44.5 -36C42.5 -31.5 36 -30.5 30.5 -31.5Z"/><path class="wing" d="M8 -13C3 -18.5 -9 -18.5 -17 -12C-9 -5.5 2 -6 8 -13Z"/><circle class="eye" cx="22" cy="-39" r="3.4"/></svg>';
   const duckSays = (f: Failure) =>
-    f.state === "ready" ? `wat has the fix drawn. Click, or ${keys.fix}` : f.state === "drawing" ? `wat is drawing the fix. Click, or ${keys.fix}` : `wat caught this (exit ${f.code}). Click, or ${keys.fix}`;
+    f.state === "fixed" ? `That fix worked. Click, or ${keys.fix}, to see it` : f.state === "ready" ? `wat has the fix drawn. Click, or ${keys.fix}` : f.state === "drawing" ? `wat is drawing the fix. Click, or ${keys.fix}` : `wat caught this (exit ${f.code}). Click, or ${keys.fix}`;
   /** Put the duck on a caught failure's mark, once the mark is on the page. */
   function dress(f: Failure) {
     if (!f.entry || !f.caught) return;

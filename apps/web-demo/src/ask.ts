@@ -171,6 +171,6 @@ export function makeAsk(sim: Sim, opts: { forceRecorded?: boolean; reads?: ReadC
     }
 
     yield { type: "source", source: "recorded" };
-    yield* replay(recordingFor(question, sim).lang, signal, opts.instant);
+    yield* replay(recordingFor(question, sim, context).lang, signal, opts.instant);
   }
 }

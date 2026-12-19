@@ -32,7 +32,7 @@ contextBridge.exposeInMainWorld("watTerm", {
   /** open wat's panel on a failed command of this terminal (its duck, or the duck's key) */
   openCaught: (commandId: string) => ipcRenderer.send("term:catch:open", commandId),
   /** how far wat is with a caught command's screen */
-  onCatch: (cb: (id: string, ev: { id: string; state: "drawing" | "ready" | "idle" }) => void) => on("term:catch", cb),
+  onCatch: (cb: (id: string, ev: { id: string; state: "drawing" | "ready" | "idle" | "fixed" }) => void) => on("term:catch", cb),
   /** open wat's panel on what a clone of this terminal runs on its own (its duck, or the duck's key) */
   openClone: (commandId: string) => ipcRenderer.send("term:clone:open", commandId),
   /** a clone that ended well was read: how many things the new folder runs on its own, and whether the duck squeaks */
@@ -53,6 +53,8 @@ contextBridge.exposeInMainWorld("watTerm", {
   recent: (): Promise<string[]> => ipcRenderer.invoke("term:palette:recent"),
   /** a line of the palette: the panel asks what `wat <question>` typed in this tab would (null: `wat` on its own); nothing is typed */
   ask: (id: string, question: string | null) => ipcRenderer.send("term:palette:ask", id, question),
+  /** lines selected in a pane, asked about: the panel opens on them */
+  askAbout: (id: string, text: string, cwd: string) => ipcRenderer.send("term:ask:selection", id, text, cwd),
   /** the palette's Settings line: Settings opens beside the terminal */
   settings: () => ipcRenderer.send("term:palette:settings"),
   /** a key the app's menu would otherwise take (macOS: Cmd+W closes a tab) */

@@ -34,7 +34,7 @@ export const s = (v: string) => JSON.stringify(v);
  */
 export function fallbackProgram(ctx: WatContext): string {
   const last = ctx.last;
-  const piped = last?.outputSource === "pipe" && !!last.output;
+  const piped = (last?.outputSource === "pipe" || last?.outputSource === "selection") && !!last.output;
   if (ctx.question == null && (last?.exit || piped)) {
     const cmd = (last.cmd ?? "").trim();
     const lines = (last.output ?? "").split("\n").map((l) => l.trimEnd()).filter((l) => l.trim());
@@ -42,7 +42,7 @@ export function fallbackProgram(ctx: WatContext): string {
     const evidence = line && line.length <= 300 ? [line] : [];
     const safeCmd = !!cmd && cmd.length <= 500 && !dangerIn(cmd);
     const ask = safeCmd ? `why did ${cmd.length > 120 ? cmd.slice(0, 119) + "…" : cmd} fail` : "why did my last command fail";
-    const what = last.exit ? `${safeCmd ? `\`${cmd.length > 60 ? cmd.slice(0, 59) + "…" : cmd}\`` : "The last command"} exited with ${last.exit}` : "That output was piped in";
+    const what = last.exit ? `${safeCmd ? `\`${cmd.length > 60 ? cmd.slice(0, 59) + "…" : cmd}\`` : "The last command"} exited with ${last.exit}` : last.outputSource === "selection" ? "Those lines were selected in your terminal" : "That output was piped in";
     const out = [
       "root = Screen([card])",
       ...(safeCmd ? [`copy = Mutation("clipboard_copy", {text: ${s(cmd)}})`] : []),

@@ -4,7 +4,7 @@
  * with their gutter (a stroke of red pen beside a failed command, the duck when wat caught it),
  * links in the output, and the services strip. Nothing here runs anything: it is all the page's.
  */
-import { memo, useMemo, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import { chipText } from "@wat/tools/services";
 import type { TermLine } from "./sim";
 
@@ -135,7 +135,7 @@ export function TabStrip({ tabs, front, onFront, onClose, onNew, canNew }: { tab
 }
 
 /* ── lines ── */
-export type DuckState = "caught" | "drawing" | "ready" | "alert" | "calm";
+export type DuckState = "caught" | "drawing" | "ready" | "alert" | "calm" | "fixed";
 export type Line = TermLine & {
   key: string;
   /** a command: the folder its prompt names */
@@ -181,7 +181,25 @@ function linked(text: string, onLink: (l: TermLink) => void): ReactNode {
 }
 
 const duckSays = (state: DuckState, key: string) =>
-  state === "ready" ? `wat has the fix drawn. Click, or ${key}` : state === "drawing" ? `wat is drawing the fix. Click, or ${key}` : `wat caught this. Click, or ${key}`;
+  state === "fixed" ? "That fix worked." : state === "ready" ? `wat has the fix drawn. Click, or ${key}` : state === "drawing" ? `wat is drawing the fix. Click, or ${key}` : `wat caught this. Click, or ${key}`;
+
+/**
+ * A fix that worked (the panel's useFixed says wat:fixed): the duck comes back beside the failure it
+ * fixed and hops once, then stays. (The rerun that was part of the fix took the duck off, as any new
+ * command does, so the last failure caught is kept here.)
+ */
+export function useFixedDuck(caught: RefObject<{ tab: string; key: string } | null>, patch: (tab: string, fn: (t: { lines: Line[] }) => { lines: Line[] }) => void) {
+  const last = useRef<{ tab: string; key: string } | null>(null);
+  useEffect(() => void (caught.current && (last.current = caught.current)));
+  useEffect(() => {
+    const hop = () => {
+      const c = caught.current ?? last.current;
+      if (c) patch(c.tab, (t) => ({ lines: t.lines.map((l) => (l.key === c.key ? { ...l, duck: "fixed" as const } : l)) }));
+    };
+    window.addEventListener("wat:fixed", hop);
+    return () => window.removeEventListener("wat:fixed", hop);
+  }, [caught, patch]);
+}
 
 export const Lines = memo(function Lines({ lines, fixKey, onDuck, onLink }: { lines: Line[]; fixKey: string; onDuck: (key: string, byKey: boolean) => void; onLink: (l: TermLink) => void }) {
   return (

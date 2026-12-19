@@ -5,9 +5,10 @@ import { browserShare, guardExample } from "./hostScreens";
 import { createSim, type TermLine } from "./sim";
 import { makeAsk } from "./ask";
 import { SCENARIOS, type Scenario } from "./scenarios";
-import { AGENT_AFTER, AGENT_LINES, AGENT_TABS, CHANGED_LINES, CLONE_LINES, CODEX_AFTER, CODEX_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DIVERGED_LINES, DIVERGED_OUT, DOCS_LINES, FEATURES, FEATURES_0_1_3, FEATURES_0_1_4, FEATURES_0_1_5, FEATURES_0_1_6, LANDING_LINES, LINK_LINES, REOPEN_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, TAP_LINES, TAP_SAYS, type Feature } from "./features";
-import { SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5, SHOW_0_1_6 } from "./landing/release";
-import { Lines, Services, squeak, TabStrip, type Line, type Svc, type SvcAction, type TermLink } from "./term";
+import { AGENT_AFTER, AGENT_LINES, AGENT_TABS, CHANGED_LINES, CLONE_LINES, CODEX_AFTER, CODEX_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DIVERGED_LINES, DIVERGED_OUT, DOCS_LINES, FEATURES, FEATURES_0_1_3, FEATURES_0_1_4, FEATURES_0_1_5, FEATURES_0_1_6, FEATURES_0_1_7, LANDING_LINES, LINK_LINES, REOPEN_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, TAP_LINES, TAP_SAYS, type Feature } from "./features";
+import { SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5, SHOW_0_1_6, SHOW_0_1_7 } from "./landing/release";
+import { askAbout, SELECT_CMD, SELECT_ERROR, SELECT_LATER, SELECT_UP, selectLines } from "./select-sim";
+import { Lines, Services, squeak, TabStrip, useFixedDuck, type Line, type Svc, type SvcAction, type TermLink } from "./term";
 import { STRANGER } from "./runs-sim";
 import { cloneSays, runsLoud } from "@wat/tools/autoruns";
 import { agentSays } from "@wat/tools/changes";
@@ -52,9 +53,9 @@ const MAX_TABS = 6;
 const tabName = (cwd: string) => cwd.split("/").filter(Boolean).pop() ?? "~";
 const DEFAULT_HINT = "Pick something below and see what wat does, or type in the terminal.";
 /** The chips' features: the newest release's first once it is out (or with ?next). */
-const ALL_FEATURES = [...(SHOW_0_1_6 ? FEATURES_0_1_6 : []), ...(SHOW_0_1_5 ? FEATURES_0_1_5 : []), ...(SHOW_0_1_4 ? FEATURES_0_1_4 : []), ...(SHOW_0_1_3 ? FEATURES_0_1_3 : []), ...FEATURES];
-/** The newest release's features (with ?next, 0.1.6's before it is out): their chips are tagged "new". */
-const NEWEST = SHOW_0_1_6 ? FEATURES_0_1_6 : SHOW_0_1_5 ? FEATURES_0_1_5 : SHOW_0_1_4 ? FEATURES_0_1_4 : FEATURES_0_1_3;
+const ALL_FEATURES = [...(SHOW_0_1_7 ? FEATURES_0_1_7 : []), ...(SHOW_0_1_6 ? FEATURES_0_1_6 : []), ...(SHOW_0_1_5 ? FEATURES_0_1_5 : []), ...(SHOW_0_1_4 ? FEATURES_0_1_4 : []), ...(SHOW_0_1_3 ? FEATURES_0_1_3 : []), ...FEATURES];
+/** The newest release's features (with ?next, 0.1.7's before it is out): their chips are tagged "new". */
+const NEWEST = SHOW_0_1_7 ? FEATURES_0_1_7 : SHOW_0_1_6 ? FEATURES_0_1_6 : SHOW_0_1_5 ? FEATURES_0_1_5 : SHOW_0_1_4 ? FEATURES_0_1_4 : FEATURES_0_1_3;
 /** The agents' own tabs (0.1.4's chips): never a shell to play a scenario in. */
 const AGENT_TAB_IDS = AGENT_TABS.map((a) => a.id);
 /** Servers the demo page starts itself (a fresh clone's, a restarted api) get pids from here. */
@@ -108,6 +109,7 @@ export function App() {
   const recorded = useRef(params.has("recorded"));
   /** The failure wat caught last: its duck stands beside that line until another command runs there. */
   const caught = useRef<{ tab: string; key: string; ask: string | null; local?: { question: string; program: string } } | null>(null);
+  useFixedDuck(caught, patchTab);
 
   const print = useCallback(
     (more: TermLine[], to?: string, ask: string | null = null, once = false) => {
@@ -492,6 +494,8 @@ export function App() {
     if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === "Space") {
       e.preventDefault();
       toggle(true);
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "." && SHOW_0_1_7 && askAbout(termBody.current, store.current.find((t) => t.id === frontRef.current), sim, runWat)) {
+      e.preventDefault();
     } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "." && caught.current) {
       e.preventDefault();
       openFix(true);
@@ -512,11 +516,11 @@ export function App() {
   useLayoutEffect(() => void (promptAt && inputRef.current?.focus({ preventScroll: true })), [promptAt]);
 
   const runWat = useCallback(
-    (question: string | null, from = frontRef.current) => {
+    (question: string | null, from = frontRef.current, quiet = false) => {
       setAsked(true);
       if (question) setAskedLately((list) => remember(list, question));
       watTab.current = from;
-      print([{ kind: "cmd", text: question ? `wat ${question}` : "wat" }, { kind: "dim", text: "wat → panel" }], from);
+      if (!quiet) print([{ kind: "cmd", text: question ? `wat ${question}` : "wat" }, { kind: "dim", text: "wat → panel" }], from);
       setOpen(true);
       void ask1(question);
     },
@@ -707,6 +711,12 @@ export function App() {
         setInput("");
         print(REOPEN_LINES, "api");
         pending.current = setTimeout(() => (closeTab("api"), shellTab(), setPromptAt((n) => n + 1)), reducedMotion() ? 0 : 900);
+      } else if (f.id === "select") {
+        // shop's dev server, still up, and a webhook that failed in it: those lines selected, for {fix}
+        featureTab("shop", "~/code/shop", SELECT_CMD);
+        (print(SELECT_UP, "shop"), print(SELECT_LATER, "shop"));
+        const pick = (n: number) => void (termBody.current && !selectLines(termBody.current, SELECT_ERROR, 2) && n > 0 && (later.current = setTimeout(pick, 100, n - 1)));
+        later.current = setTimeout(pick, reducedMotion() ? 0 : 400, 40);
       } else if (f.id === "welcome") {
         // the first run's welcome, beside the terminal (demo-settings.ts)
         setOpen(true);

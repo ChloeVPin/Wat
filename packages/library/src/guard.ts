@@ -65,11 +65,11 @@ export type GuardOptions = {
   route?: boolean;
 };
 
-/** The screen a bare `wat` must show, by the prompt's own rule. Null when the question (or piped output) decides. */
+/** The screen a bare `wat` must show, by the prompt's own rule. Null when the question (or piped or selected output) decides. */
 export function routeFor(ctx: WatContext | null | undefined): string | null {
   if (!ctx || ctx.question != null) return null;
   if (ctx.last?.exit) return "FixCard";
-  return ctx.last?.outputSource === "pipe" && ctx.last.output ? null : "Home";
+  return (ctx.last?.outputSource === "pipe" || ctx.last?.outputSource === "selection") && ctx.last.output ? null : "Home";
 }
 
 export type Guard = {

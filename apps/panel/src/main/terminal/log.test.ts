@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { boundOutput, CommandLog, isWatLine, pipedInto, plainText, type LogEvent } from "./log";
+import { boundOutput, CommandLog, isWatLine, pipedInto, plainText, printedBy, type CommandEntry, type LogEvent } from "./log";
 
 const K = "n0nce";
 const osc = (body: string) => `\x1b]${body}\x07`;
@@ -134,6 +134,18 @@ test("what was piped into wat", () => {
   assert.equal(pipedInto("make |& noglob wat"), "make");
   assert.equal(pipedInto("wat"), null);
   assert.equal(pipedInto("ls | wc -l"), null);
+});
+
+test("which command printed the lines selected in the terminal", () => {
+  const e = (id: string, command: string, output: string, running = false): CommandEntry => ({ id, command, cwd: "/w", startedAt: 0, endedAt: running ? null : 1, exitCode: running ? null : 0, output, running, altScreen: false });
+  const entries = [e("1", "pnpm test", "ok 12 tests\n"), e("2", "wat", "Error: listen EADDRINUSE"), e("3", "pnpm dev", "listening on :8787\nError: No signatures found matching the expected\nsignature for payload\n", true)];
+  // the selection's longest line names the command, newest first, and never wat's own line
+  assert.equal(printedBy(entries, "POST /webhooks 500\n  Error: No signatures found matching the expected  \nsignature")?.id, "3");
+  assert.equal(printedBy(entries, "ok 12 tests")?.id, "1");
+  assert.equal(printedBy(entries, "Error: listen EADDRINUSE"), null);
+  // too short to tell, or nowhere in what the log keeps
+  assert.equal(printedBy(entries, "ok"), null);
+  assert.equal(printedBy(entries, "something that scrolled away long ago"), null);
 });
 
 test("output: secrets redacted, escape codes gone, progress lines resolved, backspaces applied", () => {

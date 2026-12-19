@@ -831,19 +831,27 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     state.history.push({ id, cmd, cwd, exit, output, at: now() });
   }
 
+  /** Lines selected in a tab, for the next bare ask only (0.1.7's Ask about what you selected). */
+  let selected: { text: string; cmd: string | null; cwd: string } | null = null;
+  const select = (s: typeof selected) => void (selected = s);
   function context(question: string | null): WatContext {
     const h = state.history[state.history.length - 1];
-    const cwd = h?.cwd ?? CODE;
+    const s = question ? null : selected;
+    selected = null;
+    const cwd = s?.cwd ?? h?.cwd ?? CODE;
     const repo = state.repos[cwd as keyof typeof state.repos];
     const name = cwd.split("/").pop() ?? "";
     const projects: Record<string, WatContext["project"]> = {
       "new-app": { name: "new-app", scripts: { dev: "next dev", build: "next build" }, enginesNode: ">=20", nodeVersion: "v22.11.0", packageManager: "npm", versionManagers: ["nvm"], portFromEnv: true },
+      shop: { name: "shop", scripts: { dev: "next dev", build: "next build" }, enginesNode: null, nodeVersion: "v22.11.0", packageManager: "pnpm", versionManagers: ["nvm"], portFromEnv: false },
       api: { name: "api", scripts: { dev: "tsx watch src/server.ts", test: "vitest" }, enginesNode: null, nodeVersion: "v22.11.0", packageManager: "pnpm", versionManagers: ["nvm"], portFromEnv: true },
       dashboard: { name: "dashboard", scripts: { dev: "vite" }, enginesNode: ">=22", nodeVersion: "v18.19.0", packageManager: "npm", versionManagers: ["nvm"], portFromEnv: false },
     };
     return {
       question,
-      last: { historyId: h?.id ?? null, cmd: h?.cmd ?? null, exit: h?.exit ?? null, cwd, output: h?.output || null, outputSource: h?.output ? "tmux" : "none", secondsAgo: h ? Math.round((now() - h.at) / 1000) : null },
+      last: s
+        ? { historyId: null, cmd: s.cmd, exit: null, cwd, output: s.text, outputSource: "selection", secondsAgo: 0 }
+        : { historyId: h?.id ?? null, cmd: h?.cmd ?? null, exit: h?.exit ?? null, cwd, output: h?.output || null, outputSource: h?.output ? "tmux" : "none", secondsAgo: h ? Math.round((now() - h.at) / 1000) : null },
       project: projects[name] ?? null,
       git: repo
         ? { repo: cwd, branch: repo.branch, upstream: repo.upstream, ahead: repo.commits.filter((c) => !c.pushed).length, behind: repo.incoming.length, lastCommit: repo.commits[0] ? { subject: repo.commits[0].subject, pushed: repo.commits[0].pushed, secretFiles: repo.commits[0].files.filter((f) => f.secret).map((f) => f.path) } : null }
@@ -1351,7 +1359,7 @@ export function createSim(onTerminal: (lines: TermLine[]) => void = () => {}, ch
     ]),
   );
 
-  return { state, tools, record, context, shapeApi, undo, HOME, CODE, guide: guideStore, shell, practice, agents, runs, changed };
+  return { state, tools, record, context, select, shapeApi, undo, HOME, CODE, guide: guideStore, shell, practice, agents, runs, changed };
 }
 
 export type Sim = ReturnType<typeof createSim>;

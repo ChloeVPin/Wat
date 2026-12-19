@@ -381,7 +381,7 @@ export function PanelView(p: PanelProps) {
   const frame = useMemo(() => (session ? frameFor(session) : null), [session?.question, session?.context, session?.facts]); // eslint-disable-line react-hooks/exhaustive-deps
   const stage = !session?.lang ? "thinking" : session.streaming ? "writing" : "reading";
   const waitedSecs = useElapsed(session?.startedAt ?? 0, firstUp);
-  const fixed = useFixed(session?.id ?? null, mainRef);
+  const fixed = useFixed(session?.id ?? null, mainRef, session?.context?.last.historyId);
 
   // Focus never gets lost: a new screen hands it to its first control, a finished action to the
   // nearest thing still there, and going back to where it was (keys.ts).

@@ -1,8 +1,9 @@
-import { apiOld, DOCKER_OUT, EXAMPLES, PLAN_OUT, PUSH_OUT, SEED_OUT, type Example } from "@wat/library";
+import { apiOld, DOCKER_OUT, EXAMPLES, PLAN_OUT, PUSH_OUT, SEED_OUT, type Example, type WatContext } from "@wat/library";
 import type { Sim, TermLine } from "./sim";
 import { guideProgram, type Guide } from "@wat/tools/guide";
 import { runsProgram, whatChangedProgram } from "@wat/library/host";
 import { CRASH_EXAMPLE } from "./features";
+import { SELECT_EXAMPLE } from "./select-sim";
 
 export type Scenario = {
   id: string;
@@ -317,7 +318,7 @@ ${choices.map((c, i) => `${names[i]} = ${c}`).join("\n")}`;
 };
 
 /** Pick the recording to replay when the live model is unavailable. */
-export function recordingFor(question: string | null, sim: Sim): { example: Example | null; lang: string } {
+export function recordingFor(question: string | null, sim: Sim, context?: WatContext): { example: Example | null; lang: string } {
   const pick = (id: string) => {
     const example = id === CRASH_EXAMPLE.id ? CRASH_EXAMPLE : (EXAMPLES.find((e) => e.id === id) ?? PLAN_EXAMPLES.find((e) => e.id === id) ?? sceneExample(id));
     return { example, lang: example.lang };
@@ -339,6 +340,9 @@ export function recordingFor(question: string | null, sim: Sim): { example: Exam
     if (/ENOENT/.test(h.output)) return "other";
     return null;
   };
+  // Lines selected in a tab: the Stripe error has a recording; any others, the closest it has.
+  if (!question && context?.last.outputSource === "selection")
+    return /StripeSignatureVerificationError/.test(context.last.output ?? "") ? { example: SELECT_EXAMPLE, lang: SELECT_EXAMPLE.lang } : { example: null, lang: FALLBACK_CHOOSER("the lines you selected", !!failure()) };
   if (!question) return pick(failure() ?? "home");
   const q = question.toLowerCase();
   // Your git, drawn: the recording's button says "your 2" and "the 3 new commits", so it is replayed

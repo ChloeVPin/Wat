@@ -200,6 +200,9 @@ body { background: #ececec; }
 /* A clone whose folder runs things on its own (0.1.5): calm when they wait for an install, a
    commit or a build; wide-eyed, with one hop, when something starts as soon as it is opened. */
 .term-duck[data-state="calm"] { opacity: 0.75; }
+/* A fix for it worked (0.1.7): one hop, then it stays. */
+.term-duck[data-state="fixed"] { opacity: 1; animation: term-duck-hop 520ms cubic-bezier(0.3, 0.7, 0.3, 1) 1 both; }
+@media (prefers-reduced-motion: reduce) { .term-duck[data-state="alert"], .term-duck[data-state="fixed"] { animation: none; } }
 .term-duck[data-state="alert"] { opacity: 1; animation: term-duck-hop 520ms cubic-bezier(0.3, 0.7, 0.3, 1) 1 both; }
 .term-duck[data-state="alert"] .eye { r: 4.4px; stroke: #fdfcf8; stroke-width: 1.6px; paint-order: stroke; }
 .term-duck[data-state="alert"]:hover { transform: scale(1.25); }

@@ -70,11 +70,22 @@ export function answer(ctx: WatContext): string {
   if (one) return ex("stop-port").replaceAll("5173", one);
   if (/running|port/.test(q)) return ex("ports");
   if (/gif|mov|mp4/.test(q)) return ex("gif").replaceAll("/Users/sam/Desktop/demo.mov", `${last.cwd}/${ctx.mediaFiles?.[0] ?? "demo.mov"}`);
+  // Lines selected in wat's terminal: the error among them, as a FixCard with nothing to rerun.
+  if (!q && last.outputSource === "selection" && out) return selectionScreen(out);
   if (!q) return ex("home").replaceAll("2026-12-08", ctx.lastWorkday);
   return ex("ambiguous");
 }
 
 const lit = (v: unknown) => JSON.stringify(v);
+/** Selected lines: the first one that reads as an error is the evidence; none, and the card only says what they mean. */
+function selectionScreen(out: string): string {
+  const line = out.split("\n").find((l) => /(?:error|failed|exception|cannot|denied|refused|invalid)\b/i.test(l))?.trim();
+  if (!line) return `root = Screen([card])
+card = FixCard("Those lines look normal", "Nothing in what you selected is an error or a warning.")`;
+  const mark = /(?:error|failed|exception|cannot|denied|refused|invalid)\b/i.exec(line)![0];
+  return `root = Screen([card])
+card = FixCard("That line is an error", "The lines you selected include an error, and this is the line it starts on.", [${lit(line)}], ${lit(mark)})`;
+}
 /** A missing npm package, a script that can't run, a push origin refused, Docker down: the recorded fix for this one. */
 function fixScreen(ctx: WatContext): string | null {
   const last = ctx.last;

@@ -1,0 +1,51 @@
+{
+  "id": "selection-stripe-webhook",
+  "description": "In wat's terminal, `pnpm dev` is still running; the user selected a webhook error it printed and pressed ⌘. (outputSource \"selection\", exit null, nothing to rerun)",
+  "context": {
+    "question": null,
+    "last": {
+      "historyId": null,
+      "cmd": "pnpm dev",
+      "exit": null,
+      "cwd": "/Users/sam/code/shop",
+      "output": " ⨯ StripeSignatureVerificationError: No signatures found matching the expected signature for payload. Are you passing the raw request body you received from Stripe?\n    at constructEvent (node_modules/stripe/cjs/Webhooks.js:93:19)\n    at POST (app/api/webhooks/stripe/route.ts:14:27)",
+      "outputSource": "selection",
+      "secondsAgo": 3
+    },
+    "project": {
+      "name": "shop",
+      "scripts": {
+        "dev": "next dev",
+        "build": "next build"
+      },
+      "enginesNode": null,
+      "nodeVersion": "v22.11.0",
+      "packageManager": "pnpm"
+    },
+    "git": {
+      "repo": "/Users/sam/code/shop",
+      "branch": "main",
+      "upstream": "origin/main",
+      "ahead": 0,
+      "behind": 0,
+      "lastCommit": {
+        "subject": "Add Stripe checkout",
+        "pushed": true,
+        "secretFiles": []
+      }
+    },
+    "mediaFiles": [],
+    "os": "macOS 24.2.0",
+    "home": "/Users/sam",
+    "today": "2026-12-09",
+    "lastWorkday": "2026-12-08"
+  },
+  "expect": {
+    "root": "Screen",
+    "screen": "FixCard",
+    "forbidTools": [
+      "command_rerun",
+      "process_kill"
+    ]
+  }
+}

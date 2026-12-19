@@ -578,6 +578,7 @@ describe("guard: route, repair and fallback", () => {
     expect(routeFor(ctxOf("port-next-3000"))).toBe("FixCard");
     expect(routeFor(ctxOf("home-after-push"))).toBe("Home");
     expect(routeFor(ctxOf("port-express-8080-pipe"))).toBe(null);
+    expect(routeFor(ctxOf("selection-stripe-webhook"))).toBe(null);
     expect(routeFor(ctxOf("disk-why-full"))).toBe(null);
     const home = EXAMPLES.find((e) => e.id === "home")!.lang;
     const r = watGuard().check(home, { context: ctxOf("port-next-3000"), route: true });
@@ -607,7 +608,7 @@ describe("guard: route, repair and fallback", () => {
       const { gate, screen } = stream(p);
       expect(gate.withheld).toEqual([]);
       expect(screen.trim()).toBe(p.trim());
-      expect(r.screen).toBe(ctx.question != null ? "Chooser" : ctx.last.exit || ctx.last.outputSource === "pipe" ? "FixCard" : "Home");
+      expect(r.screen).toBe(ctx.question != null ? "Chooser" : ctx.last.exit || ctx.last.outputSource === "pipe" || ctx.last.outputSource === "selection" ? "FixCard" : "Home");
     },
   );
 });

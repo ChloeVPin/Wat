@@ -9,7 +9,7 @@ import { planRun } from "@wat/tools/runthis";
 import type { ShareInput } from "@wat/tools/sharecard";
 import type { TermLine } from "./sim";
 
-export type Feature = { id: "catch" | "link" | "guard" | "runthis" | "crash" | "share" | "draw-git" | "what-if" | "codex" | "knows" | "live" | "agents" | "agent-key" | "clone" | "changed" | "tap" | "drop" | "split" | "reopen" | "welcome"; chip: string; hint: string };
+export type Feature = { id: "catch" | "link" | "guard" | "runthis" | "crash" | "share" | "draw-git" | "what-if" | "codex" | "knows" | "live" | "agents" | "agent-key" | "clone" | "changed" | "tap" | "drop" | "split" | "reopen" | "welcome" | "select"; chip: string; hint: string };
 export const FEATURES: Feature[] = [
   { id: "catch", chip: "A dev server fails", hint: "wat caught it: a red stroke and a duck beside npm run dev. Click the duck, or press {fix}, for the fix." },
   { id: "link", chip: "Click a port in the output", hint: "Ports, pids and file:line in the output are links. Click localhost:5173 to see who holds it." },
@@ -47,6 +47,11 @@ export const FEATURES_0_1_6: Feature[] = [
   { id: "split", chip: "Split a tab", hint: "The docs tab is in two halves now: its dev server on the left, and a new shell in the same folder on the right, with the keys. In the app that's {split}, or Split right in the palette." },
   { id: "reopen", chip: "Close a tab by mistake", hint: "The api tab just closed. Open the palette ({palette}) and pick Reopen closed tab: it comes back in ~/code/api with its last lines dimmed above a new prompt." },
   { id: "welcome", chip: "wat's first run", hint: "What you see the first time wat opens, before Settings: the terminal's colours, your kitty settings, and the guard for the coding agents on this machine. A click changes the terminal here and saves nothing." },
+];
+
+/** 0.1.7's chip: shown with SHOW_0_1_7 (landing/release.ts). */
+export const FEATURES_0_1_7: Feature[] = [
+  { id: "select", chip: "Ask about what you selected", hint: "pnpm dev is still running, and a Stripe webhook failed in it. Those lines are selected: press {fix} and wat reads only them, with the server left running. In the app, right-click them for Ask wat about this." },
 ];
 
 /** What Claude Code asked in api (the tab's tooltip, as the app words it). */

@@ -8,7 +8,8 @@ export type WatContext = {
     cwd: string;
     /** redacted output tail; null when nothing could be captured */
     output: string | null;
-    outputSource: "pipe" | "run" | "tmux" | "zellij" | "kitty" | "wezterm" | "iterm" | "terminal" | "none";
+    /** "selection": lines the user selected in wat's terminal and asked about; output is exactly those lines */
+    outputSource: "pipe" | "selection" | "run" | "tmux" | "zellij" | "kitty" | "wezterm" | "iterm" | "terminal" | "none";
     secondsAgo: number | null;
   };
   project: {

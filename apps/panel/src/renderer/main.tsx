@@ -9,6 +9,8 @@ type Bridge = SettingsBridge & {
   tool: (name: string, args: unknown, run?: string) => Promise<unknown>;
   undo: UndoBridge;
   hide: () => void;
+  /** a fix on this panel's screen worked: the log entry of the command it fixed (its duck in wat's terminal hops) */
+  fixed?: (entryId: string) => void;
   onAsk: (cb: (req: { question: string | null }) => void) => () => void;
   /** a screen wat draws itself: who holds a port, what a process is (clicked in wat's terminal) */
   onShow?: (cb: (show: unknown) => void) => () => void;
@@ -34,6 +36,11 @@ type Bridge = SettingsBridge & {
   share?: ShareBridge;
 };
 const bridge = (window as unknown as { wat: Bridge }).wat;
+// A fix that worked (useFixed): the duck beside that command in wat's terminal hops too.
+window.addEventListener("wat:fixed", (e) => {
+  const about = (e as CustomEvent<{ about: string | null }>).detail?.about;
+  if (about) bridge.fixed?.(about);
+});
 // Docked beside the terminal, the panel is that window's right-hand side: square, edge to edge.
 if (bridge.docked) document.documentElement.classList.add("wat-docked");
 

@@ -27,6 +27,7 @@ import { mountPalette } from "./palette";
 import { mountDrop, pasteInto } from "./term-drop";
 import { makeDucks, type CloneRead, type DuckState, type Failure, type Heard, type Spot } from "./term-ducks";
 import { makeLinks } from "./term-links";
+import { askAboutSelection } from "./term-ask";
 
 type Started = { id: string; nonce: string; shell: string; integrated: boolean; platform: string; home: string; cwd: string };
 /** The window's frame (chrome.ts): whose buttons are where, full screen or not, how far the traffic lights reach. */
@@ -64,6 +65,7 @@ type Bridge = {
   service: (id: string, action: ChipAction) => void;
   recent: () => Promise<string[]>;
   ask: (id: string, question: string | null) => void;
+  askAbout: (id: string, text: string, cwd: string) => void;
   settings: () => void;
   readClipboard: () => Promise<string>;
   pastePicture: () => Promise<string | null>;
@@ -662,6 +664,8 @@ function windowKey(e: KeyboardEvent) {
   if (k.do === "palette") return palette.toggle();
   palette.close(false);
   if (k.do === "fix") {
+    // with lines selected, the key asks about them (term-ask.ts); otherwise it opens the last duck's screen
+    if (active && askAboutSelection(api, active)) return;
     if (active?.lastDuck === "clone" && active.lastClone) api.openClone(active.lastClone);
     else if (active?.lastCaught) api.openCaught(active.lastCaught);
   }

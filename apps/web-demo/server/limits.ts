@@ -55,7 +55,7 @@ const ContextShape = z.object({
     exit: z.number().int().min(-1_024).max(65_535).nullable(),
     cwd: s(500),
     output: s(8_000).nullable(),
-    outputSource: z.enum(["pipe", "run", "tmux", "zellij", "kitty", "wezterm", "iterm", "terminal", "none"]),
+    outputSource: z.enum(["pipe", "selection", "run", "tmux", "zellij", "kitty", "wezterm", "iterm", "terminal", "none"]),
     secondsAgo: z.number().int().min(0).max(1e9).nullable(),
   }),
   project: z

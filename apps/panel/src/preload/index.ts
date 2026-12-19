@@ -40,6 +40,8 @@ contextBridge.exposeInMainWorld("wat", {
     where: () => ipcRenderer.invoke("wat:share:where"),
   },
   hide: () => ipcRenderer.send("wat:hide"),
+  /** a fix on this panel's screen worked: the log entry of the command it fixed */
+  fixed: (entryId: string) => ipcRenderer.send("wat:fixed", entryId),
   onAsk: (cb: (req: { question: string | null }) => void) => {
     const f = (_e: unknown, req: { question: string | null }) => cb(req);
     ipcRenderer.on("wat:ask", f);

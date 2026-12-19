@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { draw, Sketch, FINE, LOOSE } from "../../ink/ink";
 import type { Session } from "../sessions";
-import { onToolEvent } from "../../components/shared";
+import { onToolEvent, setMood } from "../../components/shared";
 import { reducedMotion } from "./duck";
 
 /** Tools that look or hand something over: running one fixes nothing. */
@@ -17,7 +17,7 @@ export const NO_UNDO = new Set([...LOOKS, "docker_start", "command_rerun"]);
  * the screen, and the screen itself now says so (its page turned data-tone="ok", the way FixCard
  * does once its fix worked). A copy, an opened page, or a fix that failed halfway is not that.
  */
-export function useFixed(id: string | null, main: React.RefObject<HTMLElement | null>): boolean {
+export function useFixed(id: string | null, main: React.RefObject<HTMLElement | null>, about?: string | null): boolean {
   const [acted, setActed] = useState<ReadonlySet<string>>(() => new Set());
   const current = useRef(id);
   current.current = id;
@@ -40,7 +40,17 @@ export function useFixed(id: string | null, main: React.RefObject<HTMLElement | 
     mo.observe(m, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-tone"] });
     return () => mo.disconnect();
   }, [did, id, main]);
-  return did && ok;
+  const fixed = did && ok;
+  // A fix that worked: the duck hops, once a screen (styles.css keeps it still under reduced
+  // motion), and the host hears which command it fixed (`about`: its log entry), for its own duck.
+  const hopped = useRef<string | null>(null);
+  useEffect(() => {
+    if (!fixed || !id || hopped.current === id) return;
+    hopped.current = id;
+    setMood("happy");
+    window.dispatchEvent(new CustomEvent("wat:fixed", { detail: { screen: id, about: about ?? null } }));
+  }, [fixed, id, about]);
+  return fixed;
 }
 
 /**

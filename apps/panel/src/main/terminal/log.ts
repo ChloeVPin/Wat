@@ -89,6 +89,24 @@ export function pipedInto(cmd: string): string | null {
   return head.length > 0 && head !== cmd.trim() ? head : null;
 }
 
+/**
+ * The command whose output holds lines selected in the terminal, newest first (the running one
+ * included): the one whose kept output has the selection's longest line in it. Null when no kept
+ * output has it (it scrolled out of what the log keeps, or it was the prompt itself).
+ */
+export function printedBy(entries: CommandEntry[], selected: string): CommandEntry | null {
+  const line = selected
+    .split("\n")
+    .map((l) => l.trim())
+    .reduce((a, b) => (b.length > a.length ? b : a), "");
+  if (line.length < 4) return null;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i]!;
+    if (!isWatLine(e.command) && e.output.includes(line)) return e;
+  }
+  return null;
+}
+
 type Running = { entry: CommandEntry; raw: string; alt: boolean; carry: string };
 
 export class CommandLog {
