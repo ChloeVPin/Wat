@@ -3,7 +3,7 @@
  * a rejected push, docker, and the rest.
  */
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { draw, seedOf, Sketch, useDrawOn, ScenePace, HL, INK, OK, RED, SOFT, type Drawable, FINE, MARKER, PEN, STEADY, LOOSE } from "../ink";
+import { draw, seedOf, Sketch, still, useDrawOn, ScenePace, HL, INK, OK, RED, SOFT, type Drawable, FINE, MARKER, PEN, STEADY, LOOSE } from "../ink";
 import { EYE, PAPER, WATER, MOTH, useReducedMotion, moving, clip, type DuckMood, type DuckPose, Duck, Ghost } from "./duck";
 
 /* ---------------------------------------------------------------------------------------
@@ -439,9 +439,13 @@ export const PermissionScene = memo(function PermissionScene({ target, fixed }: 
   );
 });
 
-/** A dashed motion line. rough.js has no dashes, so this one is a plain path, slightly bent. */
+/**
+ * A dashed motion line. rough.js has no dashes, so this one is a plain path, slightly bent. Frozen
+ * (html[data-still]) it carries no fade at all, like Sketch: a fade that ends when the draw-on timer
+ * fires left the strokes after it on a layer of their own until then, so the shot depended on timing.
+ */
 function Dashed({ d, color = SOFT, delay = 0, animate }: { d: string; color?: string; delay?: number; animate?: boolean }) {
-  return <path d={d} style={{ fill: "none", stroke: color, strokeWidth: FINE, strokeDasharray: "4 5", strokeLinecap: "round", ...(animate ? { opacity: 0, animation: `wat-fade 300ms cubic-bezier(0.23, 1, 0.32, 1) ${delay}ms forwards` } : {}) }} />;
+  return <path d={d} style={{ fill: "none", stroke: color, strokeWidth: FINE, strokeDasharray: "4 5", strokeLinecap: "round", ...(animate && !still() ? { opacity: 0, animation: `wat-fade 300ms cubic-bezier(0.23, 1, 0.32, 1) ${delay}ms forwards` } : {}) }} />;
 }
 
 /**
