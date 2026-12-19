@@ -3,16 +3,27 @@ import { LiveLogo } from "./LiveLogo";
 import { Pill } from "./Pill";
 import { ScrollDuck } from "./ScrollDuck";
 import { useEntrance, useReducedMotion } from "./useEntrance";
-import { RELEASE_0_1_2, RELEASE_0_1_3, RELEASE_0_1_4, RELEASE_0_1_5, RELEASE_0_1_6, RELEASE_0_1_7, SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5, SHOW_0_1_6, SHOW_0_1_7 } from "./release";
+import { RELEASE_0_1_2, RELEASE_0_1_3, RELEASE_0_1_4, RELEASE_0_1_5, RELEASE_0_1_6, RELEASE_0_1_7, RELEASE_0_1_8, SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5, SHOW_0_1_6, SHOW_0_1_7, SHOW_0_1_8 } from "./release";
 
 const REPO = "https://github.com/ChloeVPin/Wat";
 // 0.1.2 on have builds for both Macs and for Linux: their links go to the release, where each one is named.
-const RELEASE = `${REPO}/releases/tag/${RELEASE_0_1_7 ? "v0.1.7" : RELEASE_0_1_6 ? "v0.1.6" : RELEASE_0_1_5 ? "v0.1.5" : RELEASE_0_1_4 ? "v0.1.4" : RELEASE_0_1_3 ? "v0.1.3" : "v0.1.2"}`;
+const RELEASE = `${REPO}/releases/tag/${RELEASE_0_1_8 ? "v0.1.8" : RELEASE_0_1_7 ? "v0.1.7" : RELEASE_0_1_6 ? "v0.1.6" : RELEASE_0_1_5 ? "v0.1.5" : RELEASE_0_1_4 ? "v0.1.4" : RELEASE_0_1_3 ? "v0.1.3" : "v0.1.2"}`;
 const MAC_ARM = RELEASE_0_1_2 ? RELEASE : `${REPO}/releases/download/v0.1.1/wat-0.1.1-mac-arm64.dmg`;
 const MAC_INTEL = RELEASE_0_1_2 ? RELEASE : `${REPO}/releases/download/v0.1.1/wat-0.1.1-mac-x64.dmg`;
 // (a preview with ?next keeps it on the way to the demo)
-const DEMO = (SHOW_0_1_7 && !RELEASE_0_1_7) || (SHOW_0_1_6 && !RELEASE_0_1_6) || (SHOW_0_1_5 && !RELEASE_0_1_5) || (SHOW_0_1_4 && !RELEASE_0_1_4) || (SHOW_0_1_3 && !RELEASE_0_1_3) ? "/demo?next" : "/demo";
-const VERSION = RELEASE_0_1_7 ? "v0.1.7" : RELEASE_0_1_6 ? "v0.1.6" : RELEASE_0_1_5 ? "v0.1.5" : RELEASE_0_1_4 ? "v0.1.4" : RELEASE_0_1_3 ? "v0.1.3" : RELEASE_0_1_2 ? "v0.1.2" : "v0.1.1";
+const DEMO = (SHOW_0_1_8 && !RELEASE_0_1_8) || (SHOW_0_1_7 && !RELEASE_0_1_7) || (SHOW_0_1_6 && !RELEASE_0_1_6) || (SHOW_0_1_5 && !RELEASE_0_1_5) || (SHOW_0_1_4 && !RELEASE_0_1_4) || (SHOW_0_1_3 && !RELEASE_0_1_3) ? "/demo?next" : "/demo";
+const VERSION = RELEASE_0_1_8 ? "v0.1.8" : RELEASE_0_1_7 ? "v0.1.7" : RELEASE_0_1_6 ? "v0.1.6" : RELEASE_0_1_5 ? "v0.1.5" : RELEASE_0_1_4 ? "v0.1.4" : RELEASE_0_1_3 ? "v0.1.3" : RELEASE_0_1_2 ? "v0.1.2" : "v0.1.1";
+
+const NEW_0_1_8 = [
+  <>Back from a break, one card beside the terminal says what happened there: the agent waiting on you, the command that failed with its fix, and what finished.</>,
+  <>
+    When a fix needs more than a button, <b>Hand to Claude Code</b> types the problem into the agent's input in its tab. It waits there for your
+    Enter.
+  </>,
+  <>Click a dev server's name for its last lines, and a Restart that runs it again in its own tab. One that keeps restarting says so on its chip.</>,
+  <>Every screen passes an accessibility check, and the command palette shows its commands in groups.</>,
+  <>A folder that comes with its own <code>.git</code> can't start programs of its own when wat reads it.</>,
+];
 
 const NEW_0_1_7 = [
   <>
@@ -199,9 +210,26 @@ export function Landing() {
       </section>
 
       <main className="col">
+        {SHOW_0_1_8 && (
+          <section className="how-section" id="new-0-1-8">
+            <h2 className="statement-heading" data-duck-stop="magnifier" data-duck-word="New">
+              New in 0.1.8
+            </h2>
+            <ol className="how-steps">
+              {NEW_0_1_8.map((line, i) => (
+                <li className="how-step" key={i}>
+                  <span className="how-step-num" aria-hidden="true">
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
+                  <span>{line}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
         {SHOW_0_1_7 && (
           <section className="how-section" id="new-0-1-7">
-            <h2 className="statement-heading" data-duck-stop="magnifier" data-duck-word="New">
+            <h2 className="statement-heading" data-duck-stop={SHOW_0_1_8 ? "" : "magnifier"} data-duck-word={SHOW_0_1_8 ? "0.1.7" : "New"}>
               New in 0.1.7
             </h2>
             <ol className="how-steps">
