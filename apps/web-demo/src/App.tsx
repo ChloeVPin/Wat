@@ -7,7 +7,7 @@ import { makeAsk } from "./ask";
 import { SCENARIOS, type Scenario } from "./scenarios";
 import { AGENT_AFTER, AGENT_LINES, AGENT_TABS, CHANGED_LINES, CLONE_LINES, CODEX_AFTER, CODEX_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DIVERGED_LINES, DIVERGED_OUT, DOCS_LINES, FEATURES, FEATURES_0_1_3, FEATURES_0_1_4, FEATURES_0_1_5, FEATURES_0_1_6, FEATURES_0_1_7, LANDING_LINES, LINK_LINES, REOPEN_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, TAP_LINES, TAP_SAYS, type Feature } from "./features";
 import { SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5, SHOW_0_1_6, SHOW_0_1_7 } from "./landing/release";
-import { askAbout, SELECT_CMD, SELECT_ERROR, SELECT_LATER, SELECT_UP, selectLines } from "./select-sim";
+import { askAbout, pressOn, SELECT_CMD, SELECT_ERROR, SELECT_LATER, SELECT_UP, selectLines } from "./select-sim";
 import { Lines, Services, squeak, TabStrip, useFixedDuck, type Line, type Svc, type SvcAction, type TermLink } from "./term";
 import { STRANGER } from "./runs-sim";
 import { cloneSays, runsLoud } from "@wat/tools/autoruns";
@@ -234,6 +234,7 @@ export function App() {
   // On a narrow screen the panel opens below the terminal and squeezes it: keep its last lines in
   // view (as printing does).
   const termBody = useRef<HTMLDivElement>(null);
+  const duckPress = useMemo(() => pressOn(() => termBody.current), []);
   useEffect(() => {
     const t = termBody.current;
     if (!t) return;
@@ -980,8 +981,11 @@ export function App() {
               <button
                 type="button"
                 className="demo-duck"
+                onPointerDown={duckPress.down}
                 onClick={(e) => {
                   e.stopPropagation();
+                  // with lines selected in the tab in front, the duck asks about those (select-sim.ts pressOn)
+                  if (!open && SHOW_0_1_7 && askAbout(termBody.current, store.current.find((t) => t.id === frontRef.current), sim, runWat, duckPress.take())) return;
                   toggle();
                 }}
                 aria-label={open ? "Hide wat" : "Open wat"}

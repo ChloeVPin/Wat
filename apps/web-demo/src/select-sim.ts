@@ -47,13 +47,36 @@ export function selectedIn(body: HTMLElement): string | null {
   return text.trim() ? text : null;
 }
 
-/** {fix} with lines selected in the tab in front: wat reads those alone, from that tab, and nothing is typed there. False with none selected. */
-export function askAbout(body: HTMLElement | null, tab: { id: string; cwd: string; busy: string | null } | undefined, sim: Pick<Sim, "select" | "HOME">, ask: (question: null, from: string, quiet: boolean) => void): boolean {
-  const text = body && selectedIn(body);
+/**
+ * {fix}, or the duck up top, with lines selected in the tab in front: wat reads those alone, from that
+ * tab, and nothing is typed there. False with none selected. `text` is the selection as it was when the
+ * duck was pressed: a tap on a phone can clear the selection before the click lands.
+ */
+export function askAbout(body: HTMLElement | null, tab: { id: string; cwd: string; busy: string | null } | undefined, sim: Pick<Sim, "select" | "HOME">, ask: (question: null, from: string, quiet: boolean) => void, text = body && selectedIn(body)): boolean {
   if (!tab || !text) return false;
   sim.select({ text, cmd: tab.busy, cwd: tab.cwd.replace(/^~(?=\/|$)/, sim.HOME) });
   ask(null, tab.id, true);
   return true;
+}
+
+/**
+ * The duck up top, with lines selected in the tab in front: it asks about those, as {fix} does, since a
+ * phone has no {fix}. A tap can clear the selection before the click lands, so the selection is read as
+ * the duck is pressed (`down`), and the click `take`s it; a key that clicks the duck reads it then.
+ */
+export function pressOn(body: () => HTMLElement | null) {
+  let pressed: string | null = null;
+  return {
+    down: () => {
+      const b = body();
+      pressed = b && selectedIn(b);
+    },
+    take: () => {
+      const text = pressed ?? undefined;
+      pressed = null;
+      return text;
+    },
+  };
 }
 
 /** Select, in `body`, the line that reads `first` and the `more` lines after it (the scene's selection). False while the line isn't drawn yet. */

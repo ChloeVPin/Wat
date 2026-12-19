@@ -26,6 +26,22 @@ flow("demo: lines selected in a running dev server, then the fix key: wat reads 
   });
 });
 
+flow("demo: with those lines selected, the duck up top asks about them too (a phone has no fix key)", [], async (t, g) => {
+  await onDemo(g, async (page, side) => {
+    await tryChip(page, "Ask about what you selected");
+    await page.waitForFunction(() => String(window.getSelection()).includes("StripeSignatureVerificationError"), null, { timeout: 4000 });
+    t.ok(/click the duck up top/.test(await page.locator(".demo-hint").innerText()), "the line under the window says to click the duck");
+    // A tap can clear the selection before the click lands: the duck reads it as it is pressed
+    const at = await page.locator(".demo-duck").boundingBox();
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.mouse.down();
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+    await page.mouse.up();
+    t.ok(await side.getByText("Stripe's signature check failed").waitFor({ timeout: 6000 }).then(() => true, () => false), "the panel explains those lines");
+    t.eq(await page.locator("#demo-term-body .demo-cursor").count(), 1, "pnpm dev is still running");
+  });
+});
+
 flow("demo: with nothing selected, the fix key still opens the fix for the last failure", [], async (t, g) => {
   await onDemo(g, async (page, side) => {
     await tryChip(page, "A dev server fails");

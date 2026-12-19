@@ -51,7 +51,7 @@ export const FEATURES_0_1_6: Feature[] = [
 
 /** 0.1.7's chip: shown with SHOW_0_1_7 (landing/release.ts). */
 export const FEATURES_0_1_7: Feature[] = [
-  { id: "select", chip: "Ask about what you selected", hint: "pnpm dev is still running, and a Stripe webhook failed in it. Those lines are selected: press {fix} and wat reads only them, with the server left running. In the app, right-click them for Ask wat about this." },
+  { id: "select", chip: "Ask about what you selected", hint: "pnpm dev is still running, and a Stripe webhook failed in it. Those lines are selected: click the duck up top, or press {fix}, and wat reads only them. The server keeps running. In the app, right-click them for Ask wat about this." },
 ];
 
 /** What Claude Code asked in api (the tab's tooltip, as the app words it). */
