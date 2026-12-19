@@ -215,3 +215,43 @@ test("what a program says about itself passes through, for agent-taps.ts", () =>
   );
   assert.equal(l.current()?.output, "working");
 });
+
+test("a watcher's crash and restart lines are counted as they come, wherever the output is cut, and long after they scrolled away", () => {
+  const cycle = "\x1b[32m[nodemon] starting `node src/server.js`\x1b[39m\r\napi listening on :8787\r\nError: boom\r\n\x1b[31m[nodemon] app crashed - waiting for file changes before starting...\x1b[39m\r\n[nodemon] restarting due to changes...\r\n";
+  const stream = prompt() + "pnpm dev\r\n" + C("pnpm dev") + cycle.repeat(3) + "GET / 200\r\n".repeat(500);
+  const whole = log();
+  whole.push(stream);
+  assert.deepEqual([whole.current()?.crashes, whole.current()?.reloads], [3, 3]);
+  assert.doesNotMatch(whole.current()!.output, /app crashed/);
+  for (let i = 1; i < 700; i += 37) {
+    const l = log();
+    l.push(stream.slice(0, i));
+    l.push(stream.slice(i));
+    assert.deepEqual([l.current()?.crashes, l.current()?.reloads], [3, 3], `cut at ${i}`);
+  }
+  // (a line still being written is read once it ends; what ended is kept with the entry)
+  const l = log();
+  l.push(prompt() + "pnpm dev\r\n" + C("pnpm dev") + "api-1 exited with code 1");
+  assert.equal(l.current()?.crashes, undefined);
+  l.push("\r\n" + D(130) + prompt());
+  assert.equal(l.entries()[0]!.crashes, 1);
+  // (ordinary output says nothing)
+  const quiet = log();
+  quiet.push(prompt() + "make\r\n" + C("make") + "gcc -o x x.c\r\nexit 0 means it worked\r\n" + D(0) + prompt());
+  assert.deepEqual([quiet.entries()[0]!.crashes, quiet.entries()[0]!.reloads], [undefined, undefined]);
+});
+
+test("ready: the shell has drawn its prompt and waits for a line", () => {
+  const l = log();
+  assert.equal(l.ready, false);
+  l.push(`${cwd("/w")}${A}sam@box % `);
+  assert.equal(l.ready, false);
+  l.push(B);
+  assert.equal(l.ready, true);
+  l.push("sleep 9\r\n" + C("sleep 9"));
+  assert.equal(l.ready, false);
+  l.push("^C\r\n" + D(130));
+  assert.equal(l.ready, false);
+  l.push(prompt());
+  assert.equal(l.ready, true);
+});

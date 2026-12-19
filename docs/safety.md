@@ -141,7 +141,11 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 - **The services strip names chips, not commands.** The strip along the bottom of wat's terminal is
   drawn by the terminal's page, which can send the main process a chip's id and one of five buttons.
   Restart types the command that tab's own log holds, after the click, only at a prompt and only for
-  a service that ended. Stop opens the panel's own screen for that port or pid, whose button asks
+  a service that ended. A server's peek asks for that chip's last lines by its id, and the main
+  process reads them from the tab's log, redacted as the log keeps them. Its Ask wat sends those
+  lines as a selection would, through the same redaction. Its Restart, for a server still running,
+  sends Ctrl+C to that tab, waits for the shell's prompt mark, then types the command the log holds;
+  if no prompt comes within 5 seconds it types nothing. Each runs only on its own click. Stop opens the panel's own screen for that port or pid, whose button asks
   first and names the pid; the strip itself stops nothing (a detached container is the exception:
   the chip asks, naming the container, then `docker stop <name>` is typed in its tab). The command
   shown in a chip's tooltip is redacted first. wat's Stop refuses wat's own processes and the tabs'

@@ -32,7 +32,8 @@ import { monospaceFonts } from "./fonts";
 import type { TerminalPrefs } from "./prefs";
 import { lookOf, THEMES, themeOf, WAT_THEME, type TermLook } from "./themes";
 import { redactCommand } from "@wat/tools/redact";
-import { serviceKeeper, type ServiceAction } from "./services";
+import { serviceKeeper } from "./services";
+import { serviceIpc } from "./service-ipc";
 import { savePaste } from "./pastes";
 import { keepScreens } from "./screens";
 import { startSession, type TermSession } from "./session";
@@ -751,12 +752,9 @@ export function initTerminal(h: Host) {
     front: (tab) => sendToTerminal("term:front", tab),
     redact: (c) => redactCommand(c).text,
     open: (url) => void shell.openExternal(url),
+    askAbout: (s, text, cwd) => host?.askAbout?.(s, text, cwd),
   });
-  // A chip's button in the services strip: the page names the chip and the button, nothing else.
-  ipcMain.on("term:service", (e, id: unknown, action: unknown) => {
-    if (!fromTerminal(e) || typeof id !== "string" || id.length > 80) return;
-    if (action === "open" || action === "stop" || action === "restart" || action === "dismiss" || action === "fix") keeper?.act(id, action as ServiceAction);
-  });
+  serviceIpc(ipcMain, fromTerminal, () => keeper);
   ipcMain.handle("term:init", (e) => {
     if (!fromTerminal(e)) throw new Error("unknown sender");
     return init();

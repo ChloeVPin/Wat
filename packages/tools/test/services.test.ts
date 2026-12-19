@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ownListeners } from "../src/node/services.ts";
 import { ownOf } from "../src/node/ports.ts";
-import { chipText, containerServices, detachedContainers, nextServices, parseDockerPs, runId, serviceLike, serviceName, uptime, type Probe, type Service, type TabCommand, type TabState } from "../src/services.ts";
+import { chipText, containerServices, detachedContainers, nextServices, parseDockerPs, peekLines, restartLabel, runId, serviceLike, serviceName, uptime, type Probe, type Service, type TabCommand, type TabState } from "../src/services.ts";
 
 describe("serviceLike: which command lines run until stopped", () => {
   it("dev servers, by their runner's script or their own name", () => {
@@ -182,5 +182,24 @@ describe("ownOf: what is wat's own, and what merely runs in its terminal", () =>
   it("a terminal tab's shell stays wat's; what the person runs under it is theirs", () => {
     expect([...ownOf(tree, 1, [10])].sort((a, b) => a - b)).toEqual([1, 10, 11, 30]);
     expect([...ownOf(tree, 1, [99])].sort((a, b) => a - b)).toEqual([1, 10, 11, 20, 21, 30]);
+  });
+});
+
+describe("the peek: a service's last lines, and what Restart says", () => {
+  it("the last 8 lines of what it printed, without the blank ones at either end", () => {
+    const out = ["> api@1.4.0 dev", "> nodemon src/server.js", "", ...Array.from({ length: 10 }, (_, i) => `line ${i + 1}`), "", "  "].join("\n");
+    expect(peekLines(out)).toEqual(["line 3", "line 4", "line 5", "line 6", "line 7", "line 8", "line 9", "line 10"]);
+    expect(peekLines("a\n\n\nb", 3)).toEqual(["b"]);
+    expect(peekLines("a\n\nb", 3)).toEqual(["a", "", "b"]);
+    expect(peekLines("")).toEqual([]);
+  });
+  it("tabs become spaces and a long line is cut", () => {
+    expect(peekLines("\tat x")).toEqual(["  at x"]);
+    expect(peekLines("x".repeat(500))[0]).toHaveLength(300);
+  });
+  it("Restart names the command, cut short when it is long", () => {
+    expect(restartLabel("pnpm dev")).toBe("Restart pnpm dev");
+    expect(restartLabel("  docker   compose up ")).toBe("Restart docker compose up");
+    expect(restartLabel("pnpm --filter @acme/web run dev -- --port 4000")).toBe("Restart pnpm --filter @acme/web r…");
   });
 });

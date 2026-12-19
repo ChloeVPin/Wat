@@ -55,6 +55,12 @@ contextBridge.exposeInMainWorld("watTerm", {
   onServices: (cb: (chips: unknown[]) => void) => on("term:services", cb),
   /** a button on a service's chip: wat names nothing but the chip and the button */
   service: (id: string, action: "open" | "stop" | "restart" | "dismiss" | "fix") => ipcRenderer.send("term:service", id, action),
+  /** a server's peek: its last lines, read from its tab's log; this reads and types nothing */
+  servicePeek: (id: string): Promise<unknown> => ipcRenderer.invoke("term:service:peek", id),
+  /** its peek's Ask wat: the panel opens on those lines, as on a selection of them */
+  serviceAsk: (id: string) => ipcRenderer.send("term:service:ask", id),
+  /** its peek's Restart: Ctrl+C to its tab if it still runs, then its own command, once at a prompt */
+  serviceRestart: (id: string): Promise<string> => ipcRenderer.invoke("term:service:restart", id),
   /** the palette (Cmd+P / Ctrl+Shift+P): the questions asked lately, listed after wat's own commands */
   recent: (): Promise<string[]> => ipcRenderer.invoke("term:palette:recent"),
   /** a line of the palette: the panel asks what `wat <question>` typed in this tab would (null: `wat` on its own); nothing is typed */

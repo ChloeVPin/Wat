@@ -267,12 +267,16 @@ export function squeak() {
 export type Svc = {
   id: string; tab: string; kind: "server" | "watcher"; name: string; port: number | null; status: "starting" | "up" | "crashed" | "stopped";
   exitCode: number | null; startedAt: number; pid: number | null; command: string; cwd: string;
+  /** its name opens a peek at its last lines (peek.tsx) */
+  peek?: boolean;
+  /** it keeps restarting: the words its chip says, until a minute after the last time */
+  loop?: { count: number; text: string; until: number } | null;
 };
 export type SvcAction = "open" | "stop" | "restart" | "dismiss" | "fix" | "front";
 
 const chipInk = (seed: number) => stroke([[3, 2.4], [50, 2], [97, 2.5], [98.7, 5.5], [98.8, 20.5], [97.2, 23.6], [50, 24], [2.8, 23.5], [1.3, 20.5], [1.2, 5.5], [3, 2.4]], seed, 0.45);
 
-export function Services({ list, now, onAct }: { list: Svc[]; now: number; onAct: (id: string, action: SvcAction) => void }) {
+export function Services({ list, now, onAct, onPeek, peeked }: { list: Svc[]; now: number; onAct: (id: string, action: SvcAction) => void; onPeek?: (id: string, at: HTMLElement) => void; peeked?: string | null }) {
   if (!list.length) return null;
   return (
     <div className="demo-services" role="toolbar" aria-label="Running from this terminal">
@@ -280,8 +284,11 @@ export function Services({ list, now, onAct }: { list: Svc[]; now: number; onAct
         const t = chipText({ ...c, endedAt: null, ports: [], container: undefined } as unknown as Parameters<typeof chipText>[0], now);
         const ended = c.status === "crashed" || c.status === "stopped";
         const act = (a: SvcAction) => (e: React.MouseEvent) => (e.stopPropagation(), onAct(c.id, a));
+        // (one that keeps restarting says so in the red pen, and holds still while it does)
+        const loop = c.loop && now < c.loop.until ? c.loop : null;
+        const state = loop?.text ?? t.state;
         return (
-          <div key={c.id} className="chip" role="group" data-status={c.status} data-id={c.id} aria-label={`${t.name} ${t.port} ${t.state}`.replace(/\s+/g, " ")} title={`${c.command}\n${c.kind}${c.pid !== null ? `, pid ${c.pid}` : ""}${c.port !== null ? `, port ${c.port}` : ""}`} onClick={act("front")}>
+          <div key={c.id} className="chip" role="group" data-status={c.status} data-loop={loop ? "" : undefined} data-id={c.id} aria-label={`${t.name} ${t.port} ${state}`.replace(/\s+/g, " ")} title={`${c.command}\n${c.kind}${c.pid !== null ? `, pid ${c.pid}` : ""}${c.port !== null ? `, port ${c.port}` : ""}`} onClick={act("front")}>
             <Ink className="chip-ink" box="0 0 100 26" paths={[{ d: chipInk(seedOf(c.id)) }]} />
             {c.status === "crashed" && (
               <button type="button" className="term-duck chip-duck" data-state="ready" title="wat can look at this crash. Click for the fix" aria-label={`Fix ${c.name}: crashed${c.exitCode !== null ? `, exit ${c.exitCode}` : ""}`} onClick={act("fix")}>
@@ -289,9 +296,15 @@ export function Services({ list, now, onAct }: { list: Svc[]; now: number; onAct
               </button>
             )}
             <span className="dot" aria-hidden="true" />
-            <span className="name">{t.name}</span>
+            {onPeek && c.peek ? (
+              <button type="button" className="name" title="Its last lines" aria-haspopup="dialog" aria-expanded={peeked === c.id} onClick={(e) => (e.stopPropagation(), onPeek(c.id, e.currentTarget.closest<HTMLElement>(".chip")!))}>
+                {t.name}
+              </button>
+            ) : (
+              <span className="name">{t.name}</span>
+            )}
             <span className="port">{t.port}</span>
-            <span className="state">{t.state}</span>
+            <span className="state">{state}</span>
             <span className="acts">
               {!ended && c.port !== null && (
                 <button type="button" className="act open" title={`Open http://localhost:${c.port} in your browser`} aria-label={`Open ${c.name}`} onClick={act("open")}>

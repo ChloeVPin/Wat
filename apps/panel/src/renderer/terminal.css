@@ -229,6 +229,13 @@ html, body { height: 100%; margin: 0; background: transparent; overflow: hidden;
 .chip .act.sure { opacity: 1; color: #141413; background: var(--term-hl); }
 .chip .act.x { font-size: 13px; padding: 2px 4px; opacity: 0.5; }
 .chip .chip-duck { position: relative; left: auto; top: auto; margin: 0 0 1px; flex: none; }
+/* a server's name opens its peek (term-peek.ts) */
+.chip .name[role="button"] { cursor: pointer; padding-bottom: 3px; margin-bottom: -3px; text-decoration: underline dotted transparent; text-underline-offset: 2px; transition: text-decoration-color 120ms; }
+.chip .name[role="button"]:hover, .chip[aria-expanded="true"] .name { text-decoration-color: color-mix(in srgb, var(--term-chalk) 55%, transparent); }
+.chip[aria-expanded="true"] .chip-ink path { stroke-opacity: 0.8; }
+/* one that keeps restarting: its dot and its few words in the red pen, steady through each restart */
+.chip[data-loop] .dot { border: 0; background: var(--term-pen); animation: none; }
+.chip[data-loop] .state { color: var(--term-pen); }
 @media (prefers-reduced-motion: reduce) { .chip[data-status="starting"] .dot { animation: none; } }
 /* The palette (palette.ts): everything wat can do, over the terminal. One box drawn by hand on the
    tip's raised ink, a field, the lines it finds; the line in front has a stroke of the duck's yellow

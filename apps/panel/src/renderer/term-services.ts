@@ -1,6 +1,8 @@
 // The services strip along the bottom of the terminal page: one chip per long-running thing a tab
 // started (a dev server, a watcher, containers), kept by the main process (src/main/terminal/
 // services.ts). A chip's buttons name the chip and what to do; this page never names a command.
+// A click on a server's name opens its peek (term-peek.ts). One that keeps restarting says so in
+// a few words, in the red pen, and holds still while it does: its port and buttons stay put.
 import { chipText } from "@wat/tools/services";
 import { stroke, svg } from "./term-ink";
 
@@ -8,6 +10,8 @@ export type Chip = {
   id: string; tab: string; kind: "server" | "watcher" | "containers"; name: string; port: number | null;
   status: "starting" | "up" | "crashed" | "stopped"; exitCode: number | null; startedAt: number; endedAt: number | null;
   pid: number | null; container?: string; command: string;
+  /** it keeps restarting: how many times lately, and the words for that */
+  loop?: { count: number; text: string } | null;
 };
 export type ChipAction = "open" | "stop" | "restart" | "dismiss" | "fix";
 type Row = { el: HTMLDivElement; chip: Chip; name: HTMLSpanElement; port: HTMLSpanElement; state: HTMLSpanElement; acts: HTMLSpanElement; sure: number };
@@ -27,6 +31,8 @@ export function mountServices(o: {
   front: (tab: string) => void;
   /** whether this tab is at a prompt (Restart types there) */
   atPrompt: (tab: string) => boolean;
+  /** a server's peek: opened by a click on its name, told of the chips as they change */
+  peek?: { open: (chip: Chip, at: HTMLElement) => void; chips: (list: Chip[]) => void };
   now?: () => number;
 }) {
   const now = o.now ?? Date.now;
@@ -83,13 +89,16 @@ export function mountServices(o: {
     const t = chipText({ ...c, cwd: "", ports: [], command: c.command }, now());
     if (r.name.textContent !== t.name) r.name.textContent = t.name;
     if (r.port.textContent !== t.port) r.port.textContent = t.port;
-    if (r.state.textContent !== t.state) r.state.textContent = t.state;
+    const state = c.loop?.text ?? t.state;
+    if (r.state.textContent !== state) r.state.textContent = state;
     r.el.dataset.status = c.status;
+    if (c.loop) r.el.dataset.loop = "";
+    else delete r.el.dataset.loop;
     r.el.dataset.kind = c.kind;
     r.el.dataset.port = c.port === null ? "" : String(c.port);
     const what = c.kind === "containers" ? "container" : c.kind === "watcher" ? "watcher" : "server";
     r.el.title = `${c.command}\n${what}${c.pid !== null ? `, pid ${c.pid}` : ""}${c.port !== null ? `, port ${c.port}` : ""}`;
-    r.el.setAttribute("aria-label", `${t.name} ${t.port} ${t.state}`.replace(/\s+/g, " "));
+    r.el.setAttribute("aria-label", `${t.name} ${t.port} ${state}`.replace(/\s+/g, " "));
   }
 
   function make(c: Chip): Row {
@@ -111,21 +120,32 @@ export function mountServices(o: {
     el.append(dot, name, port, state, a);
     el.addEventListener("mousedown", (e) => e.preventDefault());
     el.addEventListener("click", () => o.front(c.tab));
-    return { el, chip: c, name, port, state, acts: a, sure: 0 };
+    const r: Row = { el, chip: c, name, port, state, acts: a, sure: 0 };
+    if (o.peek && !c.container) {
+      name.setAttribute("role", "button");
+      name.title = "Its last lines";
+      name.addEventListener("click", (e) => (e.stopPropagation(), o.peek!.open(r.chip, el)));
+    }
+    return r;
   }
+  // what the buttons hang on; one that keeps restarting keeps the same ones through each restart
+  const actsKey = (c: Chip) => `${c.status === "crashed" || c.status === "stopped" ? c.status : "live"} ${c.port} ${c.loop ? "" : c.pid}`;
 
   return {
     set(chips: Chip[]) {
       const seen = new Set<string>();
-      for (const [i, c] of chips.entries()) {
+      for (const [i, given] of chips.entries()) {
+        let c = given;
         seen.add(c.id);
         let r = rows.get(c.id);
         const fresh = !r;
         if (!r) rows.set(c.id, (r = make(c)));
         const was = r.chip;
+        // (between restarts its port is away for a moment: the chip keeps showing it)
+        if (c.loop && c.endedAt === null && c.port === null && was.port !== null) c = { ...c, port: was.port };
         r.chip = c;
         write(r);
-        if (fresh || was.status !== c.status || was.port !== c.port || was.pid !== c.pid) {
+        if (fresh || actsKey(was) !== actsKey(c)) {
           acts(r);
           // a crash gets the duck: a click opens wat's panel on the fix for that command
           r.el.querySelector(".wat-duck")?.remove();
@@ -140,6 +160,7 @@ export function mountServices(o: {
         if (o.el.children[i] !== r.el) o.el.insertBefore(r.el, o.el.children[i] ?? null);
       }
       for (const [id, r] of rows) if (!seen.has(id)) (r.el.remove(), rows.delete(id));
+      o.peek?.chips([...rows.values()].map((r) => r.chip));
       const any = chips.length > 0;
       if (any !== shown) {
         shown = any;

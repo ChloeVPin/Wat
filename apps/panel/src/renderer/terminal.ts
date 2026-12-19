@@ -21,6 +21,7 @@ import { lookOf, mix, WAT_THEME, type TermLook } from "../main/terminal/themes";
 import { DEFAULT_PREFS } from "../main/terminal/prefs";
 import { ruleInk, tabInk } from "./term-ink";
 import { mountServices, type Chip, type ChipAction } from "./term-services";
+import { mountPeek, type Peeked, type Restarted } from "./term-peek";
 import { mountUpdateNote } from "./term-update";
 import { mountStatus, statusWords, tabSeen } from "./term-status";
 import { mountPalette } from "./palette";
@@ -70,6 +71,9 @@ type Bridge = {
   onKey: (cb: (key: string) => void) => () => void;
   onServices: (cb: (chips: Chip[]) => void) => () => void;
   service: (id: string, action: ChipAction) => void;
+  servicePeek: (id: string) => Promise<Peeked | null>;
+  serviceAsk: (id: string) => void;
+  serviceRestart: (id: string) => Promise<Restarted>;
   recent: () => Promise<string[]>;
   ask: (id: string, question: string | null) => void;
   askAbout: (id: string, text: string, cwd: string) => void;
@@ -858,8 +862,10 @@ function applyLook(l: TermLook) {
 api.onLook(applyLook);
 
 // ── the services strip: what the tabs have running, along the bottom ──
+const peek = mountPeek({ host: stage, peek: api.servicePeek, ask: api.serviceAsk, restart: api.serviceRestart, closed: () => active?.term.focus() });
 const services = mountServices({
   el: document.getElementById("services")!,
+  peek,
   resized: (h) => (stage.style.setProperty("--services", `${h}px`), refit()),
   act: (id, action) => api.service(id, action),
   front: (id) => {
@@ -911,6 +917,7 @@ const text = (t: Pane | null = active) => {
     return { theme: look.theme.id, opacity: look.opacity, font: look.fontFamily, options: o ? { theme: { ...o.theme }, fontFamily: o.fontFamily, fontSize: o.fontSize, lineHeight: o.lineHeight, cursorStyle: o.cursorStyle, cursorBlink: o.cursorBlink, allowTransparency: o.allowTransparency } : null };
   },
   services: () => services.list(),
+  peek: () => peek.state(),
   palette: () => palette.view(),
   closed: () => closed.map((c) => ({ cwd: c.cwd, title: c.title, lines: c.lines.length, running: c.running, at: c.at })),
   get term() { return active?.term; },
@@ -1003,7 +1010,7 @@ async function main() {
     if (front) activate(front.focus);
   }
   if (!tabs.length) await addTab();
-  window.addEventListener("focus", () => root.dataset.watPanel !== "open" && !asking && !palette.isOpen() && !find.isOpen() && active?.term.focus());
+  window.addEventListener("focus", () => root.dataset.watPanel !== "open" && !asking && !palette.isOpen() && !find.isOpen() && !peek.isOpen() && active?.term.focus());
   root.dataset.watReady = "1";
 }
 void main();

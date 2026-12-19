@@ -9,6 +9,7 @@
  * redacted. This is what `wat` typed in the terminal sends as context.
  */
 import { redact } from "@wat/tools/redact";
+import { mayBeWatcher, watcherSays } from "@wat/tools/restarts";
 import { MarkParser, type Mark } from "./marks";
 
 export type CommandEntry = {
@@ -26,6 +27,9 @@ export type CommandEntry = {
   running: boolean;
   /** it drew on the alternate screen at some point: a full-screen program (an editor, a pager), not a job with output */
   altScreen: boolean;
+  /** lines its watcher printed (restarts.ts): the program crashed, or was restarted for a change. Counted as they come, so none is missed as the output scrolls on */
+  crashes?: number;
+  reloads?: number;
 };
 
 export type LogEvent = { type: "start"; entry: CommandEntry } | { type: "end"; entry: CommandEntry } | { type: "cwd"; cwd: string } | SaidEvent;
@@ -107,7 +111,7 @@ export function printedBy(entries: CommandEntry[], selected: string): CommandEnt
   return null;
 }
 
-type Running = { entry: CommandEntry; raw: string; alt: boolean; carry: string };
+type Running = { entry: CommandEntry; raw: string; alt: boolean; carry: string; line: string };
 
 export class CommandLog {
   private readonly parser = new MarkParser();
@@ -132,6 +136,10 @@ export class CommandLog {
   /** A command is running: keys typed now go to it, not to the shell. */
   get busy(): boolean {
     return this.state === "running";
+  }
+  /** The shell has drawn its prompt and waits for a line (its mark at the prompt's end). */
+  get ready(): boolean {
+    return this.state === "input";
   }
   /** Something is typed at the prompt and not yet run. */
   get typing(): boolean {
@@ -241,7 +249,7 @@ export class CommandLog {
 
   private start(command: string, out: LogEvent[]) {
     const entry: CommandEntry = { id: `t_${this.opts.session}_${++this.seq}`, command, cwd: this.dir, startedAt: this.now(), endedAt: null, exitCode: null, output: "", running: true, altScreen: false };
-    this.running = { entry, raw: "", alt: false, carry: "" };
+    this.running = { entry, raw: "", alt: false, carry: "", line: "" };
     this.state = "running";
     this.typed = "";
     out.push({ type: "start", entry: { ...entry } });
@@ -277,11 +285,25 @@ export class CommandLog {
     }
     if (!r.alt) kept += data.slice(at);
     if (!kept) return;
+    this.watcher(r, kept);
     r.raw += kept;
     if (r.raw.length > MAX_RAW * 1.25) {
       r.raw = r.raw.slice(-MAX_RAW);
       const nl = r.raw.indexOf("\n");
       if (nl >= 0) r.raw = r.raw.slice(nl + 1);
+    }
+  }
+
+  /** Each whole line as it comes: does its watcher say the program crashed, or that it restarts it for a change? */
+  private watcher(r: Running, text: string) {
+    const all = r.line + text;
+    const cut = all.lastIndexOf("\n");
+    r.line = (cut < 0 ? all : all.slice(cut + 1)).slice(-2000);
+    if (cut < 0 || !mayBeWatcher(all)) return;
+    for (const l of all.slice(0, cut).split("\n")) {
+      const said = watcherSays(plainText(l.replace(/\r+$/, "")));
+      if (said === "crash") r.entry.crashes = (r.entry.crashes ?? 0) + 1;
+      else if (said === "reload") r.entry.reloads = (r.entry.reloads ?? 0) + 1;
     }
   }
 }

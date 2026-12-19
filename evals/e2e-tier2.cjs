@@ -2,7 +2,7 @@
 // Electron app with wat's terminal open, real shells, the real `wat` CLI. electron-e2e.cjs runs
 // these after its own; alone (to work on one of them):
 //
-//   pnpm --filter @wat/cli build && pnpm --filter @wat/panel build && xvfb-run -a node evals/e2e-tier2.cjs [--only=guard,services,runthis,share,knows,agents,drop,restore,away]
+//   pnpm --filter @wat/cli build && pnpm --filter @wat/panel build && xvfb-run -a node evals/e2e-tier2.cjs [--only=guard,services,runthis,share,knows,agents,drop,restore,away,peek]
 //
 // WAT_SHOTS_DIR=<dir> keeps the screenshots; WAT_E2E_SCALE=2 takes them at 2x (needs a screen
 // twice as big: xvfb-run -s "-screen 0 2560x1600x24").
@@ -863,6 +863,8 @@ module.exports = async function tier2(ctx) {
   await require("./e2e-restore.cjs")(ctx);
   // 11. 0.1.8: back from a break, one card says what happened (e2e-away.cjs).
   await require("./e2e-away.cjs")(ctx);
+  // 12. 0.1.8: a dev server up close, its peek, its restarts and Restart (e2e-peek.cjs).
+  await require("./e2e-peek.cjs")(ctx);
 };
 
 if (require.main === module) {

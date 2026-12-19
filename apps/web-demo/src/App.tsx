@@ -8,6 +8,7 @@ import { SCENARIOS, type Scenario } from "./scenarios";
 import { AGENT_AFTER, AGENT_LINES, AGENT_TABS, CHANGED_LINES, CLONE_LINES, CODEX_AFTER, CODEX_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DIVERGED_LINES, DIVERGED_OUT, DOCS_LINES, FEATURES, FEATURES_0_1_3, FEATURES_0_1_4, FEATURES_0_1_5, FEATURES_0_1_6, FEATURES_0_1_7, FEATURES_0_1_8, LANDING_LINES, LINK_LINES, REOPEN_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, TAP_LINES, TAP_SAYS, type Feature } from "./features";
 import { SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5, SHOW_0_1_6, SHOW_0_1_7, SHOW_0_1_8 } from "./landing/release";
 import { askAbout, pressOn, SELECT_CMD, SELECT_ERROR, SELECT_LATER, SELECT_UP, selectLines } from "./select-sim";
+import { usePeekScene } from "./peek";
 import { Lines, Services, squeak, TabStrip, useFixedDuck, type Line, type Svc, type SvcAction, type TermLink } from "./term";
 import { STRANGER } from "./runs-sim";
 import { AWAY_WEB_LINES, awayEvents, awayTop, useDemoAway } from "./away-sim";
@@ -581,6 +582,7 @@ export function App() {
     },
     [setTabs, setFront],
   );
+  const peek = usePeekScene({ sim, tabs: store, print, patchTab, featureTab, setExtra, setHint, runWat, later });
   const guardN = useRef(0);
   const planN = useRef(1);
   /** old-landing on port 3000, as the demo machine starts (a chip that is about it puts it back, and nothing else on 3000). */
@@ -731,6 +733,8 @@ export function App() {
         (featureTab("dashboard", "~/code/dashboard", null), print(node.lines, "dashboard", null, true));
         setFront(MAIN);
         pending.current = setTimeout(() => (setOpen(true), awayDemo.show(awayEvents(Date.now(), node.lines[0]!.text), Date.now())), reducedMotion() ? 0 : 700);
+      } else if (f.id === "peek") {
+        peek.start();
       } else if (f.id === "welcome") {
         // the first run's welcome, beside the terminal (demo-settings.ts)
         setOpen(true);
@@ -772,7 +776,7 @@ export function App() {
         setOpen(true);
       }
     },
-    [sim, shellTab, cd, print, endGuard, featureTab, closeTops, patchTab, runWat, runThis, card, oldLanding, apiServer, play, setTabs, setFront, cloneHere, agentDone],
+    [sim, shellTab, cd, print, endGuard, featureTab, closeTops, patchTab, runWat, runThis, card, oldLanding, apiServer, play, setTabs, setFront, cloneHere, agentDone, peek.start],
   );
 
   // Deep links: ?play=port opens straight into a scenario (used for screenshots and sharing).
@@ -1047,7 +1051,8 @@ export function App() {
               <div ref={termEnd} />
             </div>
             </div>
-            <Services list={services} now={now} onAct={onService} />
+            <Services list={services} now={now} onAct={onService} onPeek={peek.open} peeked={peek.id} />
+            {peek.box(services, now)}
             {palette && <Palette mac={MAC} recent={askedLately} reopen={closed.current[0]?.title ?? null} panes={!tab.side} onRun={runPalette} onClose={closePalette} />}
           </section>
 

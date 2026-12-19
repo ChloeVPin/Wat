@@ -4,6 +4,7 @@ import { guideProgram, type Guide } from "@wat/tools/guide";
 import { runsProgram, whatChangedProgram } from "@wat/library/host";
 import { CRASH_EXAMPLE } from "./features";
 import { SELECT_EXAMPLE } from "./select-sim";
+import { PEEK_EXAMPLE } from "./peek-sim";
 
 export type Scenario = {
   id: string;
@@ -340,9 +341,12 @@ export function recordingFor(question: string | null, sim: Sim, context?: WatCon
     if (/ENOENT/.test(h.output)) return "other";
     return null;
   };
-  // Lines selected in a tab: the Stripe error has a recording; any others, the closest it has.
-  if (!question && context?.last.outputSource === "selection")
-    return /StripeSignatureVerificationError/.test(context.last.output ?? "") ? { example: SELECT_EXAMPLE, lang: SELECT_EXAMPLE.lang } : { example: null, lang: FALLBACK_CHOOSER("the lines you selected", !!failure()) };
+  // Lines selected in a tab (or a peek's, asked about): the Stripe error and notes' crashes have recordings; any others, the closest it has.
+  if (!question && context?.last.outputSource === "selection") {
+    const said = context.last.output ?? "";
+    const example = /StripeSignatureVerificationError/.test(said) ? SELECT_EXAMPLE : /DATABASE_URL is not set/.test(said) ? PEEK_EXAMPLE : null;
+    return example ? { example, lang: example.lang } : { example: null, lang: FALLBACK_CHOOSER("the lines you selected", !!failure()) };
+  }
   if (!question) return pick(failure() ?? "home");
   const q = question.toLowerCase();
   // Your git, drawn: the recording's button says "your 2" and "the 3 new commits", so it is replayed

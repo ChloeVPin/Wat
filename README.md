@@ -337,6 +337,16 @@ is starting, up (and for how long) or crashed (with the exit code).
 - **Restart**, on a chip that ended, types the same command back into its tab after your click,
   where you can see it, and only when that tab is at a prompt.
 - A crash gets a duck: click it for the fix screen of that command.
+- Click a server's name for its peek: the last lines it printed, read from its tab's log. It only
+  reads. **Ask wat about these lines** asks about them as a selection of them would.
+  **Restart pnpm dev** (the button names the command) sends Ctrl+C to its tab, waits for the prompt,
+  then types the same command there. If the tab isn't back at a prompt within 5 seconds, nothing more
+  is typed and the peek says so. Esc or a click anywhere else closes it.
+- A server that restarts 3 times or more within a minute says so on its chip ("restarted 4 times in
+  a minute"), in red. Once or twice says nothing. wat counts a restart when its port goes and comes
+  back or another process takes it over, and when its watcher prints a crash line (nodemon's "app
+  crashed", for one). A restart a watcher makes because you saved a file isn't counted, unless the
+  server keeps setting one off itself. The rule is [`restarts.ts`](packages/tools/src/restarts.ts), tested on its own.
 - What counts as a service is one tested rule, [`services.ts`](packages/tools/src/services.ts): the
   tab's command once something under it listens on a TCP port, or a command line known to run until
   stopped (`npm run dev`, `vite`, `tsc --watch`, `docker compose up`...). wat looks about once a

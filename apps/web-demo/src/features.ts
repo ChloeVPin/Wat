@@ -57,6 +57,7 @@ export const FEATURES_0_1_7: Feature[] = [
 /** 0.1.8's chips: shown with SHOW_0_1_8 (landing/release.ts). While you were away ("away"), Hand it to your agent ("handoff"), a dev server up close ("peek"). */
 export const FEATURES_0_1_8: Feature[] = [
   { id: "away", chip: "Back from a break", hint: "You were away 42 minutes. Back at wat, one card beside the terminal says what happened there, with what needs you on top. Each button takes you to it: try Open the fix." },
+  { id: "peek", chip: "A dev server keeps crashing", hint: "notes' dev server crashes as it starts, and its dev script starts it again each time. Watch its chip below: after the third time in a minute, it says so." },
 ];
 
 /** What Claude Code asked in api (the tab's tooltip, as the app words it). */

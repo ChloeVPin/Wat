@@ -314,3 +314,17 @@ export function restartLine(s: Pick<Service, "command" | "cwd">, tabCwd: string,
   const same = s.cwd.replace(/\/+$/, "") === tabCwd.replace(/\/+$/, "");
   return same || !s.cwd ? s.command : `cd ${quote(s.cwd)} && ${s.command}`;
 }
+
+/** A service's last lines, for its peek: the last `n` of what its command printed, blank edges gone, a long line cut. */
+export function peekLines(output: string, n = 8): string[] {
+  const lines = output.replace(/\s+$/, "").split("\n").map((l) => l.replace(/\s+$/, "").replace(/\t/g, "  "));
+  const last = lines.slice(-n);
+  while (last.length && !last[0]!.trim()) last.shift();
+  return last.map((l) => (l.length > 300 ? `${l.slice(0, 299)}…` : l));
+}
+
+/** What the peek's Restart button says: "Restart pnpm dev", a long command cut short (its tooltip has it whole). */
+export function restartLabel(command: string, max = 26): string {
+  const c = command.trim().replace(/\s+/g, " ");
+  return `Restart ${c.length > max ? `${c.slice(0, max - 1).trimEnd()}…` : c}`;
+}
