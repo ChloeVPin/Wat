@@ -322,6 +322,8 @@ function createView(w: BrowserWindow) {
   v.webContents.on("will-navigate", (e) => e.preventDefault());
   v.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   v.webContents.once("did-finish-load", () => (viewLoaded = true));
+  // (the page hears whether it is on screen once it has loaded, and each time that changes: showView)
+  v.webContents.on("did-finish-load", () => v.webContents.send("wat:shown", open && view === v));
   let revived = 0;
   v.webContents.on("render-process-gone", (_e, d) => {
     if (d.reason === "clean-exit" || v.webContents.isDestroyed() || Date.now() - revived < 10_000) return;
@@ -332,6 +334,12 @@ function createView(w: BrowserWindow) {
   const top = viewTop(w);
   v.setBounds({ x: 0, y: top, width: panelWidth(w.getContentBounds().width), height: Math.max(0, w.getContentBounds().height - top) });
   void v.webContents.loadFile(path.join(host!.dir, "renderer", "index.html"));
+}
+
+/** The panel's view shown or put away, and its page told: out of sight, its loops hold still (renderer/away.ts). */
+function showView(v: WebContentsView, on: boolean) {
+  v.setVisible(on);
+  if (!v.webContents.isDestroyed()) v.webContents.send("wat:shown", on);
 }
 
 /** The docked panel's page, for the checks that only it may call the panel's IPC. */
@@ -406,13 +414,13 @@ export function openDock({ focus = true }: { focus?: boolean } = {}) {
       // macOS animates the window itself: the panel sits where the new room will be and is uncovered
       pinned = { x: finalWidth - pw, until: Date.now() + 400 };
       v.setBounds({ x: finalWidth - pw, y: top, width: pw, height });
-      v.setVisible(true);
+      showView(v, true);
       w.setBounds(grown.bounds, true);
       setTimeout(layout, 420);
     } else w.setBounds(grown.bounds);
   }
   if (!(mac && grown.grew > 0 && !still())) {
-    v.setVisible(true);
+    showView(v, true);
     if (still()) v.setBounds({ x: finalWidth - pw, y: top, width: pw, height });
     else slideView(v, finalWidth, finalWidth - pw, top, pw, height, OPEN_MS);
   }
@@ -435,7 +443,7 @@ export function closeDock() {
   const { width: pw, y: top, height } = v.getBounds();
   const finish = () => {
     if (open || w.isDestroyed()) return;
-    v.setVisible(false);
+    showView(v, false);
     w.setMinimumSize(MIN.width, MIN.height);
     w.webContents.send("term:layout", { panel: 0 });
     paintButtons(w);
@@ -450,7 +458,7 @@ export function closeDock() {
     w.setMinimumSize(MIN.width, MIN.height);
     w.webContents.send("term:layout", { panel: 0 });
     w.setBounds(collapse(w.getBounds(), e, MIN.width), true);
-    setTimeout(() => !open && !w.isDestroyed() && v.setVisible(false), 300);
+    setTimeout(() => !open && !w.isDestroyed() && showView(v, false), 300);
     saveState();
     return;
   }

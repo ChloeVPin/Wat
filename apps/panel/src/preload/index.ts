@@ -2,9 +2,25 @@ import { contextBridge, ipcRenderer } from "electron";
 
 type StreamEvent = { type: string; [k: string]: unknown };
 
+// Whether this panel is on screen: main says when it is shown or put away, and again once the page
+// has loaded. Heard from here, before the page's own scripts run, so no word of it is missed. Both
+// panels start out of sight (created hidden, kept warm).
+let shown = false;
+const onShown = new Set<(shown: boolean) => void>();
+ipcRenderer.on("wat:shown", (_e, on: unknown) => {
+  shown = on === true;
+  for (const f of onShown) f(shown);
+});
+
 contextBridge.exposeInMainWorld("wat", {
   // The panel docked in wat's terminal window (src/main/terminal/window.ts), not the floating one.
   docked: process.argv.includes("--wat-docked"),
+  /** whether the panel is on screen, now and each time that changes */
+  onShown: (cb: (shown: boolean) => void) => {
+    onShown.add(cb);
+    cb(shown);
+    return () => void onShown.delete(cb);
+  },
   tool: (name: string, args: unknown, run?: string) => ipcRenderer.invoke("wat:tool", name, args, run),
   undo: {
     plan: () => ipcRenderer.invoke("wat:undo:plan"),

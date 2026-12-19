@@ -137,6 +137,9 @@ html, body { height: 100%; margin: 0; background: transparent; overflow: hidden;
 .xterm { height: 100%; }
 .xterm .xterm-viewport { background-color: transparent !important; overflow: hidden !important; }
 .xterm .xterm-viewport::-webkit-scrollbar { display: none; }
+/* The textarea that takes the keys is never seen (xterm draws the cursor), but its caret's blink
+   woke the page and the GPU at every blink while nothing happened: it doesn't blink. */
+.xterm .xterm-helper-textarea { caret-animation: manual; }
 /* The scrollbar: a thin chalk slider that fades when nothing scrolls, no arrows. */
 .xterm .xterm-scrollable-element > .scrollbar > .scra { display: none !important; }
 .xterm .xterm-scrollable-element > .scrollbar.vertical { width: 8px !important; }

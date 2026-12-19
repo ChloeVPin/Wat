@@ -3,6 +3,7 @@ import { StrictMode, useCallback, useEffect, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import { agentsProgram, asksAgents, asksRunsHere, asksToRunThis, asksWhatChanged, asksWhatIf, currentChain, localProgram, PanelView, runsProgram, RunThisScreen, useRunThis, useSessions, whatChangedProgram, whatIfProgram, type AskEvent, type AskFn, type GuardBridge, type PracticeHost, type RunThisBridge, type SettingsBridge, type ShareBridge, type TopScreen, type UndoBridge } from "@wat/library/host";
 import { TOOL_NAMES } from "@wat/tools/specs";
+import { holdWhileAway } from "./away";
 import "./panel.css";
 
 type Bridge = SettingsBridge & {
@@ -34,6 +35,8 @@ type Bridge = SettingsBridge & {
   runThis?: RunThisBridge;
   /** share cards: save the PNG this page drew, and copy it (src/main/share.ts) */
   share?: ShareBridge;
+  /** whether the panel is on screen, now and each time that changes */
+  onShown?: (cb: (shown: boolean) => void) => () => void;
 };
 const bridge = (window as unknown as { wat: Bridge }).wat;
 // A fix that worked (useFixed): the duck beside that command in wat's terminal hops too.
@@ -43,6 +46,8 @@ window.addEventListener("wat:fixed", (e) => {
 });
 // Docked beside the terminal, the panel is that window's right-hand side: square, edge to edge.
 if (bridge.docked) document.documentElement.classList.add("wat-docked");
+// (out of sight, its loops hold still: away.ts)
+holdWhileAway(bridge.onShown);
 
 /** The settings half of the bridge (keys go in, never come back; see src/main/ai/README.md). */
 const settings: SettingsBridge = {

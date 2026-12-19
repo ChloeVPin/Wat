@@ -358,7 +358,9 @@ function makePane(tab: Tab, remembered = ""): Pane {
       window.clearTimeout(selecting);
       selecting = window.setTimeout(() => term.hasSelection() && api.writeSelection(term.getSelection()), 200);
     });
-  term.onResize(({ cols, rows }) => t.session && api.resize(t.session.id, cols, rows));
+  // (a selection is kept as rows, and a reflow moves the lines under it: one that no longer covers what was selected goes)
+  let wide = term.cols;
+  term.onResize(({ cols, rows }) => (cols !== wide && term.hasSelection() && term.clearSelection(), (wide = cols), t.session && api.resize(t.session.id, cols, rows)));
   term.onData((d) => t.session && api.write(t.session.id, d));
   term.onBinary((d) => t.session && api.write(t.session.id, d));
   term.onTitleChange((said) => ((t.said = said.trim().slice(0, 200)), t === active && reflect()));

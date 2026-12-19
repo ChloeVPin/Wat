@@ -106,8 +106,9 @@ module.exports = async function askChecks(ctx) {
       await pick("ask");
       await until(async () => (await h.state()).dock.open, 8000);
       const shown = (await until(async () => { const t = await dockText(h); return /That line is an error/.test(t) && !/Writing the screen/.test(t) ? t : null; }, MODEL_WAIT)) ?? (await dockText(h));
+      // (the panel can narrow the terminal and its lines reflow: what is selected then is that line or nothing, never another)
       const selected = await h.term.evaluate(() => window.__watTerm.term.getSelection().trim());
-      check("right-click a line with nothing selected, Ask: that whole line is selected and asked about", /That line is an error/.test(shown) && selected === "Error: connect ECONNREFUSED 127.0.0.1:5432", `${JSON.stringify(selected)} ${shown.replace(/\s+/g, " ").slice(0, 100)}`);
+      check("right-click a line with nothing selected, Ask: that whole line is selected and asked about", /That line is an error/.test(shown) && (selected === "Error: connect ECONNREFUSED 127.0.0.1:5432" || selected === ""), `${JSON.stringify(selected)} ${shown.replace(/\s+/g, " ").slice(0, 100)}`);
       const sent = await sentText();
       check("right-click Ask sends that line alone, as a selection, with the command that printed it", /"outputSource": "selection"/.test(sent) && /"output": "Error: connect ECONNREFUSED 127\.0\.0\.1:5432"/.test(sent) && /"cmd": "printf /.test(sent), sent.replace(/\s+/g, " ").slice(170, 420));
       await sleep(400);
@@ -126,6 +127,17 @@ module.exports = async function askChecks(ctx) {
       const kept = await h.term.evaluate(() => window.__watTerm.term.getSelection());
       check("lines selected, then a right-click on them: the selection stays and Ask can be picked", !!both && both[0].enabled && /GET \/ 200\s*\nError: connect/.test(kept), JSON.stringify(kept));
       await pick("copy");
+      // narrower, the long command line wraps and the lines under it move down: the selection doesn't stay on other lines
+      const narrowed = await h.app.evaluate(({ BrowserWindow }) => {
+        const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith("terminal.html"));
+        if (!w) return false;
+        const b = w.getBounds();
+        w.setBounds({ ...b, width: 520 });
+        return true;
+      });
+      await sleep(800);
+      const after = await h.term.evaluate(() => window.__watTerm.term.getSelection());
+      check("the window narrowed and the lines reflowed: the selection goes rather than cover other lines", narrowed && (after === "" || /GET \/ 200\s*\nError: connect/.test(after)), JSON.stringify(after));
     } finally {
       await h.close();
     }

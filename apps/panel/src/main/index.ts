@@ -137,9 +137,11 @@ function markHandled(historyId: string) {
 
 /** Which model answers (an API provider or a signed-in ACP agent); keys stay in this process. Needs app ready. */
 let providers: Providers | null = null;
+/** (without the OS's CAs: for what asks nothing of the network, like each panel asking, as it loads, whether a model is ready) */
+const aiHere = () => (providers ??= new Providers({ configFile: CONFIG, secrets: new Secrets(SECRETS, electronCipher(safeStorage)), clientVersion: app.getVersion() }));
 const ai = () => (
   trustSystemCAs(), // the OS's CAs too (trust.ts); a no-op after the first call
-  (providers ??= new Providers({ configFile: CONFIG, secrets: new Secrets(SECRETS, electronCipher(safeStorage)), clientVersion: app.getVersion() }))
+  aiHere()
 );
 
 /** Where the panel sits: docked to the right edge of the display the pointer is on. */
@@ -170,6 +172,9 @@ function createWindow() {
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   void win.loadFile(path.join(__dirname, "renderer", "index.html"));
+  // (the page hears when it is shown and put away: out of sight, its loops hold still, renderer/away.ts)
+  const w = win, tell = () => !w.isDestroyed() && w.webContents.send("wat:shown", w.isVisible());
+  w.on("show", tell), w.on("hide", tell), w.webContents.on("did-finish-load", tell);
   // Stay warm: if the renderer ever dies, load it again now rather than when `wat` next needs it
   // (at most once every 10 s, so a renderer that dies on load can't spin).
   let revived = 0;
@@ -1088,7 +1093,7 @@ const target = (t: unknown): KeyTarget => {
   const o = (t && typeof t === "object" ? t : {}) as Record<string, unknown>;
   return { preset: String(o.preset ?? "") as KeyTarget["preset"], ...(typeof o.baseUrl === "string" ? { baseUrl: o.baseUrl.slice(0, 500) } : {}) };
 };
-ipcMain.handle("wat:ai:state", (e) => (fromPanel(e), ai().state()));
+ipcMain.handle("wat:ai:state", (e) => (fromPanel(e), aiHere().state()));
 ipcMain.handle("wat:ai:presets", (e) => (fromPanel(e), ai().presets()));
 ipcMain.handle("wat:ai:agents", (e) => (fromPanel(e), ai().agents()));
 ipcMain.handle("wat:ai:set-provider", (e, p: unknown) => (fromPanel(e), ai().setProvider(p)));
@@ -1222,7 +1227,6 @@ else {
       },
     });
     app.on("activate", () => showByHand());
-    createWindow();
     createTray();
     startBridge();
     checkCommand();
@@ -1246,6 +1250,8 @@ else {
       if (process.argv.includes("--welcome")) openWelcome();
     }
     else if (app.isPackaged && !process.argv.includes("--from-cli")) openedByHand();
+    // The floating panel, hidden and kept warm, made once wat's terminal is on its way when that is what opens.
+    if (!win) createWindow();
     // The panel is already loading, hidden. Once it has, build what the first ask would otherwise
     // build on its critical path (~40 ms): the screen guard, and Node's fetch (loaded lazily on first
     // use; a data: URL exercises it without touching the network).

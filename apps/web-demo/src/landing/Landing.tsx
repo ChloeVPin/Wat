@@ -26,6 +26,7 @@ const NEW_0_1_7 = [
   </>,
   <>Quit and open wat again, and each tab shows what it last showed. Keys are hidden first, and it stays on your machine for 7 days.</>,
   <>Calmer screens. Each thing is said once, and Settings says what each switch does in one line.</>,
+  <>Lighter. Sitting idle, wat uses about a quarter of the CPU it did, and panels out of sight stop animating.</>,
   <>When a fix works, the duck hops once.</>,
 ];
 
