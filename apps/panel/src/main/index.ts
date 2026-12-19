@@ -137,11 +137,11 @@ function markHandled(historyId: string) {
 
 /** Which model answers (an API provider or a signed-in ACP agent); keys stay in this process. Needs app ready. */
 let providers: Providers | null = null;
-/** (without the OS's CAs: for what asks nothing of the network, like each panel asking, as it loads, whether a model is ready) */
-const aiHere = () => (providers ??= new Providers({ configFile: CONFIG, secrets: new Secrets(SECRETS, electronCipher(safeStorage)), clientVersion: app.getVersion() }));
+// The OS's CAs are read on the first call, which is as the panel loads (wat:ai:state). On a Mac that
+// read is slow and blocks this process, so it must not wait for the first screen or guard question.
 const ai = () => (
   trustSystemCAs(), // the OS's CAs too (trust.ts); a no-op after the first call
-  aiHere()
+  (providers ??= new Providers({ configFile: CONFIG, secrets: new Secrets(SECRETS, electronCipher(safeStorage)), clientVersion: app.getVersion() }))
 );
 
 /** Where the panel sits: docked to the right edge of the display the pointer is on. */
@@ -1093,7 +1093,7 @@ const target = (t: unknown): KeyTarget => {
   const o = (t && typeof t === "object" ? t : {}) as Record<string, unknown>;
   return { preset: String(o.preset ?? "") as KeyTarget["preset"], ...(typeof o.baseUrl === "string" ? { baseUrl: o.baseUrl.slice(0, 500) } : {}) };
 };
-ipcMain.handle("wat:ai:state", (e) => (fromPanel(e), aiHere().state()));
+ipcMain.handle("wat:ai:state", (e) => (fromPanel(e), ai().state()));
 ipcMain.handle("wat:ai:presets", (e) => (fromPanel(e), ai().presets()));
 ipcMain.handle("wat:ai:agents", (e) => (fromPanel(e), ai().agents()));
 ipcMain.handle("wat:ai:set-provider", (e, p: unknown) => (fromPanel(e), ai().setProvider(p)));
