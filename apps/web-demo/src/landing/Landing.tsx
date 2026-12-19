@@ -3,16 +3,31 @@ import { LiveLogo } from "./LiveLogo";
 import { Pill } from "./Pill";
 import { ScrollDuck } from "./ScrollDuck";
 import { useEntrance, useReducedMotion } from "./useEntrance";
-import { RELEASE_0_1_2, RELEASE_0_1_3, RELEASE_0_1_4, RELEASE_0_1_5, RELEASE_0_1_6, SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5, SHOW_0_1_6 } from "./release";
+import { RELEASE_0_1_2, RELEASE_0_1_3, RELEASE_0_1_4, RELEASE_0_1_5, RELEASE_0_1_6, RELEASE_0_1_7, SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5, SHOW_0_1_6, SHOW_0_1_7 } from "./release";
 
 const REPO = "https://github.com/ChloeVPin/Wat";
 // 0.1.2 on have builds for both Macs and for Linux: their links go to the release, where each one is named.
-const RELEASE = `${REPO}/releases/tag/${RELEASE_0_1_6 ? "v0.1.6" : RELEASE_0_1_5 ? "v0.1.5" : RELEASE_0_1_4 ? "v0.1.4" : RELEASE_0_1_3 ? "v0.1.3" : "v0.1.2"}`;
+const RELEASE = `${REPO}/releases/tag/${RELEASE_0_1_7 ? "v0.1.7" : RELEASE_0_1_6 ? "v0.1.6" : RELEASE_0_1_5 ? "v0.1.5" : RELEASE_0_1_4 ? "v0.1.4" : RELEASE_0_1_3 ? "v0.1.3" : "v0.1.2"}`;
 const MAC_ARM = RELEASE_0_1_2 ? RELEASE : `${REPO}/releases/download/v0.1.1/wat-0.1.1-mac-arm64.dmg`;
 const MAC_INTEL = RELEASE_0_1_2 ? RELEASE : `${REPO}/releases/download/v0.1.1/wat-0.1.1-mac-x64.dmg`;
 // (a preview with ?next keeps it on the way to the demo)
-const DEMO = (SHOW_0_1_6 && !RELEASE_0_1_6) || (SHOW_0_1_5 && !RELEASE_0_1_5) || (SHOW_0_1_4 && !RELEASE_0_1_4) || (SHOW_0_1_3 && !RELEASE_0_1_3) ? "/demo?next" : "/demo";
-const VERSION = RELEASE_0_1_6 ? "v0.1.6" : RELEASE_0_1_5 ? "v0.1.5" : RELEASE_0_1_4 ? "v0.1.4" : RELEASE_0_1_3 ? "v0.1.3" : RELEASE_0_1_2 ? "v0.1.2" : "v0.1.1";
+const DEMO = (SHOW_0_1_7 && !RELEASE_0_1_7) || (SHOW_0_1_6 && !RELEASE_0_1_6) || (SHOW_0_1_5 && !RELEASE_0_1_5) || (SHOW_0_1_4 && !RELEASE_0_1_4) || (SHOW_0_1_3 && !RELEASE_0_1_3) ? "/demo?next" : "/demo";
+const VERSION = RELEASE_0_1_7 ? "v0.1.7" : RELEASE_0_1_6 ? "v0.1.6" : RELEASE_0_1_5 ? "v0.1.5" : RELEASE_0_1_4 ? "v0.1.4" : RELEASE_0_1_3 ? "v0.1.3" : RELEASE_0_1_2 ? "v0.1.2" : "v0.1.1";
+
+const NEW_0_1_7 = [
+  <>
+    Select lines in wat's terminal and press <code>⌘.</code> (<code>Ctrl+.</code> on Linux) to ask about only those lines.
+    Your dev server keeps running while you ask.
+  </>,
+  <>Right-click for the system's own menu, with Ask wat about this at the top. With nothing selected, it asks about the line you clicked.</>,
+  <>
+    Find with <code>⌘F</code>. On a Mac, <code>⌘←</code> and <code>⌘→</code> jump to the ends of the line and <code>⌥←</code>{" "}
+    and <code>⌥→</code> move a word, as in other Mac terminals.
+  </>,
+  <>Quit and open wat again, and each tab shows what it last showed. Keys are hidden first, and it stays on your machine for 7 days.</>,
+  <>Calmer screens. Each thing is said once, and Settings says what each switch does in one line.</>,
+  <>When a fix works, the duck hops once.</>,
+];
 
 const NEW_0_1_6 = [
   <>
@@ -183,9 +198,26 @@ export function Landing() {
       </section>
 
       <main className="col">
+        {SHOW_0_1_7 && (
+          <section className="how-section" id="new-0-1-7">
+            <h2 className="statement-heading" data-duck-stop="magnifier" data-duck-word="New">
+              New in 0.1.7
+            </h2>
+            <ol className="how-steps">
+              {NEW_0_1_7.map((line, i) => (
+                <li className="how-step" key={i}>
+                  <span className="how-step-num" aria-hidden="true">
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
+                  <span>{line}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
         {SHOW_0_1_6 && (
           <section className="how-section" id="new-0-1-6">
-            <h2 className="statement-heading" data-duck-stop="magnifier" data-duck-word="New">
+            <h2 className="statement-heading" data-duck-stop={SHOW_0_1_7 ? "" : "magnifier"} data-duck-word={SHOW_0_1_7 ? "0.1.6" : "New"}>
               New in 0.1.6
             </h2>
             <ol className="how-steps">
