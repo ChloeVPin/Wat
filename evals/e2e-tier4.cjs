@@ -48,10 +48,17 @@ module.exports = async function tier4(ctx) {
     }, i);
   const menuAsked = (h) => h.app.evaluate(() => globalThis.__watMenu.asked());
   /** A right-click at `at`: the menu the main process built for it (its lines), once it is up. */
+  // (a Mac fades a closed menu out, and a right-click that comes during that is lost: a hand is never
+  // that quick, a test is, so it waits a moment first and clicks once more if no menu came up)
   const rightClick = async (h, at) => {
-    const before = await menuAsked(h);
-    await h.term.mouse.click(at.x, at.y, { button: "right" });
-    return until(async () => ((await menuAsked(h)) > before && (await h.app.evaluate(() => globalThis.__watMenu.up())) ? h.app.evaluate(() => globalThis.__watMenu.lines()) : null), 4000);
+    const lines = async (ms) => {
+      const before = await menuAsked(h);
+      await h.term.mouse.click(at.x, at.y, { button: "right" });
+      return until(async () => ((await menuAsked(h)) > before && (await h.app.evaluate(() => globalThis.__watMenu.up())) ? h.app.evaluate(() => globalThis.__watMenu.lines()) : null), ms);
+    };
+    if (!mac) return lines(4000);
+    await sleep(400);
+    return (await lines(2500)) ?? (await sleep(400), lines(4000));
   };
   const pick = (h, action) => h.app.evaluate((_electron, a) => globalThis.__watMenu.pick(a), action);
 
@@ -66,14 +73,15 @@ module.exports = async function tier4(ctx) {
       const h = await open(`find-${look}`, { cwd: home, home, width: 900, height: 600, config: look === "light" ? { theme: "solarized-light" } : {} });
       try {
         await h.atPrompt();
-        // (the words are put together by the shell, so the line typed doesn't have them)
-        await h.key('a=pp b=PP; printf "a${a}le tart\\nbanana A${a}le\\ncherry\\nA${b}LE pie\\n"');
-        await until(async () => (await h.screen()).includes("APPLE pie"), 8000);
+        // (the words are put together by the shell, so the line typed doesn't have them; and the word
+        // is one a Mac's bash doesn't print in its banner, which links to support.apple.com)
+        await h.key('a=em b=EM; printf "l${a}on tart\\nbanana L${a}on\\ncherry\\nL${b}ON pie\\n"');
+        await until(async () => (await h.screen()).includes("LEMON pie"), 8000);
         await h.atPrompt();
         await h.term.keyboard.press(findKey);
         const opened = await until(async () => { const v = await bar(h); return v.open && v.focused ? v : null; }, 3000);
         const p = (await panes(h))[0];
-        await h.term.keyboard.type("apple", { delay: 15 });
+        await h.term.keyboard.type("lemon", { delay: 15 });
         const counted = await until(async () => { const v = await bar(h); return /^[1-3] of 3$/.test(v.count) && v.front > 0 ? v : null; }, 4000);
         await sleep(300);
         await shot(h.term, `find-${look}`);
@@ -86,7 +94,7 @@ module.exports = async function tier4(ctx) {
           !!opened && !!opened.at && opened.at.y < p.y + 20 && opened.at.x + opened.at.w > p.x + p.w - 40 && opened.label === "Find in this terminal",
           JSON.stringify({ at: opened?.at, pane: [p.x, p.y, p.w, p.h], label: opened?.label }),
         );
-        check("find: it finds as you type, in any case, and says which of how many (role=status)", !!counted && counted.status === counted.count && counted.marks >= 3 && /^apple$/i.test(counted.selected), JSON.stringify(counted && { count: counted.count, marks: counted.marks, selected: counted.selected }));
+        check("find: it finds as you type, in any case, and says which of how many (role=status)", !!counted && counted.status === counted.count && counted.marks >= 3 && /^lemon$/i.test(counted.selected), JSON.stringify(counted && { count: counted.count, marks: counted.marks, selected: counted.selected }));
         const n = Number(counted?.count.split(" ")[0]);
         await h.term.keyboard.press("Enter");
         // (the mark on the match in front is drawn with the next frame)
@@ -118,13 +126,13 @@ module.exports = async function tier4(ctx) {
           const t = window.__watTerm.term;
           const b = t.buffer.active;
           for (let y = b.length - 1; y >= 0; y--) {
-            const at = b.getLine(y).translateToString(true).indexOf("APPLE");
+            const at = b.getLine(y).translateToString(true).indexOf("LEMON");
             if (at >= 0) return t.select(at, y, 5);
           }
         });
         await h.term.keyboard.press(findKey);
         const seeded = await until(async () => { const v = await bar(h); return v.open && v.count === "3 of 3" ? v : null; }, 3000);
-        check("find: opened with something selected, it finds that", !!seeded && seeded.query === "APPLE" && seeded.selected === "APPLE", JSON.stringify(seeded && { query: seeded.query, count: seeded.count }));
+        check("find: opened with something selected, it finds that", !!seeded && seeded.query === "LEMON" && seeded.selected === "LEMON", JSON.stringify(seeded && { query: seeded.query, count: seeded.count }));
         await h.term.keyboard.press("Escape");
         await until(async () => !(await bar(h)).open, 3000);
 
