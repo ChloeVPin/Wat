@@ -1,5 +1,24 @@
 # Progress
 
+## Dec 19, 2026: Hand it to your agent, and your dev server up close (0.1.8, behind RELEASE_0_1_8)
+
+- Hand it to your agent: on a failure or selection screen, a button under the fix types the problem into
+  the input of the coding agent running in a tab (the one in the same folder first), one bracketed paste
+  with no Enter, and fronts that tab with the keys. With no agent it copies the same words. The words are
+  `packages/tools/src/handoff.ts` (15 tests): the command, folder and exit, the lines that matter (15 at
+  most, from the first error), wat's reading, the file and line, "Can you fix it?", redacted, and redacted
+  again in main before typing (`terminal/handoff.ts`, `handoff-ipc.ts`, only from wat's own panels).
+  e2e: a fake `claude` that turns on bracketed paste and logs its stdin, 14 of 14.
+- Your dev server up close: a server's name in the strip opens its peek (last 8 lines from the tab's log,
+  only read), Ask wat about them as a selection, and Restart: Ctrl+C to its tab, wait for the prompt mark,
+  type the logged command; nothing more if no prompt comes in 5 s (`service-restart.ts`). A server that
+  restarts 3 times within a minute says so on its chip (`packages/tools/src/restarts.ts`, 22 tests;
+  `service-watch.ts`). e2e with a real crashing server under a watcher, and one that ignores Ctrl+C, 16 of 16.
+- Both were built by helpers in worktrees, reviewed and merged here with the away card; the shelf shows
+  only the first of 0.1.8's chips, so the dev server's flows open theirs from the sheet.
+- Not verified: macOS for either (CI will run the e2e there), real Claude Code or Codex taking the
+  bracketed paste (only the fake agent was), and zsh or fish under the peek's Restart.
+
 ## Dec 19, 2026: While you were away (0.1.8, behind RELEASE_0_1_8)
 
 - Back from a break, one card in the panel beside wat's terminal says what happened in it meanwhile: an agent
