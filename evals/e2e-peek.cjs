@@ -151,9 +151,12 @@ module.exports = async function peekChecks(ctx) {
     await clickName(stub.id);
     await until(async () => (await peek())?.lines.length, 3000);
     await button("Restart").click();
-    const note = await until(async () => { const s = await peek(); return s?.note && /still running/.test(s.note) ? s.note : null; }, 9000);
+    // (what the peek says just after the click, and each second after: if it closes, when)
+    const seen = [];
+    const note = await until(async () => { const s = await peek(); seen.push(s ? (s.note || "-").slice(0, 24) : "closed"); return s?.note && /still running/.test(s.note) ? s.note : null; }, 9000);
     const still = await until(async () => (await chips()).find((c) => c.id === stub.id && c.status === "up"), 3000);
-    check("peek: a server still running 5 seconds after Ctrl+C: nothing more is typed, and the peek says so", note === "It was still running 5 seconds after Ctrl+C, so wat typed nothing more." && (await entries()).length === n && !!still, JSON.stringify({ note, before: n, after: (await entries()).length, chips: (await chips()).map((c) => c.text) }));
+    const heard = /not stopping for that/.test(await h.screen());
+    check("peek: a server still running 5 seconds after Ctrl+C: nothing more is typed, and the peek says so", note === "It was still running 5 seconds after Ctrl+C, so wat typed nothing more." && (await entries()).length === n && !!still, JSON.stringify({ note, before: n, after: (await entries()).length, chips: (await chips()).map((c) => `${c.id === stub.id ? "stub " : ""}${c.text}`), ctrlC: heard, seen: [...new Set(seen)] }));
     await shot(h.term, "e2e-peek-still-running");
     try { process.kill(stub.pid, "SIGKILL"); } catch { /* gone */ }
   } finally {
