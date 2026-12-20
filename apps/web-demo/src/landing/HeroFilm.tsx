@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { SHOW_0_1_3, SHOW_0_1_5, SHOW_0_1_6, SHOW_0_1_7, SHOW_0_1_8 } from "./release";
 
-/** The newest film that is out (or previewed with ?next): 0.1.8's (from 0.1.0 to 0.1.8), 0.1.7's, 0.1.6's, 0.1.5's, 0.1.3's, then the launch film. */
+/** The newest film that is out or previewed with ?next. */
 const FILM = SHOW_0_1_8 ? "/launch/wat-0.1.8.mp4" : SHOW_0_1_7 ? "/launch/wat-0.1.7.mp4" : SHOW_0_1_6 ? "/launch/wat-0.1.6.mp4" : SHOW_0_1_5 ? "/launch/wat-0.1.5.mp4" : SHOW_0_1_3 ? "/launch/wat-0.1.3.mp4" : "/launch/wat-launch.mp4";
 const POSTER = SHOW_0_1_8 ? "/launch/poster-0.1.8.jpg" : SHOW_0_1_7 ? "/launch/poster-0.1.7.jpg" : SHOW_0_1_6 ? "/launch/poster-0.1.6.jpg" : SHOW_0_1_5 ? "/launch/poster-0.1.5.jpg" : SHOW_0_1_3 ? "/launch/poster-0.1.3.jpg" : "/launch/poster.jpg";
 const FILM_LABEL = SHOW_0_1_8
-  ? "The wat film from 0.1.0 to 0.1.8: one line for each release over its own footage, from typing wat when something breaks to the card that says what happened while you were away."
+  ? "The wat 0.1.8 film. A duck finds the app asleep on port 3000. After a click to confirm, the new app starts. Two timestamps explain why a second server keeps crashing. After a restart, both servers are running."
   : SHOW_0_1_7
   ? "The wat 0.1.7 film: lines selected in a running dev server are asked about on their own, and when the fix works the duck hops. Then find in the terminal and a tab that comes back after a restart."
   : SHOW_0_1_6
