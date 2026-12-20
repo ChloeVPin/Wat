@@ -1,0 +1,8 @@
+# made by the rig, or licensed and fetched by hand (see README)
+work/
+music/
+sfx/raw/
+sfx/bank/
+out/*
+!out/frame-4x5.png
+__pycache__/

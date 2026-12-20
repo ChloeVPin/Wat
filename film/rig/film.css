@@ -1,0 +1,72 @@
+/* The film's look, laid over the web demo page: the page's own note and chips are gone, the window
+   floats over dark slate grid paper with a deep shadow, and the camera moves the window itself (layer.js). */
+html, body { background: #1d2027 !important; }
+html::before {
+  content: ""; position: fixed; inset: -40px; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(ellipse 70% 60% at 50% 46%, rgba(255, 255, 255, 0.035), transparent 70%),
+    linear-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px) var(--bgx, 0px) var(--bgy, 0px) / 36px 36px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.055) 1px, transparent 1px) var(--bgx, 0px) var(--bgy, 0px) / 36px 36px,
+    #1d2027;
+}
+html::after {
+  content: ""; position: fixed; inset: 0; z-index: 2147483600; pointer-events: none;
+  background: radial-gradient(ellipse 85% 80% at 50% 50%, transparent 55%, rgba(10, 11, 14, 0.42) 100%);
+}
+.demo, .demo-shell { background: transparent !important; }
+.demo-top, .demo-shelf { display: none !important; }
+.demo-stage { padding: 25px 24px !important; }
+.demo-win {
+  position: relative !important; transform-origin: 0 0; will-change: auto; backface-visibility: hidden;
+  box-shadow: 0 0 0 1px rgba(236, 235, 228, var(--ring, 0.13)), 0 1px 0 0 rgba(255, 255, 255, var(--ring2, 0.06)) inset,
+    0 50px 90px -30px rgba(0, 0, 0, var(--sh, 0.8)), 0 18px 36px -18px rgba(0, 0, 0, var(--sh2, 0.55)) !important;
+}
+.demo-win.F-float { background: transparent !important; }
+.demo-win.F-float .demo-side { border-radius: var(--srad, 0px) 0 0 var(--srad, 0px); }
+#F-local { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; z-index: 2147483000; pointer-events: none; }
+#F-layer { position: fixed; inset: 0; z-index: 2147483500; pointer-events: none; overflow: hidden; }
+#F-layer *, #F-local * { box-sizing: border-box; }
+
+/* the pointer */
+.F-ptr { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.F-ptr svg { position: absolute; left: 0; top: 0; overflow: visible; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35)); transform-origin: 0 0; }
+
+/* captions and labels: handwriting in paper colour on the slate, a marker swipe under the word that matters */
+.F-cap { position: absolute; font-family: "Shantell Sans Variable", "Shantell Sans", sans-serif; font-weight: 640; color: #fbfaf6; text-shadow: 0 2px 22px rgba(12, 13, 16, 0.55); line-height: 1.12; letter-spacing: -0.01em; white-space: nowrap; font-variation-settings: "INFM" 0, "SPAC" 0; }
+.F-cap .w { display: inline-block; position: relative; will-change: transform, opacity; }
+.F-cap .k .sw { position: absolute; left: -0.12em; right: -0.12em; bottom: 0.02em; height: 0.36em; background: #f5c211; border-radius: 0.2em 0.35em 0.25em 0.3em; transform-origin: 0 50%; z-index: -1; transform: skewX(-8deg) rotate(-1.2deg); }
+.F-cap .k { z-index: 0; }
+.F-cap .k .tx { position: relative; }
+.F-sub { display: block; font-size: 0.42em; font-weight: 500; color: rgba(251, 250, 246, 0.62); margin-top: 0.5em; letter-spacing: 0; }
+
+/* the program card: OpenUI Lang, streaming, a guard tick per statement */
+.F-prog { position: absolute; background: #fbfaf6; border-radius: 12px; padding: 16px 18px 14px; color: #262a33;
+  box-shadow: 0 0 0 1px rgba(38, 42, 51, 0.14), 0 50px 90px -30px rgba(0, 0, 0, 0.8), 0 18px 36px -18px rgba(0, 0, 0, 0.55);
+  background-image: linear-gradient(rgba(38, 42, 51, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(38, 42, 51, 0.05) 1px, transparent 1px);
+  background-size: 18px 18px; background-position: -1px -1px; transform-origin: 50% 50%; }
+.F-prog .hd { display: flex; align-items: baseline; justify-content: space-between; font-family: "Shantell Sans Variable", sans-serif; font-weight: 650; font-size: 15px; margin-bottom: 10px; }
+.F-prog .hd .st { font-weight: 500; font-size: 12.5px; color: #717887; }
+.F-prog .ln { position: relative; display: flex; align-items: center; height: 23px; font-family: "JetBrains Mono Variable", "JetBrains Mono", monospace; font-size: 12.4px; white-space: nowrap; }
+.F-prog .ln .tx { overflow: hidden; text-overflow: clip; flex: 1; min-width: 0; padding-right: 8px; -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); }
+.F-prog .ln .ck { flex: none; width: 18px; height: 18px; }
+.F-prog .ln .ck path { fill: none; stroke: #2f9e44; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.F-prog .s { color: #3b5bdb; }
+.F-prog .c { font-weight: 700; }
+.F-prog .n { font-weight: 600; }
+.F-prog .p { color: #5c6170; }
+.F-prog .cur { display: inline-block; width: 7px; height: 14px; background: #262a33; vertical-align: -2px; margin-left: 1px; }
+
+/* ink marks drawn on the picture (in the window, so they move with the camera) */
+.F-mark { position: absolute; overflow: visible; }
+.F-mark path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.F-q { position: absolute; font-family: "Shantell Sans Variable", sans-serif; font-weight: 700; color: #ff7a66; line-height: 1; transform-origin: 50% 100%; }
+
+/* typing shown a character at a time (cold open): the text is in .F-type, --n characters of it show */
+.F-type { position: relative; display: inline-block; clip-path: inset(-4px calc(100% - var(--n, 0) * 1ch) -4px -2px); }
+.F-cursor { position: absolute; top: 2px; bottom: 2px; width: 1ch; background: var(--term-chalk, #e9e7dd); left: calc(var(--n, 0) * 1ch); display: none; }
+.F-typing .F-cursor, .F-typing + .F-cursor { display: block; }
+
+/* the web demo's input hint ("wat why is my disk full") is not in the app, and pulls the eye in every shot */
+#demo-input::placeholder { color: transparent !important; }
+#F-hl { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; z-index: 2147482990; pointer-events: none; mix-blend-mode: multiply; }
+.F-hlm { position: absolute; background: #f5c211; border-radius: 3px 7px 4px 6px; transform-origin: 0 50%; }

@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: "Shantell Sans Variable"; src: url(../rig/assets/shantell.woff2) format("woff2"); font-weight: 300 800; }
+@font-face { font-family: "JetBrains Mono Variable"; src: url(../rig/assets/jbm.woff2) format("woff2"); font-weight: 100 800; }
+:root { --paper: #fbfaf6; --ink: #262a33; --ink-soft: #717887; --hl: #ffcf33; --beak: #f08a24; --pen: #d9412c; --biro: #3b5bdb; --swipe: #f5c211; }
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 1440px; height: 810px; overflow: hidden; background: #1d2027; }
+#bg { position: fixed; inset: -40px; background:
+    radial-gradient(ellipse 70% 60% at 50% 46%, rgba(255,255,255,0.035), transparent 70%),
+    linear-gradient(rgba(255,255,255,0.055) 1px, transparent 1px) var(--bgx,0px) var(--bgy,0px) / 36px 36px,
+    linear-gradient(90deg, rgba(255,255,255,0.055) 1px, transparent 1px) var(--bgx,0px) var(--bgy,0px) / 36px 36px, #1d2027; }
+#vig { position: fixed; inset: 0; background: radial-gradient(ellipse 85% 80% at 50% 50%, transparent 55%, rgba(10,11,14,0.42) 100%); z-index: 50; }
+#stage { position: absolute; inset: 0; perspective: 1700px; }
+.sheet { position: absolute; left: 50%; top: 50%; background: var(--paper); border-radius: 14px; transform-style: preserve-3d;
+  background-image: linear-gradient(rgba(38,42,51,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(38,42,51,0.06) 1px, transparent 1px);
+  background-size: 24px 24px; background-position: -1px -1px;
+  box-shadow: 0 0 0 1px rgba(38,42,51,0.12), 0 60px 110px -36px rgba(0,0,0,0.85), 0 22px 44px -20px rgba(0,0,0,0.6); }
+svg { overflow: visible; display: block; }
+.word { font-family: "Shantell Sans Variable"; font-weight: 760; fill: var(--ink); stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; paint-order: stroke; }
+.hand { font-family: "Shantell Sans Variable"; color: var(--ink); position: absolute; white-space: nowrap; }
+.sw { position: absolute; background: var(--swipe); border-radius: 0.2em 0.35em 0.25em 0.3em; transform-origin: 0 50%; }
+.mono { font-family: "JetBrains Mono Variable"; }
+</style></head>
+<body>
+<div id="bg"></div>
+<div id="stage"></div>
+<div id="vig"></div>
+<script>
+(function () {
+  "use strict";
+  var q = new URLSearchParams(location.search), CARD = q.get("card") || "title";
+  function clamp(u) { return u < 0 ? 0 : u > 1 ? 1 : u; }
+  function spring(u, z, w) { if (u <= 0) return 0; if (u >= 1) return 1; z = z || 0.78; w = w || 11; var wd = w * Math.sqrt(1 - z * z); return 1 - Math.exp(-z * w * u) * (Math.cos(wd * u) + ((z * w) / wd) * Math.sin(wd * u)); }
+  function smooth(u) { u = clamp(u); return u * u * u * (u * (u * 6 - 15) + 10); }
+  function out5(u) { u = clamp(u); return 1 - Math.pow(1 - u, 5); }
+  function out3(u) { u = clamp(u); return 1 - Math.pow(1 - u, 3); }
+  var stage = document.getElementById("stage");
+  function el(tag, cls, parent, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; (parent || stage).appendChild(e); return e; }
+
+  // the duck, from the app's own drawing
+  var D = null;
+  function ink(paths) { return paths.map(function (p) { return p[3] ? '<path d="' + p[0] + '" fill="' + p[3] + '"/>' : '<path d="' + p[0] + '" fill="none" stroke="' + p[1] + '" stroke-width="' + p[2] + '" stroke-linecap="round" stroke-linejoin="round"/>'; }).join(""); }
+  function duck(eye, wing) { return '<g transform="translate(' + -D.BELLY_X + ' 0)">' + ink(D.BODY) + ink(wing === "point" ? D.POINT_WING : D.WING) + ink(D.EYES[eye || "plain"]) + "</g>"; }
+
+  var parts = {};
+  function word(parent, text, size, x, y) {
+    // "wat" as ink: the outline is drawn on (stroke dash), then filled
+    var s = el("div", null, parent, '<svg width="10" height="10"><text class="word" x="0" y="0" font-size="' + size + '">' + text + "</text></svg>");
+    s.style.position = "absolute"; s.style.left = x + "px"; s.style.top = y + "px";
+    var t = s.querySelector("text");
+    return { t: t };
+  }
+
+  var F = (window.F = {});
+  F.init = function () {};
+  function build() {
+    if (CARD === "title") {
+      var sh = el("div", "sheet"); sh.style.width = "700px"; sh.style.height = "390px"; sh.style.marginLeft = "-350px"; sh.style.marginTop = "-195px";
+      parts.sheet = sh;
+      parts.wat = word(sh, "wat", 210, 52, 262);
+      var v = el("div", "hand", sh); v.style.left = "512px"; v.style.top = "190px"; v.style.fontSize = "62px"; v.style.fontWeight = "700";
+      var sw = el("div", "sw", v); sw.style.left = "-8px"; sw.style.right = "-8px"; sw.style.bottom = "6px"; sw.style.height = "26px";
+      var vt = el("span", null, v); vt.textContent = "0.1.8"; vt.style.position = "relative";
+      parts.ver = v; parts.verSw = sw;
+    } else {
+      var sh2 = el("div", "sheet"); sh2.style.width = "860px"; sh2.style.height = "470px"; sh2.style.marginLeft = "-430px"; sh2.style.marginTop = "-235px";
+      parts.sheet = sh2;
+      var dk = el("div", null, sh2, '<svg width="10" height="10"><g class="duckg">' + duck("plain") + "</g></svg>");
+      dk.style.position = "absolute"; dk.style.left = "205px"; dk.style.top = "262px";
+      parts.duck = dk.querySelector(".duckg"); parts.duckBox = dk;
+      parts.shadow = el("div", null, sh2); var sd = parts.shadow.style; sd.position = "absolute"; sd.left = "118px"; sd.top = "258px"; sd.width = "190px"; sd.height = "16px"; sd.borderRadius = "50%"; sd.background = "rgba(38,42,51,0.12)";
+      parts.wat = word(sh2, "wat", 196, 392, 248);
+      var ln = el("div", "hand", sh2); ln.style.left = "96px"; ln.style.top = "322px"; ln.style.fontSize = "33px"; ln.style.fontWeight = "650";
+      var sw2 = el("div", "sw", ln); sw2.style.left = "-6px"; sw2.style.width = "268px"; sw2.style.bottom = "3px"; sw2.style.height = "14px";
+      var lt = el("span", null, ln); lt.style.position = "relative"; lt.innerHTML = 'ohwat.vercel.app <span style="color:#9aa0ab">·</span> Try it in your browser';
+      parts.line = ln; parts.lineSw = sw2;
+      var by = el("div", "hand", sh2); by.style.left = "96px"; by.style.top = "384px"; by.style.fontSize = "30px"; by.style.fontWeight = "650"; by.style.color = "#4a505c";
+      by.innerHTML = 'Built with <span style="color:#3b5bdb">OpenUI</span>';
+      parts.by = by;
+    }
+  }
+
+  var ready = fetch("../rig/assets/duck.json").then(function (r) { return r.json(); }).then(function (d) { D = d; build(); return document.fonts.load('760 100px "Shantell Sans Variable"'); })
+    .then(function () { return document.fonts.load('400 20px "JetBrains Mono Variable"'); })
+    .then(function () {
+      // measure the outlines once (the dash runs round the whole word)
+      var L = parts.wat.t.getComputedTextLength() * 5.2;
+      parts.watLen = L;
+      parts.wat.t.style.strokeDasharray = L + " " + L;
+    });
+  F.ready = ready;
+
+  F.render = function (t) {
+    if (!parts.sheet) return null;
+    var rise = spring(t / 0.75, 0.8, 9.5);
+    if (CARD === "title") {
+      // the sheet floats up into place and keeps turning, slowly
+      var ry = -14 + 9 * rise + 2.2 * t, rx = 10 - 4 * rise + 0.6 * t, y = 120 * (1 - rise), z = -60 * (1 - rise);
+      parts.sheet.style.transform = "translate3d(0," + y.toFixed(2) + "px," + z.toFixed(2) + "px) rotateX(" + rx.toFixed(3) + "deg) rotateY(" + ry.toFixed(3) + "deg) rotateZ(" + (-1.5 + 0.4 * t).toFixed(3) + "deg) scale(" + (1 + 0.025 * t).toFixed(4) + ")";
+      parts.sheet.style.opacity = "1"; // a hard cut: the sheet is opaque from its first frame
+      var d = out3((t - 0.12) / 0.62), f = smooth((t - 0.5) / 0.3);
+      parts.wat.t.style.strokeDashoffset = (parts.watLen * (1 - d)).toFixed(1);
+      parts.wat.t.style.fillOpacity = f.toFixed(3);
+      var vu = spring((t - 0.55) / 0.6, 0.7, 11);
+      parts.ver.style.opacity = clamp((t - 0.55) / 0.12).toFixed(3);
+      parts.ver.style.transform = "translateY(" + (16 * (1 - vu)).toFixed(2) + "px)";
+      parts.verSw.style.transform = "skewX(-8deg) rotate(-1.5deg) scaleX(" + out5((t - 0.8) / 0.4).toFixed(4) + ")";
+    } else {
+      var ry2 = 12 - 9 * rise - 0.9 * t, rx2 = 9 - 4 * rise + 0.25 * t, y2 = 120 * (1 - rise);
+      parts.sheet.style.transform = "translate3d(0," + y2.toFixed(2) + "px,0) rotateX(" + rx2.toFixed(3) + "deg) rotateY(" + ry2.toFixed(3) + "deg) rotateZ(" + (1.2 - 0.25 * t).toFixed(3) + "deg) scale(" + (1 + 0.012 * t).toFixed(4) + ")";
+      parts.sheet.style.opacity = "1"; // a hard cut: the sheet is opaque from its first frame
+      // the duck lands (a hop in from above), then hops once more at the end
+      var land = 0.28, hop = 0;
+      var a = clamp((t - land) / 0.42);
+      var dy = t < land ? -400 : -260 * (1 - a) * (1 - a) * (a < 1 ? 1 : 0);
+      var squash = t >= land + 0.42 ? Math.exp(-(t - land - 0.42) * 9) * Math.sin((t - land - 0.42) * 30) * 0.08 : 0;
+      var h2 = 6.1, b = clamp((t - h2) / 0.5); if (t > h2 && b < 1) hop = Math.sin(b * Math.PI) * 46;
+      parts.duck.setAttribute("transform", "translate(0 " + (dy - hop).toFixed(2) + ") scale(" + (4.2 * (1 + squash)).toFixed(4) + " " + (4.2 * (1 - squash)).toFixed(4) + ")");
+      parts.duckBox.style.opacity = t < land - 0.12 ? "0" : "1";
+      parts.shadow.style.opacity = (0.4 + 0.6 * clamp(a) - hop / 120).toFixed(3);
+      var d2 = out3((t - 0.55) / 0.7), f2 = smooth((t - 1.0) / 0.35);
+      parts.wat.t.style.strokeDashoffset = (parts.watLen * (1 - d2)).toFixed(1);
+      parts.wat.t.style.fillOpacity = f2.toFixed(3);
+      var lu = spring((t - 1.25) / 0.6, 0.75, 11);
+      parts.line.style.opacity = clamp((t - 1.25) / 0.15).toFixed(3); parts.line.style.transform = "translateY(" + (14 * (1 - lu)).toFixed(2) + "px)";
+      parts.lineSw.style.transform = "skewX(-8deg) rotate(-1deg) scaleX(" + out5((t - 1.55) / 0.45).toFixed(4) + ")";
+      var bu = spring((t - 1.7) / 0.6, 0.75, 11);
+      parts.by.style.opacity = clamp((t - 1.7) / 0.15).toFixed(3); parts.by.style.transform = "translateY(" + (12 * (1 - bu)).toFixed(2) + "px)";
+      // the very end: everything fades to the slate
+      var end = smooth((t - 7.75) / 0.6);
+      document.getElementById("stage").style.opacity = (1 - end).toFixed(3);
+    }
+    document.documentElement.style.setProperty("--bgy", (-6 * t).toFixed(2) + "px");
+    return null;
+  };
+  F.probe = function () { return false; };
+})();
+</script>
+</body></html>
