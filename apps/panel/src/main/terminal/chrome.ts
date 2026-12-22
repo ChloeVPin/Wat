@@ -107,6 +107,8 @@ export function windowChrome(platform: string, prefs: TerminalPrefs): { options:
     options: {
       titleBarStyle: "hidden",
       titleBarOverlay: overlayOf(t),
+      // (Linux: square, as the window has always been there; Electron 43 began rounding them)
+      ...(platform === "linux" ? { roundedCorners: false } : {}),
       backgroundColor: clear ? "#00000000" : t.background,
       ...(transparent ? { transparent: true } : {}),
       ...(platform === "win32" && clear ? { backgroundMaterial: "acrylic" } : {}),

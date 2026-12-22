@@ -159,7 +159,9 @@ const roomWanted = () => process.env.WAT_MAKE_ROOM !== "0" && readConfig().makeR
 function createWindow() {
   win = new BrowserWindow({
     width: WIDTH, height: 800, show: false, frame: false, resizable: true, minWidth: 380, maxWidth: 640,
-    alwaysOnTop: true, skipTaskbar: true, fullscreenable: false, hasShadow: true, roundedCorners: true,
+    alwaysOnTop: true, skipTaskbar: true, fullscreenable: false, hasShadow: true,
+    // (Linux: square, as the panel has always been there; Electron 43 began rounding them)
+    roundedCorners: process.platform !== "linux",
     // `wat` leaves the keys in the terminal (see show): the first click on the panel then has to
     // press what it lands on, not just bring the panel forward (macOS).
     acceptFirstMouse: true,

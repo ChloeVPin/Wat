@@ -796,20 +796,21 @@ api.onLayout(({ panel, slideIn, slideOut }) => {
 // ── no title bar (chrome.ts): the bar along the top, and the window's own buttons ──
 let chrome: Chrome = { kind: mac ? "mac" : "overlay", fullscreen: false, lights: 0 };
 let barSaid = -1;
-/** Linux and Windows: how much of the top-right corner the window's buttons take (Electron draws them over the page). */
-function controlsWidth(): number {
+/** Linux and Windows: how much of each top corner the window's buttons take (Electron draws them over the page; on Linux, on the side the desktop has them). */
+function controlsRoom(): { left: number; right: number } {
   const wco = (navigator as unknown as { windowControlsOverlay?: { visible: boolean; getTitlebarAreaRect: () => DOMRect } }).windowControlsOverlay;
-  if (!wco?.visible) return 0;
+  if (!wco?.visible) return { left: 0, right: 0 };
   const r = wco.getTitlebarAreaRect();
-  return r.width > 0 ? Math.max(0, Math.round(window.innerWidth - r.x - r.width)) : 0;
+  return r.width > 0 ? { left: Math.max(0, Math.round(r.x)), right: Math.max(0, Math.round(window.innerWidth - r.x - r.width)) } : { left: 0, right: 0 };
 }
 /** The bar: its height, room for the window's buttons, and where it may move the window. Main hears its height. */
 function layoutBar() {
   const h = barHeight(chrome.kind, tabs.length, chrome.fullscreen);
   const s = stage.style;
+  const room = controlsRoom();
   s.setProperty("--strip", `${h}px`);
-  s.setProperty("--lights", `${chrome.lights}px`);
-  s.setProperty("--controls", `${controlsWidth()}px`);
+  s.setProperty("--lights", `${chrome.lights || room.left}px`);
+  s.setProperty("--controls", `${room.right}px`);
   // (where the panel's view starts at the top, the bar under it moves nothing)
   s.setProperty("--bar-end", dockTop(chrome.kind, chrome.fullscreen) > 0 ? "0px" : "var(--panel)");
   // (the panel's paper above its view, as high as the view starts down: none on macOS or in full screen)

@@ -17,6 +17,7 @@ test("no title bar anywhere: macOS keeps its traffic lights, Linux and Windows g
     assert.equal(o.backgroundColor, "#282a36");
     assert.equal(o.transparent, undefined);
   }
+  assert.equal(windowChrome("linux", DEFAULT_PREFS).options.roundedCorners, false);
   assert.equal(chromeKind("darwin"), "mac");
   assert.equal(chromeKind("linux"), "overlay");
 });

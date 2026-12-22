@@ -16,7 +16,7 @@
   --term-cover: var(--term-bg);
   --panel: 0px;
   --strip: 0px;
-  /* the window's own buttons: the traffic lights on the left (macOS), Electron's on the right (Linux, Windows) */
+  /* the window's own buttons: the traffic lights on the left (macOS), Electron's on the right (Windows, and Linux unless its desktop has them on the left) */
   --lights: 0px;
   --controls: 0px;
   --bar-end: 0px;
