@@ -38,6 +38,17 @@ export function prunePastes(dir: string, now = Date.now(), keep = KEEP_MS): numb
   return gone;
 }
 
+type Item = { types: string[]; getType(type: string): Promise<unknown> };
+
+/** The bytes of the clipboard's picture, as a PNG when it has one; none when it holds no picture. */
+export async function pictureBytes(items: Item[]): Promise<Buffer> {
+  for (const item of items) {
+    const type = item.types.find((t) => t === "image/png") ?? item.types.find((t) => t.startsWith("image/"));
+    if (type) return Buffer.from(await ((await item.getType(type)) as Blob).arrayBuffer());
+  }
+  return Buffer.alloc(0);
+}
+
 type Picture = { isEmpty(): boolean; toPNG(): Buffer };
 
 /** Saves a picture from the clipboard in `dir` as a new file (an existing one is never written over). Its path, or null when there is no picture. */

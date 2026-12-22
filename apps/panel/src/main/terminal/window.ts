@@ -18,7 +18,7 @@
  * font, cursor, a see-through background) is the person's (prefs.ts, themes.ts), and changes
  * live; the panel keeps its own look.
  */
-import { app, BrowserWindow, clipboard, ipcMain, nativeTheme, screen, shell, systemPreferences, WebContentsView, type Rectangle, type WebContents } from "electron";
+import { app, BrowserWindow, clipboard, ipcMain, nativeImage, nativeTheme, screen, shell, systemPreferences, WebContentsView, type Rectangle, type WebContents } from "electron";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -34,7 +34,7 @@ import { lookOf, THEMES, themeOf, WAT_THEME, type TermLook } from "./themes";
 import { redactCommand } from "@wat/tools/redact";
 import { serviceKeeper } from "./services";
 import { serviceIpc } from "./service-ipc";
-import { savePaste } from "./pastes";
+import { pictureBytes, savePaste } from "./pastes";
 import { keepScreens } from "./screens";
 import { startSession, type TermSession } from "./session";
 import { isProgram, startDir, terminalEnv, userShell } from "./shells";
@@ -860,15 +860,15 @@ export function initTerminal(h: Host) {
     return clipboard.readText();
   });
   // ⌘V / Ctrl+Shift+V with a picture and no text on the clipboard: saved (pastes.ts), its path typed.
-  ipcMain.handle("term:clipboard:picture", (e) => {
+  ipcMain.handle("term:clipboard:picture", async (e) => {
     if (!fromTerminal(e) || !host) throw new Error("unknown sender");
-    return savePaste(path.join(host.watHome, "pastes"), clipboard.readImage());
+    return savePaste(path.join(host.watHome, "pastes"), nativeImage.createFromBuffer(await pictureBytes(await clipboard.read())));
   });
   ipcMain.on("term:clipboard:write", (e, text: unknown) => {
-    if (fromTerminal(e) && typeof text === "string" && text.length <= 5_000_000) clipboard.writeText(text);
+    if (fromTerminal(e) && typeof text === "string" && text.length <= 5_000_000) clipboard.writeText(text).catch(() => {});
   });
   ipcMain.on("term:selection:write", (e, text: unknown) => {
-    if (process.platform === "linux" && fromTerminal(e) && typeof text === "string" && text.length <= 5_000_000) clipboard.writeText(text, "selection");
+    if (process.platform === "linux" && fromTerminal(e) && typeof text === "string" && text.length <= 5_000_000) clipboard.selection.writeText(text).catch(() => {});
   });
   // A link in the output, on a Ctrl/Cmd+click: web links only, in the user's browser.
   ipcMain.on("term:open", (e, url: unknown) => {

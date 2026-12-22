@@ -141,7 +141,7 @@ await vite({
   build: {
     outDir: path.join(root, "out/renderer"),
     emptyOutDir: true,
-    // Electron 39 is Chromium 142: no syntax lowering, no modulepreload polyfill.
+    // Electron 45 is Chromium 156: no syntax lowering, no modulepreload polyfill.
     target: "chrome140",
     modulePreload: { polyfill: false },
     reportCompressedSize: false,

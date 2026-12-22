@@ -194,7 +194,7 @@ module.exports = async function tier4(ctx) {
       check("menu: each line shows its key", lines?.find((l) => l.action === "find")?.accelerator === (mac ? "Cmd+F" : "Ctrl+Shift+F") && lines?.find((l) => l.action === "paste")?.accelerator === (mac ? "Cmd+V" : "Ctrl+Shift+V"), JSON.stringify(lines?.map((l) => l.accelerator)));
       await h.app.evaluate(({ clipboard }) => clipboard.writeText(""));
       const picked = await pick(h, "copy");
-      const copied = await until(() => h.app.evaluate(({ clipboard }) => (clipboard.readText() === "mango" ? true : null)), 3000);
+      const copied = await until(() => h.app.evaluate(async ({ clipboard }) => ((await clipboard.readText()) === "mango" ? true : null)), 3000);
       check("menu: Copy puts the word on the clipboard", picked && !!copied, `${picked} ${JSON.stringify(await h.app.evaluate(({ clipboard }) => clipboard.readText()))}`);
 
       // nothing under the pointer: nothing selected, and no Copy

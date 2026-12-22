@@ -55,7 +55,7 @@ test("with \"ask where\" on, the save dialog decides; cancelling saves nothing",
 test("a failed write is said, with the path; a clipboard that refuses still leaves the file", async () => {
   const bad = host({ write: () => { throw Object.assign(new Error("no"), { code: "EACCES" }); } });
   assert.deepEqual(await saveShareCard(bad.h, png()), { ok: false, reason: "wat couldn't write ~/Downloads/wat-card-20261212-090507.png: EACCES" });
-  const deaf = host({ copy: () => { throw new Error("no clipboard"); } });
+  const deaf = host({ copy: async () => { throw new Error("no clipboard"); } });
   assert.deepEqual(await saveShareCard(deaf.h, png()), { ok: true, path: "~/Downloads/wat-card-20261212-090507.png", copied: false });
   assert.equal(freeName("/d", "a.png", (f) => f === "/d/a.png" || f === "/d/a-2.png"), "/d/a-3.png");
 });

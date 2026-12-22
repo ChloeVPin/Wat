@@ -31,7 +31,6 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild",
-      "electron",
       "node-pty"
     ],
     "ignoredBuiltDependencies": [

@@ -91,9 +91,10 @@ module.exports = async function tier3(ctx) {
       check("drop: and bash reads each path back exactly", !!back, (await lines(h)).filter((l) => l.startsWith("[")).pop() ?? "");
 
       // A picture and no text on the clipboard: saved under ~/.wat/pastes (mode 600), its path typed.
-      await h.app.evaluate(({ clipboard, nativeImage }) => {
+      await h.app.evaluate(async ({ clipboard, ClipboardItem, nativeImage }) => {
         clipboard.clear();
-        clipboard.writeImage(nativeImage.createFromBitmap(Buffer.alloc(8 * 8 * 4, 200), { width: 8, height: 8 }));
+        const png = nativeImage.createFromBitmap(Buffer.alloc(8 * 8 * 4, 200), { width: 8, height: 8 }).toPNG();
+        await clipboard.write([new ClipboardItem({ "image/png": new Blob([new Uint8Array(png)], { type: "image/png" }) })]);
       });
       await h.term.evaluate(() => window.__watTerm.term.focus());
       await h.term.keyboard.type("printf '[%s]' ", { delay: 3 });

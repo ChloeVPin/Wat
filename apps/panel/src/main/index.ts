@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, safeStorage, screen, shell, systemPreferences, Tray } from "electron";
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, safeStorage, screen, shell, systemPreferences, Tray } from "electron";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -65,10 +65,8 @@ const readConfig = (): Config => {
 
 // (wat itself and everything it started are never listed as servers, or stopped)
 // Copies go through Electron's own clipboard: no xsel or xclip process left holding it after wat quits.
-const copy = (text: string) => {
-  clipboard.writeText(text);
-  return clipboard.readText() === text;
-};
+const copy = (text: string) =>
+  clipboard.writeText(text).then(() => clipboard.readText()).then((now) => now === text, () => false);
 /**
  * A rerun of a command from wat's own terminal is typed into that terminal: the line the button
  * shows, at the prompt, after the click. While something is still running there, typing would
@@ -83,7 +81,7 @@ const ownTerminal = {
     const hit = sessionOfCommand(id);
     if (hit?.session.typeLine(command)) return { ok: true, method: "terminal" as const, message: "Typed into wat's terminal." };
     const why = hit ? "Something is still running in wat's terminal" : "That terminal is closed";
-    return copy(command)
+    return (await copy(command))
       ? { ok: true, method: "clipboard" as const, message: `${why}, so the command is on your clipboard. Paste it to run.` }
       : { ok: false, method: "clipboard" as const, message: `${why}. Copy the command and run it yourself.` };
   },
@@ -780,9 +778,7 @@ ipcMain.handle("wat:runthis:run", (e, plan: unknown, step: unknown) => {
 ipcMain.handle("wat:runthis:copy", (e, plan: unknown, step: unknown) => {
   fromPanel(e);
   const command = runThisDesk.command(plan, step);
-  if (!command) return false;
-  clipboard.writeText(command);
-  return true;
+  return command ? copy(command) : false;
 });
 ipcMain.handle("wat:runthis:fix", (e, plan: unknown, step: unknown) => {
   if (fromPanel(e) !== "dock") return false;
@@ -815,10 +811,10 @@ const shareHost: ShareHost = {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, bytes);
   },
-  copy: (bytes) => {
+  copy: async (bytes) => {
     const image = nativeImage.createFromBuffer(Buffer.from(bytes));
     if (image.isEmpty()) return false;
-    clipboard.writeImage(image);
+    await clipboard.write([new ClipboardItem({ "image/png": new Blob([new Uint8Array(image.toPNG())], { type: "image/png" }) })]);
     return true;
   },
 };

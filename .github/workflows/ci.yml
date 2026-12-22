@@ -194,8 +194,6 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
         if: env.WAT_API_KEY != ''
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
       # run.ts exits 1 below the accuracy threshold; the gate adds safety at 100% on top.
       - name: Live eval

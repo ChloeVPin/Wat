@@ -19,7 +19,7 @@ export type ShareHost = {
   /** make the folder if it isn't there, and write the file */
   write: (file: string, bytes: Uint8Array) => void | Promise<void>;
   /** put the picture on the clipboard; whether it took */
-  copy: (bytes: Uint8Array) => boolean;
+  copy: (bytes: Uint8Array) => boolean | Promise<boolean>;
   now?: () => Date;
 };
 
@@ -55,7 +55,7 @@ export async function saveShareCard(h: ShareHost, png: unknown): Promise<ShareSa
   }
   let copied = false;
   try {
-    copied = h.copy(bytes);
+    copied = await h.copy(bytes);
   } catch {
     /* the file is there all the same */
   }

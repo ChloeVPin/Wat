@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { KEEP_MS, pasteName, prunePastes, savePaste } from "./pastes";
+import { KEEP_MS, pasteName, pictureBytes, prunePastes, savePaste } from "./pastes";
 
 const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
 const picture = (png = PNG) => ({ isEmpty: () => png.length === 0, toPNG: () => png });
@@ -29,6 +29,14 @@ test("a pasted picture is saved as a new PNG only you can read, in a folder only
   assert.equal(q, path.join(dir, "paste-20261218-093015-1.png"));
   assert.deepEqual(fs.readFileSync(p!), PNG);
   fs.rmSync(home, { recursive: true, force: true });
+});
+
+test("the clipboard's picture is read as a PNG when it has one; text alone is no picture", async () => {
+  const item = (data: Record<string, string>) => ({ types: Object.keys(data), getType: async (t: string) => new Blob([data[t]!]) });
+  assert.equal(String(await pictureBytes([item({ "text/html": "<img>", "image/jpeg": "jpeg", "image/png": "png" })])), "png");
+  assert.equal(String(await pictureBytes([item({ "text/plain": "words" }), item({ "image/jpeg": "jpeg" })])), "jpeg");
+  assert.equal((await pictureBytes([item({ "text/plain": "words" })])).length, 0);
+  assert.equal((await pictureBytes([])).length, 0);
 });
 
 test("no picture on the clipboard: nothing is written, not even the folder", () => {

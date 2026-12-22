@@ -615,7 +615,11 @@ module.exports = async function tier2(ctx) {
       if (png) for (let i = 0; i < png.data.length; i += 4 * 97) if (png.data[i] < 90 && png.data[i + 1] < 90 && png.data[i + 2] < 100) inked++;
       check("share card: the click saves one PNG to Downloads, 1200×630, named for the time", /It is saved in ~\/Downloads/.test(where) && files.length === 1 && /^wat-card-\d{8}-\d{6}\.png$/.test(files[0]) && png?.width === 1200 && png?.height === 630 && inked > 200 && shownPath === `~/Downloads/${files[0]}`, JSON.stringify({ files, size: bytes?.length, inked, shownPath }));
       check("share card: the file holds none of the secret's bytes", !!bytes && !bytes.includes(SECRET) && !bytes.includes(home));
-      const clip = await h.app.evaluate(({ clipboard }) => { const i = clipboard.readImage(); return i.isEmpty() ? null : i.getSize(); });
+      const clip = await h.app.evaluate(async ({ clipboard, nativeImage }) => {
+        const item = (await clipboard.read()).find((x) => x.types.includes("image/png"));
+        const i = item && nativeImage.createFromBuffer(Buffer.from(await (await item.getType("image/png")).arrayBuffer()));
+        return !i || i.isEmpty() ? null : i.getSize();
+      });
       check("share card: and the picture is on the clipboard", clip?.width === 1200 && clip?.height === 630, JSON.stringify(clip));
       if (bytes) fs.writeFileSync(path.join(SHOTS, "share-card.png"), bytes);
       await sleep(400);
