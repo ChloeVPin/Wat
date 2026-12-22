@@ -42,7 +42,8 @@ afterPack: scripts/after-pack.cjs
 # The panel is in English; Chromium's other 50-odd locales only make the download bigger.
 electronLanguages: [en-US]
 # Releases go to GitHub by the workflow (gh release), not by electron-builder, and there are no
-# auto-updates: nothing in the app phones home.
+# auto-updates: once a day the app asks GitHub for the newest version's number (src/main/update.ts;
+# Settings turns it off) and shows a link. It never downloads or installs one.
 publish: null
 electronFuses:
   # The `wat` command is the CLI run by this app's own binary with ELECTRON_RUN_AS_NODE=1 (cli/wat).
