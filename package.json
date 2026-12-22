@@ -36,6 +36,11 @@
     "ignoredBuiltDependencies": [
       "@openuidev/lang-core",
       "electron-winstaller"
-    ]
+    ],
+    "overrides": {
+      "app-builder-lib>tar": "^8.1.12",
+      "@electron/rebuild>node-gyp": "^13.2.0",
+      "plist": "^5.2.2"
+    }
   }
 }
