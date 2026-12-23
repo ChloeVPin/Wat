@@ -7,7 +7,8 @@
  *
  * The only bytes written back into a tab are the protocol's own answer to its query.
  */
-import { ipcMain, Notification } from "electron";
+import { ipcMain } from "electron";
+import type { Note, SendNote } from "./notify";
 import { agentOf } from "./terminal/agentrun";
 import type { SaidEvent } from "./terminal/log";
 import type { TermSession } from "./terminal/session";
@@ -18,6 +19,8 @@ type Host = {
   looking: (s: TermSession) => boolean;
   /** Settings' "Tell me when it finishes" */
   notify: () => boolean;
+  /** shows a notification, or gets the person's attention some other way (notify.ts) */
+  send: SendNote;
   /** to the terminal's page */
   tell: (session: string, status: (TabStatus & { says: { title: string; body: string } | null }) | null) => void;
   /** a notification was clicked: wat's terminal comes forward on that tab */
@@ -35,9 +38,8 @@ const last = new Map<string, string>();
 const told = new Map<string, string>();
 /** when each tab last sent a notification: at most one every 10 s */
 const notifiedAt = new Map<string, number>();
-const live = new Set<Notification>();
-/** For the checks: the notifications this run sent. */
-const sent: { session: string; title: string; body: string; shown: boolean }[] = [];
+/** For the checks: the notifications this run sent, and what became of each. */
+const sent: (Note & { session: string })[] = [];
 (globalThis as { __watTaps?: unknown }).__watTaps = { sent: () => sent.slice(), boards: () => [...boards].map(([id, b]) => ({ id, show: b.show(), spoke: b.spoke })) };
 
 const boardOf = (id: string) => {
@@ -126,22 +128,10 @@ function update(s: TermSession) {
 }
 
 function notifyNow(session: string, says: { title: string; body: string }) {
-  const record = { session, title: says.title, body: says.body, shown: false };
-  sent.push(record);
+  const note = { session, title: says.title, body: says.body, shown: false, refused: null };
+  sent.push(note);
   if (sent.length > 50) sent.shift();
-  try {
-    if (!Notification.isSupported()) return;
-    const n = new Notification({ title: says.title, body: says.body, silent: false });
-    live.add(n);
-    const done = () => live.delete(n);
-    n.on("click", () => (done(), host?.front(session)));
-    n.on("close", done);
-    n.on("failed", done);
-    n.show();
-    record.shown = true;
-    setTimeout(done, 10 * 60_000).unref();
-  } catch {
-    // no notification service on this desktop: the tab's mark still says it
-  }
+  // (refused or not, the tab's mark still says it)
+  host?.send(note, () => host?.front(session));
 }
 

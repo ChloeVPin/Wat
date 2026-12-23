@@ -1077,9 +1077,9 @@ const portOpen = (port) =>
         await sleep(300);
         await term.keyboard.press(KEYS.newTab);
         await until(async () => (await state()).sessions.length === 2, 8000);
-        const told = await until(async () => (await state()).alerts.find((n) => n.title.includes(long)), 12000);
+        const told = await until(async () => (await state()).alerts.find((n) => n.title.includes(long) && n.shown !== !!n.refused), 12000);
         st = await state();
-        check("a long command that ends in a tab that isn't in front sends one notification; quick ones, and ones in view, none", !!told && told.title === `✗ ${long} failed (exit 1)` && /after [3-6]s in ~\/code\/site/.test(told.body) && st.alerts.length === 1 && st.sessions[1]?.active === true, JSON.stringify(st.alerts.map((n) => `${n.title} / ${n.body}`)));
+        check("a long command that ends in a tab that isn't in front sends one notification, which the system showed or gave a reason not to; quick ones, and ones in view, none", !!told && told.title === `✗ ${long} failed (exit 1)` && /after [3-6]s in ~\/code\/site/.test(told.body) && st.alerts.length === 1 && st.sessions[1]?.active === true, JSON.stringify(st.alerts.map((n) => `${n.title} / ${n.body} / ${n.shown ? "shown" : n.refused}`)));
         await until(async () => (await tabs())[0].ducks.some((d) => d.state === "ready"), MODEL_WAIT);
         await app.evaluate(() => globalThis.__watAlerts.click(0));
         await until(async () => (await state()).dock.open, 5000);
@@ -1125,8 +1125,8 @@ const portOpen = (port) =>
         await until(async () => (await state()).sessions[0].active, 5000);
         fs.writeFileSync(path.join(api, "go"), "");
         const tapped = await until(async () => { const t = (await tabs())[1]; return t.agent === "blocked" ? t : null; }, 8000);
-        const tapSent = await app.evaluate(() => globalThis.__watTaps.sent());
-        check("an agent waiting on you in a tab behind puts a duck on that tab, says what it asked in its tooltip, and sends one notification", !!tapped && tapped.tip.includes("Codex has a question: Run the tests?") && tapSent.length === 1 && tapSent[0].title === "Codex has a question" && tapSent[0].body === "Run the tests?", JSON.stringify({ tip: tapped?.tip, tapSent }));
+        const tapSent = (await until(() => app.evaluate(() => { const s = globalThis.__watTaps.sent(); return s.length && s.every((n) => n.shown !== !!n.refused) ? s : null; }), 4000)) ?? [];
+        check("an agent waiting on you in a tab behind puts a duck on that tab, says what it asked in its tooltip, and sends one notification, shown or refused with the reason", !!tapped && tapped.tip.includes("Codex has a question: Run the tests?") && tapSent.length === 1 && tapSent[0].title === "Codex has a question" && tapSent[0].body === "Run the tests?", JSON.stringify({ tip: tapped?.tip, tapSent }));
         await sleep(600);
         await term.screenshot({ path: path.join(SHOTS, "electron-t2-tap.png") }).catch(() => {});
         await term.keyboard.press(KEYS.tab(2));

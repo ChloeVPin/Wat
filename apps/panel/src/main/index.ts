@@ -42,6 +42,7 @@ import { startLooks } from "./terminal/looks/ipc";
 import { LOOK_KEYS, terminalPrefs, withTerminalPrefs } from "./terminal/prefs";
 import { startUpdateCheck, updateAsked, updateSwitched } from "./update-run";
 import { gone as tabGone, heard as tabSaid, startAgentTaps } from "./agent-taps";
+import { notifier, type Note } from "./notify";
 import { noteChanged, noteEnd, noteTap, startAway } from "./terminal/away-watch";
 import { startTermMenu } from "./terminal/menu-ipc";
 import { startHandoff } from "./terminal/handoff-ipc";
@@ -597,10 +598,15 @@ function onTerminalCommand(s: TermSession, ev: Extract<LogEvent, { type: "start"
  * out, how it ended and the folder; none of its output. Clicking it brings wat's terminal forward on
  * that command's tab, and, where the command failed and wat caught it, opens the panel on its fix.
  */
-type Alert = { title: string; body: string; session: string; entry: string; failed: boolean; shown: boolean; click: () => void };
+type Alert = Note & { session: string; entry: string; failed: boolean; click: () => void };
 const alerts: Alert[] = [];
-/** (held so a notification still on screen is not collected, and its click lost) */
-const liveAlerts = new Set<Notification>();
+/** Shows a notification, or bounces the Dock icon where the system refuses it (notify.ts). */
+const sendNote = notifier({
+  Notification,
+  inFront: () => process.platform === "darwin" && app.isActive(),
+  bounce: () => void app.dock?.bounce("informational"),
+  log: (line) => void (process.env.WAT_DEBUG && console.log("[wat]", line)),
+});
 function tellFinished(s: TermSession, entry: CommandEntry, prefs: ReturnType<typeof terminalPrefs>) {
   const when = { notify: prefs.notify, notifyAfterSec: prefs.notifyAfterSec, focused: terminalFocused(), visible: terminalVisible() && shownSession() === s };
   if (!shouldNotify(entry, when)) return;
@@ -611,25 +617,13 @@ function tellFinished(s: TermSession, entry: CommandEntry, prefs: ReturnType<typ
     sendToTerminal("term:front", s.id);
     if (entry.exitCode !== 0 && caughtIn.get(s.id) === entry.id) openCaught(entry.id);
   };
-  const alert: Alert = { title, body, session: s.id, entry: entry.id, failed: entry.exitCode !== 0, shown: false, click };
+  const alert: Alert = { title, body, session: s.id, entry: entry.id, failed: entry.exitCode !== 0, shown: false, refused: null, click };
   alerts.push(alert);
   if (alerts.length > 20) alerts.shift();
   // (the terminal's page hears that its command was announced; it counts them for the checks)
   sendToTerminal("term:alert", s.id, { title });
-  try {
-    if (!Notification.isSupported()) return;
-    const n = new Notification({ title, body, silent: false });
-    liveAlerts.add(n);
-    const done = () => liveAlerts.delete(n);
-    n.on("click", () => (done(), click()));
-    n.on("close", done);
-    n.on("failed", done);
-    n.show();
-    alert.shown = true;
-    setTimeout(done, 10 * 60_000).unref();
-  } catch {
-    // no notification service on this desktop: the terminal still shows how the command ended
-  }
+  // (refused or not, the terminal still shows how the command ended)
+  sendNote(alert, click);
 }
 (globalThis as { __watAlerts?: unknown }).__watAlerts = {
   sent: () => alerts.map(({ click: _click, ...a }) => a),
@@ -1234,7 +1228,7 @@ else {
     checkCommand();
     // "wat 0.1.7 is out" (update.ts): once a day while Settings' switch is on, one ask of GitHub; the note is in the terminal's top band.
     // Agents tap you (agent-taps.ts): a tab says when its program waits on you or is done.
-    startAgentTaps({ looking: (s) => terminalFocused() && terminalVisible() && shownSession() === s, notify: () => terminalPrefs(readConfig()).notify, tell: (id, st) => (sendToTerminal("term:status", id, st), noteTap(id, st)), front: (id) => (showTerminal(), sendToTerminal("term:front", id)), fromTerminal: (e) => e.sender === terminalWindow()?.webContents, session: (id) => terminalSession(id) });
+    startAgentTaps({ looking: (s) => terminalFocused() && terminalVisible() && shownSession() === s, notify: () => terminalPrefs(readConfig()).notify, send: sendNote, tell: (id, st) => (sendToTerminal("term:status", id, st), noteTap(id, st)), front: (id) => (showTerminal(), sendToTerminal("term:front", id)), fromTerminal: (e) => e.sender === terminalWindow()?.webContents, session: (id) => terminalSession(id) });
     // While you were away (terminal/away-watch.ts): back from a break, one card beside the terminal says what happened there.
     startAway({ on: () => terminalPrefs(readConfig()).away, focused: terminalFocused, home: os.homedir(), show: (card) => (openDock({ focus: false }), sendToDock("wat:away", card)), front: (id) => !!terminalSession(id) && (showTerminal(), sendToTerminal("term:front", id), true), fixable: (entry) => [...caughtIn.values()].includes(entry), fix: (entry) => void openCaught(entry), changed: (entry) => void openClone(entry), fromDock: (e) => fromPanel(e) === "dock" });
     startUpdateCheck({ home: WAT_HOME, version: app.getVersion(), packaged: app.isPackaged, env: process.env, on: () => terminalPrefs(readConfig()).updateCheck, tell: (note) => sendToTerminal("term:update", note), fromTerminal: (e) => e.sender === terminalWindow()?.webContents });
