@@ -154,6 +154,8 @@ export const RunsHere = defineComponent({
         {GROUPS.map((g) => {
           const mine = rows.filter((r) => groupOf(r.item.trigger) === g.id);
           if (!mine.length) return null;
+          // One yellow button to a screen: the first thing that starts by itself.
+          const first = g.id === "start" ? mine.find(({ item }) => item.off !== "none")?.item.id : undefined;
           return (
             <section key={g.id} aria-label={g.title} className="flex flex-col gap-3" data-runs-group={g.id}>
               <h2 className="text-section leading-tight font-bold">{g.title}</h2>
@@ -233,7 +235,7 @@ export const RunsHere = defineComponent({
                             <RunButton
                               label="Turn this off"
                               action={props.offAction}
-                              kind={start ? "primary" : "secondary"}
+                              kind={it.id === first ? "primary" : "secondary"}
                               block={false}
                               confirm={it.off === "file" ? `Move ${fileName} into wat's backups?` : `Take this out of ${fileName}?`}
                               confirmNote={`${it.off === "file" ? "the whole file" : "only this entry"} · wat keeps a copy · Ctrl+Z puts it back`}

@@ -464,6 +464,8 @@ export function useFocusKeeper(o: {
     const before = prev.current;
     prev.current = { screen, depth: o.depth };
     if (screen === "settings") return; // settings puts focus on its own first choice
+    // In a frame on another page (the landing page's), the keys are that page's until someone is in the frame.
+    if (window.parent !== window && !document.hasFocus()) return;
     const a = document.activeElement;
     const ours = owned.current || !a || a === document.body || !!root.current?.contains(a);
     const revision = !!before && screen === `${before.screen}r`;

@@ -1,4 +1,4 @@
-// wat 0.1.8 on the demo (out now; these flows still open it with ?next): Hand it to your agent. Under the fix for a failure,
+// wat 0.1.8 on the demo: Hand it to your agent. Under the fix for a failure,
 // one button gives the problem to the coding agent running in another tab: it types a short prompt
 // into the agent's input and brings that tab to the front, and sends nothing. With no agent in a
 // tab, the same button copies the prompt. (The app's own side: evals/e2e-handoff.cjs.)
@@ -6,7 +6,7 @@ const { flow } = require("./harness.cjs");
 const { onDemo } = require("./demo.cjs");
 const { tryChip } = require("../demo-chips.cjs");
 
-const NEXT = "?next&recorded&theme=light";
+const NEXT = "?recorded&theme=light";
 const PHONE = { width: 390, height: 844 };
 const tabsNow = (page) => page.locator(".demo-tab").evaluateAll((els) => els.map((e) => ({ name: e.querySelector(".name").textContent, state: e.dataset.state, front: e.querySelector("[role=tab]").getAttribute("aria-selected") === "true" })));
 /** The tab's lines as they read, without the tooltips of the links in them. */
@@ -98,7 +98,7 @@ flow("demo: hand it to your agent: with no agent in a tab, the same button is Co
       t.eq(await row.getAttribute("data-wat-handoff"), "copy", "with no agent running, a copy");
       const button = row.getByRole("button");
       t.eq(await button.innerText(), "Copy for your agent", "the button says so");
-      t.ok(/No coding agent is running in a wat tab/.test(await row.innerText()), "and why");
+      t.ok(/To paste into the agent you use\./.test(await row.innerText()), "and what for");
       const tabs = await tabsNow(page);
       // (from the keys this time: Enter on the button, which waits for the key to come up)
       // (focus moving holds keys back a moment, so Enter goes once the panel takes keys again)

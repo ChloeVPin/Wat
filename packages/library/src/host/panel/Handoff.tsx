@@ -107,7 +107,7 @@ export function Handoff({ bridge, session, main, fixed, copy }: { bridge: Handof
           ? `${reason} ${agent ? "" : "This copies it instead."}`.trim()
           : agent
             ? `Types this problem into its input in the ${agent.tab} tab. It waits there for your Enter.`
-            : "No coding agent is running in a wat tab, so this copies the problem for the one you use.";
+            : "To paste into the agent you use.";
   return (
     <div className="mt-7 flex flex-wrap items-center gap-x-3 gap-y-1.5 animate-[wat-row-open_240ms_both]" data-wat-handoff={hand ? "hand" : "copy"} data-wat-handoff-done={done ? "" : undefined}>
       <InkBox

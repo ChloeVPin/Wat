@@ -924,7 +924,7 @@ export function PanelView(p: PanelProps) {
             {command}
           </code>
         )}
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2 max-[400px]:gap-0">
         {session?.context && (
           <button type="button" className="shrink-0 rounded-md px-2 py-1 text-muted-foreground decoration-current/40 underline-offset-4 transition-colors hover:text-foreground hover:underline aria-expanded:text-foreground" aria-expanded={showSent} aria-controls="wat-sent" onClick={() => setShowSent((v) => !v)}>
             {showSent ? "Hide what wat sent" : "What wat sent"}
@@ -964,7 +964,7 @@ export function PanelView(p: PanelProps) {
                 : session.revised === "fallback"
                   ? "Fallback: the model's screen failed wat's checks"
                   : session.source === "recorded"
-                    ? "Recorded response"
+                    ? <>Recorded<span className="max-[400px]:hidden"> response</span></>
                     : session.source === "local"
                     ? /^FieldGuide\(|= FieldGuide\(/m.test(session.lang) ? "From your field guide, no model" : "Read from this machine, no model"
                     : session.source === "live"
