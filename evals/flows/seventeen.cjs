@@ -1,4 +1,4 @@
-// wat 0.1.7 on the demo, out now (?next previewed it before). Ask about what you selected: lines selected in
+// wat 0.1.7 on the demo. Ask about what you selected: lines selected in
 // a tab whose dev server is still running, then the fix key; wat reads those lines alone, types
 // nothing in the tab, and the server keeps running. And a fix that worked: both ducks hop, once.
 const { flow } = require("./harness.cjs");
@@ -78,22 +78,9 @@ flow("demo: a fix that worked: the panel's duck hops once, and so does the duck 
   });
 });
 
-flow("demo: 0.1.7 stays: Ask about what you selected is in the sheet once, no longer tagged new, and the landing page lists 0.1.7 second", [], async (t, g) => {
+flow("demo: Ask about what you selected is in the sheet once, no longer tagged new", [], async (t, g) => {
   await onDemo(g, async (page) => {
     const all = (await sheetGroups(page)).flatMap((x) => x.chips);
     t.eq(all.filter((c) => c.name === "Ask about what you selected").map((c) => c.isNew), [false], "once, untagged");
   });
-  const back = g.page.url();
-  try {
-    const origin = new URL(back).origin;
-    await g.page.goto(`${origin}/landing.html`);
-    await g.page.waitForSelector("#how");
-    t.eq(await g.page.locator("main.col > section").nth(1).getAttribute("id"), "new-0-1-7", "New in 0.1.7 comes second");
-    t.eq(await g.page.locator("#new-0-1-7 li").count(), 7, "and still lists what it added");
-    t.ok(!/\b(?:safe|seamless)\b|\u2014/i.test(await g.page.locator("#new-0-1-7").innerText()), "none of it calls anything safe");
-    t.eq(await g.page.locator("#new-0-1-7 h2").getAttribute("data-duck-word"), "0.1.7", "the duck reads its version as it passes");
-  } finally {
-    await g.page.goto(back);
-    await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
-  }
 });

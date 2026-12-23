@@ -809,7 +809,7 @@ function measure(layer: HTMLElement): { plan: Plan; ink: InkMap } | null {
   const stops = [...document.querySelectorAll<HTMLElement>("[data-duck-stop]")];
   const headings = stops.filter((s) => /^H[1-6]$/.test(s.tagName));
   const obstacles: Box[] = textBoxes([layer, ...headings]);
-  for (const sel of [".pill", ".sound-btn", ".video-stage", ".app-icon-tile", ".intel-link"]) {
+  for (const sel of [".ink-btn", ".film", ".fix-panel", ".app-icon-tile", ".nudge svg"]) {
     for (const n of document.querySelectorAll<HTMLElement>(sel)) {
       const b = docBox(n);
       if (b) obstacles.push(b);
@@ -851,26 +851,6 @@ function measure(layer: HTMLElement): { plan: Plan; ink: InkMap } | null {
       }
       cands.sort((a, b) => b.score - a.score);
       for (const c of cands) tries.push([c.x, c.y, towardMiddle(c.x)]);
-    } else if (stop.dataset.duckKind === "pills") {
-      const pills = [...stop.querySelectorAll<HTMLElement>(".pill")]
-        .map((p) => docBox(p)!)
-        .sort((a, b) => a.t - b.t || a.l - b.l);
-      // Beside the first button, where there's room, and out past the words just above the row
-      // (so it comes straight down to it). Else on top of a button (and in over the words, behind
-      // them, as it lands).
-      const row = pills[0];
-      if (row) {
-        const above = obstacles.filter((o) => o.b <= row.t && o.b > row.t - 160 && o.l < row.r);
-        tries.push([Math.min(row.l, ...above.map((o) => o.l)) - 14 - 43 * scale, row.b, 1]);
-      }
-      for (const p of pills) {
-        const h = p.b - p.t;
-        for (const f of [0.78, 0.22]) {
-          const x = p.l + h / 2 + (p.r - p.l - h) * f;
-          tries.push([x, p.t + 0.5, towardMiddle(x)]);
-        }
-      }
-      for (const p of pills) tries.push([p.r + 8 + 43 * scale, p.b, -1]);
     } else {
       const b = stop.dataset.duckBox ? docBox(stop.querySelector<HTMLElement>(stop.dataset.duckBox)) : docBox(stop);
       if (!b) continue;
@@ -893,11 +873,10 @@ function measure(layer: HTMLElement): { plan: Plan; ink: InkMap } | null {
   // rule: so it comes down the list beside you instead of leaving the screen. It keeps what it
   // wore on the section's heading.
   const rules: { y: number; l: number; r: number }[] = [];
-  for (const li of document.querySelectorAll<HTMLElement>(".how-step, .safety-rule")) {
+  for (const li of document.querySelectorAll<HTMLElement>("#safety li")) {
     const b = docBox(li);
     if (!b) continue;
     rules.push({ y: b.t, l: b.l, r: b.r });
-    if (li.matches(".how-step:last-child")) rules.push({ y: b.b, l: b.l, r: b.r });
   }
   rules.sort((u, v) => u.y - v.y);
   const gap = 0.33 * view;
@@ -925,7 +904,7 @@ function measure(layer: HTMLElement): { plan: Plan; ink: InkMap } | null {
 
   // What a jump goes round: words and buttons, but not the film and what's on it (the duck goes
   // behind the film), nor the icon it starts in.
-  const film = docBox(document.querySelector<HTMLElement>(".video-stage"));
+  const film = docBox(document.querySelector<HTMLElement>(".film"));
   const inFilm = (o: Box) => !!film && o.l >= film.l - 1 && o.r <= film.r + 1 && o.t >= film.t - 1 && o.b <= film.b + 1;
   const inked = obstacles.filter((o) => !inFilm(o) && !(o.l === tile.l && o.t === tile.t && o.r === tile.r && o.b === tile.b));
   // Where it flies alongside: just right of the words (the widest line below the film), facing

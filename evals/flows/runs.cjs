@@ -122,21 +122,9 @@ flow("demo: Clone a stranger's repo: the clone ends, the duck beside it squeaks 
   });
 });
 
-flow("demo: 0.1.5 stays: its scenario is in the sheet, no longer tagged new, and the landing page lists it fourth", [], async (t, g) => {
+flow("demo: Clone a stranger's repo is in the sheet once, no longer tagged new", [], async (t, g) => {
   await onDemo(g, async (page) => {
     const all = (await sheetGroups(page)).flatMap((x) => x.chips);
     t.eq(all.filter((c) => c.name === "Clone a stranger's repo").map((c) => c.isNew), [false], "in the sheet once, untagged");
   });
-  const back = g.page.url();
-  try {
-    const origin = new URL(back).origin;
-    await g.page.goto(`${origin}/landing.html`);
-    await g.page.waitForSelector("#how");
-    t.eq(await g.page.locator("main.col > section").nth(3).getAttribute("id"), "new-0-1-5", "New in 0.1.5 comes fourth");
-    t.eq(await g.page.locator("#new-0-1-5 li").count(), 6, "and still lists what it added");
-    t.ok(!/\bsafe\b/i.test(await g.page.locator("#new-0-1-5").innerText()), "none of it calls a folder safe");
-  } finally {
-    await g.page.goto(back);
-    await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
-  }
 });

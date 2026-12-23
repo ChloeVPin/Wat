@@ -1,8 +1,8 @@
 /**
  * The landing page's duck, as path data: the app's own duck (packages/library/src/ink/art/duck.tsx),
  * inked by the same rough.js pens with the same seeds as the app icon, and the few things it
- * wears on the way down the page. Written out once, so the landing page draws it with plain
- * <path>s and ships no rough.js. Run from the repo root after changing the duck or the icon:
+ * wears on the way down the page, and the page's buttons and arrow. Written out once, so the
+ * landing page draws them with plain <path>s and ships no rough.js. Run from the repo root after changing the duck or the icon:
  *
  *   npx tsx apps/web-demo/scripts/landing-duck.tsx           writes src/landing/duck-ink.ts
  *   npx tsx apps/web-demo/scripts/landing-duck.tsx --check   exits 1 if that file is out of date
@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Duck } from "../../../packages/library/src/ink/art";
-import { draw, roundRect, Sketch, type Drawable } from "../../../packages/library/src/ink/ink";
+import { draw, LOOSE, MARKER, PEN as BOX, roundRect, Sketch, STEADY, type Drawable } from "../../../packages/library/src/ink/ink";
 
 // tsx compiles JSX here and in the library the classic way (React.createElement).
 (globalThis as { React?: unknown }).React = React;
@@ -120,6 +120,29 @@ function marks() {
   };
 }
 
+/** The page's buttons are all one size, so each is inked once. */
+const BUTTON = { w: 240, h: 56, r: 11 };
+
+/** A button as InkBox draws it (ink.tsx): the panel's yellow one, or a plain one on paper. */
+function button(kind: "go" | "plain", seed: number): Path[] {
+  const { w, h, r } = BUTTON;
+  const weight = kind === "go" ? MARKER : BOX;
+  const edge = roundRect(1.5, 1.5, w - 3, h - 3, r);
+  const fill = draw.path(edge, { seed, roughness: 0, stroke: "none", fill: kind === "go" ? "var(--hl-wash)" : PAPER, fillStyle: "solid" });
+  const hatch = draw.path(roundRect(5, 5, w - 10, h - 10, r), { seed, roughness: STEADY, stroke: "none", fill: "var(--hl)", fillStyle: "hachure", hachureGap: weight * 2.5, hachureAngle: -52, fillWeight: weight * 1.2 });
+  const outline = draw.path(edge, { seed, roughness: LOOSE, bowing: 0.8, stroke: "var(--ink)", strokeWidth: weight });
+  return ink(kind === "go" ? [fill, hatch, outline] : [fill, outline]);
+}
+
+/** Each button twice, by the same hand: the second is what a hover redraws. */
+const buttons = () => ({ go: [button("go", 21), button("go", 34)], plain: [button("plain", 55), button("plain", 89)] });
+
+/** The arrow from the note to the screen beside it, pointing right, in a 92 by 40 box. */
+const arrow = () => ink([
+  draw.path("M3 9C24 2 58 4 86 28", { seed: 14, roughness: STEADY, stroke: "var(--ink)", strokeWidth: BOX }),
+  draw.path("M70.5 27.5L87 29L83.5 13", { seed: 15, roughness: STEADY, stroke: "var(--ink)", strokeWidth: BOX }),
+]);
+
 /**
  * The app icon as the panel's build draws it for Linux (apps/panel/scripts/icons.tsx, LINUX: a
  * 3-unit margin, grid, border and question mark), in a 100-unit square, with its duck taken out:
@@ -177,6 +200,9 @@ export function source(): string {
   emit("PROPS", props(), "What it wears.");
   emit("MARKS", marks(), "A startled red !, and one z of a nap (drawn from its top left).");
   emit("TILE", tile(), "The app icon without its duck, in a 100-unit square; `duck` is where the middle of the duck's belly sits, and its scale.");
+  lines.push("/** Every button's size, in px. */", `export const BUTTON = ${JSON.stringify({ w: BUTTON.w, h: BUTTON.h })} as const;`, "");
+  emit("BUTTONS", buttons(), "The panel's buttons, each drawn twice.");
+  emit("ARROW", arrow(), "An arrow to the right, in a 92 by 40 box.");
   return lines.join("\n");
 }
 

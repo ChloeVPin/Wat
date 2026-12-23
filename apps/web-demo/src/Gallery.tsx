@@ -23,6 +23,8 @@
  *   &hang-tool=a,b          those tools never answer (a read still on its way: "how?" while the pid isn't known)
  *   &empty-files            file reads come back empty (design review of empty states)
  *   &partial-size           folder_size comes back partial (design review)
+ *
+ * &bare : the panel fills the page, with no margin or shadow (the landing page shows one: landing/FixPanel.tsx).
  */
 import { useLayoutEffect, useMemo, useState } from "react";
 import { EXAMPLES, Duck, Mascot, PortScene, NodeVersionScene, MissingModuleScene, PermissionScene, PushRejectedScene, DockerScene, OtherScene, type DuckMood, type DuckPose } from "@wat/library";
@@ -246,7 +248,7 @@ function Screen() {
   };
   return (
     // (not an aside: the panel's own header and main are the page's landmarks)
-    <div className="demo demo--gallery" data-theme={theme}>
+    <div className={`demo demo--gallery${q.has("bare") ? " demo--bare" : ""}`} data-theme={theme}>
       <div className="demo-panel is-open">
         <PanelView session={session} depth={1} toolProvider={tools} theme={theme} onAsk={onAsk} onBack={onBack} onUndo={sim.undo} practice={practice} machine="the demo machine" />
       </div>

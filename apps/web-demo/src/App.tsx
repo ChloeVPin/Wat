@@ -6,7 +6,6 @@ import { createSim, type TermLine } from "./sim";
 import { makeAsk } from "./ask";
 import { SCENARIOS, type Scenario } from "./scenarios";
 import { AGENT_AFTER, AGENT_LINES, AGENT_TABS, CHANGED_LINES, CLONE_LINES, CODEX_AFTER, CODEX_LINES, CRASH_CMD, CRASH_LINES, CRASH_OUT, DIVERGED_LINES, DIVERGED_OUT, DOCS_LINES, FEATURES, FEATURES_0_1_3, FEATURES_0_1_4, FEATURES_0_1_5, FEATURES_0_1_6, FEATURES_0_1_7, FEATURES_0_1_8, LANDING_LINES, LINK_LINES, REOPEN_LINES, RESTART_DOWN, RESTART_UP, runThisPlan, SHARE_CARD, stepOutput, TAP_LINES, TAP_SAYS, type Feature } from "./features";
-import { SHOW_0_1_3, SHOW_0_1_4, SHOW_0_1_5, SHOW_0_1_6, SHOW_0_1_7, SHOW_0_1_8 } from "./landing/release";
 import { askAbout, pressOn, SELECT_CMD, SELECT_ERROR, SELECT_LATER, SELECT_UP, selectLines } from "./select-sim";
 import { usePeekScene } from "./peek";
 import { HANDOFF_AGENT, HANDOFF_BUILD, HANDOFF_CMD, HANDOFF_OUT, HANDOFF_WEB, handoffHost } from "./handoff-sim";
@@ -55,10 +54,10 @@ const MAIN = "t1";
 const MAX_TABS = 6;
 const tabName = (cwd: string) => cwd.split("/").filter(Boolean).pop() ?? "~";
 const DEFAULT_HINT = "Pick something below and see what wat does, or type in the terminal.";
-/** The chips' features: the newest release's first once it is out (or with ?next). */
-const ALL_FEATURES = [...(SHOW_0_1_8 ? FEATURES_0_1_8 : []), ...(SHOW_0_1_7 ? FEATURES_0_1_7 : []), ...(SHOW_0_1_6 ? FEATURES_0_1_6 : []), ...(SHOW_0_1_5 ? FEATURES_0_1_5 : []), ...(SHOW_0_1_4 ? FEATURES_0_1_4 : []), ...(SHOW_0_1_3 ? FEATURES_0_1_3 : []), ...FEATURES];
-/** The newest release's features (with ?next, 0.1.8's before it is out): their chips are tagged "new". */
-const NEWEST = SHOW_0_1_8 && FEATURES_0_1_8.length ? FEATURES_0_1_8 : SHOW_0_1_7 ? FEATURES_0_1_7 : SHOW_0_1_6 ? FEATURES_0_1_6 : SHOW_0_1_5 ? FEATURES_0_1_5 : SHOW_0_1_4 ? FEATURES_0_1_4 : FEATURES_0_1_3;
+/** The chips' features, the newest release's first. */
+const ALL_FEATURES = [...FEATURES_0_1_8, ...FEATURES_0_1_7, ...FEATURES_0_1_6, ...FEATURES_0_1_5, ...FEATURES_0_1_4, ...FEATURES_0_1_3, ...FEATURES];
+/** The newest release's features: their chips are tagged "new". */
+const NEWEST = FEATURES_0_1_8;
 /** The agents' own tabs (0.1.4's chips): never a shell to play a scenario in. */
 const AGENT_TAB_IDS = AGENT_TABS.map((a) => a.id);
 /** Servers the demo page starts itself (a fresh clone's, a restarted api) get pids from here. */
@@ -367,10 +366,10 @@ export function App() {
       // "show me my agents": wat's own screen, as in the app
       if (asksAgents(question)) return startLocal(question!.trim(), agentsProgram());
       // "what runs here" (0.1.5): what the tab's folder runs on its own, as in the app
-      const here = SHOW_0_1_5 && asksRunsHere(question) ? store.current.find((t) => t.id === watTab.current) : null;
+      const here = asksRunsHere(question) ? store.current.find((t) => t.id === watTab.current) : null;
       if (here) return startLocal(question!.trim(), runsProgram(here.cwd.replace(/^~(?=\/|$)/, sim.HOME)));
       // "what changed" (0.1.6): what Claude Code changed in the tab's folder, worth a look, as in the app
-      const there = SHOW_0_1_6 && asksWhatChanged(question) ? store.current.find((t) => t.id === watTab.current) : null;
+      const there = asksWhatChanged(question) ? store.current.find((t) => t.id === watTab.current) : null;
       if (there) return startLocal(question!.trim(), whatChangedProgram(there.cwd.replace(/^~(?=\/|$)/, sim.HOME)));
       void start(question);
     },
@@ -502,12 +501,12 @@ export function App() {
     if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === "Space") {
       e.preventDefault();
       toggle(true);
-    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "." && SHOW_0_1_7 && askAbout(termBody.current, store.current.find((t) => t.id === frontRef.current), sim, runWat)) {
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "." && askAbout(termBody.current, store.current.find((t) => t.id === frontRef.current), sim, runWat)) {
       e.preventDefault();
     } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "." && caught.current) {
       e.preventDefault();
       openFix(true);
-    } else if (SHOW_0_1_6 && paletteKey(e) && !e.repeat) {
+    } else if (paletteKey(e) && !e.repeat) {
       e.preventDefault();
       if (palette) closePalette(true);
       else setPalette(true);
@@ -599,7 +598,7 @@ export function App() {
     sim.state.ports.push({ port: 8787, free: false, pid: 60233, command: "node /Users/sam/code/api/node_modules/.bin/tsx watch src/server.ts", cwd: `${sim.CODE}/api`, project: "api", startedAt: new Date(Date.now() - 26 * 3600e3).toISOString(), uptimeSec: 26 * 3600, rssBytes: 142e6, user: "sam", isDocker: false });
   }, [sim]);
   // Hand it to your agent (0.1.8, handoff-sim.ts): the agent in a tab here gets the problem in its input, unsent.
-  const handoff = useMemo(() => (SHOW_0_1_8 ? handoffHost({ tabs: () => store.current, asked: () => watTab.current, patch: patchTab, front: setFront, hint: setHint, hide }) : undefined), [patchTab, setFront, hide]);
+  const handoff = useMemo(() => handoffHost({ tabs: () => store.current, asked: () => watTab.current, patch: patchTab, front: setFront, hint: setHint, hide }), [patchTab, setFront, hide]);
   // The screen on show, for a chip that waits until it is drawn.
   const shown = useRef(current);
   shown.current = current;
@@ -957,7 +956,7 @@ export function App() {
     const m = /^wat(?:\s+(.*))?$/.exec(text);
     if (m) {
       typedWat(m[1]?.trim() || null);
-    } else if (SHOW_0_1_5 && /^(?:git\s+clone|gh\s+repo\s+clone)(?:\s|$)/.test(text)) {
+    } else if (/^(?:git\s+clone|gh\s+repo\s+clone)(?:\s|$)/.test(text)) {
       cloneHere(text, front);
     } else {
       // A few of the commands wat's fixes run can be typed here too (Your turn); anything else isn't on this machine.
@@ -1011,7 +1010,7 @@ export function App() {
                 onClick={(e) => {
                   e.stopPropagation();
                   // with lines selected in the tab in front, the duck asks about those (select-sim.ts pressOn)
-                  if (!open && SHOW_0_1_7 && askAbout(termBody.current, store.current.find((t) => t.id === frontRef.current), sim, runWat, duckPress.take())) return;
+                  if (!open && askAbout(termBody.current, store.current.find((t) => t.id === frontRef.current), sim, runWat, duckPress.take())) return;
                   toggle();
                 }}
                 aria-label={open ? "Hide wat" : "Open wat"}

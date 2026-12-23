@@ -1,8 +1,7 @@
 // The palette (0.1.6): everything wat can do, over the demo's terminal, on the app's key.
 const { flow } = require("./harness.cjs");
 const { onDemo, settled } = require("./demo.cjs");
-// (the demo has the palette with ?next until 0.1.6 is out: landing/release.ts)
-const onNext = (g, fn) => onDemo(g, fn, undefined, "?next&recorded&theme=light");
+const onNext = (g, fn) => onDemo(g, fn, undefined, "?recorded&theme=light");
 
 /* ── the palette: Ctrl+Shift+P here (the checks' browser is not a Mac), Cmd+P on one ── */
 const KEY = "Control+Shift+P";
@@ -162,7 +161,7 @@ flow("demo: the palette's wat if line starts the field, and what follows is aske
   });
 });
 
-flow("demo: 0.1.6 is out: the site's demo opens the palette on its key without ?next", [], async (t, g) => {
+flow("demo: the palette opens on its key from the page as it loads", [], async (t, g) => {
   await onDemo(g, async (page) => {
     await page.locator("#demo-input").focus();
     await page.keyboard.press(process.platform === "darwin" ? "Meta+p" : "Control+Shift+p");

@@ -1,31 +1,34 @@
 @font-face {
-  font-family: 'Allo';
-  src: url('/fonts/AlloVariable.woff2') format('woff2');
+  font-family: "Allo";
+  src: url("/fonts/AlloVariable.woff2") format("woff2");
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
 }
 
+/* The panel's paper, ink and pens (packages/library/src/styles.css), so its screen sits on this page as on its own. */
 :root {
-  --bg-paper: #f8f6f6;
-  --bg-tile: #fdfcfc;
-  --bg-copy-hover: #f6f3f3;
-  --bg-copy-active: #f1efef;
+  color-scheme: light;
+  --paper: #fbfaf6;
+  --paper-line: #eef0f3;
+  --ink: #262a33;
+  --ink-soft: #717887;
+  --ink-muted: #656b79;
+  --rule: #e4e4e0;
+  --hl: #ffcf33;
+  --hl-wash: #fff1b8;
+  --pen: #d9412c;
+  --beak: #f08a24;
+  --eraser: #f4a7b4;
+  --biro: #3b5bdb;
 
-  --ink-primary: #080907;
-  --ink-hero-desc: #302f2b;
-  --ink-muted: #6f6f69;
-  --ink-copyright: #6f6f69;
+  --text: "Allo", -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+  --hand: "Shantell Sans Variable", ui-rounded, "Allo", sans-serif;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
-  --rule: #eae8e8;
-
-  --font-sans: 'Allo', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
-  /* Titles only (the wordmark, the section headings, the footer's links): the app's hand. */
-  --font-hand: 'Shantell Sans Variable', ui-rounded, 'Allo', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-
-  --col-width: 1144px;
-  --stage-width: 1236px;
+  --column: 1080px;
+  --edge: 48px;
+  --between: 184px;
 }
 
 *,
@@ -35,788 +38,460 @@
 }
 
 html {
-  background-color: var(--bg-paper);
-  color: var(--ink-primary);
-  font-family: var(--font-sans);
+  background: var(--paper);
+  color: var(--ink);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
 }
 
+/* (no background of its own: the page's comes from html, so the scroll duck can go behind words) */
 body {
   margin: 0;
+  overflow-x: clip;
+  font: 400 1.1875rem/1.5 var(--text);
+  letter-spacing: -0.01em;
+}
+
+h1,
+h2,
+p,
+ul {
+  margin: 0;
   padding: 0;
-  /* (no background of its own: the page's comes from html, so the scroll duck can go behind words) */
-  color: var(--ink-primary);
-  overflow-x: hidden;
+}
+
+h1,
+h2 {
+  font-family: var(--hand);
+  font-weight: 800;
+}
+
+h1 {
+  /* by the window's height too, so the film shows under the buttons on a small laptop */
+  font-size: clamp(6.5rem, min(4rem + 9vw, 23svh), 12.5rem);
+  line-height: 0.95;
+  letter-spacing: -0.03em;
+}
+
+h2 {
+  font-size: clamp(2.125rem, 1.6rem + 2.2vw, 3.375rem);
+  line-height: 1.12;
+  letter-spacing: -0.02em;
 }
 
 a {
   color: inherit;
-  text-decoration: none;
+  text-decoration-color: var(--ink-soft);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
 }
 
-button {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  cursor: pointer;
+a:hover {
+  text-decoration-color: currentColor;
 }
 
-:where(a, button):focus-visible {
-  outline: 2px solid var(--ink-primary);
-  outline-offset: 3px;
+:focus-visible {
+  outline: 2px solid var(--biro);
+  outline-offset: 4px;
   border-radius: 6px;
 }
 
-/* Column wrapper */
-.col {
-  width: 100%;
-  max-width: var(--col-width);
-  margin-left: auto;
-  margin-right: auto;
+.small {
+  font-size: 0.9375rem;
+  color: var(--ink-muted);
 }
 
-/* Hero */
+main > *,
+footer {
+  width: min(100% - 2 * var(--edge), var(--column));
+  margin-inline: auto;
+}
+
+/* ── The top of the page ── */
 .hero {
-  position: relative;
-  padding: 110px 48px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(32px, 8svh, 72px) 24px 0;
   text-align: center;
 }
 
-.hero-headline-wrap {
-  overflow: hidden;
-  margin-top: 18px;
-  padding-bottom: 8px;
-}
-
-.hero-headline {
-  margin: 0;
-  font-family: var(--font-hand);
-  font-size: 200px;
-  line-height: 190px;
-  font-weight: 800;
-  letter-spacing: -6px;
-  color: var(--ink-primary);
-  white-space: nowrap;
-  will-change: transform, letter-spacing;
-}
-
-.hero-desc {
-  margin: 30px auto 0;
-  max-width: 620px;
-  font-size: 21px;
-  line-height: 26px;
-  font-weight: 400;
-  letter-spacing: -0.5px;
-  color: var(--ink-hero-desc);
-  text-wrap: balance;
-}
-
-/* App Icon Band */
-.icon-band {
-  height: 128px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-top: 8px;
+.app-icon-live {
   /* under the scroll duck, which starts out sitting in the icon */
   position: relative;
   z-index: -2;
 }
 
-.app-icon-live {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
 .app-icon-tile {
   width: 112px;
   height: 112px;
-  border-radius: 28px;
-  background-color: var(--bg-tile);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  box-shadow: 0 1px 2px rgba(8, 9, 7, 0.04), 0 8px 24px rgba(8, 9, 7, 0.04);
-  will-change: transform, opacity;
 }
 
 .app-icon-svg {
+  display: block;
   width: 100%;
   height: 100%;
-  display: block;
-  user-select: none;
 }
 
-/* Launch film stage */
-.stage-wrap {
-  width: 100%;
-  max-width: var(--stage-width);
-  margin: 72px auto 0;
-  padding: 0;
+.hero h1 {
+  margin-top: 12px;
 }
 
-.video-stage {
-  position: relative;
-  width: 100%;
-  /* over the scroll duck, which slips down behind the film */
-  z-index: 2;
-}
-
-/* The film on its own: rounded corners and a soft shadow, no window around it. */
-.film {
-  position: relative;
-  border-radius: 14px;
-  overflow: hidden;
-  background-color: #000000;
-  box-shadow:
-    0 30px 70px -40px rgba(8, 9, 7, 0.3),
-    0 8px 24px -16px rgba(8, 9, 7, 0.16);
-}
-
-.hero-video {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  object-fit: cover;
-  background-color: #000000;
-}
-
-.sound-btn {
-  position: absolute;
-  right: 16px;
-  bottom: 16px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  font-size: 13px;
-  line-height: 1;
-  color: #ffffff;
-  background-color: rgba(8, 9, 7, 0.62);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
-  transition: background-color 150ms ease;
-}
-
-.sound-btn:hover {
-  background-color: rgba(8, 9, 7, 0.78);
-}
-
-.sound-btn svg {
-  width: 16px;
-  height: 16px;
-  display: block;
-}
-
-/* Intro Statement */
-.intro {
-  margin: 160px auto 0;
-  max-width: 720px;
-  padding: 0 24px;
-  text-align: center;
-  font-size: 32px;
-  line-height: 38px;
-  font-weight: 400;
-  letter-spacing: -1.2px;
-  color: var(--ink-primary);
+.lead {
+  max-width: 32em;
+  margin-top: 28px;
+  font-size: 1.375rem;
+  line-height: 1.4;
   text-wrap: balance;
 }
 
-/* Download pills */
-.download-section {
-  /* room for the scroll duck to sit on a button under the intro */
-  margin: 64px auto 0;
-  padding: 0 24px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.pill-row {
+.actions {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   justify-content: center;
-  gap: 10px 14px;
+  gap: 16px;
+  margin-top: 32px;
 }
 
-.pill {
-  display: inline-flex;
-  align-items: center;
-  min-height: 52px;
-  padding: 6px 24px 6px 8px;
-  border-radius: 999px;
-  background-color: var(--bg-tile);
-  box-shadow: 0 0 0 1px var(--rule), 0 1px 2px rgba(8, 9, 7, 0.04);
-  transition: background-color 150ms ease;
+.hero .small {
+  /* two lines, so the page doesn't move when the words change */
+  min-height: 3em;
+  max-width: 38em;
+  margin-top: 20px;
+  text-wrap: balance;
 }
 
-.pill:hover {
-  background-color: var(--bg-copy-hover);
-}
-
-.pill:active {
-  background-color: var(--bg-copy-active);
-}
-
-.pill-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 999px;
-}
-
-.pill-icon svg {
-  width: 19px;
-  height: 19px;
-  display: block;
-}
-
-.pill-label {
-  margin-left: 6px;
-  display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 400;
-  color: var(--ink-primary);
-  white-space: nowrap;
-}
-
-.pill-note {
-  font-size: 12px;
-  color: var(--ink-muted);
-}
-
-.intel-link {
-  font-size: 14px;
-  color: var(--ink-muted);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-color: var(--rule);
-  transition: color 150ms ease;
-}
-
-.intel-link:hover {
-  color: var(--ink-primary);
-}
-
-.download-note {
-  margin: 18px auto 0;
-  max-width: 520px;
-  text-align: center;
-  font-size: 12px;
-  line-height: 17px;
-  color: var(--ink-muted);
-}
-
-/* Statements */
-.statement-heading {
-  margin: 0;
-  font-family: var(--font-hand);
-  font-size: 50px;
-  line-height: 56px;
-  font-weight: 800;
-  letter-spacing: -1px;
-  color: var(--ink-primary);
-}
-
-/* How It Works */
-.how-section {
-  margin-top: 200px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-}
-
-.how-steps {
-  list-style: none;
-  width: 100%;
-  max-width: 560px;
-  margin: 42px auto 0;
-  padding: 0;
-  text-align: left;
-}
-
-.how-step {
-  display: flex;
-  gap: 18px;
-  padding: 18px 0 20px;
-  border-top: 1px solid var(--rule);
-  font-size: 15px;
-  line-height: 21px;
-  color: var(--ink-muted);
-}
-
-.how-step:last-child {
-  border-bottom: 1px solid var(--rule);
-}
-
-.how-step-num {
-  flex: none;
-  padding-top: 1px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 18px;
-  color: var(--ink-copyright);
-}
-
-.how-step code {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  color: var(--ink-primary);
-}
-
-/* Safety by Default */
-.safety-section {
-  margin-top: 200px;
-  text-align: center;
-}
-
-.safety-list {
-  margin: 42px auto 0;
-  max-width: 720px;
-  text-align: left;
-}
-
-.safety-row {
+/* ── Buttons, inked like the panel's (duck-ink.ts BUTTONS, 240 by 56) ── */
+.ink-btn {
   position: relative;
-  padding: 22px 0 34px;
-}
-
-.safety-rule {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background-color: var(--rule);
-  transform-origin: left center;
-}
-
-.safety-title {
-  margin: 0;
-  font-size: 15px;
-  line-height: 21px;
-  font-weight: 500;
-  color: var(--ink-primary);
-}
-
-/* Closing Call */
-.closing-section {
-  margin: 240px auto 180px;
-  max-width: 760px;
-  text-align: center;
-  padding: 0 24px;
-}
-
-.closing-pill-wrap {
-  margin-top: 42px;
-  display: flex;
-  justify-content: center;
-}
-
-/* Footer */
-.site-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: stretch;
-  gap: 48px;
-}
-
-.footer-links-col {
-  flex: 1;
-  border-top: 1px solid var(--rule);
-  padding: 80px 0 110px;
-}
-
-.footer-label {
-  margin: 0;
-  font-size: 11px;
-  line-height: 15px;
-  font-weight: 400;
-  color: var(--ink-muted);
-}
-
-.footer-nav {
-  margin-top: 14px;
-  display: flex;
-  flex-direction: column;
-}
-
-.footer-nav a {
-  display: block;
-  width: fit-content;
-  font-family: var(--font-hand);
-  font-size: 29px;
-  line-height: 49px;
-  font-weight: 700;
-  letter-spacing: -0.4px;
-  color: var(--ink-muted);
-  transition: color 150ms ease;
-}
-
-.footer-nav a:hover {
-  color: var(--ink-primary);
-}
-
-.footer-legal-col {
-  width: 262px;
-  flex-shrink: 0;
-  border-top: 1px solid var(--rule);
-  padding: 80px 0 110px 24px;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-}
-
-.footer-credit {
-  margin: 0 0 14px;
-  font-size: 11px;
-  line-height: 15px;
-  font-weight: 400;
-  color: var(--ink-muted);
-}
-
-.footer-credit a {
-  color: var(--ink-primary);
+  isolation: isolate;
+  display: inline-grid;
+  place-items: center;
+  width: 240px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 700 1.125rem/1 var(--hand);
   text-decoration: none;
-  transition: opacity 150ms ease;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: transform 120ms var(--ease-out);
 }
 
-.footer-credit a:hover {
-  opacity: 0.65;
+.ink-btn:active {
+  transform: scale(0.98);
 }
 
-.footer-copyright {
-  margin: 0;
-  font-size: 11px;
-  line-height: 15px;
-  font-weight: 400;
-  color: var(--ink-copyright);
+.ink-btn-ink {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: visible;
 }
 
-.footer-disclaimer {
-  margin: 14px 0 0;
-  font-size: 11px;
-  line-height: 15px;
-  font-weight: 400;
+.ink-again {
+  visibility: hidden;
+}
+
+@media (hover: hover) {
+  .ink-btn:hover .ink-first {
+    visibility: hidden;
+  }
+
+  .ink-btn:hover .ink-again {
+    visibility: visible;
+  }
+}
+
+/* ── The film ── */
+main > .film {
+  position: relative;
+  width: min(100% - 2 * var(--edge), 1200px);
+  margin-top: 40px;
+  /* over the scroll duck, which slips down behind it */
+  z-index: 2;
+}
+
+.film img,
+.film video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: 14px;
+  background: #0e1111;
+}
+
+.film .ink-btn {
+  position: absolute;
+  right: 32px;
+  bottom: 32px;
+}
+
+/* ── Two columns ── */
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 440px;
+  gap: 40px 112px;
+  align-items: center;
+  margin-top: var(--between);
+}
+
+.words {
+  max-width: 25em;
+}
+
+.words > p {
+  margin-top: 24px;
+  text-wrap: pretty;
+}
+
+.nudge {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  margin-top: 48px;
+}
+
+.nudge p {
+  font: 600 1.375rem/1.3 var(--hand);
+  text-wrap: balance;
+}
+
+.nudge svg {
+  flex: none;
+  /* it points at the yellow button: down from the words, off to the right */
+  transform: translateY(14px);
+  overflow: visible;
+}
+
+.words > .small {
+  margin-top: 6px;
+}
+
+/* ── The fix: a picture, then the panel itself, in the same place ── */
+.fix-panel {
+  position: relative;
+  height: 652px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 0 0 1.5px var(--ink);
+}
+
+.fix-panel img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.fix-panel iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  visibility: hidden;
+}
+
+.fix-panel[data-live] iframe {
+  visibility: visible;
+}
+
+/* ── What it won't do without you ── */
+#safety {
+  align-items: start;
+}
+
+#safety ul {
+  list-style: none;
+}
+
+#safety li {
+  padding: 20px 0;
+  border-top: 1px solid var(--rule);
+  text-wrap: pretty;
+}
+
+#safety li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.more {
+  display: inline-block;
+  font-size: 0.9375rem;
   color: var(--ink-muted);
 }
 
-/* Motion states (applied by JS only when motion is allowed) */
-.js-motion .hero-headline {
-  transform: translateY(40px);
-  letter-spacing: -3px;
+/* ── The end ── */
+.closing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: calc(var(--between) + 40px);
+  text-align: center;
+}
+
+.closing .ink-btn {
+  margin-top: 36px;
+}
+
+.closing .small {
+  max-width: 34em;
+  margin-top: 20px;
+  text-wrap: balance;
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px 32px;
+  margin-top: var(--between);
+  padding: 16px 0 28px;
+  border-top: 1px solid var(--rule);
+  font-size: 0.9375rem;
+  color: var(--ink-muted);
+}
+
+footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 28px;
+}
+
+footer nav a {
+  padding: 12px 0;
+  text-decoration: none;
+}
+
+footer a:hover {
+  color: var(--ink);
+}
+
+/* ── The hero comes in once (landing.html, useEntrance.ts) ── */
+.js-motion .hero h1 {
   opacity: 0;
-  transition:
-    transform 800ms cubic-bezier(0.22, 1, 0.36, 1),
-    letter-spacing 800ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 400ms ease;
-  transition-delay: 120ms;
-}
-
-.js-motion.is-loaded .hero-headline {
-  transform: translateY(0);
-  letter-spacing: -6px;
-  opacity: 1;
-}
-
-.js-motion .hero-desc {
-  opacity: 0;
-  transition: opacity 500ms ease 250ms;
-}
-
-.js-motion.is-loaded .hero-desc {
-  opacity: 1;
+  transform: translateY(28px);
+  transition: transform 800ms var(--ease-out) 100ms, opacity 400ms ease 100ms;
 }
 
 .js-motion .app-icon-tile {
   opacity: 0;
   transform: scale(1.04);
-  transition:
-    transform 700ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 500ms ease;
+  transition: transform 700ms var(--ease-out), opacity 500ms ease;
 }
 
+.js-motion.is-loaded .hero h1,
 .js-motion.is-loaded .app-icon-tile {
-  opacity: 1;
-  transform: scale(1);
-}
-
-.js-motion .video-stage {
-  opacity: 0;
-  transform: translateY(28px);
-  transition:
-    transform 800ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 600ms ease;
-}
-
-.js-motion .video-stage.is-in {
   opacity: 1;
   transform: none;
 }
 
-/* Responsive: <= 1200px */
-@media (max-width: 1200px) {
-  .col {
-    padding-left: 48px;
-    padding-right: 48px;
+/* ── Narrower ── */
+@media (max-width: 1080px) {
+  :root {
+    --edge: 32px;
+    --between: 136px;
   }
 
-  .stage-wrap {
-    padding-left: 48px;
-    padding-right: 48px;
-  }
-
-  .hero-headline {
-    font-size: 10vw;
-    line-height: 1;
-    letter-spacing: -0.03em;
-  }
-
-  .js-motion.is-loaded .hero-headline {
-    letter-spacing: -0.03em;
-  }
-
-  .hero-desc {
-    font-size: max(16px, 2vw);
-    line-height: 1.3;
-  }
-
-  .footer-legal-col {
-    width: 220px;
-    padding-left: 16px;
+  .split {
+    grid-template-columns: minmax(0, 1fr) 400px;
+    column-gap: 56px;
   }
 }
 
-/* Responsive: <= 760px */
-@media (max-width: 760px) {
-  .col,
-  .stage-wrap {
-    padding-left: 24px;
-    padding-right: 24px;
+@media (max-width: 860px) {
+  :root {
+    --edge: 24px;
+    --between: 112px;
   }
 
-  .stage-wrap {
-    margin-top: 40px;
+  body {
+    font-size: 1.125rem;
+  }
+
+  .split {
+    grid-template-columns: minmax(0, 480px);
+    justify-content: center;
+  }
+
+  .nudge {
+    margin-top: 32px;
+  }
+
+  /* the panel is under the words here, so the arrow points down, beside both lines */
+  .words {
+    position: relative;
+  }
+
+  .words > .small,
+  .nudge p {
+    padding-right: 72px;
+  }
+
+  .nudge svg {
+    position: absolute;
+    right: -12px;
+    bottom: 0;
+    transform: rotate(62deg) scale(0.8);
+  }
+
+  .film .ink-btn {
+    right: 16px;
+    bottom: 16px;
+  }
+}
+
+@media (max-width: 560px) {
+  :root {
+    --edge: 20px;
+    --between: 96px;
   }
 
   .hero {
-    padding: 96px 24px 0;
-  }
-
-  .hero-headline-wrap {
-    margin-top: 12px;
-  }
-
-  .hero-headline {
-    font-size: 17vw;
-    line-height: 1;
-  }
-
-  .hero-desc {
-    margin-top: 24px;
-    font-size: 16px;
-    line-height: 22px;
-  }
-
-  .icon-band {
-    height: 92px;
-    margin-top: 0;
+    padding-top: 48px;
   }
 
   .app-icon-tile {
     width: 84px;
     height: 84px;
-    border-radius: 21px;
   }
 
-  .film {
-    border-radius: 12px;
+  .lead {
+    margin-top: 20px;
+    font-size: 1.25rem;
   }
 
-  .sound-btn {
-    right: 10px;
-    bottom: 10px;
-    min-height: 32px;
-    padding: 5px 11px;
-    font-size: 12px;
+  .actions {
+    gap: 12px;
+    margin-top: 28px;
   }
 
-  .intro {
-    margin-top: 96px;
-    font-size: 24px;
-    line-height: 28px;
-    letter-spacing: -0.8px;
+  /* the picture's words are small here: closer in, with the button under it */
+  .film img {
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    object-position: left;
   }
 
-  .statement-heading {
-    font-size: 34px;
-    line-height: 40px;
-    letter-spacing: -0.6px;
+  .film .ink-btn {
+    position: relative;
+    right: auto;
+    bottom: auto;
+    display: grid;
+    margin: 16px auto 0;
   }
 
-  .pill {
-    min-height: 48px;
-    padding: 5px 20px 5px 7px;
-  }
-
-  .pill-icon {
-    width: 36px;
-    height: 36px;
-  }
-
-  .how-section {
-    margin-top: 120px;
-  }
-
-  .how-step {
-    font-size: 14px;
-    line-height: 20px;
-  }
-
-  .safety-section {
-    margin-top: 120px;
-  }
-
-  .safety-title {
-    font-size: 14px;
-    line-height: 20px;
-  }
-
-  .closing-section {
-    margin: 160px auto 120px;
-  }
-
-  .closing-section .statement-heading {
-    font-size: 36px;
-    line-height: 42px;
-  }
-
-  .site-footer {
+  footer {
     flex-direction: column;
-    gap: 0;
-  }
-
-  .footer-links-col {
-    padding: 48px 0 32px;
-  }
-
-  .footer-nav a {
-    font-size: 25px;
-    line-height: 42px;
-  }
-
-  .footer-legal-col {
-    width: 100%;
-    padding: 32px 0 48px;
-    justify-content: flex-start;
-  }
-}
-
-/* Phones: one column of equal buttons, the browser demo first (a phone can't run the Mac app),
-   a calmer intro, tighter gaps, and an icon-only sound button that doesn't cover the film. */
-@media (max-width: 560px) {
-  .stage-wrap {
-    padding-left: 12px;
-    padding-right: 12px;
-  }
-
-  .sound-btn {
-    right: 8px;
-    bottom: 8px;
-    width: 32px;
-    min-height: 32px;
-    padding: 0;
-    justify-content: center;
-  }
-
-  .sound-label {
-    display: none;
-  }
-
-  .intro {
-    margin-top: 64px;
-    padding: 0 28px;
-    font-size: 19px;
-    line-height: 26px;
-    letter-spacing: -0.4px;
-  }
-
-  .download-section {
-    margin-top: 48px;
-  }
-
-  .pill-row {
-    flex-direction: column;
-    align-items: stretch;
-    width: 100%;
-    max-width: 320px;
-    gap: 10px;
-  }
-
-  .pill-row .pill {
-    justify-content: center;
-    padding: 5px 20px;
-  }
-
-  .pill-row .pill:first-child {
-    order: 2;
-  }
-
-  .pill-row .pill:last-child {
-    order: 1;
-  }
-
-  .intel-link {
-    order: 3;
-    align-self: center;
-    margin-top: 2px;
-    font-size: 13px;
-  }
-
-  .download-note {
-    max-width: 300px;
-    margin-top: 14px;
-  }
-
-  .how-section,
-  .safety-section {
-    margin-top: 96px;
-  }
-
-  .statement-heading {
-    font-size: 30px;
-    line-height: 36px;
-  }
-
-  .closing-section {
-    margin: 112px auto 96px;
-  }
-
-  /* Small enough that "When something breaks," stays one line on a phone. */
-  .closing-section .statement-heading {
-    font-size: min(28px, 6.9vw);
-    line-height: 1.25;
-    letter-spacing: -0.8px;
-  }
-
-  .footer-nav a {
-    font-size: 23px;
-    line-height: 38px;
+    align-items: flex-start;
   }
 }
 
@@ -824,15 +499,6 @@ button {
    under everything else, so it never covers a word, a button or the film, even on its way past
    them. It never takes the pointer. Its colours are the app icon's (apps/panel/scripts/icons.tsx). */
 .duck-ink {
-  --paper: #fbfaf6;
-  --paper-line: #e9ebef;
-  --ink: #262a33;
-  --ink-soft: #717887;
-  --hl: #ffcf33;
-  --pen: #d9412c;
-  --beak: #f08a24;
-  --eraser: #f4a7b4;
-  --biro: #3b5bdb;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -921,19 +587,7 @@ button {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
-    transition-duration: 150ms !important;
+    transition-duration: 0.01ms !important;
     transition-delay: 0ms !important;
-  }
-
-  .js-motion .hero-headline,
-  .js-motion .app-icon-tile,
-  .js-motion .video-stage,
-  .js-motion .safety-rule {
-    transform: none !important;
-    opacity: 1 !important;
-  }
-
-  .js-motion .hero-desc {
-    opacity: 1 !important;
   }
 }

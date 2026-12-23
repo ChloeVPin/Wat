@@ -1,10 +1,10 @@
-// wat 0.1.6's terminal, on the demo (with ?next until it is out): a file dropped or a picture
+// wat 0.1.6's terminal, on the demo: a file dropped or a picture
 // pasted is typed as its path; a tab splits in two; a closed tab comes back from the palette; and
 // the first run's welcome, which repaints the demo's terminal and saves nothing.
 const { flow } = require("./harness.cjs");
 const { onDemo } = require("./demo.cjs");
 
-const onNext = (g, fn) => onDemo(g, fn, undefined, "?next&recorded&theme=light");
+const onNext = (g, fn) => onDemo(g, fn, undefined, "?recorded&theme=light");
 const { tryChip: trySix, sheetGroups } = require("../demo-chips.cjs");
 const termText = (page) => page.locator("#demo-term-body").innerText();
 const typed = (page) => page.locator("#demo-input").inputValue();
@@ -179,7 +179,7 @@ flow("demo: Settings from the palette opens even when the panel is closed", [], 
   });
 });
 
-flow("demo: 0.1.6 stays: its terminal chips are in the sheet without ?next, no longer tagged new", [], async (t, g) => {
+flow("demo: 0.1.6's terminal chips are in the sheet once, no longer tagged new", [], async (t, g) => {
   await onDemo(g, async (page) => {
     const all = (await sheetGroups(page)).flatMap((x) => x.chips);
     for (const name of ["Drop a screenshot on it", "Split a tab", "Close a tab by mistake", "wat's first run"]) t.eq(all.filter((c) => c.name === name).map((c) => c.isNew), [false], `${name}, once, untagged`);

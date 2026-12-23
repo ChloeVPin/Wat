@@ -1,4 +1,4 @@
-// wat 0.1.8 on the demo (out now; these flows still open it with ?next): a dev server up close. notes' dev server crashes as it
+// wat 0.1.8 on the demo: a dev server up close. notes' dev server crashes as it
 // starts and its dev script starts it again; after the third time in a minute its chip says so,
 // and not before. A click on its name opens its peek: its last lines, read and nothing typed. Ask
 // wat about them opens the recorded fix; Restart sends Ctrl+C to its tab and runs pnpm dev there
@@ -8,7 +8,7 @@ const { onDemo } = require("./demo.cjs");
 const { tryChip, shelfChips, sheetGroups } = require("../demo-chips.cjs");
 
 const CHIP = "A dev server keeps crashing";
-const onNext = (g, fn, size) => onDemo(g, fn, size, "?next&recorded&theme=light");
+const onNext = (g, fn, size) => onDemo(g, fn, size, "?recorded&theme=light");
 const termText = (page) => page.locator("#demo-term-body").innerText();
 const notes = (page) => page.locator('.demo-services .chip[data-id="notes"]');
 const chipNow = (page) => notes(page).evaluate((e) => ({ says: e.getAttribute("aria-label"), loop: e.hasAttribute("data-loop"), buttons: [...e.querySelectorAll(".act")].map((b) => b.textContent) })).catch(() => null);
@@ -24,7 +24,7 @@ async function looping(page) {
 
 flow("demo: a dev server keeps crashing: its chip says so after the third restart in a minute, not before, and holds still", [], async (t, g) => {
   await onNext(g, async (page) => {
-    t.eq((await shelfChips(page)).filter((c) => c.isNew).length, 1, "the shelf has one of 0.1.8's under ?next");
+    t.eq((await shelfChips(page)).filter((c) => c.isNew).length, 1, "the shelf has one of 0.1.8's");
     t.ok((await sheetGroups(page)).find((x) => x.title === "Something broke")?.chips.some((c) => c.name === CHIP && c.isNew), "and the sheet has this one under Something broke, tagged new");
     await tryChip(page, CHIP);
     t.ok(/crashes as it starts/.test(await page.locator(".demo-hint").innerText()), "the line under the window says what is happening");
@@ -123,7 +123,7 @@ flow("demo: on a phone, by tap: the chip, its name, the peek over it, Ask wat, t
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   try {
-    await page.goto(`${origin}/?next&recorded&theme=light`);
+    await page.goto(`${origin}/?recorded&theme=light`);
     await page.waitForSelector(".demo-win .demo-tab-pick");
     const nav = page.getByRole("navigation", { name: "Things to try" });
     // (the shelf has room for one of 0.1.8's: this one is in the sheet behind All N)

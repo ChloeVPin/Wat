@@ -99,18 +99,3 @@ flow("demo: Claude Code finishes a job: the duck beside claude squeaks once and 
     },
   );
 });
-
-flow("demo: 0.1.6 stays: the landing page lists it third, under 0.1.8's and 0.1.7's", [], async (t, g) => {
-  const back = g.page.url();
-  try {
-    const origin = new URL(back).origin;
-    await g.page.goto(`${origin}/landing.html`);
-    await g.page.waitForSelector("#how");
-    t.eq(await g.page.locator("main.col > section").nth(2).getAttribute("id"), "new-0-1-6", "New in 0.1.6 comes third");
-    t.eq(await g.page.locator("#new-0-1-6 li").count(), 7, "and still lists what it added");
-    t.ok(!/\b(?:safe|seamless)\b|\u2014/i.test(await g.page.locator("#new-0-1-6").innerText()), "none of it calls anything safe");
-  } finally {
-    await g.page.goto(back);
-    await g.page.waitForFunction(() => !!window.__watGallery?.calls, null, { timeout: 10_000 });
-  }
-});

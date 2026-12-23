@@ -35,6 +35,7 @@ require("./flows/seventeen.cjs");
 require("./flows/eighteen.cjs");
 require("./flows/peek.cjs");
 require("./flows/handoff.cjs");
+require("./flows/landing.cjs");
 
 const OUT = path.join(__dirname, "out/flows");
 const words = process.argv.slice(2).filter((a) => !a.startsWith("--"));

@@ -11,6 +11,8 @@ body { background: #ececec; }
 .demo-panel:not(.is-open) { width: 0; margin-left: -14px; }
 .demo--gallery { align-items: center; padding: 14px; }
 .demo--gallery .demo-panel { height: 100%; width: 100%; max-width: 440px; flex: 1; }
+.demo--bare { padding: 0; }
+.demo--bare .demo-panel { max-width: none; border-radius: 0; box-shadow: none; }
 @media (max-width: 860px) {
   .demo-panel { width: auto; flex: 1; min-height: 0; transform: translateY(16px); }
   .demo-panel:not(.is-open) { display: none; }

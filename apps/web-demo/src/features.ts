@@ -19,7 +19,7 @@ export const FEATURES: Feature[] = [
   { id: "share", chip: "Share a fix", hint: "A card of a fix that worked, drawn here. Saving it downloads the PNG; nothing is uploaded." },
 ];
 
-/** 0.1.3's, shown once it is released (or with ?next): landing/release.ts. */
+/** 0.1.3's. */
 export const FEATURES_0_1_3: Feature[] = [
   { id: "draw-git", chip: "Draw my git", hint: "Your 2 commits and origin's 3 new ones, either side of where they split. Point at the button to see what the pull would do before you click it." },
   { id: "what-if", chip: "wat if git push --force", hint: "What the command would do here, read before anything runs: origin's 3 new commits would go. The one button copies wat's version." },
@@ -28,18 +28,18 @@ export const FEATURES_0_1_3: Feature[] = [
   { id: "live", chip: "A screen that updates itself", hint: "old-landing holds port 3000 in a tab of its own. A few seconds after the fix is drawn, it is stopped there, not from wat. Watch the card." },
 ];
 
-/** 0.1.4's, shown once it is released (or with ?next). */
+/** 0.1.4's. */
 export const FEATURES_0_1_4: Feature[] = [
   { id: "agents", chip: "Show me my agents", hint: "Claude Code, Codex and Gemini CLI are at work in three tabs. One screen shows each of them: its folder, branch, uncommitted files and the port it serves. The red line joins the two changing the same file. Every button asks first." },
   { id: "agent-key", chip: "A key in an agent's settings", hint: "Claude Code saved two keys in api. The GitHub token is in a pushed commit: replace it at GitHub. The Anthropic key is in a file git doesn't ignore: take it out of the file ({undo} puts it back), or add the file to .gitignore." },
 ];
 
-/** 0.1.5's chip: shown with SHOW_0_1_5 (landing/release.ts). */
+/** 0.1.5's. */
 export const FEATURES_0_1_5: Feature[] = [
   { id: "clone", chip: "Clone a stranger's repo", hint: "A made-up repo, built like the ones AI Hulud committed to on Dec 7: hooks in two agents' settings, an editor task and a Cursor rule, all running one packed script. The duck looked inside as the clone ended, before anything ran. Click it, or press {fix}, to see what runs." },
 ];
 
-/** 0.1.6's chip: shown with SHOW_0_1_6 (landing/release.ts). */
+/** 0.1.6's. */
 export const FEATURES_0_1_6: Feature[] = [
   { id: "changed", chip: "Claude Code finishes a job", hint: "Claude Code says the flaky test is fixed. As it quit, the duck read the 6 files it changed: 3 are worth a look. Click it, or press {fix}." },
   { id: "tap", chip: "Claude Code has a question", hint: "Claude Code asked something in the api tab while you were here. The duck on that tab says so, and the app sends one notification. Click the tab to answer it." },
@@ -49,12 +49,12 @@ export const FEATURES_0_1_6: Feature[] = [
   { id: "welcome", chip: "wat's first run", hint: "What you see the first time wat opens, before Settings: the terminal's colours, your kitty settings, and the guard for the coding agents on this machine. A click changes the terminal here and saves nothing." },
 ];
 
-/** 0.1.7's chip: shown with SHOW_0_1_7 (landing/release.ts). */
+/** 0.1.7's. */
 export const FEATURES_0_1_7: Feature[] = [
   { id: "select", chip: "Ask about what you selected", hint: "pnpm dev is still running, and a Stripe webhook failed in it. Those lines are selected: click the duck up top, or press {fix}, and wat reads only them. The server keeps running. In the app, right-click them for Ask wat about this." },
 ];
 
-/** 0.1.8's chips: shown with SHOW_0_1_8 (landing/release.ts). While you were away ("away"), Hand it to your agent ("handoff"), a dev server up close ("peek"). */
+/** 0.1.8's, the newest: App.tsx tags these chips "new". While you were away ("away"), Hand it to your agent ("handoff"), a dev server up close ("peek"). */
 export const FEATURES_0_1_8: Feature[] = [
   { id: "away", chip: "Back from a break", hint: "You were away 42 minutes. Back at wat, one card beside the terminal says what happened there, with what needs you on top. Each button takes you to it: try Open the fix." },
   { id: "handoff", chip: "Hand it to Claude Code", hint: "pnpm build failed on a type error in the web tab, and Claude Code is still open in the shop tab. Click the duck, or press {fix}, and Hand to Claude Code is under wat's fix. It types the problem into Claude Code's input, where it waits for your Enter." },
