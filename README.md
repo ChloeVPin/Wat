@@ -2,9 +2,9 @@
 
 # wat
 
-A terminal helper that explains what just failed and offers a fix.
+A terminal that explains what just failed, with buttons that fix it.
 
-It is a terminal of its own, for macOS 13 or newer and Linux. When a command fails, type `wat` and a panel opens beside it with the reason and buttons for a fix. Nothing changes until you click one.
+For macOS 13 or newer and Linux. When a command fails, type `wat` and a panel opens beside it with the reason and the fix. Nothing changes until you click.
 
 **You need a model for that**: your own API key, or a coding agent you are already signed into, such as Claude Code or Codex. [Some screens work without one](docs/how-it-works.md#any-model-or-an-agent-you-already-use), such as `wat run this` and `wat what changed`.
 
@@ -25,11 +25,11 @@ $ wat
 wat → panel
 ```
 
-<img src="evals/visual-baseline/demo.fix.desk.light.png" alt="The web demo of wat. On the left a terminal with two tabs, where npm run dev failed because port 3000 is taken. On the right the panel: old-landing has been asleep on the port for 3 days, with buttons to stop it and rerun, use port 3001 instead, or open what is on 3000." width="720">
+<img src="docs/wat.png" alt="wat. On the left a terminal with two tabs, where npm run dev failed because port 3000 is taken and wat was typed. On the right the panel: old-landing has been asleep on the port for 3 days, with buttons to stop it and rerun, use port 3001 instead, or open what is on 3000." width="720">
 
 ## Documentation
 
-[Terminal](docs/terminal.md) · [Commands](docs/commands.md) · [Agents](docs/agents.md) · [How it works](docs/how-it-works.md) · [Safety](docs/safety.md) · [Host the demo](docs/deploy.md) · [Development](docs/development.md) · [Security](SECURITY.md) · [Site](https://ohwat.vercel.app)
+[Terminal](docs/terminal.md) · [Commands](docs/commands.md) · [Coding agents](docs/coding-agents.md) · [How it works](docs/how-it-works.md) · [Safety](docs/safety.md) · [Host the demo](docs/deploy.md) · [Development](docs/development.md) · [Security](SECURITY.md) · [Site](https://ohwat.vercel.app)
 
 ## License
 
