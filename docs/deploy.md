@@ -4,7 +4,8 @@ The demo is one static page and one route, `POST /api/ask`, which streams a scre
 through the same guard and harness as the desktop app. With no model configured the route answers
 `{"recorded": true}` (200, so the browser logs no error), and the page replays recorded screens and
 says so in its footer ("Recorded response"). On Vercel the site is the landing page at `/` and the
-demo at `/demo`; `pnpm demo` keeps the demo at `/` locally.
+demo at `/demo`; `pnpm demo` keeps the demo at `/` locally. Either way the machine in it is simulated:
+nothing touches the visitor's computer.
 
 ## Vercel
 
@@ -110,5 +111,13 @@ closes.
 
 ## Locally, while changing it
 
-`pnpm demo` runs Vite on http://127.0.0.1:5199 and serves `/api/ask` from source
+Node 22 and pnpm 10 (`corepack enable`):
+
+```sh
+git clone --depth 1 https://github.com/ChloeVPin/Wat && cd Wat
+pnpm install
+pnpm demo            # http://127.0.0.1:5199
+```
+
+Type `wat` in the fake terminal, or pick a bad moment under it. `pnpm demo` runs Vite and serves `/api/ask` from source
 (`apps/web-demo/server/ask.ts`). It reads `WAT_*` from your shell or from `apps/web-demo/.env.local`.
