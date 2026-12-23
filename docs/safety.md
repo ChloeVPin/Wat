@@ -1,6 +1,6 @@
 # Safety
 
-The rules wat keeps, and where each is enforced. The short version is in the [README](../README.md#safety).
+The rules wat keeps, and where each is enforced. To report a problem with one: [SECURITY.md](../SECURITY.md).
 
 - **Only a click runs a mutation.** A program that runs a mutation anywhere but a button's action is
   rejected before it reaches the screen. Destructive actions take two steps, and the confirm names
@@ -8,6 +8,9 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 - **Nothing is lost quietly.** wat never empties the Trash and never deletes anything permanently. Folders go to the Trash, dropping a commit leaves a backup ref, branches
   are deleted only once merged (`git branch -d`), a stop is SIGTERM first. Tools only touch your code
   roots (`~/code`, `~/dev`, `~/src`, ... or `roots` in `~/.wat/config.json`) and known caches.
+- **Undo asks too.** `Ctrl+Z` (or Undo in the footer) names what it would put back, and a second press
+  puts it back: from the Trash, from the backup ref, the line wat added. If anything changed since, it
+  changes nothing and says how to do it by hand.
 - **A change that leaves the machine asks on its own.** A push, or deleting merged branches on
   origin, is a separate button whose question says how many commits go to which remote and branch, or
   which branches go from origin. It never rides along with a local fix. A push that GitHub refused
@@ -16,8 +19,8 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
   button types back exactly the command that failed, which it must show, and can't add environment
   variables that load code.
 - **The model sees little, and you can see all of it.** The command, its exit code, the last lines of
-  output and a few facts, with secrets redacted first. File contents are never sent. "What wat sent"
-  in the footer shows exactly what the model saw.
+  output (or only the lines you selected) and a few facts, with secrets redacted first. File contents
+  are never sent. "What wat sent" in the footer shows exactly what the model saw.
 - **Besides the model, one request a day, with nothing of yours in it.** While Settings' "Tell me
   when a new version is out" is on (it is at first), wat asks
   `https://api.github.com/repos/ChloeVPin/Wat/releases/latest` at most once a day: one GET with no
@@ -99,7 +102,7 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 - **Your agents: read on this machine, and each change asks.** `wat show me my agents` is a fixed
   program drawn with no model. `agents_list` reads the process list, each agent's folder (its cwd),
   `git` in that folder and the ports its programs listen on; `agent_keys` reads only the agents'
-  settings files listed in the README, in your repos (nested ones only if git doesn't ignore them)
+  settings files listed in [agents](agents.md#your-agents), in your repos (nested ones only if git doesn't ignore them)
   and your home folder, and returns each key as its kind (`[GitHub token]`) and an id, never the
   value. Its buttons are bound to the card they are on: the guard refuses a program whose Stop, Save
   or key button takes its pid, folder, file or site from anywhere but that card's own fields. Stop is
@@ -132,6 +135,14 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
   moves whole into `~/.wat/backups` (mode 600, `file-aside`). Only files inside the folder are
   changed. Undo puts the file back only while it is still what wat left (or nothing is there again).
   Instruction lines, hidden text and TOML are never rewritten: the card says which line to take out.
+- **What an agent changed: read here, and one button that asks.** `wat what changed` is a fixed program
+  drawn with no model. When an agent starts in wat's terminal, wat keeps the text of the files that
+  already differed from the last commit, in memory only. Put this file back asks first, changes that
+  one file, keeps a copy of what it had, and refuses if the file changed since the read.
+- **git reads run nothing of a repo's own.** A folder that comes with its own `.git` can name programs
+  in its config that git starts when it looks at the files. Every git call wat makes turns
+  `core.fsmonitor` off and blanks the filters that config names, except git-lfs's own. Filters in your
+  global git config are left alone.
 - **After a clone, the duck only reads.** When `git clone` or `gh repo clone` ends with exit 0 in
   wat's terminal, the main process works out the new folder from the command line and the tab's
   folder (`clone.ts`). A line it can't read for certain (a `$`, a glob, a pipe, `--bare`,
@@ -153,9 +164,18 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 - **The terminal's log stays in memory.** For each command wat's terminal keeps the line, the folder,
   the times, the exit code and the last lines of output (400 lines / 32 KB at most, colours stripped,
   secrets redacted as it is stored; what a full-screen program drew is dropped). At most 200
-  commands, per window, gone when the window closes; nothing is written to disk but the window's
-  place and the last folder (`~/.wat/terminal.json`). The model sees one entry, cut down the same
-  way as any failure, when you type `wat`.
+  commands, per window, gone when the window closes. The log is never written to disk; the window's
+  place and the last folder are (`~/.wat/terminal.json`), and so is what each tab last showed (next).
+  The model sees one entry, cut down the same way as any failure, when you type `wat`.
+- **What a tab last showed is kept for a week.** So that tabs come back as they were, each pane's last
+  lines go to `~/.wat/screens` (the folder 700, each file 600) with keys hidden first: 1,000 lines and
+  200 KB a pane at most, 5 MB in all, deleted after 7 days or with the tab. A full-screen program's
+  screen is never kept. Turning off "Bring back what was on screen", turning on "Fresh start", or
+  `wat forget` deletes them. Each tab's folder and title are kept too, in the app's own data
+  folder (`terminal-tabs.json`, mode 600).
+- **While you were away stays in memory.** What happened in the terminal during a break (a tab, a
+  command line with keys hidden) is never written down and is forgotten after 12 hours. A row's button
+  only brings a tab forward or opens a screen that reads.
 - **A closed tab is kept in memory only.** The window keeps the last 10 tabs you closed (each one's
   folder, title and last 200 lines, as they were on screen) so one can be opened again. Nothing of
   them is written to disk, and they go when the window closes. Reopening starts a new shell in that
@@ -218,6 +238,10 @@ The rules wat keeps, and where each is enforced. The short version is in the [RE
 | What the guard asked today: one redacted line per question, two days at most, matched to a card by agent and repo | `apps/panel/src/main/guard.ts` (`record`), `packages/tools/src/node/guardlog.ts`, `packages/tools/src/agents.ts` (`guardToday`) |
 | What runs here: the files read, the script read as text, what is never said | `packages/tools/src/autoruns.ts` (`RUN_FILES`, `runsInFile`, `scriptSigns`, `hiddenText`) |
 | What runs here: the read inside the folder, git with fsmonitor and textconv off, Turn this off with a copy first, its undo | `packages/tools/src/node/autoruns.ts` (`folderAutoruns`, `autorunOff`, `putAsideBack`), `packages/tools/src/node/undo.ts` (`file-text`, `file-aside`) |
+| What changed: what stands out, the read, one file put back with a copy first | `packages/tools/src/changes.ts`, `packages/tools/src/node/changed.ts` |
+| git reads: fsmonitor off, a repo's own filters blanked | `packages/tools/src/node/git-quiet.ts` |
+| What a tab last showed: keys hidden, cut to size, 7 days | `apps/panel/src/main/terminal/screens.ts` |
+| While you were away: the events, in memory only | `packages/tools/src/away.ts`, `apps/panel/src/main/terminal/away-watch.ts` |
 | The check after a clone: which command lines count, the switch, only a count and a sentence sent to the tab | `apps/panel/src/main/terminal/clone.ts`, `apps/panel/src/main/index.ts` (`checkClone`), `apps/panel/src/main/terminal/prefs.ts` (`checkClones`) |
 | The update check: where it asks (GitHub, or nowhere from a checkout), once a day, the page built from the version, a hidden version stays hidden | `apps/panel/src/main/update.ts` |
 | The update check's one request: its headers, no redirects, its timeout; the file and the switch | `apps/panel/src/main/update-fetch.ts`, `apps/panel/src/main/update-run.ts`, `apps/panel/src/main/terminal/prefs.ts` (`updateCheck`) |
@@ -238,6 +262,7 @@ is empty.
 - **Allow once** answers allow for that one command. **Deny** answers deny with what the command
   would have done. **wat's version** answers deny with the exact command to run instead; the
   agent runs it, and it comes back through the guard like any other.
+- wat never runs the command itself.
 - wat not running, no click within the timeout (60 s by default, 5 to 300 in Settings), the panel
   closed, a second question while one waits, a malformed reply, any error: wat has no answer, and
   says what leaves the agent's own permission flow in charge (below). There is no path that answers
