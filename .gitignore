@@ -7,6 +7,7 @@ out
 .env.*
 !.env.example
 evals/out
+evals/screenshots
 .vercel
 apps/web-demo/server/prompt.generated.json
 evals/report.json

@@ -182,7 +182,7 @@ if (want("e2e")) {
     }
     // The panel builds into apps/panel/out, which two checks at once would trample: one at a time.
     if (has("flock")) cmd = `flock ${JSON.stringify(process.env.WAT_E2E_LOCK || path.join(os.tmpdir(), "wat-e2e.lock"))} sh -c ${JSON.stringify(cmd)}`;
-    // Its screenshots go to evals/out, so a check never dirties the committed ones.
+    // Its screenshots go to evals/out, with the other output.
     const shots = path.join(ROOT, "evals/out/e2e");
     fs.mkdirSync(shots, { recursive: true });
     await step("e2e", "sh", ["-c", cmd], { env: { WAT_SHOTS_DIR: shots } });

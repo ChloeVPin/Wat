@@ -3,7 +3,7 @@
 Type `wat` after a failure, or `wat` and a question. `wat --help` lists the commands of the `wat`
 command itself; the shell hook, `wat run`, `wat doctor` and the pipe are in
 [its README](../packages/cli/README.md). `wat guard` and `wat show me my agents` are in
-[agents](agents.md).
+[agents](coding-agents.md).
 
 ## Run this
 

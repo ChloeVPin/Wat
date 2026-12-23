@@ -102,7 +102,7 @@ The rules wat keeps, and where each is enforced. To report a problem with one: [
 - **Your agents: read on this machine, and each change asks.** `wat show me my agents` is a fixed
   program drawn with no model. `agents_list` reads the process list, each agent's folder (its cwd),
   `git` in that folder and the ports its programs listen on; `agent_keys` reads only the agents'
-  settings files listed in [agents](agents.md#your-agents), in your repos (nested ones only if git doesn't ignore them)
+  settings files listed in [agents](coding-agents.md#your-agents), in your repos (nested ones only if git doesn't ignore them)
   and your home folder, and returns each key as its kind (`[GitHub token]`) and an id, never the
   value. Its buttons are bound to the card they are on: the guard refuses a program whose Stop, Save
   or key button takes its pid, folder, file or site from anywhere but that card's own fields. Stop is

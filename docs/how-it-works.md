@@ -46,7 +46,7 @@ Both go through the same guard and harness. Details: [the models and agents cont
 - [`wat run this`](commands.md#run-this), [`wat what runs here`](commands.md#what-runs-here) and
   [`wat what changed`](commands.md#what-changed);
 - [`wat if`](commands.md#wat-if) for a git command it can play through, or a line it knows is risky;
-- [`wat show me my agents`](agents.md#your-agents) and [the agent guard](agents.md#guard-coding-agents);
+- [`wat show me my agents`](coding-agents.md#your-agents) and [the agent guard](coding-agents.md#guard-coding-agents);
 - [your field guide](install.md#try-it).
 
 ## How wat knows

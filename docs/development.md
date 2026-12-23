@@ -61,7 +61,8 @@ These need a person, a permission or a real service:
 Push a `v*` tag, or run [`release.yml`](../.github/workflows/release.yml) by hand with the tag to
 create. It builds both systems' packages, checks each one, and publishes them with `SHA256SUMS.txt`.
 The notes are `docs/releases/<tag>.md`, with the install steps added under them. Run without a tag, it
-only builds and checks. The landing page's version follows
-[`release.ts`](../apps/web-demo/src/landing/release.ts): switch it once the release is out.
+only builds and checks. Once the release is out, put its version in
+[`release.ts`](../apps/web-demo/src/landing/release.ts), where the landing page's downloads get it. An
+older film goes with its release, not in the repository.
 
-The music in the 0.1.3 film is "House Vibes" from Mixkit (Mixkit free license, no credit needed).
+The project's pictures are taken from the demo: `node evals/shell.cjs` makes them again.
