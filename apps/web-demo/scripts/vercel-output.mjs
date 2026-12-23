@@ -33,6 +33,7 @@ fs.writeFileSync(path.join(fn, "index.js"), code);
 const envVarsInUse = [...new Set([...code.matchAll(/\bprocess\.env\.([A-Za-z_]\w*)/g)].map((m) => m[1]))].sort();
 fs.writeFileSync(path.join(fn, ".vc-config.json"), JSON.stringify({ runtime: "edge", entrypoint: "index.js", envVarsInUse }, null, 2) + "\n");
 
+const REPO = "https://github.com/ChloeVPin/Wat";
 const config = {
   version: 3,
   routes: [
@@ -41,6 +42,9 @@ const config = {
     // Fonts and the launch film rarely change; a week is plenty.
     { src: "^/(fonts|launch)/(.*)$", headers: { "cache-control": "public, max-age=604800, stale-while-revalidate=86400" }, continue: true },
     { src: "^/(.*)$", headers: { "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin" }, continue: true },
+    // Films of older releases are kept with those releases.
+    { src: "^/launch/wat-launch\\.mp4$", status: 302, headers: { location: `${REPO}/releases/tag/v0.1.0` } },
+    { src: "^/launch/wat-(0\\.1\\.[3567])\\.mp4$", status: 302, headers: { location: `${REPO}/releases/tag/v$1` } },
     // The demo, moved off /: one page, any path under /demo.
     { src: "^/demo(/.*)?$", dest: "/demo.html" },
     { handle: "filesystem" },
