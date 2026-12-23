@@ -9,8 +9,8 @@
 # With "replace" ticked it first deletes that release and its tag, so the same version is published
 # again from this commit (only once every package above has built and passed its checks).
 #
-# macOS builds are ad-hoc signed, not notarized (there is no Apple Developer ID here): the README's
-# Install section says how to open them the first time.
+# macOS builds are ad-hoc signed, not notarized (there is no Apple Developer ID here):
+# docs/install.md says how to open them the first time.
 # Actions are pinned to a commit (the tag is in the comment), as in ci.yml.
 name: release
 
@@ -127,7 +127,7 @@ jobs:
         run: xvfb-run -a -s "-screen 0 2560x1800x24" node apps/panel/scripts/packaged-e2e.cjs --from apps/panel/dist/wat-*-linux-x86_64.AppImage --shots packaged-shots/linux-appimage
 
       # The tar.gz has no AppArmor rule; on Ubuntu 24.04 it needs Chromium's setuid sandbox helper
-      # (README "Install"), which is what a user of it does once.
+      # (docs/install.md), which is what a user of it does once.
       - name: Check the tar.gz
         if: ${{ !cancelled() && matrix.target == 'linux' }}
         run: |

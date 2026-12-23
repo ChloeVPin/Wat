@@ -1,10 +1,10 @@
-<!-- Package name: `@wat/cli` is a placeholder scope. It will be published as `@<handle>/wat`. -->
-
 # wat (CLI)
 
 Type `wat` after a terminal error and the wat panel shows a screen that fixes it.
 This package is the bridge from the terminal to the wat desktop app. It has no
-runtime dependencies (Node 22 built-ins only).
+runtime dependencies (Node 22 built-ins only). It isn't on npm: the app carries it, and a checkout
+can install it ([install](../../docs/install.md#build-it-yourself)). wat's own terminal needs none of
+the setup below ([terminal](../../docs/terminal.md)).
 
 ## Install the shell hook
 

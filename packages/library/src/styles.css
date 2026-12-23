@@ -1,5 +1,5 @@
-/* wat's look is stock shadcn/ui (new-york, neutral) on Tailwind v4. Tokens below are the
-   shadcn defaults; the only additions are --warn (the one signal hue) and --ok. */
+/* wat's look on Tailwind v4: its own paper, ink and pens (--paper, --ink, --hl, --pen, ...).
+   The shadcn/ui token names below (--background, --primary, ...) take their values from them. */
 @import "tailwindcss";
 @import "tw-animate-css";
 @source "./";

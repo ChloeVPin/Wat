@@ -47,7 +47,7 @@ electronLanguages: [en-US]
 publish: null
 electronFuses:
   # The `wat` command is the CLI run by this app's own binary with ELECTRON_RUN_AS_NODE=1 (cli/wat).
-  # That needs this fuse. What it costs, and why it's kept: README "Install", and cli/wat.
+  # That needs this fuse. What it costs, and why it's kept: docs/safety.md, and cli/wat.
   runAsNode: true
   # Nothing else can steer the app's runtime: no NODE_OPTIONS / NODE_EXTRA_CA_CERTS, no --inspect
   # (and no SIGUSR1 debugger) for the panel or the CLI, and the app only loads from app.asar.
@@ -68,7 +68,7 @@ mac:
       arch: [arm64, x64]
   category: public.app-category.developer-tools
   icon: build/icon.icns
-  # Not notarized: ad-hoc signed only, so Apple Silicon runs it (README "Install" says how to open it).
+  # Not notarized: ad-hoc signed only, so Apple Silicon runs it (docs/install.md says how to open it).
   identity: "-"
   hardenedRuntime: false
   artifactName: wat-${version}-mac-${arch}.${ext}

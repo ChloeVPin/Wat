@@ -1,7 +1,7 @@
 /**
  * The palette of wat's terminal (Cmd+P on a Mac, Ctrl+Shift+P elsewhere): everything wat can do, one
  * line each, and the questions asked lately. A command here is a question wat already answers, word
- * for word what `wat <question>` typed in the terminal asks (the README's sections, the panel's own
+ * for word what `wat <question>` typed in the terminal asks (docs/commands.md, the panel's own
  * screens); picking it asks the same, the same way, and types nothing into the shell. Settings is
  * not a question: it opens what the panel's own key opens. Nor are the window's own lines, which do
  * what its keys do (find in the pane in front, split it, reopen the tab closed last while there is one).
