@@ -41,7 +41,7 @@ flow("landing: Download for Mac is the file itself, every version on the page is
     t.eq(await mac.getAttribute("href"), `https://github.com/ChloeVPin/Wat/releases/download/v${VERSION}/wat-${VERSION}-mac-arm64.dmg`, "the button is the Apple silicon download");
     t.eq(await hero.getByRole("link", { name: "Intel Macs" }).getAttribute("href"), `https://github.com/ChloeVPin/Wat/releases/download/v${VERSION}/wat-${VERSION}-mac-x64.dmg`, "Intel Macs have theirs");
     t.eq(await hero.getByRole("link", { name: "Try it in your browser" }).getAttribute("href"), "/demo", "the demo is a click away");
-    const versions = await page.evaluate(() => [...new Set((document.body.innerText + [...document.links].map((a) => a.href).join(" ")).match(/\b\d+\.\d+\.\d+\b/g))]);
+    const versions = await page.evaluate(() => [...new Set((document.body.innerText + [...document.links].map((a) => a.href).join(" ")).match(/(?<![\d.])\d+\.\d+\.\d+(?![\d.]*\d)/g))]); // not 127.0.0.1
     t.eq(versions, [VERSION], "one version on the whole page");
     await mac.evaluate((a) => a.addEventListener("click", (e) => e.preventDefault()));
     await mac.click();
